@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { z } from 'zod';
 import { isUserAdmin } from '@/lib/utils/admin-check';
-import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
+import { logTeamImageFailure } from '@/lib/team-images/log-operation-failure';
 import { generateForTeam } from '@/lib/team-images/generate';
 import { parseReferenceLogoDataUrl } from '@/lib/team-images/reference-logo';
 
@@ -25,11 +25,12 @@ const bodySchema = z.object({
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
+  let step = 'verify admin session';
   try {
     const supabase = createServerClient();
 
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     if (!(await isUserAdmin(supabase, user.id))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
@@ -42,16 +43,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const service = getServiceRoleSupabaseClient();
-
     // Guard: if there's already a pending candidate for this team, redirect
     // the admin to use that one instead of creating a duplicate.
-    const { data: existing } = await service
+    step = 'check pending candidates';
+    const { data: existing, error: existingErr } = await supabase
       .from('team_image_candidates')
       .select('id')
       .eq('team_id', parsed.data.teamId)
       .eq('status', 'pending')
       .maybeSingle();
+    if (existingErr) {
+      logTeamImageFailure('generate-for-team', step, existingErr);
+      return NextResponse.json({ error: 'Failed to check pending candidates' }, { status: 500 });
+    }
     if (existing) {
       return NextResponse.json(
         { error: 'A pending candidate already exists for this team — use Regen on that card.' },
@@ -59,24 +63,22 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    step = 'validate reference logo';
     const referenceLogo = parseReferenceLogoDataUrl(parsed.data.referenceLogoDataUrl);
 
+    step = 'generate image';
     const result = await generateForTeam(
       {
         teamId: parsed.data.teamId,
         regenInstructions: parsed.data.instructions || undefined,
         referenceLogo,
       },
-      service,
+      supabase,
     );
 
     return NextResponse.json({ ok: true, ...result });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error('[team-images/generate-for-team] error', {
-      error: message,
-      stack: err instanceof Error ? err.stack : undefined,
-    });
-    return NextResponse.json({ error: message }, { status: 500 });
+  } catch (error) {
+    if (step !== 'validate reference logo') logTeamImageFailure('generate-for-team', step, error);
+    return NextResponse.json({ error: 'Failed to generate team image' }, { status: 500 });
   }
 }

@@ -17,7 +17,7 @@ export async function middleware(req: NextRequest) {
     // If admin has flagged the account for mandatory reset, force redirect
     const mustChange = (user as any)?.app_metadata?.must_change_password;
     if (mustChange) {
-      return ms.redirect(new URL('/auth/force-reset', req.url));
+      return ms.redirect(new URL('/auth/set-password', req.url));
     }
 
     // Check user role for admin routes

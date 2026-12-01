@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { isUserAdmin } from '@/lib/utils/admin-check';
+import { logger } from '@/lib/logging/safe-logger';
+import { z } from 'zod';
+
+const draftIdSchema = z.string().uuid();
 
 function getServiceClient() {
   return getServiceRoleSupabaseClient();
@@ -25,25 +29,28 @@ export async function GET(
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    const serviceClient = getServiceClient();
-    if (!serviceClient) {
-      return NextResponse.json({ error: 'Server configuration error' }, { status: 500 });
+    if (!draftIdSchema.safeParse(id).success) {
+      return NextResponse.json({ error: 'Draft not found' }, { status: 404 });
     }
 
-    const { data: draft, error } = await serviceClient
+    const { data: draft, error } = await supabase
       .from('competitor_announcement_campaigns')
       .select('id, subject, body_markdown')
       .eq('id', id)
       .eq('status', 'draft')
-      .single();
+      .maybeSingle();
 
-    if (error || !draft) {
+    if (error) {
+      logger.error('Announcement draft detail query failed');
+      return NextResponse.json({ error: 'Failed to load draft' }, { status: 500 });
+    }
+    if (!draft) {
       return NextResponse.json({ error: 'Draft not found' }, { status: 404 });
     }
 
     return NextResponse.json({ draft });
-  } catch (error: any) {
-    console.error('[competitor-announcement-drafts] Unexpected error', error?.message);
+  } catch {
+    logger.error('Announcement draft detail failed');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

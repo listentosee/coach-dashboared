@@ -6,7 +6,7 @@ System-shape documentation — how the app is structured. Update or add when the
 
 | File | Purpose | Last verified |
 |---|---|---|
-| [authentication-standards.md](./authentication-standards.md) | Server, client, middleware auth rules; wrapper layer; service-role policy | ✅ Verified 2026-05-03 against `1c60208a` — no changes |
+| [authentication-standards.md](./authentication-standards.md) | Server, client, middleware auth rules; wrapper layer; service-role policy; coach registration and password reset | ✏️ 2026-12-01 — Policy change: self-service coach registration and password recovery replace "admin-initiated reset only". Documents the server-owned `must_change_password` flag, the atomic set-password endpoint, and the admin fallback. Wrapper and key-rotation sections as verified 2026-05-03 against `1c60208a`. |
 | [coaches-dashboard-architecture.md](./coaches-dashboard-architecture.md) | Whole-system architecture and component map | ✏️ Updated 2026-05-03 against `1c60208a` — refreshed tech-stack versions, replaced Adobe Sign with Zoho Sign throughout, fixed AuthService import sample, noted Sonner toast pattern, refreshed package-deps block |
 | [messaging-architecture.md](./messaging-architecture.md) | Messaging system architecture walkthrough | ✏️ Updated 2026-05-03 against `1c60208a` — added schema-reconciliation banner (archive flow is now message-level only; `conversations.type` not `is_announcement`), patched conversation_members snippet |
 | [messaging-interface.md](./messaging-interface.md) | Coach-facing messaging UI specification | ✅ Verified 2026-05-03 against `1c60208a` — no changes (Plan doc; matches production implementation) |

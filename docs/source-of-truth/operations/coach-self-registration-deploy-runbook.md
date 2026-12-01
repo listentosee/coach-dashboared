@@ -63,3 +63,8 @@ The current Fillout form does not ask for the organization's name. `profiles.sch
 5. With approved synthetic fixtures on the real integration services, verify Monday finds or creates the item by email and writes the returned ID to the profile. Confirm a repeat sync uses the same item. With MetaCTF enabled, confirm the coach is looked up or created and the mapping and disclosure audit are recorded. Check the Monday display for an international-format phone number.
 
 When the staging checks pass and the Auth configuration and signing key are in place, merge the pull request. Confirm that the Vercel deployment and the Supabase production deployment both succeed. Check production with the approved synthetic canaries and record the deployed revision and results.
+
+---
+
+**Last verified:** 2026-12-01 against the `feat/coach-self-registration` branch (pull request #116).
+**Notes:** New runbook. Steps 1–2 reflect that merging into `main` applies migrations to production through the Supabase GitHub integration; see [`db-migration-runbook.md`](./db-migration-runbook.md). The staging checks in step 8 and the rendered email-template links have not been run yet.

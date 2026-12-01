@@ -39,7 +39,9 @@ Navigate to **Admin Tools → Job Queue** to see:
 - **Quick Sync Actions** — one-click buttons to enqueue common sync jobs
 - **Create Job** — dialog to create a one-time or recurring job with optional coach filter, schedule, and payload
 - **Cron Health** — modal showing recent Vercel Cron execution history and HTTP responses
-- **Job table** — shows all jobs with status, attempts, created/last-run/next-scheduled dates, errors, and actions (Retry, Cancel, Delete)
+- **Job table** — shows jobs with status, attempts, created/last-run/next-scheduled dates, failure indicators, and actions (Retry, Cancel, Delete)
+
+The queue page, Cron Health and Automatic Processing toggle use the signed-in admin's verified session. A coach account has no queue diagnostics or pause access. The toggle updates the existing singleton and shows the saved pause reason and state. Cron Health marks incomplete reads as partial data and shows stored job, worker, and sync diagnostics. The jobs table receives stored job payloads, outputs, and errors for troubleshooting.
 
 ## Daily Monitoring
 
@@ -96,6 +98,6 @@ Navigate to **Admin Tools → Job Queue** to see:
 
 ---
 
-**Last verified:** 2026-05-03 against commit `84d367e8`.
+**Last verified:** 2026-12-01 for admin queue reads and pause/resume on `phase1/p5-admin-jobs-session` using synthetic route, page, and database assertions. The 2026-05-03 task-type review was checked against `84d367e8`.
 **Notes:** Added `game_platform_flash_ctf_sync`, `team_image_bulk_generate`, and `team_image_generate` to the task-type table (the codebase had grown past the doc); added a pointer to `lib/jobs/types.ts` and `lib/jobs/handlers/index.ts` as the canonical registries.
 

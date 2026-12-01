@@ -56,6 +56,7 @@ The general `/api/validation/email` branch verifies the user and checks uniquene
 - The `guard_profile_privileged_columns` trigger protects `profiles.role`, `profiles.is_approved`, and `profiles.monday_coach_id`. After creation, changes to these fields go through trusted service-role workflows. The database also permits trusted Auth triggers and migrations to write them.
 - Authenticated and anonymous API callers can update fields allowed by RLS and retain existing values for the protected fields. Any change to a protected value is rejected with SQLSTATE `42501`. API-created profiles must have role `coach`, approval unset or false, and a NULL Monday association.
 - User-scoped profile upserts must omit the server-owned columns. PostgreSQL checks the proposed insert row before applying the update on a conflict.
+- Application account removal deletes the Auth user through the server. Signed-in and anonymous callers lack permission to delete or truncate `public.profiles` because profile deletion cascades to competitors, teams, and their related records.
 
 ### Server-owned agreements
 
@@ -137,4 +138,4 @@ Never log a service-role key value. Direct reads of `SUPABASE_SERVICE_ROLE_KEY` 
 
 ---
 
-**Last verified** on 2026-12-01 against the caller checks on `fix/unauthenticated-routes` and the registration and recovery flows on `feat/coach-self-registration`. Wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`.
+**Last verified** on 2026-12-01 against the profile deletion boundary on `fix/profiles-no-api-delete`, the caller checks on `fix/unauthenticated-routes`, and the registration and recovery flows on `feat/coach-self-registration`. Wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`.

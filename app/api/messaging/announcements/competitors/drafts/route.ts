@@ -3,6 +3,7 @@ import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase
 import { z } from 'zod';
 import { marked } from 'marked';
 import { isUserAdmin } from '@/lib/utils/admin-check';
+import { logger } from '@/lib/logging/safe-logger';
 
 marked.use({ gfm: true, breaks: true });
 
@@ -26,22 +27,20 @@ export async function GET() {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    const serviceClient = getServiceRoleSupabaseClient();
-
-    const { data: drafts, error } = await serviceClient
+    const { data: drafts, error } = await supabase
       .from('competitor_announcement_campaigns')
       .select('id, subject, body_markdown, created_at')
       .eq('status', 'draft')
       .order('created_at', { ascending: false });
 
     if (error) {
-      console.error('[competitor-announcement-drafts] Failed to list drafts', error.message);
+      logger.error('Announcement draft list query failed');
       return NextResponse.json({ error: 'Failed to list drafts' }, { status: 500 });
     }
 
     return NextResponse.json({ drafts: drafts ?? [] });
-  } catch (error: any) {
-    console.error('[competitor-announcement-drafts] Unexpected error', error?.message);
+  } catch {
+    logger.error('Announcement draft listing failed');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

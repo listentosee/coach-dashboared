@@ -953,5 +953,9 @@ Admin is a first-class messaging user, not a shapeshifter.
 
 ---
 
-**Last verified:** 2026-05-03 against commit `1c60208a`.
+## Competitor announcement email drafts
+
+The draft list and detail routes verify the caller with `getUser()` and check the admin profile before reading `competitor_announcement_campaigns` with that session. `announcement_campaigns_admin_read` authorizes the admin SELECT. Both reads limit results to draft campaigns. The detail route returns 404 for a missing or non-draft ID and a generic 500 for a database failure. Draft saves and deletes use their existing admin-gated server client.
+
+**Last verified:** 2026-12-01 for competitor announcement email draft access on `phase1/p2-announcement-drafts-session`. The broader messaging architecture was verified 2026-05-03 at `1c60208a`.
 **Notes:** Added a top-of-doc reconciliation note covering two schema drifts: (1) archive flow is now message-level only (`message_user_state.archived_at`) — `conversation_members.archived_at` exists but is unused by current code; conversation-level archive state is derived inside `list_conversations_enriched` / `list_conversations_summary`. (2) `conversations` uses a `type` column (`dm | group | announcement`), not an `is_announcement` boolean; admin announcements go through `POST /api/messaging/announcements/send` calling the `create_announcement_and_broadcast` RPC. Use cases below remain useful as conceptual walkthroughs but the SQL examples are illustrative, not literal.

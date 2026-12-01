@@ -91,6 +91,8 @@ All files stored in Supabase Storage buckets are encrypted at rest using **AES-2
 - **Contains PII:** 🟢 Low — typically reference docs, not student data
 
 **Access Control:**
+- The bucket is private and intentionally shared with authenticated users. The `coach_library_select` policy permits reads of shared document metadata, and the `coach_library_read` policy permits object reads within the `coach-library` bucket.
+- `GET /api/coach-library/[id]/download` verifies the caller with `getUser()`, looks up the document by ID, and downloads its stored object path from `coach-library` with the same session. Migration `20261201194000_coach_library_session_select.sql` restores the authenticated SELECT grant for the five metadata columns used by the route on replay.
 - Admin-only upload/remove via `app/api/admin/coach-library/...` and `components/dashboard/admin/CoachLibraryManager.tsx`
 
 ---
@@ -369,5 +371,6 @@ supabase storage download signatures/ ./backups/signatures/
 
 ---
 
-**Last verified:** 2026-05-03 against commit `c075303a`.
-**Notes:** Code-level claims confirmed: `signatures` bucket is uploaded to from `app/api/zoho/webhook/route.ts:101` and `scripts/recover-agreement-pdfs.ts:56`; `messages` bucket is uploaded to via `SUPABASE_MESSAGES_BUCKET` env in `app/api/messaging/upload/route.ts`. Two production buckets were missing from the doc and have been added: **`team-images`** (AI-generated team avatars) and **`coach-library`** (admin-managed coach resources). No `temp` bucket usage was found in the codebase — flagged for confirmation. **Platform-side encryption claims (AES-256 via AWS S3 SSE) are inherited from Supabase's published documentation and were not re-verified during this audit pass — re-verification requires Supabase dashboard inspection by a compliance officer.**
+**Last verified:** 2026-12-01 on the coach-library session download change based on `b465acc9`. The route tests and local PostgreSQL replay covered the session lookup and object RLS. The hosted preview checks the Storage download API.
+
+**Earlier verification** (2026-05-03, `c075303a`). Code-level claims confirmed: `signatures` bucket is uploaded to from `app/api/zoho/webhook/route.ts:101` and `scripts/recover-agreement-pdfs.ts:56`; `messages` bucket is uploaded to via `SUPABASE_MESSAGES_BUCKET` env in `app/api/messaging/upload/route.ts`. Two production buckets were missing from the doc and have been added: **`team-images`** (AI-generated team avatars) and **`coach-library`** (admin-managed coach resources). No `temp` bucket usage was found in the codebase — flagged for confirmation. **Platform-side encryption claims (AES-256 via AWS S3 SSE) are inherited from Supabase's published documentation and were not re-verified during this audit pass — re-verification requires Supabase dashboard inspection by a compliance officer.**

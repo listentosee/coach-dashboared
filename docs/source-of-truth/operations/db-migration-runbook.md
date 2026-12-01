@@ -88,6 +88,12 @@ Pull request #117 brought the two back into agreement. It renamed eight migratio
 
 ---
 
+## Privilege compatibility on replay
+
+Existing row policies and effective SQL privileges both need to admit the query. The tracked historical revokes can leave a fresh preview with narrower grants than production. Verify the replay with the actual projections and filters and a synthetic signed-in caller, including a nonempty result from any embedded relation. Put only the required table or column grants in the migration ledger.
+
+The team-image session migration (`20261201201000`) restores authenticated SELECT on `teams.id,name,image_url,coach_id` and `team_members.team_id,competitor_id`, plus UPDATE on `teams.image_url,updated_at`. Existing admin and coach ownership policies continue to govern rows. The status route relies on the earlier job queue admin SELECT migration (`20261201200000`). The team-image assertion covers the admin projections and writes and the ordinary coach's ownership boundary. Preview checks exercise managed Storage separately.
+
 ## Vercel and Supabase preview environments
 
 When a pull request opens:
@@ -140,5 +146,5 @@ To ensure the preview stack works end to end:
 
 ---
 
-**Last verified:** 2026-12-01 against commit `2579184a`.
+**Last verified:** 2026-12-01 against commit `2579184a` for the migration workflow and the local P6a replay for the team-image session grants.
 **Notes:** Rewrote the migration workflow. The previous version told readers to apply SQL to production by hand and treated migration files as a historical record; production deployments are in fact applied by the Supabase GitHub integration on merge, confirmed from Supabase's branching documentation and from the production deployment that followed pull request #117. Added version naming and ordering rules, the manual-change recovery procedure, troubleshooting, and the 2026-12-01 reconciliation history. The environment-variable section is carried over from the 2026-05-03 verification and was not re-verified.

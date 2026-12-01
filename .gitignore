@@ -102,7 +102,6 @@ scripts/check-*.sql
 scripts/sync-and-refresh.sh
 scripts/wave4-test-data.ts
 scripts/refresh-totals.ts
-scripts/cleanup-stuck-jobs.ts
 scripts/dev-diagnostics/
 scripts/diagnose-*.ts
 

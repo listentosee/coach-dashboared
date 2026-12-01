@@ -4,7 +4,7 @@
 
 ## Overview
 
-Background work in the Coach Dashboard runs through a **scheduled queue processor**: Vercel Cron triggers a Next.js endpoint every 5 minutes; that endpoint claims a small batch of pending jobs from a Supabase Postgres queue, runs each handler, and updates the job's lifecycle status. The combination keeps long-running and bursty work outside the request path while staying within Vercel's per-invocation duration limits.
+Background work in the Coach Dashboard runs through a **scheduled queue processor**. Vercel Cron triggers a Next.js endpoint every 5 minutes. The endpoint claims due pending jobs and eligible stale running jobs from a Supabase Postgres queue, runs their handlers, and updates their status. This keeps long-running and bursty work outside the request path while staying within Vercel's per-invocation duration limits.
 
 ## Evolution — how we got here
 
@@ -104,7 +104,7 @@ If processing is paused, the response is `{ "status": "paused", "processed": 0, 
 `runJobs(options)` in [`lib/jobs/runner.ts`](../../../../lib/jobs/runner.ts):
 
 1. Reads `job_queue_settings.processing_enabled`. If disabled and `force !== true`, returns `{ status: 'paused' }` immediately.
-2. Calls `claimJobs({ limit })` (which wraps the `job_queue_claim` SQL function — see below) to atomically pick up to `limit` pending jobs and mark them `running`.
+2. Calls `claimJobs({ limit })` to atomically pick up to `limit` jobs. The worker reclaims stale running jobs first, then fills the batch with eligible pending jobs.
 3. For each claimed job:
    - Looks up the handler in the registry (`lib/jobs/handlers/index.ts::getJobHandler`)
    - Invokes the handler with `(job, { supabase, logger })`
@@ -138,7 +138,7 @@ A row in `job_queue` represents one unit of work. Key columns:
 **Database functions:**
 
 - `job_queue_enqueue(task_type, payload, run_at, max_attempts)` — insert a new pending job
-- `job_queue_claim(limit)` — atomically pick `limit` pending jobs whose `run_at <= now()`, lock them with `FOR UPDATE SKIP LOCKED`, set `status = 'running'`, increment `attempts`, return the rows
+- `job_queue_claim(p_limit, p_stale_after)` — service-role RPC. Defaults are five jobs and 30 minutes. Locks eligible rows with `FOR UPDATE SKIP LOCKED`. Reclaims retryable running rows older than the cutoff and marks exhausted one-time rows failed. Fills remaining slots with due pending recurring jobs first, then due pending one-time jobs. Each returned row is marked running with its attempts incremented. The worker supplies only `p_limit`.
 - `job_queue_mark_succeeded(id, output)` — transition `running` → `succeeded` (and, for recurring rows, immediately back to `pending` with new `run_at`)
 - `job_queue_mark_failed(id, error, retry_in)` — transition with retry-or-terminal logic
 - `job_queue_cleanup(interval)` — legacy bulk cleanup of old `succeeded`/`cancelled` rows; mostly superseded by per-job auto-delete
@@ -282,7 +282,7 @@ Out-of-use (Era 2 leftovers):
 
 ### Jobs stuck in `running`
 
-If a Vercel function dies mid-handler, the row stays at `status = 'running'` forever. `pnpm jobs:cleanup` (script in `scripts/cleanup-stuck-jobs.ts`) marks stuck rows as `failed` with `last_error = 'Stuck in running state'` so they can be retried.
+If a worker dies mid-handler, the next enabled claim after the stale window can reclaim its recurring or retryable one-time job. A stale one-time job that has exhausted its attempts is marked failed. For the manual cleanup path and a dev-branch check, see the [Job Queue Operational Playbook](job-queue-playbook.md#cleanup).
 
 ### Manual on-demand trigger returns 401
 

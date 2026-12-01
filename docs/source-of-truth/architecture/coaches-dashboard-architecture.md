@@ -346,6 +346,12 @@ export const config = {
 
 ## API Design
 
+### Admin activity and school geography reads
+
+- `GET /api/admin/activity-logs` verifies the caller with `getUser()` and checks the caller's profile for the admin role. The route uses that session to read the activity page and its embedded actor profile email. It returns stored activity metadata and actor fields to authorized admins. Filters, descending timestamp order, pagination and the exact count are applied to the session query.
+- The School Geo admin page verifies the caller and admin role before reading coach profiles through the same session. It requests the existing school and integration fields, orders coaches by full name, and normalizes location data for the editor.
+- The `admins_can_view_all_activity_logs` and `admins_can_view_all_profiles` RLS policies give these admin reads their cross-coach scope. Ordinary coaches have own-row access to activity and profiles under the applicable policies. Migration `20261201200200_admin_reference_session_select.sql` restores the activity projection's authenticated SELECT privileges on replay.
+
 ### API Routes Structure
 
 ```typescript
@@ -881,6 +887,12 @@ export function CompetitorForm({ onSuccess }: { onSuccess?: () => void }) {
 4. **No Cross-Coach Visibility**: Complete isolation of competitor data between coaches
 5. **Admin Oversight**: System admins have read-only access for reporting only
 
+### Admin certificate audits and survey access
+
+The certificate generation route checks the caller's identity and admin role, then inserts the `certificate_generated` audit record with that verified session and user ID. Eligibility, private PDF upload, and certificate record writes continue through the existing certificate helpers. The replay migration `20261201200300` declares INSERT on the eight activity log columns used by the audit logger.
+
+The admin survey submissions list and CSV export use the same verified session for the survey, competitor, and profile reads. Admin RLS allows cross-coach reporting and the existing coach policies limit direct session reads to the coach's own feedback and competitors. The admin list and export preserve their respondent, school, and answer fields.
+
 ### Security Best Practices
 ```typescript
 // Security configuration
@@ -1223,5 +1235,5 @@ For questions or clarifications during implementation, refer to this document as
 
 ---
 
-**Last verified** on 2026-12-01 for coach registration and Monday synchronization. The broader component map was verified on 2026-05-03 at `1c60208a`.
+**Last verified:** 2026-12-01 for the admin activity, school geography, certificate audit and survey session reads, using route tests and a local replay based on `b465acc9`. Coach registration and Monday synchronization were also verified on 2026-12-01. The broader component map was verified on 2026-05-03 at `1c60208a`.
 **Notes:** Updated tech-stack versions (Next 14 → 15.5, React 18.2 → 18.3, Sentry 7 → 8). Switched Adobe Sign references to Zoho Sign across External Services, Phase 4, CORS, env vars, and the API routes table — actual integration lives at `app/api/zoho/**`. Patched the AuthService sample to import `createServerClient` from `@/lib/supabase/server` (not `@supabase/supabase-js`) and noted the `useToast` → Sonner toast migration. Verified `getServiceRoleSupabaseClient`, the wrapper layer, and the middleware sample match `middleware.ts`. Several samples (CompetitorForm, MAINTENANCE_TASKS, /api/health route, component-tree route groups) remain illustrative — they describe design intent, not literal current code.

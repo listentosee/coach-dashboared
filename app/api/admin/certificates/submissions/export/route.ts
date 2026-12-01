@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isUserAdmin } from '@/lib/utils/admin-check';
-import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
+import { logger } from '@/lib/logging/safe-logger';
 import { collectColumns, escapeCsv, rowValuesByColumn } from '@/lib/certificates/parse-submission';
 
 /**
@@ -27,8 +27,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'type must be coach or competitor' }, { status: 400 });
   }
 
-  const service = getServiceRoleSupabaseClient();
-  const { data, error } = await service
+  const { data, error } = await supabase
     .from('survey_results')
     .select(`
       id,
@@ -47,7 +46,10 @@ export async function GET(req: NextRequest) {
     .eq('type', typeParam)
     .order('submitted_at', { ascending: true });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    logger.error('Failed to export survey submissions');
+    return NextResponse.json({ error: 'Failed to export survey submissions' }, { status: 500 });
+  }
 
   const rows = data ?? [];
   const columns = collectColumns(rows.map((r: any) => r.results_jsonb));

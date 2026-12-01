@@ -8,7 +8,6 @@ import {
   upsertCertificateRecord,
 } from '@/lib/certificates/generate';
 import { AuditLogger } from '@/lib/audit/audit-logger';
-import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
 
 // Each iteration does a template read + PDF flatten + storage upload + DB
 // upsert + audit log — empirically ~400-500ms per competitor on Vercel. The
@@ -64,7 +63,6 @@ export async function POST(req: NextRequest) {
     }
 
     const results = [];
-    const service = getServiceRoleSupabaseClient();
     for (const competitor of competitors) {
       const uploaded = await uploadCertificatePdf({ competitor, certificateYear });
       const record = await upsertCertificateRecord({
@@ -81,7 +79,7 @@ export async function POST(req: NextRequest) {
         storagePath: uploaded.storagePath,
       });
 
-      await AuditLogger.logAction(service, {
+      await AuditLogger.logAction(supabase, {
         user_id: user.id,
         action: 'certificate_generated',
         entity_type: 'competitor_certificate',

@@ -1,7 +1,6 @@
 import { redirect } from 'next/navigation';
 import { createServerClient } from '@/lib/supabase/server';
 import { SchoolGeoManager } from '@/components/dashboard/admin/school-geo-manager';
-import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
 import { normalizeSchoolGeo } from '@/lib/analytics/school-geo';
 
 export const dynamic = 'force-dynamic';
@@ -11,25 +10,29 @@ export default async function SchoolGeoAdminPage() {
 
   const {
     data: { user },
+    error: authError,
   } = await supabase.auth.getUser();
-  if (!user) {
+  if (authError || !user) {
     redirect('/auth/login');
   }
 
-  const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single();
-  if (!profile || profile.role !== 'admin') {
+  const { data: profile, error: profileError } = await supabase
+    .from('profiles')
+    .select('role')
+    .eq('id', user.id)
+    .single();
+  if (profileError || profile?.role !== 'admin') {
     redirect('/dashboard');
   }
 
-  const serviceSupabase = getServiceRoleSupabaseClient();
-  const { data: rows, error } = await serviceSupabase
+  const { data: rows, error } = await supabase
     .from('profiles')
     .select('id, full_name, email, school_name, monday_coach_id, school_geo')
     .eq('role', 'coach')
     .order('full_name');
 
   if (error) {
-    throw new Error(error.message);
+    throw new Error('Failed to load school geography');
   }
 
   const normalizedRows = (rows || []).map((row) => ({

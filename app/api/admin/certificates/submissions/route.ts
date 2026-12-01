@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isUserAdmin } from '@/lib/utils/admin-check';
-import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
+import { logger } from '@/lib/logging/safe-logger';
 import { parseSubmissionAnswers } from '@/lib/certificates/parse-submission';
 
 /**
@@ -19,9 +19,8 @@ export async function GET(req: NextRequest) {
   }
 
   const typeParam = (req.nextUrl.searchParams.get('type') ?? 'all') as 'coach' | 'competitor' | 'all';
-  const service = getServiceRoleSupabaseClient();
 
-  let query = service
+  let query = supabase
     .from('survey_results')
     .select(`
       id,
@@ -45,7 +44,10 @@ export async function GET(req: NextRequest) {
   if (typeParam !== 'all') query = query.eq('type', typeParam);
 
   const { data, error } = await query;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    logger.error('Failed to list survey submissions');
+    return NextResponse.json({ error: 'Failed to list survey submissions' }, { status: 500 });
+  }
 
   const submissions = (data ?? []).map((r: any) => {
     const respondentName =

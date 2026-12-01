@@ -149,6 +149,8 @@ A small `job_queue_settings` table (single row, `id = 1`) holds the global kill 
 | `processing_enabled` | If `false`, the runner returns immediately without claiming any jobs |
 | `paused_reason` | Free-text reason shown in the admin UI when paused |
 
+Migration `20261201200400` provisions the singleton at `id = 1` on a fresh replay and restores the worker's SELECT grant. The seed preserves an existing enabled or paused row and its saved reason. Verify the row and worker read on production after the migration applies, then roll out the strict runner check.
+
 ## Job lifecycle
 
 ```
@@ -302,5 +304,5 @@ If a worker dies mid-handler, the next enabled claim after the stale window can 
 
 ---
 
-**Last verified:** 2026-12-01 for admin queue session access and the two settings columns on `phase1/p5-admin-jobs-session` using local migration replay, synthetic role assertions, and route/page tests. Scheduler authorization was verified on 2026-12-01. The broader job processor review was recorded on 2026-05-03 at `84d367e8`.
+**Last verified:** 2026-12-01 for queue pause readiness on local replay and for admin queue session access and the two settings columns on `phase1/p5-admin-jobs-session` using local migration replay, synthetic role assertions, and route/page tests. Scheduler authorization was verified on 2026-12-01. The broader job processor review was recorded on 2026-05-03 at `84d367e8`.
 **Notes:** Comprehensive rewrite consolidating the previous `vercel-job-processing-setup.md` and `supabase-cron-spec.md`. Captures the 3-era evolution (Vercel Cron direct → Supabase pg_cron + Edge Function → current Vercel-Cron-triggered Postgres queue). The pg_cron design is preserved at `docs/operations/historical-supabase-cron-spec.md` as historical record.

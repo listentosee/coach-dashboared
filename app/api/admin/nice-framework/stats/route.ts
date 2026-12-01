@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
+import { createServerClient } from '@/lib/supabase/server';
 
-export async function GET() {
+export async function GET(): Promise<NextResponse> {
   const supabase = createServerClient();
 
   // Check authentication and admin role
@@ -20,37 +20,35 @@ export async function GET() {
     return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
   }
 
-  // Use service role client for reading
-  const supabaseAdmin = getServiceRoleSupabaseClient();
-
   try {
     // Get count of work roles
-    const { count, error: countError } = await supabaseAdmin
+    const { count, error: countError } = await supabase
       .from('nice_framework_work_roles')
-      .select('*', { count: 'exact', head: true });
+      .select('work_role_id', { count: 'exact', head: true });
 
     if (countError) {
       throw countError;
     }
 
     // Get most recent created_at timestamp
-    const { data: latest, error: latestError } = await supabaseAdmin
+    const { data: latest, error: latestError } = await supabase
       .from('nice_framework_work_roles')
       .select('created_at')
       .order('created_at', { ascending: false })
       .limit(1)
-      .single();
+      .maybeSingle();
+
+    if (latestError) {
+      throw latestError;
+    }
 
     return NextResponse.json({
       count: count || 0,
       lastUpdated: latest?.created_at || null,
     });
-  } catch (error) {
-    console.error('[nice-framework-stats] Failed:', error);
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to fetch stats' },
-      { status: 500 }
-    );
+  } catch {
+    console.error('[nice-framework-stats] Failed to fetch stats');
+    return NextResponse.json({ error: 'Failed to fetch stats' }, { status: 500 });
   }
 }
 

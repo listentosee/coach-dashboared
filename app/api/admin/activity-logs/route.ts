@@ -1,21 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
-import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase'
 
 export const dynamic = 'force-dynamic'
 
-export async function GET(req: NextRequest) {
+export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
     const supabase = createServerClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    const { data: profile } = await supabase
+    const { data: profile, error: profileError } = await supabase
       .from('profiles')
       .select('role')
       .eq('id', user.id)
       .single()
-    if (!profile || profile.role !== 'admin') {
+    if (profileError || profile?.role !== 'admin') {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
@@ -27,13 +26,15 @@ export async function GET(req: NextRequest) {
     const dateTo = url.searchParams.get('dateTo') || ''
     const entityType = url.searchParams.get('entityType') || ''
 
-    const serviceClient = getServiceRoleSupabaseClient()
     const from = (page - 1) * perPage
     const to = from + perPage - 1
 
-    let query = serviceClient
+    let query = supabase
       .from('activity_logs')
-      .select('*, profiles!activity_logs_user_id_fkey(email)', { count: 'exact' })
+      .select(
+        'id, user_id, action, entity_type, entity_id, metadata, ip_address, created_at, profiles!activity_logs_user_id_fkey(email)',
+        { count: 'exact' },
+      )
       .order('created_at', { ascending: false })
 
     if (action) {
@@ -61,7 +62,7 @@ export async function GET(req: NextRequest) {
     const { data, count, error } = await query
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 })
+      return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
     }
 
     const logs = (data || []).map((row: any) => ({
@@ -82,7 +83,7 @@ export async function GET(req: NextRequest) {
       page,
       perPage,
     })
-  } catch (e) {
+  } catch {
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

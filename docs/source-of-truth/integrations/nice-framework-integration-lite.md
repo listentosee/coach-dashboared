@@ -252,5 +252,12 @@ export function WorkRoleBadge({ workRoleId }: { workRoleId: string }) {
 
 ---
 
-**Last verified:** 2026-05-03 against commit `5b49f3ef`.
-**Notes:** Confirmed only `nice_framework_work_roles` exists in `data/db_schema_20260208.sql` (no tasks or junction tables — the full design's extra tables were never built). Updated the seed-route example to match the as-built `createServerClient` + `getServiceRoleSupabaseClient` pattern (the original `createRouteHandlerClient({ cookies })` pattern is from `@supabase/auth-helpers`, which is being phased out). The admin page also exposes a `/api/admin/nice-framework/stats` route used to display counts. Designated this LITE doc as the canonical SOT and pointed to the historical full-design doc for analytics aspirations.
+### Admin reference statistics
+
+`GET /api/admin/nice-framework/stats` verifies the caller with `getUser()` and requires an admin profile. The route uses the verified session to count reference rows by `work_role_id` and read the latest `created_at`. An empty table returns count zero and a null timestamp. The route returns a fixed error body if either reference query fails.
+
+The existing `allow_read` and `allow_read_nice_work_roles` policies govern shared reference reads. Migration `20261201200200_admin_reference_session_select.sql` restores authenticated SELECT for the two statistics columns on replay.
+
+**Last verified:** 2026-12-01 for the statistics route using unit tests and a local replay based on `b465acc9`. The broader lookup and seed behavior was verified 2026-05-03 against commit `5b49f3ef`.
+
+**Earlier verification:** Confirmed only `nice_framework_work_roles` exists in `data/db_schema_20260208.sql` (no tasks or junction tables — the full design's extra tables were never built). Updated the seed-route example to match the as-built `createServerClient` + `getServiceRoleSupabaseClient` pattern (the original `createRouteHandlerClient({ cookies })` pattern is from `@supabase/auth-helpers`, which is being phased out). The admin page also exposes a `/api/admin/nice-framework/stats` route used to display counts. Designated this LITE doc as the canonical SOT and pointed to the historical full-design doc for analytics aspirations.

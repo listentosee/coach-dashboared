@@ -76,7 +76,10 @@ All files stored in Supabase Storage buckets are encrypted at rest using **AES-2
 **Retention:** Lifetime of the team
 
 **Access Control:**
-- Service-role uploads/removes via admin team-image acceptance flow (`app/api/admin/team-images/[candidateId]/accept/route.ts`, `lib/team-images/generate.ts`)
+- The inline admin candidate list, accept, reject, regenerate, and generate-for-team routes verify the caller with `getUser()` and their own admin profile. They reuse that session for database and Storage operations. Accept and reject attribute the review to the verified admin.
+- Generated images are staged at `_candidates/<candidate_id>.<ext>`. Acceptance downloads the staged image, upserts `<coach_id>/<team_id>.<ext>`, and links the published path to its team. A coach-uploaded image at a different path blocks acceptance. Accept and reject save the decision before attempting staged cleanup, so a failed review write leaves the staged image available for retry. Regeneration removes the prior staged object when the candidate is superseded. The candidate list signs staged and published paths in one batch for eight hours.
+- Coaches continue to upload and manage images through the own-team flow. The background image worker supplies its existing worker client to the shared generator. The tracked `team-images` bucket policies permit the four Storage operations across the bucket for authenticated users. The inline route checks restrict access to the admin handlers.
+- Before tightening the bucket policies, use synthetic fixtures on the Storage API preview to verify that an admin can read and sign staged and published objects, insert and update staged and final objects through upsert, and delete staged objects during review. Include coach own-team image access and denial of foreign or staged paths for ordinary coaches.
 
 ---
 
@@ -371,6 +374,6 @@ supabase storage download signatures/ ./backups/signatures/
 
 ---
 
-**Last verified:** 2026-12-01 on the coach-library session download change based on `b465acc9`. The route tests and local PostgreSQL replay covered the session lookup and object RLS. The hosted preview checks the Storage download API.
+**Last verified:** 2026-12-01 on the coach-library session download change based on `b465acc9`. The route tests and local PostgreSQL replay covered the session lookup and object RLS. The hosted preview checks the Storage download API. The five inline `team-images` routes and the generator's Storage calls were verified on 2026-12-01 with local synthetic sessions and mocked Storage and provider responses; the hosted Storage API checks for them are pending.
 
 **Earlier verification** (2026-05-03, `c075303a`). Code-level claims confirmed: `signatures` bucket is uploaded to from `app/api/zoho/webhook/route.ts:101` and `scripts/recover-agreement-pdfs.ts:56`; `messages` bucket is uploaded to via `SUPABASE_MESSAGES_BUCKET` env in `app/api/messaging/upload/route.ts`. Two production buckets were missing from the doc and have been added: **`team-images`** (AI-generated team avatars) and **`coach-library`** (admin-managed coach resources). No `temp` bucket usage was found in the codebase — flagged for confirmation. **Platform-side encryption claims (AES-256 via AWS S3 SSE) are inherited from Supabase's published documentation and were not re-verified during this audit pass — re-verification requires Supabase dashboard inspection by a compliance officer.**

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { z } from 'zod';
 import { isUserAdmin } from '@/lib/utils/admin-check';
-import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
+import { logTeamImageFailure } from '@/lib/team-images/log-operation-failure';
 import { generateForTeam } from '@/lib/team-images/generate';
 import { parseReferenceLogoDataUrl } from '@/lib/team-images/reference-logo';
 
@@ -19,13 +19,14 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ candidateId: string }> },
 ) {
+  let step = 'verify admin session';
   try {
     const { candidateId } = await params;
 
     const supabase = createServerClient();
 
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     if (!(await isUserAdmin(supabase, user.id))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
@@ -38,14 +39,17 @@ export async function POST(
       );
     }
 
-    const service = getServiceRoleSupabaseClient();
-
-    const { data: candidate, error: cErr } = await service
+    step = 'load candidate';
+    const { data: candidate, error: cErr } = await supabase
       .from('team_image_candidates')
       .select('id, team_id, status')
       .eq('id', candidateId)
       .single();
 
+    if (cErr && cErr.code !== 'PGRST116' && cErr.code !== '22P02') {
+      logTeamImageFailure('regen', step, cErr);
+      return NextResponse.json({ error: 'Failed to load candidate' }, { status: 500 });
+    }
     if (cErr || !candidate) {
       return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
     }
@@ -53,9 +57,11 @@ export async function POST(
       return NextResponse.json({ error: `Candidate already ${candidate.status}` }, { status: 409 });
     }
 
+    step = 'validate reference logo';
     const referenceLogo = parseReferenceLogoDataUrl(parsed.data.referenceLogoDataUrl);
 
     // Inline generation — blocks until Gemini returns and the file is uploaded.
+    step = 'generate image';
     const result = await generateForTeam(
       {
         teamId: candidate.team_id,
@@ -63,13 +69,12 @@ export async function POST(
         supersedesCandidateId: candidate.id,
         referenceLogo,
       },
-      service,
+      supabase,
     );
 
     return NextResponse.json({ ok: true, ...result });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error('[team-images/regen] error', { error: message, stack: err instanceof Error ? err.stack : undefined });
-    return NextResponse.json({ error: message }, { status: 500 });
+  } catch (error) {
+    if (step !== 'validate reference logo') logTeamImageFailure('regen', step, error);
+    return NextResponse.json({ error: 'Failed to regenerate team image' }, { status: 500 });
   }
 }

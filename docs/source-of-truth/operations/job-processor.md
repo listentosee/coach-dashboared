@@ -78,7 +78,7 @@ For admin-triggered "run now" from inside the dashboard, see `app/api/admin/jobs
 
 - `limit` — max jobs to process this cycle. Default 5; capped at 10 by the runner.
 
-The cron endpoint honors the global `processing_enabled` pause on every call. The separate dashboard run-worker endpoint verifies an admin session and currently also respects the pause.
+Cron and the verified admin's manual worker both require an explicitly enabled queue. Resume processing in the admin console before running jobs during a pause. The runner has no pause override.
 
 **Response:**
 
@@ -94,13 +94,13 @@ The cron endpoint honors the global `processing_enabled` pause on every call. Th
 }
 ```
 
-If processing is paused, the response is `{ "status": "paused", "processed": 0, "message": "<reason>" }`. Route-level infrastructure failures return a generic 500. The worker run and structured logs record the error type and, when present, a SQLSTATE or PostgREST code.
+An explicit pause or an unavailable pause-state read returns `{ "status": "paused", "processed": 0, "message": "<fixed message>" }`. The saved pause reason is shown in the verified admin queue controls. Route-level infrastructure failures return a generic 500. The worker run and structured logs record the error type and, when present, a SQLSTATE or PostgREST code.
 
 ## The runner — `lib/jobs/runner.ts`
 
 `runJobs(options)` in [`lib/jobs/runner.ts`](../../../../lib/jobs/runner.ts):
 
-1. Reads `job_queue_settings.processing_enabled`. If disabled and `force !== true`, returns `{ status: 'paused' }` immediately.
+1. Reads `processing_enabled, paused_reason` from settings row 1. The runner claims only when the state is explicitly enabled. An explicit pause returns “Job processing is paused by an administrator.” A query error, missing row, or unreadable value returns “Job processing state is unavailable.” The worker logs a fixed reason for a missing or malformed row, or an allowlisted error name and code for a failed query.
 2. Calls `claimJobs({ limit })` to atomically pick up to `limit` jobs. The worker reclaims stale running jobs first, then fills the batch with eligible pending jobs.
 3. For each claimed job:
    - Looks up the handler in the registry (`lib/jobs/handlers/index.ts::getJobHandler`)
@@ -304,5 +304,5 @@ If a worker dies mid-handler, the next enabled claim after the stale window can 
 
 ---
 
-**Last verified:** 2026-12-01 for queue pause readiness on local replay and for admin queue session access and the two settings columns on `phase1/p5-admin-jobs-session` using local migration replay, synthetic role assertions, and route/page tests. Scheduler authorization was verified on 2026-12-01. The broader job processor review was recorded on 2026-05-03 at `84d367e8`.
+**Last verified:** 2026-12-01 for the strict runner pause tests, queue pause readiness on local replay and for admin queue session access and the two settings columns on `phase1/p5-admin-jobs-session` using local migration replay, synthetic role assertions, and route/page tests. Scheduler authorization was verified on 2026-12-01. The broader job processor review was recorded on 2026-05-03 at `84d367e8`.
 **Notes:** Comprehensive rewrite consolidating the previous `vercel-job-processing-setup.md` and `supabase-cron-spec.md`. Captures the 3-era evolution (Vercel Cron direct → Supabase pg_cron + Edge Function → current Vercel-Cron-triggered Postgres queue). The pg_cron design is preserved at `docs/operations/historical-supabase-cron-spec.md` as historical record.

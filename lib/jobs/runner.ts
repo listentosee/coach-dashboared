@@ -3,9 +3,11 @@ import { getJobHandler } from '@/lib/jobs/handlers';
 import { claimJobs, markJobFailed, markJobSucceeded } from '@/lib/jobs/queue';
 import type { JobRecord, JobResult } from '@/lib/jobs/types';
 import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
+import { logger } from '@/lib/logging/safe-logger';
 
 interface RunJobsOptions {
   limit?: number;
+  // Retained for the existing manual worker caller. A pause always takes precedence.
   force?: boolean;
 }
 
@@ -82,24 +84,55 @@ async function processJob(job: JobRecord) {
   }
 }
 
+function logPauseReadError(error: unknown) {
+  const { name, code } = typeof error === 'object' && error !== null
+    ? error as { name?: unknown; code?: unknown }
+    : {};
+  const errorName = typeof name === 'string' && /^(?:[A-Za-z][A-Za-z0-9_]{0,40})?(?:Error|Exception)$/.test(name)
+    ? name
+    : 'Error';
+  const errorCode = typeof code === 'string' && /^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$/.test(code)
+    ? code
+    : null;
+  logger.error('Job queue pause state read failed', errorCode ? { errorName, errorCode } : { errorName });
+}
+
 export async function runJobs(options: RunJobsOptions = {}): Promise<RunJobsResult> {
   const limit = options.limit && options.limit > 0 ? Math.min(options.limit, 10) : 5;
-  const force = options.force === true;
-
   const supabase = getServiceRoleSupabaseClient();
+  const unavailable: RunJobsResult = {
+    status: 'paused',
+    processed: 0,
+    message: 'Job processing state is unavailable.',
+  };
 
-  const { data: settings } = await supabase
-    .from('job_queue_settings')
-    .select('processing_enabled, paused_reason')
-    .eq('id', 1)
-    .maybeSingle();
+  let processingEnabled: boolean;
+  try {
+    const { data: settings, error } = await supabase
+      .from('job_queue_settings')
+      .select('processing_enabled, paused_reason')
+      .eq('id', 1)
+      .maybeSingle();
 
-  // Check processing enabled unless force flag is set
-  if (!force && settings && settings.processing_enabled === false) {
+    if (error) {
+      logPauseReadError(error);
+      return unavailable;
+    }
+    if (typeof settings?.processing_enabled !== 'boolean') {
+      logger.error(settings ? 'Job queue pause state is malformed' : 'Job queue pause state row is missing');
+      return unavailable;
+    }
+    processingEnabled = settings.processing_enabled;
+  } catch (error) {
+    logPauseReadError(error);
+    return unavailable;
+  }
+
+  if (!processingEnabled) {
     return {
       status: 'paused',
       processed: 0,
-      message: settings.paused_reason ?? 'Job processing is paused by an administrator.',
+      message: 'Job processing is paused by an administrator.',
     };
   }
 

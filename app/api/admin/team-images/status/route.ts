@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isUserAdmin } from '@/lib/utils/admin-check';
-import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
 
 /**
  * Summary stats for the admin page header.
@@ -12,33 +11,34 @@ import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
 export async function GET() {
   const supabase = createServerClient();
 
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   if (!(await isUserAdmin(supabase, user.id))) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
-  const service = getServiceRoleSupabaseClient();
-
   // Teams-without-image excludes empty teams, matching what the UI shows.
-  const [{ data: populatedIds }, { data: imagelessTeams }, { count: pendingCandidates }, { count: inFlight }] =
-    await Promise.all([
-      service.from('team_members').select('team_id'),
-      service.from('teams').select('id').is('image_url', null),
-      service.from('team_image_candidates').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
-      service
-        .from('job_queue')
-        .select('id', { count: 'exact', head: true })
-        .in('task_type', ['team_image_bulk_generate', 'team_image_generate'])
-        .in('status', ['pending', 'running']),
-    ]);
+  const [memberships, imagelessTeams, pendingCandidates, inFlightJobs] = await Promise.all([
+    supabase.from('team_members').select('team_id'),
+    supabase.from('teams').select('id').is('image_url', null),
+    supabase.from('team_image_candidates').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+    supabase
+      .from('job_queue')
+      .select('id', { count: 'exact', head: true })
+      .in('task_type', ['team_image_bulk_generate', 'team_image_generate'])
+      .in('status', ['pending', 'running']),
+  ]);
 
-  const populatedSet = new Set((populatedIds ?? []).map((r: { team_id: string }) => r.team_id));
-  const teamsNoImage = (imagelessTeams ?? []).filter((t: { id: string }) => populatedSet.has(t.id)).length;
+  if (memberships.error || imagelessTeams.error || pendingCandidates.error || inFlightJobs.error) {
+    return NextResponse.json({ error: 'Failed to load team image status' }, { status: 500 });
+  }
+
+  const populatedSet = new Set((memberships.data ?? []).map((r: { team_id: string }) => r.team_id));
+  const teamsNoImage = (imagelessTeams.data ?? []).filter((t: { id: string }) => populatedSet.has(t.id)).length;
 
   return NextResponse.json({
     teams_without_image: teamsNoImage,
-    pending_candidates: pendingCandidates ?? 0,
-    in_flight_jobs: inFlight ?? 0,
+    pending_candidates: pendingCandidates.count ?? 0,
+    in_flight_jobs: inFlightJobs.count ?? 0,
   });
 }

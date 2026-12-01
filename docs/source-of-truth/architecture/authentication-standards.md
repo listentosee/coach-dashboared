@@ -37,6 +37,10 @@ The legacy fallbacks in both chains are no-ops as of the 2026-05-03 rotation rev
   - Enforce administrative access by checking `profiles.role` for `admin`.
   - Send users whose `user.app_metadata.must_change_password` is set to `/auth/set-password` before serving `/dashboard/*`.
 
+### Team-image admin metadata
+
+The team-image preload and status routes use the cookie-bound session that verified the caller and their admin profile. Existing admin RLS policies cover cross-coach teams, memberships, candidates, and queue counts. Preload creates pending placeholders only for imageless teams missing a pending candidate. Status keeps the existing filters for populated imageless teams, pending candidates, and active image jobs. A failed database operation returns a fixed error.
+
 ### Routes that operate without a user session
 
 | Route or flow | Required check |
@@ -138,4 +142,4 @@ Never log a service-role key value. Direct reads of `SUPABASE_SERVICE_ROLE_KEY` 
 
 ---
 
-**Last verified** on 2026-12-01 against the profile deletion boundary on `fix/profiles-no-api-delete`, the caller checks on `fix/unauthenticated-routes`, and the registration and recovery flows on `feat/coach-self-registration`. Wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`.
+**Last verified** on 2026-12-01 against the team-image admin metadata session boundary, the profile deletion boundary on `fix/profiles-no-api-delete`, the caller checks on `fix/unauthenticated-routes`, and the registration and recovery flows on `feat/coach-self-registration`. Wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`.

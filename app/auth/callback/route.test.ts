@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { issueRecoveryPurpose } from '@/lib/coach-registration/recovery-purpose'
 import { GET } from './route'
 
 const auth = vi.hoisted(() => ({
@@ -18,6 +19,7 @@ vi.mock('@/lib/supabase/server', () => ({
 const origin = 'https://coach.test'
 const user = {
   id: 'fixture-user',
+  email: 'fixture@example.invalid',
   email_confirmed_at: '2026-12-01T14:00:00Z',
   app_metadata: { provider: 'email' },
 }
@@ -33,12 +35,15 @@ function makeRequest(params: Record<string, string>) {
 describe('GET /auth/callback', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    vi.stubEnv('AUTH_RECOVERY_SIGNING_KEY', 'synthetic-recovery-test-key-0123456789abcdef')
     const success = authSuccess()
     auth.exchangeCodeForSession.mockResolvedValue(success)
     auth.verifyOtp.mockResolvedValue(success)
     auth.setSession.mockResolvedValue(success)
     auth.updateUserById.mockResolvedValue({ error: null })
   })
+
+  afterEach(() => vi.unstubAllEnvs())
 
   it('redirects a failed code exchange to login', async () => {
     auth.exchangeCodeForSession.mockResolvedValueOnce({
@@ -55,6 +60,7 @@ describe('GET /auth/callback', () => {
     const response = await GET(makeRequest({
       token_hash: 'fixture-recovery',
       type: 'recovery',
+      purpose: issueRecoveryPurpose(user.email, origin)!,
       next: '/dashboard',
     }))
 
@@ -70,8 +76,29 @@ describe('GET /auth/callback', () => {
 
   it('ends the recovered session when the trusted password requirement cannot be saved', async () => {
     auth.updateUserById.mockResolvedValueOnce({ error: new Error('Update failed') })
-    const response = await GET(makeRequest({ token_hash: 'fixture-recovery', type: 'recovery' }))
+    const response = await GET(makeRequest({
+      token_hash: 'fixture-recovery', type: 'recovery', purpose: issueRecoveryPurpose(user.email, origin)!,
+    }))
 
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' })
+    expect(response.headers.get('location')).toBe(`${origin}/auth/login`)
+  })
+
+  it('rejects an unsigned recovery request before creating a session', async () => {
+    const response = await GET(makeRequest({ token_hash: 'fixture-token', type: 'recovery' }))
+
+    expect(auth.verifyOtp).not.toHaveBeenCalled()
+    expect(auth.updateUserById).not.toHaveBeenCalled()
+    expect(response.headers.get('location')).toBe(`${origin}/auth/login`)
+  })
+
+  it('ends the session if the signed purpose belongs to a different account', async () => {
+    const response = await GET(makeRequest({
+      token_hash: 'fixture-token', type: 'recovery', purpose: issueRecoveryPurpose('other@example.invalid', origin)!,
+    }))
+
+    expect(auth.verifyOtp).toHaveBeenCalledOnce()
+    expect(auth.updateUserById).not.toHaveBeenCalled()
     expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' })
     expect(response.headers.get('location')).toBe(`${origin}/auth/login`)
   })
@@ -110,7 +137,9 @@ describe('GET /auth/callback', () => {
   it('redirects a failed token verification to login', async () => {
     auth.verifyOtp.mockResolvedValueOnce({ data: { session: null }, error: new Error('Invalid fixture') })
 
-    const response = await GET(makeRequest({ token_hash: 'invalid', type: 'recovery' }))
+    const response = await GET(makeRequest({
+      token_hash: 'invalid', type: 'recovery', purpose: issueRecoveryPurpose(user.email, origin)!,
+    }))
 
     expect(response.headers.get('location')).toBe(`${origin}/auth/login`)
   })

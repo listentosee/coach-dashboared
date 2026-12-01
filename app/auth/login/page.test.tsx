@@ -16,6 +16,13 @@ describe('login after coach password setup', () => {
     vi.unstubAllGlobals();
   });
 
+  it('links to account registration and password recovery', () => {
+    render(<LoginPage />);
+
+    expect(screen.getByRole('link', { name: 'create a new account' }).getAttribute('href')).toBe('/auth/register');
+    expect(screen.getByRole('link', { name: 'Forgot password?' }).getAttribute('href')).toBe('/auth/forgot-password');
+  });
+
   it.each([
     { query: '?finishRegistration=1', pending: true, calls: 1 },
     { query: '?finishRegistration=1', pending: false, calls: 0 },

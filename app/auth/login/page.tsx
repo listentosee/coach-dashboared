@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { supabase } from '@/lib/supabase/client';
+import { finalizeCoachRegistration } from '@/lib/coach-registration/finalize';
 
 const loginSchema = z.object({
   email: z.string().email('Please enter a valid email address'),
@@ -35,8 +36,13 @@ export default function LoginPage() {
     setError('');
 
     try {
-      const { error } = await supabase.auth.signInWithPassword(values);
+      const { data, error } = await supabase.auth.signInWithPassword(values);
       if (error) throw error;
+      const appMetadata = data.user?.app_metadata;
+      if (new URLSearchParams(window.location.search).get('finishRegistration') === '1' &&
+          appMetadata?.coach_registration_pending === true && appMetadata.must_change_password === false) {
+        await finalizeCoachRegistration();
+      }
       router.push('/dashboard');
     } catch (error: any) {
       setError('Invalid email or password. Please try again.');

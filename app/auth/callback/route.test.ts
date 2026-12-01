@@ -6,13 +6,25 @@ const auth = vi.hoisted(() => ({
   exchangeCodeForSession: vi.fn(),
   verifyOtp: vi.fn(),
   setSession: vi.fn(),
+  signOut: vi.fn(),
+  updateUserById: vi.fn(),
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({ auth }),
+  getServiceRoleSupabaseClient: () => ({ auth: { admin: { updateUserById: auth.updateUserById } } }),
 }))
 
 const origin = 'https://coach.test'
+const user = {
+  id: 'fixture-user',
+  email_confirmed_at: '2026-12-01T14:00:00Z',
+  app_metadata: { provider: 'email' },
+}
+
+function authSuccess(authenticatedUser: typeof user & { app_metadata: Record<string, unknown> } = user) {
+  return { data: { user: authenticatedUser, session: { access_token: 'fixture-token' } }, error: null }
+}
 
 function makeRequest(params: Record<string, string>) {
   return new NextRequest(`${origin}/auth/callback?${new URLSearchParams(params)}`)
@@ -21,10 +33,11 @@ function makeRequest(params: Record<string, string>) {
 describe('GET /auth/callback', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    const success = { data: { session: { access_token: 'fixture-token' } }, error: null }
+    const success = authSuccess()
     auth.exchangeCodeForSession.mockResolvedValue(success)
     auth.verifyOtp.mockResolvedValue(success)
     auth.setSession.mockResolvedValue(success)
+    auth.updateUserById.mockResolvedValue({ error: null })
   })
 
   it('redirects a failed code exchange to login', async () => {
@@ -49,7 +62,49 @@ describe('GET /auth/callback', () => {
       token_hash: 'fixture-recovery',
       type: 'recovery',
     })
+    expect(auth.updateUserById).toHaveBeenCalledExactlyOnceWith(user.id, {
+      app_metadata: { must_change_password: true },
+    })
     expect(response.headers.get('location')).toBe(`${origin}/auth/set-password`)
+  })
+
+  it('ends the recovered session when the trusted password requirement cannot be saved', async () => {
+    auth.updateUserById.mockResolvedValueOnce({ error: new Error('Update failed') })
+    const response = await GET(makeRequest({ token_hash: 'fixture-recovery', type: 'recovery' }))
+
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' })
+    expect(response.headers.get('location')).toBe(`${origin}/auth/login`)
+  })
+
+  it('opens password setup only for an Auth-marked pending registration even without next', async () => {
+    auth.exchangeCodeForSession.mockResolvedValueOnce(authSuccess({
+      ...user,
+      app_metadata: { ...user.app_metadata, coach_registration_pending: true, must_change_password: true },
+    }))
+
+    const response = await GET(makeRequest({ code: 'fixture-registration' }))
+
+    expect(auth.updateUserById).not.toHaveBeenCalled()
+    expect(response.headers.get('location')).toBe(`${origin}/auth/set-password?new=1`)
+  })
+
+  it('does not reapply the password requirement after the registrant saves a password', async () => {
+    auth.exchangeCodeForSession.mockResolvedValueOnce(authSuccess({
+      ...user,
+      app_metadata: { ...user.app_metadata, coach_registration_pending: true, must_change_password: false },
+    }))
+
+    const response = await GET(makeRequest({ code: 'fixture-post-setup', next: '/dashboard' }))
+
+    expect(auth.updateUserById).not.toHaveBeenCalled()
+    expect(response.headers.get('location')).toBe(`${origin}/dashboard`)
+  })
+
+  it('never applies the flag to a code exchange with a caller-supplied recovery or registration destination', async () => {
+    await GET(makeRequest({ code: 'fixture-code', type: 'recovery', next: '/auth/set-password?new=1' }))
+
+    expect(auth.verifyOtp).not.toHaveBeenCalled()
+    expect(auth.updateUserById).not.toHaveBeenCalled()
   })
 
   it('redirects a failed token verification to login', async () => {
@@ -64,6 +119,7 @@ describe('GET /auth/callback', () => {
     const response = await GET(makeRequest({ code: 'fixture-code', next: '/dashboard' }))
 
     expect(auth.exchangeCodeForSession).toHaveBeenCalledExactlyOnceWith('fixture-code')
+    expect(auth.updateUserById).not.toHaveBeenCalled()
     expect(response.headers.get('location')).toBe(`${origin}/dashboard`)
   })
 

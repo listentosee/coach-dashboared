@@ -42,25 +42,16 @@ export class MondayClient {
   private boardMapper: MondayBoardMapper;
 
   constructor() {
-    console.log('MondayClient constructor called');
     this.apiToken = process.env.MONDAY_API_TOKEN!;
     this.boardId = process.env.MONDAY_BOARD_ID!;
     this.boardMapper = MondayBoardMapper.getInstance();
-    
-    console.log('Environment variables:', {
-      hasToken: !!this.apiToken,
-      hasBoardId: !!this.boardId,
-      boardId: this.boardId
-    });
-    
+
     if (!this.apiToken) {
       throw new Error('MONDAY_API_TOKEN environment variable is required');
     }
     if (!this.boardId) {
       throw new Error('MONDAY_BOARD_ID environment variable is required');
     }
-    
-    console.log('MondayClient constructor completed successfully');
   }
 
   async upsertCoach(profile: MondayCoachUpsertProfile): Promise<string> {

@@ -3,6 +3,7 @@
 import React, { useEffect, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase/client'
+import { finalizeCoachRegistration } from '@/lib/coach-registration/finalize'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -54,6 +55,8 @@ export default function SetPasswordPage() {
 
     try {
       setSubmitting(true)
+      const isRegistration = new URLSearchParams(window.location.search).get('new') === '1'
+      const resumeLogin = isRegistration ? '/auth/login?finishRegistration=1' : '/auth/login'
       if (!passwordUpdated) {
         const response = await fetch('/api/auth/set-password', {
           method: 'POST',
@@ -70,16 +73,18 @@ export default function SetPasswordPage() {
         setPassword('')
         setConfirmation('')
         if (requiresSignIn) {
-          router.replace('/auth/login')
+          router.replace(resumeLogin)
           return
         }
       }
 
       const { data, error } = await supabase.auth.refreshSession()
       if (error || !data.session) {
-        router.replace('/auth/login')
+        router.replace(resumeLogin)
         return
       }
+
+      if (isRegistration) await finalizeCoachRegistration()
 
       router.replace('/dashboard')
     } catch {

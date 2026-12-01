@@ -1,6 +1,6 @@
 import type { EmailOtpType } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
-import { createServerClient } from '@/lib/supabase/server'
+import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
 
 const emailOtpTypes = new Set<string>([
   'signup', 'invite', 'magiclink', 'recovery', 'email_change', 'email',
@@ -34,11 +34,13 @@ export async function GET(request: NextRequest) {
   try {
     const { auth } = createServerClient()
     let authResult
+    let verifiedRecovery = false
 
     if (code) {
       authResult = await auth.exchangeCodeForSession(code)
     } else if (tokenHash && isEmailOtpType(type)) {
       authResult = await auth.verifyOtp({ type, token_hash: tokenHash })
+      verifiedRecovery = type === 'recovery'
     } else if (accessToken && refreshToken) {
       authResult = await auth.setSession({ access_token: accessToken, refresh_token: refreshToken })
     } else {
@@ -47,6 +49,28 @@ export async function GET(request: NextRequest) {
 
     if (authResult.error || !authResult.data.session) {
       return NextResponse.redirect(login)
+    }
+
+    const user = authResult.data.user ?? authResult.data.session.user
+    if (!user) return NextResponse.redirect(login)
+
+    if (verifiedRecovery) {
+      try {
+        const { error } = await getServiceRoleSupabaseClient().auth.admin.updateUserById(user.id, {
+          app_metadata: { must_change_password: true },
+        })
+        if (error) throw error
+      } catch {
+        await auth.signOut({ scope: 'local' })
+        return NextResponse.redirect(login)
+      }
+      return NextResponse.redirect(new URL('/auth/set-password', origin))
+    }
+
+    // Auth sets both fields on insert, before any verification path can issue a session.
+    if (user.email_confirmed_at && user.app_metadata.coach_registration_pending === true &&
+        user.app_metadata.must_change_password === true) {
+      return NextResponse.redirect(new URL('/auth/set-password?new=1', origin))
     }
 
     const destination = type === 'recovery'

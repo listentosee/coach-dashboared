@@ -41,6 +41,7 @@ async function submitPassword() {
 describe('SetPasswordPage', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    window.history.replaceState({}, '', '/auth/set-password')
     mocks.getUser.mockResolvedValue({ data: { user: { id: 'fixture-user' } }, error: null })
     mocks.refreshSession.mockResolvedValue({ data: { session: { access_token: 'fixture' } }, error: null })
   })
@@ -68,6 +69,27 @@ describe('SetPasswordPage', () => {
     await waitFor(() => expect(mocks.router.replace).toHaveBeenCalledWith('/dashboard'))
     expect(savePassword).toHaveBeenCalledExactlyOnceWith('/api/auth/set-password', passwordRequest)
     expect(savePassword).toHaveBeenCalledBefore(mocks.refreshSession)
+  })
+
+  it('finalizes a new coach after refreshing and proceeds if finalize fails', async () => {
+    window.history.replaceState({}, '', '/auth/set-password?new=1')
+    const requests = vi.fn()
+      .mockResolvedValueOnce(Response.json({ success: true }))
+      .mockResolvedValueOnce(Response.json({ error: 'Fixture' }, { status: 500 }))
+    vi.stubGlobal('fetch', requests)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      render(<SetPasswordPage />)
+      await submitPassword()
+
+      expect(requests).toHaveBeenNthCalledWith(2, '/api/coaches/register', expect.objectContaining({ method: 'POST' }))
+      expect(mocks.refreshSession.mock.invocationCallOrder[0]).toBeLessThan(requests.mock.invocationCallOrder[1])
+      expect(requests).toHaveBeenCalledBefore(mocks.router.replace)
+      expect(warn).toHaveBeenCalledWith('Could not finalize coach registration')
+      expect(mocks.router.replace).toHaveBeenCalledWith('/dashboard')
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it('retries a failed save with the password still in the form', async () => {
@@ -99,5 +121,17 @@ describe('SetPasswordPage', () => {
 
     await waitFor(() => expect(mocks.router.replace).toHaveBeenCalledWith('/auth/login'))
     expect(mocks.refreshSession).not.toHaveBeenCalled()
+  })
+
+  it('carries a new registration into the manual sign-in fallback', async () => {
+    window.history.replaceState({}, '', '/auth/set-password?new=1')
+    const savePassword = vi.fn().mockResolvedValue(Response.json({ success: true, requiresSignIn: true }))
+    vi.stubGlobal('fetch', savePassword)
+    render(<SetPasswordPage />)
+
+    await submitPassword()
+
+    expect(mocks.router.replace).toHaveBeenCalledWith('/auth/login?finishRegistration=1')
+    expect(savePassword).toHaveBeenCalledExactlyOnceWith('/api/auth/set-password', passwordRequest)
   })
 })

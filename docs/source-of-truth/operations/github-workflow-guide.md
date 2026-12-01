@@ -1,7 +1,7 @@
 # GitHub Change Management Workflow Guide
 ## Production-Level Development with Preview Environments
 
-> **Current practice (2026-05):** the team’s default workflow is feature branch → PR → Vercel preview deploy + Supabase preview DB branch → squash-merge to `main`. The local-Supabase-via-Docker workflow described under PREREQUISITES is documented for completeness but is **not** how schema changes ship today. Per `CLAUDE.md`, migration SQL is applied manually in the Supabase Dashboard SQL Editor for production; preview branches re-apply files in `supabase/migrations/` automatically when a PR is opened. See [`db-migration-runbook.md`](./db-migration-runbook.md) for the canonical migration workflow.
+> **Current practice (2026-05):** the team’s default workflow is feature branch → PR → Vercel preview deploy + Supabase preview DB branch → squash-merge to `main`. The local-Supabase-via-Docker workflow described under PREREQUISITES is documented for completeness but is **not** how schema changes ship today. Migrations in `supabase/migrations/` are applied automatically: to the preview branch when a PR is opened, and to production when it merges into `main`. Do not apply them by hand. See [`db-migration-runbook.md`](./db-migration-runbook.md) for the canonical migration workflow.
 
 ---
 
@@ -129,10 +129,9 @@ git push origin feature-branch-name
 **What happens automatically:**
 - **GitHub** squash-merges the feature branch into `main`.
 - **Vercel** deploys `main` to production (`coach.cyber-guild.org`).
-- **Supabase** preview branch is torn down.
+- **Supabase** applies the PR's pending migrations to production, then tears down the preview branch.
 
-**What does NOT happen automatically:**
-- **Supabase does not auto-apply new migrations to production.** Per `CLAUDE.md`, migration SQL is run manually in the Supabase Dashboard SQL Editor against production after the PR merges (see [`db-migration-runbook.md`](./db-migration-runbook.md)). The migration files in `supabase/migrations/` are preserved as historical record and as the source of truth for preview-branch re-runs.
+**Merging a migration is a production schema change.** Confirm the Supabase Preview check is green first, and never apply the same SQL to production by hand: a manual apply puts production's migration ledger out of step with `supabase/migrations/` and breaks later deployments (see [`db-migration-runbook.md`](./db-migration-runbook.md)).
 
 ### 9. Update Local Repository
 ```bash
@@ -217,6 +216,7 @@ They provide an identical production environment for testing without risking liv
 
 ---
 
-**Last verified:** 2026-05-03 against commit `84d367e8`.
-**Notes:** Added a top-of-doc clarifier that the local-Supabase-via-Docker workflow is documented but not the team’s default path; updated env-var examples to use the post-2026-05-02 modern Supabase key names (`SUPABASE_SECRET_KEY`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`); corrected the "merge PR" section — production migrations are run manually in the Supabase Dashboard, not auto-applied; called out squash-merge as the project convention.
+**Last verified:** 2026-12-01 against commit `2579184a` (migration statements only; the rest stands as verified 2026-05-03 against `84d367e8`).
+**Notes (2026-12-01):** Corrected the "merge PR" section and the top-of-doc note. Production migrations are applied by the Supabase GitHub integration on merge, not by hand; the earlier statement to the contrary was wrong.
+**Notes (2026-05-03):** Added a top-of-doc clarifier that the local-Supabase-via-Docker workflow is documented but not the team’s default path; updated env-var examples to use the post-2026-05-02 modern Supabase key names (`SUPABASE_SECRET_KEY`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`); corrected the "merge PR" section — production migrations are run manually in the Supabase Dashboard, not auto-applied; called out squash-merge as the project convention.
 

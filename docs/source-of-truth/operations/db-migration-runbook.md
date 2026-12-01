@@ -1,111 +1,100 @@
 # Database Change Runbook
 
-This guide covers the lightweight workflow we use now that production (prod) and preview share the same Supabase project lineage. Keep these steps in source control so we can resume safely even after a long quiet period.
+This is the canonical workflow for schema and data changes. Every database change ships as a migration file in `supabase/migrations/`, is verified on a Supabase preview branch, and reaches production when its pull request merges into `main`.
 
-> **Canonical workflow:** per `CLAUDE.md`, the user applies SQL **manually in the Supabase Dashboard SQL Editor** for both preview and production — the Supabase CLI is **not** used to push migrations. The `psql` commands shown below are an alternative (still supported) but are not the day-to-day path. Migration files in `supabase/migrations/` are kept primarily as a historical record; preview branches re-run them automatically when a PR is opened.
-
----
-
-## 0. Prerequisites
-- You have the connection info for both databases:
-  - **Preview branch** (`devPreview`):
-    - `DB_HOST`, `DB_NAME`, `DB_USER` (usually `postgres`), `DB_PASSWORD` or service-role key.
-  - **Production** (main branch): same set of credentials.
-- `psql` is installed locally (only needed for the `psql` path; the dashboard path requires nothing).
-- Every schema/data change is stored as a standalone SQL file in `supabase/migrations/` with a timestamp prefix.
+Agent instruction files such as `CLAUDE.md` summarize this runbook. If they disagree with it, this runbook is correct and the instruction file must be fixed.
 
 ---
 
-## 1. Authoring a Change
-1. Create a new migration file under `supabase/migrations/` (e.g. `20251020_add_program_track.sql`).
-2. Write the SQL in **idempotent sections** where possible (`CREATE … IF NOT EXISTS`, `ALTER TABLE … ADD COLUMN IF NOT EXISTS`, etc.).
-3. Commit the file before you apply it anywhere, so history stays in sync.
+## How database changes ship
+
+- **`supabase/migrations/` is the deployed source of truth.** It must contain exactly the versions recorded in production's `supabase_migrations.schema_migrations` table, plus any new migrations in the current pull request.
+- **Opening a pull request** makes the Supabase GitHub integration create a preview branch and replay `supabase/migrations/` on it. The result is reported as the **Supabase Preview** check. Preview branches start with no production data.
+- **Merging into `main`** runs Supabase's production deployment workflow, which applies the pending migrations to the production project (`ejoplrkrqvddiklwsfoj`). Vercel deploys the app from the same merge. See [Deploying to production](https://supabase.com/docs/guides/deployment/branching#deploying-to-production).
+- **Merging a migration is a production schema change.** Say so in the pull request, and do not merge until the Supabase Preview check is green.
 
 ---
 
-## 2. Apply to Preview (`devPreview`)
-1. Export the preview credentials as environment variables (or use a `.env.preview` file):
-   ```bash
-   export PREVIEW_DB_URL="postgresql://postgres:<password>@<host>/<database>"
+## 1. Author a migration
+
+1. Create `supabase/migrations/YYYYMMDDHHMMSS_description.sql`, using a full 14-digit UTC timestamp.
+2. The version (the leading digits) must be:
+   - **unique** across the folder;
+   - **later than production's latest applied version**, which you can read with
+     ```sql
+     select version from supabase_migrations.schema_migrations order by version desc limit 1;
+     ```
+   - **not a prefix of another version, and not prefixed by one.** A file named `20260209_x.sql` beside `20260209000001_y.sql` sorts differently by filename than by version, and the deployment's ordered comparison then fails.
+3. Write idempotent SQL where possible (`CREATE … IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, `CREATE OR REPLACE`).
+4. A migration may only depend on objects created by earlier migration files. Preview branches replay the folder from an empty database.
+5. Put assertion scripts in `supabase/migrations/__tests__/`. The deployment does not treat files in that subfolder as migrations.
+6. Commit the file. Do not apply it anywhere by hand.
+
+---
+
+## 2. Verify on the preview branch
+
+1. Open the pull request. The integration applies the migrations to the preview branch and reports **Supabase Preview**.
+2. If the check fails, read its summary on the pull request or under Branches in the Supabase dashboard, fix the migration, and push again.
+3. Smoke-test the Vercel preview deployment against the preview branch.
+4. For a risky change, also run its assertion script on a throwaway development branch, then delete the branch. Development branches are billed hourly.
+
+A preview branch records which migrations it has applied and applies only new ones on each commit. If you rename or remove a migration that the preview branch already applied, reset the preview branch (or delete it and reopen the pull request), then push again. See [Rolling back migrations](https://supabase.com/docs/guides/deployment/branching/troubleshooting#rolling-back-migrations).
+
+---
+
+## 3. Release to production
+
+1. Before merging, confirm the Supabase Preview check is green on the latest commit.
+2. For an intrusive migration, schedule a quiet window and take a backup first.
+3. Merge the pull request. The merge deploys the app and applies the migrations together, so application code must tolerate the short interval in which only one of the two is live.
+4. After the merge, confirm the production deployment succeeded under Branches → main in the Supabase dashboard, and that the new versions are present:
+   ```sql
+   select version, name from supabase_migrations.schema_migrations order by version desc limit 5;
    ```
-2. Run the migration script against preview using `psql`:
-   ```bash
-   psql "$PREVIEW_DB_URL" -f supabase/migrations/20251020_add_program_track.sql
-   ```
-3. Smoke-test the application (feature branch / Vercel preview) against the preview Supabase branch.
-4. If the change needs seed data, run it here as well.
 
 ---
 
-## 3. Prepare for Production
-1. Schedule a short maintenance window if the migration is intrusive.
-2. Back up production first (either via the Supabase dashboard export or a manual `pg_dump`):
-   ```bash
-   pg_dump "$PROD_DB_URL" -f backups/20251020_prechange.sql
-   ```
-3. Double-check that the migration file in `supabase/migrations/` is identical to the one you tested.
+## 4. Never change production by hand
+
+Do not apply a repository migration to production with the SQL Editor, `psql`, or MCP `apply_migration`. A manual apply records a different version, or none, in `supabase_migrations.schema_migrations`. The repository and the ledger then disagree, production deployments stop, and the Supabase Preview check fails on every pull request. Supabase's guidance is the same: [never change the remote database directly](https://supabase.com/docs/guides/deployment/database-migrations#working-with-a-team).
+
+If an emergency forces a manual change to production, restore agreement in the same piece of work:
+
+1. Add the exact SQL as a migration file in the repository.
+2. Record that file's version as applied in production's ledger, without re-running it. `supabase migration repair --status applied <version>` does this; it inserts one row into `supabase_migrations.schema_migrations` and changes nothing else.
+3. Confirm the two lists match before opening the next pull request.
 
 ---
 
-## 4. Apply to Production
-1. Export the production connection string:
-   ```bash
-   export PROD_DB_URL="postgresql://postgres:<password>@<host>/<database>"
-   ```
-2. Run the same SQL file with `psql`:
-   ```bash
-   psql "$PROD_DB_URL" -f supabase/migrations/20251020_add_program_track.sql
-   ```
-3. Verify key functionality in production (e.g., critical endpoints or dashboards).
+## 5. Troubleshooting
+
+| Message on the Supabase Preview check | Meaning | Fix |
+|---|---|---|
+| `duplicate key value violates unique constraint "schema_migrations_pkey"` | Two migration files share a version. | Give one file a new, unique version. |
+| `Remote migration versions not found in local migrations directory` | The database's ledger has a version with no matching file. This also appears when one version is a prefix of another, or when a preview branch remembers a migration that was since renamed. | Restore or correctly re-version the file, then reset the preview branch and push again. |
+| `Found local migration files to be inserted before the last migration on remote database` | A new file's version sorts before the latest applied version. | Re-version the file so it sorts last. |
+| `relation "…" does not exist` | A migration depends on an object that no earlier file creates. | Add or reorder the creating migration. |
+
+To compare the two lists directly, read `version` from `supabase_migrations.schema_migrations` in the affected database and compare it with the filename prefixes in `supabase/migrations/`.
 
 ---
 
-## 5. Aftercare
-- If anything fails, restore from the backup (`psql -f backups/<file>.sql`).
-- Document any manual data fixes you made so they can be replayed if we rebuild environments.
-- Remember to remove or rotate credentials used for local testing once you’re done.
-- If the local Supabase containers misbehave after a pull/repair, run `supabase start` to restart the stack. This reloads `.env` values (including `sslmode=require`) and puts the local CLI in a known-good state.
+## 6. History: the 2026-12-01 reconciliation
+
+From February 2026 two files shared version `20260209`. Every from-scratch replay stopped there, and so did production deployments. Later migrations were applied to production by hand or through MCP, which recorded different versions than the repository's filenames, or none.
+
+Pull request #117 brought the two back into agreement. It renamed eight migrations to production's recorded versions, added four that existed only in production, and gave `open_click_tracking` a unique version. Six migrations that were already applied in production but never recorded were added to the production ledger. After the merge, the production deployment succeeded for the first time since the duplicate appeared.
 
 ---
 
-## Quick Reference
-- **Write once, run twice**: preview first, production last.
-- Keep migrations small and reversible.
-- Always back up prod before applying a new migration.
-- Treat the Supabase repo and database as a single source of truth—when one drifts, pull or rebuild the baseline before branching.
-- Keep application env vars in sync across Vercel and Supabase; previews need the same keys (or safe substitutes) as production.
-
----
-
-## Supabase Branching & Baselines
-
-### How branching actually works
-- Supabase preview branches are database clones. Creating the branch **does not** scan your repo’s `supabase/migrations` folder or look at production’s `schema_migrations`.
-- The branch starts from the clone’s current schema. When your PR workflow runs, it applies **only the new migration files** present in the repo. Each branch keeps its own `supabase_migrations.schema_migrations` table.
-- If production has ad-hoc SQL changes that were never captured in migrations, they won’t appear in preview branches; you must pull them into a migration first.
-
-### Keeping repo and DB in sync
-1. **Avoid ad-hoc SQL.** If you hotfix through the Supabase Dashboard, follow up with `supabase db pull` and commit the generated migration so the repo matches prod.
-2. **Baseline reset after drift:**  
-   - Archive or delete existing files under `supabase/migrations/` (keep the folder).  
-   - Run `supabase db pull --db-url "$PROD_DB_URL"` (or the URL of your canonical schema).  
-   - Commit the new baseline migration and push.  
-  After this, preview branches can spin up successfully because the repo now reflects the actual schema.
-3. **Incremental migrations only** after the baseline—every change should go into `supabase/migrations/` and be applied to preview first, prod second.
-
-### Preview branch failures & recovery
-- If a preview build failed because migrations were out of sync, commit the baseline reset and either re-deploy the preview branch or close/reopen the PR so Supabase re-clones with the corrected history.
-- Remember each branch’s `schema_migrations` table is isolated—keeping migrations consistent is the only way to guarantee branches all apply cleanly.
-
----
-
-## Vercel & Supabase Preview Environments
+## Vercel and Supabase preview environments
 
 When a pull request opens:
 - **Vercel** builds a preview deployment using the `Preview` environment variables.
-- **Supabase** provisions a preview branch DB (if branching is enabled) and applies migrations from this repo.
+- **Supabase** provisions a preview branch and applies the migrations from this repository.
 
-To ensure the preview “stack” works end-to-end:
+To ensure the preview stack works end to end:
 
 ### 1. Track required environment variables
 - Maintain a checked-in `.env.example` (or `/docs/operations/env-reference.md`) listing required keys.
@@ -115,7 +104,6 @@ To ensure the preview “stack” works end-to-end:
 - In **Vercel → Project → Settings → Environment Variables**:
   - **Production** mode: add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` (the modern post-2026-05-02 keys), plus any app-specific keys (`SENDGRID_API_KEY`, `JOB_QUEUE_RUNNER_SECRET`, `INTERNAL_AUTOMATION_SECRET`, etc.). Legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY` were retired during the 2026-05-02 rotation and should no longer be set. The Vercel-Supabase Native Integration auto-injects `POSTGRES_*` direct-connection vars.
   - **Preview** mode: mirror the same keys (or their preview equivalents). Vercel exposes them to every preview build (e.g., `NEXT_PUBLIC_SUPABASE_URL` pointing at the Supabase preview branch).
-- Tip: when you baseline-reset migrations, double-check preview env vars still match the new database (URL/keys).
 
 ### 3. Configure Supabase
 - **Built-ins** are automatically available: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`.
@@ -148,12 +136,9 @@ To ensure the preview “stack” works end-to-end:
 1. Define keys in `.env.example`.
 2. Prod changes → update Vercel Production env + Supabase project secrets.
 3. Preview branch opened → CI copies secrets to Supabase preview; Vercel Preview env already has the matching keys.
-4. Run migrations (preview DB first, production last) per the earlier steps.
-
-That’s it—no Supabase CLI required, just versioned SQL and clear steps. Update this document whenever our process changes.
+4. Migrations ship with the pull request: the preview branch applies them when it opens, and production applies them on merge.
 
 ---
 
-**Last verified:** 2026-05-03 against commit `84d367e8`.
-**Notes:** Added top-of-doc note clarifying that production migrations are run manually via the Supabase Dashboard SQL Editor (per CLAUDE.md); refreshed Vercel env-var list to reflect the post-2026-05-02 modern Supabase key names.
-
+**Last verified:** 2026-12-01 against commit `2579184a`.
+**Notes:** Rewrote the migration workflow. The previous version told readers to apply SQL to production by hand and treated migration files as a historical record; production deployments are in fact applied by the Supabase GitHub integration on merge, confirmed from Supabase's branching documentation and from the production deployment that followed pull request #117. Added version naming and ordering rules, the manual-change recovery procedure, troubleshooting, and the 2026-12-01 reconciliation history. The environment-variable section is carried over from the 2026-05-03 verification and was not re-verified.

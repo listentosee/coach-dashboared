@@ -47,11 +47,12 @@ export async function POST(
     }
 
     // Guard: refuse to overwrite a coach-uploaded image. Our accept route writes
-    // to the exact path `<coach_id>/<team_id>.<ext>`; any other path implies the
+    // to the exact path `_team_published/<coach_id>/<team_id>.<ext>`; any other path implies the
     // coach uploaded (or re-uploaded) directly. Admin must reject the candidate
     // to resolve this case — this tool is strictly for backfill.
-    const aiAcceptedPathPrefix = `${coachId}/${candidate.team_id}.`;
-    if (existingImageUrl && !existingImageUrl.startsWith(aiAcceptedPathPrefix)) {
+    const publishedPrefix = `_team_published/${coachId}/${candidate.team_id}`;
+    if (existingImageUrl && existingImageUrl !== publishedPrefix + '.png'
+      && existingImageUrl !== publishedPrefix + '.jpg') {
       return NextResponse.json(
         {
           error:
@@ -61,8 +62,12 @@ export async function POST(
       );
     }
 
-    const ext = candidate.candidate_path.match(/\.[a-zA-Z0-9]+$/)?.[0] ?? '.png';
-    const finalPath = `${coachId}/${candidate.team_id}${ext}`;
+    const stagePrefix = '_candidates/' + candidate.id;
+    const isJpeg = candidate.candidate_path === stagePrefix + '.jpg';
+    if (!isJpeg && candidate.candidate_path !== stagePrefix + '.png') {
+      return NextResponse.json({ error: 'Candidate image path is invalid' }, { status: 400 });
+    }
+    const finalPath = publishedPrefix + (isJpeg ? '.jpg' : '.png');
 
     // Download candidate blob
     step = 'download staged image';
@@ -87,13 +92,19 @@ export async function POST(
 
     // Update team
     step = 'link published image';
-    const { error: teamErr } = await supabase
-      .from('teams')
+    const updateTeam = supabase.from('teams')
       .update({ image_url: finalPath, updated_at: new Date().toISOString() })
-      .eq('id', candidate.team_id);
+      .eq('id', candidate.team_id).eq('coach_id', coachId);
+    const matchingTeam = existingImageUrl === null
+      ? updateTeam.is('image_url', null)
+      : updateTeam.eq('image_url', existingImageUrl);
+    const { data: linkedTeam, error: teamErr } = await matchingTeam.select('id').maybeSingle();
     if (teamErr) {
       logTeamImageFailure('accept', step, teamErr);
       return NextResponse.json({ error: 'Failed to update team image' }, { status: 500 });
+    }
+    if (!linkedTeam) {
+      return NextResponse.json({ error: 'Team image changed; refresh and retry' }, { status: 409 });
     }
 
     step = 'save review';

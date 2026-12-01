@@ -17,6 +17,10 @@ const mocks = vi.hoisted(() => ({
   candidate: vi.fn(),
   updateTeam: vi.fn(),
   teamIdFilter: vi.fn(),
+  teamCoachFilter: vi.fn(),
+  teamImageFilter: vi.fn(),
+  teamSelect: vi.fn(),
+  teamLink: vi.fn(),
   updateCandidate: vi.fn(),
   reviewIdFilter: vi.fn(),
   selectReview: vi.fn(),
@@ -44,7 +48,7 @@ const supabase = {
 const candidateId = 'fixture-foreign-candidate';
 const teamId = 'fixture-foreign-team';
 const stage = '_candidates/' + candidateId + '.jpg';
-const published = ownerId + '/' + teamId + '.jpg';
+const published = '_team_published/' + ownerId + '/' + teamId + '.jpg';
 const bytes = new Uint8Array([1, 2, 3]);
 const candidate = {
   id: candidateId,
@@ -78,7 +82,11 @@ describe('accept team image candidate', () => {
     mocks.candidateIdFilter.mockReturnValue({ single: mocks.candidate });
     mocks.candidate.mockResolvedValue({ data: candidate, error: null });
     mocks.updateTeam.mockReturnValue({ eq: mocks.teamIdFilter });
-    mocks.teamIdFilter.mockResolvedValue({ error: null });
+    mocks.teamIdFilter.mockReturnValue({ eq: mocks.teamCoachFilter });
+    mocks.teamCoachFilter.mockReturnValue({ eq: mocks.teamImageFilter, is: mocks.teamImageFilter });
+    mocks.teamImageFilter.mockReturnValue({ select: mocks.teamSelect });
+    mocks.teamSelect.mockReturnValue({ maybeSingle: mocks.teamLink });
+    mocks.teamLink.mockResolvedValue({ data: { id: teamId }, error: null });
     mocks.updateCandidate.mockReturnValue({ eq: mocks.reviewIdFilter });
     mocks.reviewIdFilter.mockReturnValue({ select: mocks.selectReview });
     mocks.selectReview.mockReturnValue({ single: mocks.review });
@@ -137,6 +145,9 @@ describe('accept team image candidate', () => {
       image_url: published, updated_at: expect.any(String),
     });
     expect(mocks.teamIdFilter).toHaveBeenCalledExactlyOnceWith('id', teamId);
+    expect(mocks.teamCoachFilter).toHaveBeenCalledExactlyOnceWith('coach_id', ownerId);
+    expect(mocks.teamImageFilter).toHaveBeenCalledExactlyOnceWith('image_url', null);
+    expect(mocks.teamSelect).toHaveBeenCalledExactlyOnceWith('id');
     expect(mocks.remove).toHaveBeenCalledExactlyOnceWith([stage]);
     expect(mocks.updateCandidate).toHaveBeenCalledExactlyOnceWith({
       status: 'accepted', reviewed_at: expect.any(String), reviewed_by: adminId, candidate_path: null,
@@ -229,6 +240,28 @@ describe('accept team image candidate', () => {
 
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: 'Failed to accept candidate' });
+    expect(mocks.remove).not.toHaveBeenCalled();
+  });
+
+  it('rejects a staged object that is not bound to the selected candidate', async () => {
+    mocks.candidate.mockResolvedValue({
+      data: { ...candidate, candidate_path: '_candidates/fixture-unrelated.png' }, error: null,
+    });
+
+    const response = await invoke();
+
+    expect(response.status).toBe(400);
+    expect(mocks.bucket).not.toHaveBeenCalled();
+    expect(mocks.updateTeam).not.toHaveBeenCalled();
+  });
+
+  it('preserves the staged candidate when a concurrent coach upload wins the team pointer', async () => {
+    mocks.teamLink.mockResolvedValue({ data: null, error: null });
+
+    const response = await invoke();
+
+    expect(response.status).toBe(409);
+    expect(mocks.updateCandidate).not.toHaveBeenCalled();
     expect(mocks.remove).not.toHaveBeenCalled();
   });
 });

@@ -55,17 +55,14 @@ Vercel Cron  ──*/5 * * * *──▶  /api/jobs/run  ──runJobs()──▶
 }
 ```
 
-- Runs every 5 minutes in production. Vercel Cron is a server-side cron runner; it sets a `User-Agent` header `vercel-cron/1.0` and (when `CRON_SECRET` is configured) attaches `Authorization: Bearer ${CRON_SECRET}`.
+- Runs every five minutes in production. Configure `CRON_SECRET` in Vercel so the scheduler sends `Authorization: Bearer ${CRON_SECRET}`.
 - Vercel Cron does not run on preview deploys — only on the production deployment of the project.
 
 ## The endpoint — `/api/jobs/run`
 
 **File:** [`app/api/jobs/run/route.ts`](../../../../app/api/jobs/run/route.ts)
 
-**Authentication.** The route accepts a request when **either**:
-
-- `Authorization: Bearer ${CRON_SECRET}` matches Vercel's configured `CRON_SECRET`, OR
-- `User-Agent` starts with `vercel-cron/1.0` (UA fallback so Vercel Cron still works if `CRON_SECRET` is unset)
+**Authentication.** Both GET and POST require `Authorization: Bearer ${CRON_SECRET}`. An unset secret or a missing or mismatched bearer credential returns 401 before the route records a worker run or touches the queue. The user-agent is recorded for diagnostics after authentication.
 
 There is no `x-job-runner-secret` / `JOB_QUEUE_RUNNER_SECRET` header check. (`JOB_QUEUE_RUNNER_SECRET` still appears in `.env.example` as a leftover from Era 2 but is not consulted by current code.)
 
@@ -75,13 +72,13 @@ For admin-triggered "run now" from inside the dashboard, see `app/api/admin/jobs
 
 ```json
 {
-  "limit": 5,
-  "force": false
+  "limit": 5
 }
 ```
 
 - `limit` — max jobs to process this cycle. Default 5; capped at 10 by the runner.
-- `force` — bypass the global `processing_enabled` kill switch.
+
+The cron endpoint honors the global `processing_enabled` pause on every call. The separate dashboard run-worker endpoint verifies an admin session and currently also respects the pause.
 
 **Response:**
 
@@ -97,7 +94,7 @@ For admin-triggered "run now" from inside the dashboard, see `app/api/admin/jobs
 }
 ```
 
-If processing is paused, the response is `{ "status": "paused", "processed": 0, "message": "<reason>" }`.
+If processing is paused, the response is `{ "status": "paused", "processed": 0, "message": "<reason>" }`. Route-level infrastructure failures return a generic 500. The worker run and structured logs record the error type and, when present, a SQLSTATE or PostgREST code.
 
 ## The runner — `lib/jobs/runner.ts`
 
@@ -235,7 +232,7 @@ Enqueues a `game_platform_totals_sweep` job. Honors the existing `needs_totals_r
 
 Required in production (Vercel):
 
-- `CRON_SECRET` — set automatically by Vercel when a cron block is present in `vercel.json`. Authenticates Vercel Cron's calls to `/api/jobs/run`. The route also accepts the `vercel-cron/1.0` user agent as a fallback so cron continues to work if this is unset.
+- `CRON_SECRET` authenticates Vercel Cron's calls to `/api/jobs/run`. Set it in Vercel before deploying the scheduler.
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
 - `SUPABASE_SECRET_KEY` — read by `getServiceRoleSupabaseClient()` (with `SUPABASE_SERVICE_ROLE_KEY` retained as a legacy fallback during the 2026-05-02 rotation transition; the legacy JWT key was revoked 2026-05-03 so the fallback is now a no-op)
@@ -265,7 +262,7 @@ Out-of-use (Era 2 leftovers):
 
 1. Check Vercel function logs for `/api/jobs/run` invocations on the production deployment
 2. Confirm `vercel.json` is in the latest deployment (`vercel inspect <deployment-url>` shows the source files)
-3. Verify `CRON_SECRET` is in the environment (Vercel sets it automatically when the cron block is present)
+3. Verify `CRON_SECRET` is configured for the active production deployment and the scheduler is sending the matching bearer header
 4. Vercel Cron only fires on the production deployment, not previews — confirm the production URL in Vercel matches what you expect
 
 ### Jobs not processing
@@ -301,5 +298,5 @@ If a worker dies mid-handler, the next enabled claim after the stale window can 
 
 ---
 
-**Last verified** on 2026-12-01 for queue and cron RPC permissions. The broader job processor review was recorded on 2026-05-03 at `84d367e8`.
+**Last verified** on 2026-12-01 for queue and cron RPC permissions and the scheduler credential and pause behavior on `fix/unauthenticated-routes`. The broader job processor review was recorded on 2026-05-03 at `84d367e8`.
 **Notes:** Comprehensive rewrite consolidating the previous `vercel-job-processing-setup.md` and `supabase-cron-spec.md`. Captures the 3-era evolution (Vercel Cron direct → Supabase pg_cron + Edge Function → current Vercel-Cron-triggered Postgres queue). The pg_cron design is preserved at `docs/operations/historical-supabase-cron-spec.md` as historical record.

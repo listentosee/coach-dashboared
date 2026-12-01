@@ -88,7 +88,7 @@ export async function claimJobs(options: ClaimOptions = {}): Promise<JobRecord[]
   });
 
   if (error) {
-    throw new Error(`Failed to claim jobs: ${error.message}`);
+    throw Object.assign(new Error(`Failed to claim jobs: ${error.message}`), { code: error.code });
   }
 
   if (!data) return [];

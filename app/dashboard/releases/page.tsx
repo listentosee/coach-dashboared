@@ -492,10 +492,10 @@ export default function ReleaseManagementPage() {
     [fetchData],
   );
 
-  const downloadPDF = async (signedPdfPath: string, competitorName: string) => {
+  const downloadPDF = async (agreementId: string, competitorName: string) => {
     try {
-      // Use server-side download endpoint to avoid CORS issues
-      const response = await fetch(`/api/zoho/download?path=${encodeURIComponent(signedPdfPath)}&name=${encodeURIComponent(competitorName)}-release.pdf`);
+      const query = new URLSearchParams({ agreementId, file: 'signed' });
+      const response = await fetch(`/api/zoho/download?${query}`);
       
       if (!response.ok) {
         throw new Error('Failed to download PDF');
@@ -913,7 +913,7 @@ export default function ReleaseManagementPage() {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => downloadPDF(agreement.signed_pdf_path!, `${competitor.first_name} ${competitor.last_name}`)}
+                onClick={() => downloadPDF(agreement.id, `${competitor.first_name} ${competitor.last_name}`)}
                 className="text-meta-light border-meta-border hover:bg-meta-accent"
                 disabled={disableAdminAll}
                 title={disableAdminAll ? 'Select a coach to edit' : undefined}
@@ -929,7 +929,7 @@ export default function ReleaseManagementPage() {
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => downloadPDF(agreement.signed_pdf_path!, `${competitor.first_name} ${competitor.last_name} - Print Ready`)}
+                    onClick={() => downloadPDF(agreement.id, `${competitor.first_name} ${competitor.last_name} - Print Ready`)}
                     className="text-meta-light border-meta-border hover:bg-meta-accent"
                     disabled={disableAdminAll}
                     title={disableAdminAll ? 'Select a coach to edit' : undefined}

@@ -291,91 +291,7 @@ CREATE TRIGGER set_profile_update_token BEFORE INSERT ON competitors
 
 ### Authentication Flow
 
-```typescript
-// /lib/auth/auth-service.ts (illustrative — actual code is split across
-// app/api/auth/* route handlers rather than a single AuthService class)
-import { createServerClient } from '@/lib/supabase/server';
-import { MondayClient } from '@/lib/integrations/monday';
-
-export class AuthService {
-  private supabase;
-  private mondayClient;
-
-  constructor() {
-    // Use the wrapper-layer factory; never call createClient from
-    // @supabase/supabase-js directly outside lib/supabase/.
-    this.supabase = createServerClient();
-    this.mondayClient = new MondayClient();
-  }
-
-  async initializeCoach(email: string, password: string) {
-    // 1. Verify coach exists in Monday.com
-    const mondayCoach = await this.mondayClient.getCoachByEmail(email);
-    
-    if (!mondayCoach || !mondayCoach.isApproved) {
-      throw new Error('Coach not found or not approved');
-    }
-
-    // 2. Create Supabase auth user
-    const { data: authData, error: authError } = await this.supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          role: 'coach',
-          monday_coach_id: mondayCoach.id
-        }
-      }
-    });
-
-    if (authError) throw authError;
-
-    // 3. Create profile record
-    const { error: profileError } = await this.supabase
-      .from('profiles')
-      .insert({
-        id: authData.user!.id,
-        email: mondayCoach.email,
-        role: 'coach',
-        full_name: mondayCoach.fullName,
-        first_name: mondayCoach.firstName,
-        last_name: mondayCoach.lastName,
-        school_name: mondayCoach.schoolName,
-        mobile_number: mondayCoach.mobileNumber,
-        division: mondayCoach.division,
-        region: mondayCoach.region,
-        monday_coach_id: mondayCoach.id,
-        is_approved: true,
-        live_scan_completed: mondayCoach.liveScanCompleted,
-        mandated_reporter_completed: mondayCoach.mandatedReporterCompleted
-      });
-
-    if (profileError) throw profileError;
-
-    return authData;
-  }
-
-  async signIn(email: string, password: string) {
-    const { data, error } = await this.supabase.auth.signInWithPassword({
-      email,
-      password
-    });
-
-    if (error) throw error;
-    return data;
-  }
-
-  async signOut() {
-    const { error } = await this.supabase.auth.signOut();
-    if (error) throw error;
-  }
-
-  async getSession() {
-    const { data: { session } } = await this.supabase.auth.getSession();
-    return session;
-  }
-}
-```
+Coaches verify their email through Supabase Auth, set a password, and finalize registration with a verified session. Finalization synchronizes the coach profile to Monday after authentication. It uses the Monday upsert and can complete if Monday is temporarily unavailable. See the [authentication standards](./authentication-standards.md#coach-registration-and-password-reset) for the exact Auth and authorization rules.
 
 ### Authorization Middleware
 
@@ -477,7 +393,6 @@ export const API_ROUTES = {
   
   // External integrations
   INTEGRATIONS: {
-    MONDAY: '/api/integrations/monday/verify-coach',
     ZOHO_SIGN: '/api/zoho/webhook',
   }
 };
@@ -913,7 +828,7 @@ export function CompetitorForm({ onSuccess }: { onSuccess?: () => void }) {
 - [ ] Create basic layout and navigation
 
 ### Phase 2: Coach Portal (Week 3-4)
-- [ ] Implement Monday.com integration for coach verification
+- [x] Synchronize finalized coach accounts to Monday.com
 - [ ] Build coach registration and profile management
 - [ ] Create competitor management interface
 - [ ] Implement secure token generation for competitor profiles
@@ -1308,5 +1223,5 @@ For questions or clarifications during implementation, refer to this document as
 
 ---
 
-**Last verified:** 2026-05-03 against commit `1c60208a`.
+**Last verified** on 2026-12-01 for coach registration and Monday synchronization. The broader component map was verified on 2026-05-03 at `1c60208a`.
 **Notes:** Updated tech-stack versions (Next 14 → 15.5, React 18.2 → 18.3, Sentry 7 → 8). Switched Adobe Sign references to Zoho Sign across External Services, Phase 4, CORS, env vars, and the API routes table — actual integration lives at `app/api/zoho/**`. Patched the AuthService sample to import `createServerClient` from `@/lib/supabase/server` (not `@supabase/supabase-js`) and noted the `useToast` → Sonner toast migration. Verified `getServiceRoleSupabaseClient`, the wrapper layer, and the middleware sample match `middleware.ts`. Several samples (CompetitorForm, MAINTENANCE_TASKS, /api/health route, component-tree route groups) remain illustrative — they describe design intent, not literal current code.

@@ -42,6 +42,12 @@ The legacy fallbacks in both chains are no-ops as of the 2026-05-03 rotation rev
 - Authenticated and anonymous API callers can update fields allowed by RLS and retain existing values for the protected fields. Any change to a protected value is rejected with SQLSTATE `42501`. API-created profiles must have role `coach`, approval unset or false, and a NULL Monday association.
 - User-scoped profile upserts must omit the server-owned columns. PostgreSQL checks the proposed insert row before applying the update on a conflict.
 
+### Database function exposure
+
+- Anonymous callers cannot execute public `SECURITY DEFINER` RPCs. `is_admin_user()` retains anonymous execution so RLS can evaluate policies that use it.
+- User-scoped functions that take an account ID must bind it to the verified caller. The messaging definer functions enforce this through `caller_may_act_as()`, and the API passes the account ID returned by `getUser()`. Trusted service jobs can supply another account ID.
+- Queue processing, recurring-job scheduling, queue diagnostics, campaign statistics, thread maintenance, and cron control use service-role RPCs. Admin routes verify the user and admin role before invoking them.
+
 ## Client-side rules (Pages/components with "use client")
 
 - `supabase.auth.getSession()` and `onAuthStateChange()` are acceptable for UI refresh and state, but never for authorization.
@@ -112,4 +118,4 @@ Never log a service-role key value. Direct reads of `SUPABASE_SERVICE_ROLE_KEY` 
 
 ---
 
-**Last verified** on 2026-12-01 against the self-service registration and provider-verified recovery flows and the server-owned profile guard on `fix/profile-privileged-columns`. The wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`.
+**Last verified** on 2026-12-01 against the self-service registration and provider-verified recovery flows and the profile and definer-function guards on `fix/definer-rpc-lockdown`. The wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`.

@@ -139,9 +139,11 @@ A row in `job_queue` represents one unit of work. Key columns:
 
 - `job_queue_enqueue(task_type, payload, run_at, max_attempts)` — insert a new pending job
 - `job_queue_claim(p_limit, p_stale_after)` — service-role RPC. Defaults are five jobs and 30 minutes. Locks eligible rows with `FOR UPDATE SKIP LOCKED`. Reclaims retryable running rows older than the cutoff and marks exhausted one-time rows failed. Fills remaining slots with due pending recurring jobs first, then due pending one-time jobs. Each returned row is marked running with its attempts incremented. The worker supplies only `p_limit`.
-- `job_queue_mark_succeeded(id, output)` — transition `running` → `succeeded` (and, for recurring rows, immediately back to `pending` with new `run_at`)
-- `job_queue_mark_failed(id, error, retry_in)` — transition with retry-or-terminal logic
+- `job_queue_mark_succeeded(id, output)` — service-role RPC. Transition `running` → `succeeded` (and, for recurring rows, immediately back to `pending` with new `run_at`)
+- `job_queue_mark_failed(id, error, retry_in)` — service-role RPC. Transition with retry-or-terminal logic
 - `job_queue_cleanup(interval)` — legacy bulk cleanup of old `succeeded`/`cancelled` rows; mostly superseded by per-job auto-delete
+
+Queue health, recurring-job scheduling and cron control also use service-role RPCs. Admin endpoints verify the caller’s role before calling those RPCs.
 
 A small `job_queue_settings` table (single row, `id = 1`) holds the global kill switch:
 
@@ -299,5 +301,5 @@ If a worker dies mid-handler, the next enabled claim after the stale window can 
 
 ---
 
-**Last verified:** 2026-05-03 against commit `84d367e8`.
+**Last verified** on 2026-12-01 for queue and cron RPC permissions. The broader job processor review was recorded on 2026-05-03 at `84d367e8`.
 **Notes:** Comprehensive rewrite consolidating the previous `vercel-job-processing-setup.md` and `supabase-cron-spec.md`. Captures the 3-era evolution (Vercel Cron direct → Supabase pg_cron + Edge Function → current Vercel-Cron-triggered Postgres queue). The pg_cron design is preserved at `docs/operations/historical-supabase-cron-spec.md` as historical record.

@@ -33,6 +33,9 @@
 - `useCoachComposer` hook – orchestrates DM/group/reply/forward flows and issues Supabase-backed API calls (`/api/messaging/conversations/*`, `/api/messaging/read-receipts`).
 
 ### API & RPC Usage
+
+Messaging routes that pass an account ID to the protected database functions use the ID returned by `getUser()`. The functions enforce the caller match for user-scoped requests. The directory endpoints require an authenticated session.
+
 - `GET /api/messaging/conversations`, `/threads`, `/threads/:rootId` – primary data source.
 - `POST /api/messaging/conversations/:id/messages` – send/reply/forward messages (calls `insert_message` RPC server-side).
 - `POST /api/messaging/conversations/dm|group` – create conversations prior to sending.
@@ -128,5 +131,5 @@ These changes were driven by pilot feedback noting that unread indicators cleare
 
 ---
 
-**Last verified:** 2026-05-03 against commit `1c60208a`.
-**Notes:** No edits required. Verified the file paths and module structure all exist: `lib/coach-messaging/{use-coach-messaging-data,use-coach-composer,types,utils,drafts,index}.ts` and `components/coach-messaging/{coach-messaging-workspace,inbox-pane,reader-pane,composer-modal,reader-header,inbox-action-bar,inbox-conversation-row,thread-group,message-list-item,message-viewer,archived-modal,...}.tsx`. Realtime channel names (`coach-msgs-${conversationId}`, `coach-thread-${conversationId}-${threadId}`, `coach-receipts-${conversationId}-${threadId}`, `receipts-self-${userId}`) match `lib/coach-messaging/use-coach-messaging-data.ts`. API endpoints (`/api/messaging/conversations/*`, `/api/messaging/threads/*`, `/api/messaging/read-receipts`, `/api/messaging/drafts/*`) all present. Server-side draft storage confirmed (`app/api/messaging/drafts/{route.ts,[id]/route.ts}`). Both `/dashboard/messages` and `/dashboard/messages-v2` routes exist. This document is a Plan/spec doc and the corresponding implementation is now production code.
+**Last verified** on 2026-12-01 for messaging RPC caller binding and directory access. The broader interface review was recorded on 2026-05-03 at `1c60208a`.
+**Prior interface review.** Verified the file paths and module structure all exist: `lib/coach-messaging/{use-coach-messaging-data,use-coach-composer,types,utils,drafts,index}.ts` and `components/coach-messaging/{coach-messaging-workspace,inbox-pane,reader-pane,composer-modal,reader-header,inbox-action-bar,inbox-conversation-row,thread-group,message-list-item,message-viewer,archived-modal,...}.tsx`. Realtime channel names (`coach-msgs-${conversationId}`, `coach-thread-${conversationId}-${threadId}`, `coach-receipts-${conversationId}-${threadId}`, `receipts-self-${userId}`) match `lib/coach-messaging/use-coach-messaging-data.ts`. API endpoints (`/api/messaging/conversations/*`, `/api/messaging/threads/*`, `/api/messaging/read-receipts`, `/api/messaging/drafts/*`) all present. Server-side draft storage confirmed (`app/api/messaging/drafts/{route.ts,[id]/route.ts}`). Both `/dashboard/messages` and `/dashboard/messages-v2` routes exist. This document is a Plan/spec doc and the corresponding implementation is now production code.

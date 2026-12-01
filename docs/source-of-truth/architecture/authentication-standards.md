@@ -22,6 +22,7 @@ The legacy fallbacks in both chains are no-ops as of the 2026-05-03 rotation rev
 
 ## Server-side rules (Routes, Middleware, RSC)
 
+- Authenticate each handler before reading or modifying protected data, invoking a paid integration, or starting expensive work. For user routes, call `supabase.auth.getUser()` first and enforce record ownership or the required role. Use 401 when authentication is missing, 403 when the verified caller lacks permission, and error bodies that contain no personal data.
 - Use `supabase.auth.getUser()` for authenticated user data.
   - Do not use `supabase.auth.getSession()` to drive authorization decisions. It reads from storage (cookies) and is not authenticated by the Auth server.
   - Lint enforcement: a rule is configured for `app/api/**/*.{ts,tsx}`, `app/**/route.ts`, and `middleware.ts` to disallow `auth.getSession()`.
@@ -36,11 +37,29 @@ The legacy fallbacks in both chains are no-ops as of the 2026-05-03 rotation rev
   - Enforce administrative access by checking `profiles.role` for `admin`.
   - Send users whose `user.app_metadata.must_change_password` is set to `/auth/set-password` before serving `/dashboard/*`.
 
+### Routes that operate without a user session
+
+| Route or flow | Required check |
+|---|---|
+| `/auth/callback` | The Auth provider verifies the OTP or exchanges the sign-in code. Only provider-verified recovery can set the password-change flag. |
+| `POST /api/auth/forgot-password` and registration-purpose `POST /api/validation/email` | Accept one formatted email to start recovery or registration. Recovery returns a generic confirmation. The registration precheck returns availability only. Registration finalization requires the verified Auth user. |
+| `/api/competitors/profile/[token]`, its update and participation endpoints, and `POST /api/validate-parent-email` | Verify the competitor profile-link token. The shared gate requires a recorded future expiration and returns the same refusal for a missing expiration as for an expired token. Parent-email validation accepts the token in the POST body and calls the provider only after verification. |
+| Certificate claim and download, shared analytics, and coach survey links | Require a valid claim token or active share token. The coach survey page checks that the supplied profile identifier belongs to a coach before rendering the survey or its completion state. |
+| Zoho and Fillout webhooks | Check the provider HMAC or configured webhook secret before changing records. Zoho's unsigned verification request only receives an acknowledgment. |
+| `/api/jobs/run` and internal integration routes | Check the configured scheduler bearer credential or the route's internal shared credential before loading jobs or protected data. |
+| `POST /api/admin/create-admin` | Compare the presented bootstrap key with the configured hash before account creation. |
+
+The general `/api/validation/email` branch verifies the user and checks uniqueness across profiles and competitors through the server client. For a coach, ignore IDs must name their own profile or competitors visible to their session. An admin can use ignore IDs across coaches. A conflict identifies positions in the submitted list. Zoho agreement downloads and report-card PDFs require the record's owning coach or an admin. The release downloader accepts an agreement ID and a signed or manual file selector. It reads the file path from the authorized agreement and uses a generic response filename. The browser assigns the download name from data it already holds.
+
 ### Server-owned profile columns
 
 - The `guard_profile_privileged_columns` trigger protects `profiles.role`, `profiles.is_approved`, and `profiles.monday_coach_id`. After creation, changes to these fields go through trusted service-role workflows. The database also permits trusted Auth triggers and migrations to write them.
 - Authenticated and anonymous API callers can update fields allowed by RLS and retain existing values for the protected fields. Any change to a protected value is rejected with SQLSTATE `42501`. API-created profiles must have role `coach`, approval unset or false, and a NULL Monday association.
 - User-scoped profile upserts must omit the server-owned columns. PostgreSQL checks the proposed insert row before applying the update on a conflict.
+
+### Server-owned agreements
+
+Direct API writes to `public.agreements` require a trusted server route or job. The database withdraws `INSERT`, `UPDATE`, `DELETE`, and `TRUNCATE` from `PUBLIC`, `anon`, and `authenticated`. Existing `SELECT` grants and owner/admin RLS policies govern reads. Signed files in the private `signatures` bucket are served through the authorized download route. Apply schema changes through the tracked migration ledger so legacy SQL scripts cannot restore removed grants.
 
 ### Database function exposure
 
@@ -118,4 +137,4 @@ Never log a service-role key value. Direct reads of `SUPABASE_SERVICE_ROLE_KEY` 
 
 ---
 
-**Last verified** on 2026-12-01 against the self-service registration and provider-verified recovery flows and the profile and definer-function guards on `fix/definer-rpc-lockdown`. The wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`.
+**Last verified** on 2026-12-01 against the caller checks on `fix/unauthenticated-routes` and the registration and recovery flows on `feat/coach-self-registration`. Wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`.

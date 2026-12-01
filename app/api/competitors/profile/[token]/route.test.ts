@@ -1,0 +1,55 @@
+import { NextRequest } from 'next/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { GET } from './route';
+
+const mocks = vi.hoisted(() => ({
+  findActiveProfileUpdateToken: vi.fn(), serviceClient: vi.fn(), from: vi.fn(), eq: vi.fn(),
+}));
+
+vi.mock('@/lib/competitors/profile-update-token', () => ({
+  findActiveProfileUpdateToken: mocks.findActiveProfileUpdateToken,
+}));
+vi.mock('@/lib/supabase/server', () => ({ getServiceRoleSupabaseClient: mocks.serviceClient }));
+vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: vi.fn() } }));
+
+function getProfile() {
+  return GET(new NextRequest('https://dashboard.example.invalid/api/competitors/profile/fixture-token'), {
+    params: Promise.resolve({ token: 'fixture-token' }),
+  });
+}
+
+describe('competitor profile token read', () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  it('refuses an invalid token without loading the competitor row', async () => {
+    mocks.findActiveProfileUpdateToken.mockResolvedValue(null);
+
+    const response = await getProfile();
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: 'Profile not found or token expired' });
+    expect(mocks.serviceClient).not.toHaveBeenCalled();
+  });
+
+  it('reads the profile only while the verified token still identifies it', async () => {
+    const profile = { id: 'fixture' };
+    const query = {
+      select: () => query,
+      eq: mocks.eq.mockImplementation(() => query),
+      gt: () => query,
+      maybeSingle: async () => ({ data: profile, error: null }),
+    };
+    mocks.from.mockReturnValue(query);
+    mocks.serviceClient.mockReturnValue({ from: mocks.from });
+    mocks.findActiveProfileUpdateToken.mockResolvedValue('fixture');
+
+    const response = await getProfile();
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ profile });
+    expect(mocks.eq.mock.calls).toEqual([
+      ['id', 'fixture'],
+      ['profile_update_token', 'fixture-token'],
+    ]);
+  });
+});

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
+import { findActiveProfileUpdateToken } from '@/lib/competitors/profile-update-token';
 import { z } from 'zod';
 import { calculateCompetitorStatus } from '@/lib/utils/competitor-status';
 import { logger } from '@/lib/logging/safe-logger';
@@ -48,41 +49,38 @@ export async function PUT(
   context: { params: Promise<{ token: string }> }
 ) {
   try {
-    const supabase = getServiceRoleSupabaseClient();
-    
-    // Parse and validate request body
-    const body = await request.json();
-    const validatedData = ProfileUpdateSchema.parse(body);
-
-    // First, get the competitor by token to verify it exists and get the ID
-    const { token } = await context.params
-
-    const { data: existingCompetitor, error: fetchError } = await supabase
-      .from('competitors')
-      .select('id, profile_update_token_expires, parent_email')
-      .eq('profile_update_token', token)
-      .single();
-
-    if (fetchError || !existingCompetitor) {
+    const { token } = await context.params;
+    const competitorId = await findActiveProfileUpdateToken(token);
+    if (!competitorId) {
       return NextResponse.json({ error: 'Profile not found or token expired' }, { status: 404 });
     }
 
-    // Check if token is expired
-    if (existingCompetitor.profile_update_token_expires && new Date(existingCompetitor.profile_update_token_expires) < new Date()) {
-      return NextResponse.json({ error: 'Token has expired' }, { status: 400 });
+    const body = await request.json().catch(() => null);
+    const validatedData = ProfileUpdateSchema.parse(body);
+    const supabase = getServiceRoleSupabaseClient();
+    const { data: existingCompetitor, error: fetchError } = await supabase
+      .from('competitors')
+      .select('parent_email')
+      .eq('id', competitorId)
+      .eq('profile_update_token', token)
+      .gt('profile_update_token_expires', new Date().toISOString())
+      .maybeSingle();
+    if (fetchError) throw fetchError;
+    if (!existingCompetitor) {
+      return NextResponse.json({ error: 'Profile not found or token expired' }, { status: 404 });
     }
 
     try {
       await assertEmailsUnique({
         supabase,
         emails: [validatedData.email_personal],
-        ignoreCompetitorIds: [existingCompetitor.id],
+        ignoreCompetitorIds: [competitorId],
       });
     } catch (error) {
       if (error instanceof EmailConflictError) {
         return NextResponse.json({
           error: 'Email already in use',
-          details: error.details,
+          field: 'email_personal',
         }, { status: 409 });
       }
       throw error;
@@ -134,13 +132,15 @@ export async function PUT(
         profile_update_token_expires: null,
         updated_at: new Date().toISOString(),
       })
-      .eq('id', existingCompetitor.id)
+      .eq('id', competitorId)
+      .eq('profile_update_token', token)
+      .gt('profile_update_token_expires', new Date().toISOString())
       .select()
-      .single();
+      .maybeSingle();
 
-    if (updateError) {
-      logger.error('Database error:', { error: updateError instanceof Error ? updateError.message : String(updateError) });
-      return NextResponse.json({ error: 'Failed to update profile: ' + updateError.message }, { status: 400 });
+    if (updateError) throw updateError;
+    if (!competitor) {
+      return NextResponse.json({ error: 'Profile not found or token expired' }, { status: 404 });
     }
 
     // Calculate and update status
@@ -149,15 +149,15 @@ export async function PUT(
     const { error: statusError } = await supabase
       .from('competitors')
       .update({ status: newStatus })
-      .eq('id', existingCompetitor.id);
+      .eq('id', competitorId);
 
     if (statusError) {
-      logger.error('Status update error:', { error: statusError instanceof Error ? statusError.message : String(statusError) });
+      logger.error('Profile status update failed');
       // Don't fail the entire request, just log the error
     } else {
       await maybeAutoOnboardCompetitor({
         supabase,
-        competitorId: existingCompetitor.id,
+        competitorId: competitorId,
         previousStatus,
         nextStatus: newStatus,
         userId: null,
@@ -172,10 +172,10 @@ export async function PUT(
 
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: error.errors }, { status: 400 });
+      return NextResponse.json({ error: 'Invalid profile details' }, { status: 400 });
     }
     
-    logger.error('Error updating competitor profile:', { error: error instanceof Error ? error.message : String(error) });
+    logger.error('Profile update failed');
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }

@@ -1,17 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import * as Sentry from '@sentry/nextjs';
+import { logger } from '@/lib/logging/safe-logger';
 import { runJobs } from '@/lib/jobs/runner';
 import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
 
 interface RunRequestBody {
   limit?: number;
-  force?: boolean;
 }
 
-type WorkerRunSource = 'vercel_cron_secret' | 'vercel_cron_user_agent' | 'unknown';
-
 async function tryCreateWorkerRun(params: {
-  source: WorkerRunSource;
   startedAt: Date;
   method: string;
   userAgent: string | null;
@@ -21,7 +18,7 @@ async function tryCreateWorkerRun(params: {
     const { data } = await supabase
       .from('job_worker_runs')
       .insert({
-        source: params.source,
+        source: 'vercel_cron_secret',
         started_at: params.startedAt.toISOString(),
         http_method: params.method,
         user_agent: params.userAgent ? params.userAgent.slice(0, 500) : null,
@@ -47,33 +44,15 @@ async function tryFinalizeWorkerRun(runId: string | null, updates: Record<string
 
 async function handleRequest(req: NextRequest) {
   const startedAt = new Date();
-  const authHeader = req.headers.get('authorization');
-  const userAgent = req.headers.get('user-agent');
-
-  // Accept Vercel cron in two ways:
-  // 1. CRON_SECRET if configured (recommended)
-  // 2. vercel-cron user agent as fallback
-  const hasValidCronSecret = process.env.CRON_SECRET && authHeader === `Bearer ${process.env.CRON_SECRET}`;
-  const isVercelCronUserAgent = userAgent?.includes('vercel-cron/1.0');
-
-  if (!hasValidCronSecret && !isVercelCronUserAgent) {
-    console.error('[job-runner] Unauthorized request', {
-      hasAuthHeader: !!authHeader,
-      hasCronSecret: !!process.env.CRON_SECRET,
-      userAgent,
-    });
+  const cronSecret = process.env.CRON_SECRET;
+  if (!cronSecret || req.headers.get('authorization') !== `Bearer ${cronSecret}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const source: WorkerRunSource = hasValidCronSecret
-    ? 'vercel_cron_secret'
-    : (isVercelCronUserAgent ? 'vercel_cron_user_agent' : 'unknown');
-
   const workerRunId = await tryCreateWorkerRun({
-    source,
     startedAt,
     method: req.method,
-    userAgent,
+    userAgent: req.headers.get('user-agent'),
   });
 
   const body = req.method === 'POST'
@@ -81,10 +60,7 @@ async function handleRequest(req: NextRequest) {
     : {};
 
   try {
-    const result = await runJobs({
-      limit: body.limit,
-      force: body.force,
-    });
+    const result = await runJobs({ limit: body.limit });
 
     await tryFinalizeWorkerRun(workerRunId, {
       completed_at: new Date().toISOString(),
@@ -98,42 +74,36 @@ async function handleRequest(req: NextRequest) {
 
     return NextResponse.json(result);
   } catch (error) {
+    const { name, code } = typeof error === 'object' && error !== null
+      ? error as { name?: unknown; code?: unknown }
+      : {};
+    const errorName = typeof name === 'string' && /^(?:[A-Za-z][A-Za-z0-9_]{0,40})?(?:Error|Exception)$/.test(name)
+      ? name
+      : 'Error';
+    const errorCode = typeof code === 'string' && /^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$/.test(code)
+      ? code
+      : null;
+    const diagnostics = errorCode ? { errorName, errorCode } : { errorName };
     await tryFinalizeWorkerRun(workerRunId, {
       completed_at: new Date().toISOString(),
       status: 'error',
       processed: 0,
       succeeded: null,
       failed: null,
-      error_message: error instanceof Error ? error.message : String(error),
+      error_message: errorCode ? errorName + ' (' + errorCode + ')' : errorName,
     });
-    throw error;
+    logger.error('Scheduled job runner failed', diagnostics);
+    Sentry.captureMessage('Scheduled job runner failed', { level: 'error', tags: diagnostics });
+    return NextResponse.json({ error: 'Job runner failed' }, { status: 500 });
   }
 }
 
-export async function GET(req: NextRequest) {
-  try {
-    return await handleRequest(req);
-  } catch (error) {
-    console.error('[job-runner] internal error', error);
-    Sentry.captureException(error);
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Unknown job runner error' },
-      { status: 500 },
-    );
-  }
+export async function GET(request: NextRequest) {
+  return handleRequest(request);
 }
 
-export async function POST(req: NextRequest) {
-  try {
-    return await handleRequest(req);
-  } catch (error) {
-    console.error('[job-runner] internal error', error);
-    Sentry.captureException(error);
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Unknown job runner error' },
-      { status: 500 },
-    );
-  }
+export async function POST(request: NextRequest) {
+  return handleRequest(request);
 }
 
 export const runtime = 'nodejs';

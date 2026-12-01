@@ -14,7 +14,6 @@ import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, For
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { X, Loader2, CheckCircle2 } from 'lucide-react';
-import { normalizeEmail } from '@/lib/validation/email-uniqueness';
 
 // Dynamic schema based on user age
 const createProfileUpdateSchema = (is18OrOver: boolean) => {
@@ -176,7 +175,7 @@ export default function UpdateProfilePage() {
       const res = await fetch('/api/validate-parent-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: normalized }),
+        body: JSON.stringify({ email: normalized, profileToken: params.token }),
       });
       const data = await res.json();
 
@@ -197,11 +196,9 @@ export default function UpdateProfilePage() {
       lastValidatedEmail.current = normalized;
       setEmailValidation('valid');
     }
-  }, [form]);
+  }, [form, params.token]);
 
   const onSubmit = async (values: any) => {
-    console.log('Form submitted with values:', values);
-
     // Only send fields that are in the current schema
     const submissionData = { ...values };
     if (profile?.is_18_or_over) {
@@ -227,11 +224,9 @@ export default function UpdateProfilePage() {
         body: JSON.stringify(submissionData),
       });
 
-      console.log('Response status:', response.status);
       
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        console.error('API error:', errorData);
         if (response.status === 422 && errorData?.field === 'parent_email') {
           form.setError('parent_email', {
             type: 'manual',
@@ -240,32 +235,17 @@ export default function UpdateProfilePage() {
           setError(errorData.message || 'Parent email appears to be undeliverable.');
           return;
         }
-        if (response.status === 409 && Array.isArray(errorData?.details?.conflicts)) {
-          const normalizedPersonal = normalizeEmail(values.email_personal);
-          let conflictFound = false;
-          errorData.details.conflicts.forEach((conflict: any) => {
-            const conflictEmail = conflict?.email;
-            if (normalizedPersonal && conflictEmail === normalizedPersonal) {
-              conflictFound = true;
-              form.setError('email_personal', {
-                type: 'manual',
-                message: 'This email is already associated with another account.',
-              });
-            }
-          });
-          if (conflictFound) {
-            setError('This email is already associated with another account.');
-            return;
-          }
+        if (response.status === 409 && errorData?.field === 'email_personal') {
+          const message = 'This email is already associated with another account.';
+          form.setError('email_personal', { type: 'manual', message });
+          setError(message);
+          return;
         }
         throw new Error(errorData?.error || 'Failed to update profile');
       }
 
-      const result = await response.json();
-      console.log('Success response:', result);
       setSuccess(true);
     } catch (error: any) {
-      console.error('Submission error:', error);
       setError(error.message);
     }
   };
@@ -347,9 +327,7 @@ export default function UpdateProfilePage() {
         <Card className="bg-meta-card border-meta-border">
           <CardContent className="p-8">
             <Form {...form}>
-              <form onSubmit={form.handleSubmit(onSubmit, (errors) => {
-                console.error('Form validation errors:', errors);
-              })} className="space-y-8">
+              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">
                 {/* Personal Information */}
                 <div className="space-y-4">
                   <h2 className="text-xl font-semibold text-meta-light">Personal Information</h2>

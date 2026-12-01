@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
+import { findActiveProfileUpdateToken } from '@/lib/competitors/profile-update-token';
 import { logger } from '@/lib/logging/safe-logger';
 
 export async function GET(
@@ -7,32 +8,31 @@ export async function GET(
   context: { params: Promise<{ token: string }> }
 ) {
   try {
-    const supabase = getServiceRoleSupabaseClient();
-    
-    // Fetch competitor profile by token
-    const { token } = await context.params
-
-    const { data: competitor, error } = await supabase
-      .from('competitors')
-      .select('*')
-      .eq('profile_update_token', token)
-      .single();
-
-    if (error || !competitor) {
+    const { token } = await context.params;
+    const competitorId = await findActiveProfileUpdateToken(token);
+    if (!competitorId) {
       return NextResponse.json({ error: 'Profile not found or token expired' }, { status: 404 });
     }
 
-    // Check if token is expired
-    if (competitor.profile_update_token_expires && new Date(competitor.profile_update_token_expires) < new Date()) {
-      return NextResponse.json({ error: 'Token has expired' }, { status: 400 });
+    const supabase = getServiceRoleSupabaseClient();
+    const { data: competitor, error } = await supabase
+      .from('competitors')
+      .select('*')
+      .eq('id', competitorId)
+      .eq('profile_update_token', token)
+      .gt('profile_update_token_expires', new Date().toISOString())
+      .maybeSingle();
+    if (error) throw error;
+    if (!competitor) {
+      return NextResponse.json({ error: 'Profile not found or token expired' }, { status: 404 });
     }
 
     return NextResponse.json({
       profile: competitor
     });
 
-  } catch (error) {
-    logger.error('Error fetching competitor profile:', { error: error instanceof Error ? error.message : String(error) });
+  } catch {
+    logger.error('Profile lookup failed');
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }

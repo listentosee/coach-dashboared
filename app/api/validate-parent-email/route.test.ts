@@ -1,0 +1,59 @@
+import { NextRequest } from 'next/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { POST } from './route';
+
+const mocks = vi.hoisted(() => ({ findActiveProfileUpdateToken: vi.fn(), deliverability: vi.fn() }));
+
+vi.mock('@/lib/competitors/profile-update-token', () => ({
+  findActiveProfileUpdateToken: mocks.findActiveProfileUpdateToken,
+}));
+vi.mock('@/lib/validation/email-deliverability', () => ({ checkEmailDeliverability: mocks.deliverability }));
+
+const email = 'fixture@example.invalid';
+
+function check(profileToken?: string) {
+  return POST(new NextRequest('https://dashboard.example.invalid/api/validate-parent-email', {
+    method: 'POST',
+    body: JSON.stringify({ email, profileToken }),
+  }));
+}
+
+describe('parent email validation', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.findActiveProfileUpdateToken.mockResolvedValue(null);
+    mocks.deliverability.mockResolvedValue({ isValid: true });
+  });
+
+  it('rejects a missing token before looking up a competitor or calling the provider', async () => {
+    expect((await check()).status).toBe(401);
+    expect(mocks.findActiveProfileUpdateToken).not.toHaveBeenCalled();
+    expect(mocks.deliverability).not.toHaveBeenCalled();
+  });
+
+  it.each(['unknown', 'expired'])('refuses a %s token with the same response', async (token) => {
+    const response = await check(token);
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ valid: false, message: 'Invalid profile link.' });
+    expect(mocks.findActiveProfileUpdateToken).toHaveBeenCalledExactlyOnceWith(token);
+    expect(mocks.deliverability).not.toHaveBeenCalled();
+  });
+
+  it('never calls the provider if token verification is unavailable', async () => {
+    mocks.findActiveProfileUpdateToken.mockRejectedValue(new Error('verification unavailable'));
+
+    expect((await check('fixture')).status).toBe(500);
+    expect(mocks.deliverability).not.toHaveBeenCalled();
+  });
+
+  it('calls the provider for a verified profile token', async () => {
+    mocks.findActiveProfileUpdateToken.mockResolvedValue('competitor');
+
+    const response = await check('fixture');
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ valid: true });
+    expect(mocks.deliverability).toHaveBeenCalledExactlyOnceWith(email);
+  });
+});

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { chromium as playwrightChromium } from 'playwright-core';
 import chromium from '@sparticuz/chromium';
-import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
+import { createServerClient } from '@/lib/supabase/server';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -31,25 +31,38 @@ export async function GET(
   let browser;
 
   try {
+    const supabase = createServerClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
     const { competitorId } = await context.params;
-
-    // Get coach and school name from database using service role
-    const supabase = getServiceRoleSupabaseClient();
-
-    const { data: competitorData } = await supabase
-      .from('competitors')
-      .select(`
-        coach_id,
-        team_members!inner(
-          teams!inner(
-            name
-          )
-        )
-      `)
-      .eq('id', competitorId)
+    const { data: profile, error: profileError } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
       .single();
+    if (profileError) throw profileError;
 
-    const { data: coachProfile } = competitorData?.coach_id
+    const { data: competitorData, error: competitorError } = await supabase
+      .from('competitors')
+      .select('coach_id, team_members(teams(name))')
+      .eq('id', competitorId)
+      .maybeSingle<{
+        coach_id: string | null;
+        team_members: Array<{ teams: { name: string } | null }>;
+      }>();
+    if (competitorError) throw competitorError;
+
+    if (profile?.role !== 'admin' && competitorData?.coach_id !== user.id) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+    if (!competitorData) {
+      return NextResponse.json({ error: 'Competitor not found' }, { status: 404 });
+    }
+
+    const { data: coachProfile } = competitorData.coach_id
       ? await supabase
           .from('profiles')
           .select('first_name, last_name, school_name')
@@ -60,7 +73,7 @@ export async function GET(
     const coachName = coachProfile
       ? `${coachProfile.first_name} ${coachProfile.last_name}`
       : 'Coach';
-    const schoolName = coachProfile?.school_name || (competitorData?.team_members?.[0] as any)?.teams?.name || 'School';
+    const schoolName = coachProfile?.school_name || competitorData.team_members?.[0]?.teams?.name || 'School';
 
     // Get optional section filters from query params
     const searchParams = request.nextUrl.searchParams;
@@ -249,15 +262,15 @@ export async function GET(
         'Content-Disposition': `attachment; filename="${pdfInfo.competitorName.replace(/[^a-zA-Z0-9]/g, '_')}_Report_Card.pdf"`,
       },
     });
-  } catch (error: any) {
-    console.error('Error generating PDF:', error);
+  } catch {
+    console.error('Report-card PDF generation failed');
 
     if (browser) {
       await browser.close().catch(() => {});
     }
 
     return NextResponse.json(
-      { error: 'Failed to generate PDF', details: error.message },
+      { error: 'Failed to generate PDF' },
       { status: 500 }
     );
   }

@@ -1,42 +1,78 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
+import { z } from 'zod';
+import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { logger } from '@/lib/logging/safe-logger';
 
-export async function GET(req: NextRequest) {
-  try {
-    const { searchParams } = new URL(req.url);
-    const filePath = searchParams.get('path');
-    const fileName = searchParams.get('name') || 'document.pdf';
+const DownloadQuery = z.object({
+  agreementId: z.string().uuid(),
+  file: z.enum(['signed', 'manual']),
+});
 
-    if (!filePath) {
-      return NextResponse.json({ error: 'Missing file path' }, { status: 400 });
+type AgreementDownloadRow = {
+  signed_pdf_path: string | null;
+  manual_uploaded_path: string | null;
+  competitors: { coach_id: string | null } | null;
+};
+
+export async function GET(request: NextRequest) {
+  try {
+    const session = createServerClient();
+    const { data: { user }, error: authError } = await session.auth.getUser();
+    if (authError || !user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const { searchParams } = request.nextUrl;
+    const query = DownloadQuery.safeParse({
+      agreementId: searchParams.get('agreementId'),
+      file: searchParams.get('file'),
+    });
+    if (!query.success) {
+      return NextResponse.json({ error: 'Invalid agreement or file selection' }, { status: 400 });
+    }
+
+    const { data: profile, error: profileError } = await session
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .single();
+    if (profileError) throw profileError;
 
     const supabase = getServiceRoleSupabaseClient();
-
-    // Download file from Supabase Storage
-    const { data, error } = await supabase.storage
-      .from('signatures')
-      .download(filePath);
-
-    if (error) {
-      logger.error('Storage download failed', { error: error.message });
-      return NextResponse.json({ error: 'Failed to download file' }, { status: 500 });
+    const { data: agreement, error: agreementError } = await supabase
+      .from('agreements')
+      .select('signed_pdf_path, manual_uploaded_path, competitors!agreements_competitor_id_fkey(coach_id)')
+      .eq('id', query.data.agreementId)
+      .maybeSingle<AgreementDownloadRow>();
+    if (agreementError) throw agreementError;
+    if (!agreement) {
+      return NextResponse.json({ error: 'Agreement not found' }, { status: 404 });
+    }
+    if (profile?.role !== 'admin' && agreement.competitors?.coach_id !== user.id) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    // Convert to buffer and return as downloadable file
+    const filePath = query.data.file === 'manual'
+      ? agreement.manual_uploaded_path
+      : agreement.signed_pdf_path;
+    if (!filePath) {
+      return NextResponse.json({ error: 'File not found' }, { status: 404 });
+    }
+
+    const { data, error } = await supabase.storage.from('signatures').download(filePath);
+    if (error) throw error;
+
     const buffer = Buffer.from(await data.arrayBuffer());
-    
     return new NextResponse(buffer, {
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `attachment; filename="${fileName}"`,
+        'Content-Disposition': 'attachment; filename="document.pdf"',
         'Content-Length': buffer.length.toString(),
+        'Cache-Control': 'private, no-store',
       },
     });
-
-  } catch (error) {
-    logger.error('Download failed', { error: error instanceof Error ? error.message : 'Unknown error' });
+  } catch {
+    logger.error('Agreement download failed');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

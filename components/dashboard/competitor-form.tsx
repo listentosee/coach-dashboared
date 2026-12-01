@@ -151,24 +151,25 @@ export function CompetitorForm({ onSuccess, variant = 'default', disabled = fals
       }
 
       setIsCheckingEmails(true);
+      const emails = [normalizedSchool, normalizedPersonal].filter(Boolean);
 
       try {
         const response = await fetch('/api/validation/email', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            emails: [normalizedSchool, normalizedPersonal].filter(Boolean),
+            emails,
           }),
           signal: controller.signal,
         });
 
         if (response.status === 409) {
           const data = await response.json().catch(() => ({}));
-          const conflicts = Array.isArray(data?.details?.conflicts) ? data.details.conflicts : [];
+          const conflictIndexes: number[] = Array.isArray(data?.conflictIndexes) ? data.conflictIndexes : [];
           const nextErrors: { school?: string; personal?: string; summary?: string } = {};
 
-          conflicts.forEach((conflict: any) => {
-            const conflictEmail = conflict?.email;
+          conflictIndexes.forEach((index) => {
+            const conflictEmail = emails[index];
             if (!conflictEmail) return;
             if (normalizedSchool && conflictEmail === normalizedSchool) {
               nextErrors.school = 'This school email is already in use.';

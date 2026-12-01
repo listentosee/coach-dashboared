@@ -35,7 +35,7 @@ Navigate to **Admin Tools → Job Queue** to see:
 
 - **Status filter tabs** — filter by All, Pending, Running, Succeeded, Failed, Cancelled
 - **Automatic Processing toggle** — global kill switch to pause/resume all job processing
-- **Run Worker** — manually trigger a processing cycle (claims and runs up to 5 pending jobs)
+- **Run Worker** — manually trigger a processing cycle that can reclaim stale running jobs and claim due pending jobs.
 - **Quick Sync Actions** — one-click buttons to enqueue common sync jobs
 - **Create Job** — dialog to create a one-time or recurring job with optional coach filter, schedule, and payload
 - **Cron Health** — modal showing recent Vercel Cron execution history and HTTP responses
@@ -69,7 +69,15 @@ Navigate to **Admin Tools → Job Queue** to see:
 
 - **One-time jobs**: Automatically deleted after successful completion (no manual cleanup needed).
 - **Failed jobs**: Stay in the queue for visibility. Delete manually once investigated.
-- **Stuck jobs**: If a job is stuck in `running` state (e.g. worker crashed), run `pnpm jobs:cleanup` to mark stuck jobs as failed.
+- **Stuck jobs**. The enabled worker automatically reclaims recurring and retryable one-time jobs that have been running for more than 30 minutes without an update. It marks stale one-time jobs with exhausted attempts as failed.
+- **Manual cleanup**. Run `pnpm jobs:cleanup` when you need to clean up the stalled rows without running their handlers. It returns recurring rows older than 30 minutes to `pending` and marks one-time rows older than 30 minutes as failed, with an error and completion time. The script reports the changed rows by task type and leaves healthy running rows alone.
+
+### Check manual cleanup on a dev branch
+
+1. Point the local Supabase URL and service-role credentials at a disposable dev branch. Pause automatic processing so the worker cannot claim the fixtures during the check.
+2. Insert three synthetic queue rows directly with status `running`. Give a recurring row and a one-time row an `updated_at` value 45 minutes in the past. Give a second one-time row a current timestamp. Set a recurrence interval on the recurring row.
+3. Run `pnpm jobs:cleanup`. Confirm the summary shows one recurring fixture moved to `pending` and one one-time fixture moved to `failed`, each under its task type. Confirm the failed row has `last_error` and `completed_at` and the fresh row is still `running` with its timestamp unchanged.
+4. Remove the synthetic rows from the dev branch.
 - **Legacy cleanup RPC**: `SELECT job_queue_cleanup(interval '14 days')` removes old succeeded/cancelled jobs. Largely unnecessary now that one-time jobs auto-delete.
 
 ## Adding New Job Types

@@ -1,7 +1,6 @@
 import { NextRequest } from 'next/server';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from './route';
-import { verifyRecoveryPurpose } from '@/lib/coach-registration/recovery-purpose';
 
 const resetPasswordForEmail = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/supabase/server', () => ({
@@ -20,20 +19,16 @@ function request(value: string, contentType = 'application/json') {
 describe('POST /api/auth/forgot-password', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.stubEnv('AUTH_RECOVERY_SIGNING_KEY', 'synthetic-recovery-test-key-0123456789abcdef');
     resetPasswordForEmail.mockResolvedValue({ error: null });
   });
-  afterEach(() => vi.unstubAllEnvs());
-
-  it('asks Supabase to send a purpose-bound callback and returns no link or marker', async () => {
+  it('asks Supabase to send the password setup callback and returns a generic response', async () => {
     const response = await POST(request(' FIXTURE@example.invalid '));
 
     expect(resetPasswordForEmail).toHaveBeenCalledExactlyOnceWith(email, { redirectTo: expect.any(String) });
     const redirect = new URL(resetPasswordForEmail.mock.calls[0][1].redirectTo);
     expect(redirect.origin).toBe(origin);
     expect(redirect.pathname).toBe('/auth/callback');
-    expect(redirect.searchParams.get('next')).toBe('/auth/set-password');
-    expect(verifyRecoveryPurpose(redirect.searchParams.get('purpose'), email, origin)).toBe(true);
+    expect([...redirect.searchParams]).toEqual([['next', '/auth/set-password']]);
     expect(redirect.href).not.toContain(email);
     expect(response.status).toBe(202);
     expect(await response.json()).toEqual({ ok: true });
@@ -50,6 +45,7 @@ describe('POST /api/auth/forgot-password', () => {
     expect(failed.status).toBe(accepted.status);
     expect(await unknown.json()).toEqual(await accepted.json());
     expect(await failed.json()).toEqual({ ok: true });
+    expect(resetPasswordForEmail).toHaveBeenCalledTimes(3);
   });
 
   it('rejects malformed emails and non-JSON submissions without invoking Supabase', async () => {

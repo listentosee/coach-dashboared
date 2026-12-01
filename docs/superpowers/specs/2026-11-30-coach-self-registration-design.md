@@ -274,4 +274,6 @@ UNIQUE(monday_coach_id)). Resolutions:
     `token_hash`+`type` links (Task 7 deploy prereq). Also: the admin password update can revoke sessions, so the route
     refreshes / re-signs-in and may return `requiresSignIn:true` (pages route such users to login).
 
+- **R9 — Signed recovery purpose removed (2026-12-01, Scott's ruling).** Task 6 added an HMAC-signed, origin- and email-bound purpose (`AUTH_RECOVERY_SIGNING_KEY`) that the callback required before setting `must_change_password` on recovery. Review found it defends only a user converting their own emailed sign-in link into a password set. Possession of the emailed link is already the boundary for any reset, and anyone holding it can verify it against Supabase directly. A stolen key grants nothing by itself, but the key added a secret to manage and a silent failure mode (an unset or mismatched key disables resets). Removed: recovery is authorized by a successful `verifyOtp({ type: 'recovery', token_hash })` alone. R8's rule stands: the flag is never set from the callback destination or a PKCE code exchange.
+
 §7 is superseded by these where they conflict; the implementation plan builds from §10.

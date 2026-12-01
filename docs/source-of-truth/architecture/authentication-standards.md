@@ -55,8 +55,8 @@ The policy adopted on **2026-12-01** enables self-service coach registration and
 
 ### Self-service password recovery
 
-1. `/auth/forgot-password` submits to `POST /api/auth/forgot-password`. The server uses `resetPasswordForEmail` and places a signed recovery purpose in the emailed redirect. The purpose is bound to the normalized email address and the request origin and expires after one hour. The form gives the same confirmation for validly formatted addresses regardless of account existence or mail request outcome.
-2. `/auth/callback` verifies the provider token hash with `verifyOtp({ type: 'recovery' })` and validates the purpose against the verified Auth user and callback origin. It sets `must_change_password` through the service-role client after both checks pass and redirects to `/auth/set-password`.
+1. `/auth/forgot-password` submits to `POST /api/auth/forgot-password`. The server calls `resetPasswordForEmail` with the same-origin callback and `next=/auth/set-password`. The form gives the same confirmation for validly formatted addresses regardless of account existence or mail request outcome.
+2. `/auth/callback` verifies the emailed token hash with `verifyOtp({ type: 'recovery', token_hash })`. After verification establishes an Auth session, the callback sets `must_change_password` through the service-role client and redirects to `/auth/set-password`.
 
 ### Password authorization and admin fallback
 
@@ -79,7 +79,6 @@ The policy adopted on **2026-12-01** enables self-service coach registration and
 | `SUPABASE_URL` | `getServiceRoleSupabaseClient` | Server-only URL, read via `readEnv`. |
 | `SUPABASE_SECRET_KEY` | `getServiceRoleSupabaseClient` | **Modern, preferred.** Server-only — never expose to the client. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Same as above (legacy fallback) | Revoked in Supabase 2026-05-03; fallback is no-op safety net. |
-| `AUTH_RECOVERY_SIGNING_KEY` | `lib/coach-registration/recovery-purpose.ts` | Server-only signing key for recovery. Use at least 32 random bytes and the same value for issuance and verification on each origin. |
 
 Never log a service-role key value. Direct reads of `SUPABASE_SERVICE_ROLE_KEY` from `process.env` outside the wrapper layer are anti-pattern — the legacy revoke broke any code that did this.
 
@@ -107,4 +106,4 @@ Never log a service-role key value. Direct reads of `SUPABASE_SERVICE_ROLE_KEY` 
 
 ---
 
-**Self-service flows verified against branch code on 2026-12-01** at `76fe542a`. The wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`.
+**Last verified** on 2026-12-01 against the self-service registration and provider-verified recovery flows on `feat/coach-self-registration`. The wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`.

@@ -1,6 +1,5 @@
 import type { EmailOtpType } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
-import { verifyRecoveryPurpose } from '@/lib/coach-registration/recovery-purpose'
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
 
 const emailOtpTypes = new Set<string>([
@@ -29,7 +28,6 @@ export async function GET(request: NextRequest) {
   const code = searchParams.get('code')
   const tokenHash = searchParams.get('token_hash')
   const type = searchParams.get('type')
-  const purpose = searchParams.get('purpose')
   const accessToken = searchParams.get('access_token')
   const refreshToken = searchParams.get('refresh_token')
 
@@ -41,7 +39,6 @@ export async function GET(request: NextRequest) {
     if (code) {
       authResult = await auth.exchangeCodeForSession(code)
     } else if (tokenHash && isEmailOtpType(type)) {
-      if (type === 'recovery' && !purpose) return NextResponse.redirect(login)
       authResult = await auth.verifyOtp({ type, token_hash: tokenHash })
       verifiedRecovery = type === 'recovery'
     } else if (accessToken && refreshToken) {
@@ -59,8 +56,6 @@ export async function GET(request: NextRequest) {
 
     if (verifiedRecovery) {
       try {
-        // Supabase uses the same token class for recovery and magic-link sign-in.
-        if (!verifyRecoveryPurpose(purpose, user.email, origin)) throw new Error('Invalid recovery purpose')
         const { error } = await getServiceRoleSupabaseClient().auth.admin.updateUserById(user.id, {
           app_metadata: { must_change_password: true },
         })

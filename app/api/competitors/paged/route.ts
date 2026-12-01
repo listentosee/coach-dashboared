@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { isUserAdmin } from '@/lib/utils/admin-check'
-import type { GamePlatformProfileRecord } from '@/lib/integrations/game-platform/repository'
+import { verifiedSyncedUserId, type GamePlatformProfileRecord } from '@/lib/integrations/game-platform/repository'
 
 // Admin-only, server-paginated competitors listing with latest agreement info
 export async function GET(req: NextRequest) {
@@ -79,7 +79,7 @@ export async function GET(req: NextRequest) {
       const syncedIds = (rows || [])
         .map((c: any) => {
           const mapping = mappingByCompetitorId.get(c.id)
-          return c.game_platform_id || mapping?.synced_user_id || null
+          return verifiedSyncedUserId(c, mapping)
         })
         .filter((value): value is string => Boolean(value))
 
@@ -107,7 +107,7 @@ export async function GET(req: NextRequest) {
 
     const mapped = (rows || []).map((c: any) => {
       const mapping = mappingByCompetitorId.get(c.id) ?? null
-      const syncedUserId = c.game_platform_id || mapping?.synced_user_id || null
+      const syncedUserId = verifiedSyncedUserId(c, mapping)
       const syncState = syncedUserId ? syncStateByUserId.get(syncedUserId) : null
       const latest = latestAgreements.find(a => a.competitor_id === c.id) || null
       return {

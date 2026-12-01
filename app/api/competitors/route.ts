@@ -3,7 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
 import { isUserAdmin } from '@/lib/utils/admin-check';
 import { logger } from '@/lib/logging/safe-logger';
-import type { GamePlatformProfileRecord } from '@/lib/integrations/game-platform/repository';
+import { verifiedSyncedUserId, type GamePlatformProfileRecord } from '@/lib/integrations/game-platform/repository';
 
 export async function GET(request: NextRequest) {
   try {
@@ -140,7 +140,7 @@ export async function GET(request: NextRequest) {
       const syncedIds = (competitors || [])
         .map((c) => {
           const mapping = mappingByCompetitorId.get(c.id);
-          return c.game_platform_id || mapping?.synced_user_id || null;
+          return verifiedSyncedUserId(c, mapping);
         })
         .filter((value): value is string => Boolean(value));
 
@@ -175,7 +175,7 @@ export async function GET(request: NextRequest) {
       const coachFullName = coachProfile?.full_name?.trim() || joinedName
       const coachLabel = coachFullName || coachProfile?.email || null
       const mapping = mappingByCompetitorId.get(competitor.id) ?? null
-      const syncedUserId = competitor.game_platform_id || mapping?.synced_user_id || null;
+      const syncedUserId = verifiedSyncedUserId(competitor, mapping);
       const syncState = syncedUserId ? syncStateByUserId.get(syncedUserId) : null;
 
       return {

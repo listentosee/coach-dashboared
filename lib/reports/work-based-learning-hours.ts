@@ -1,5 +1,6 @@
 // lib/reports/work-based-learning-hours.ts
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { verifiedSyncedUserId, type GamePlatformProfileRecord } from '@/lib/integrations/game-platform/repository';
 import { resolveWblPeriod, type WblPeriod } from '@/lib/reports/wbl-periods';
 import {
   fetchWblRows, groupWblRows, summarizeWbl,
@@ -61,14 +62,14 @@ export async function loadWblReport(opts: {
 
   const competitorIds = (competitors ?? []).map((c) => c.id);
 
-  // synced_user_id fallback via game_platform_profiles (same as the dashboard).
-  const mappingBySid = new Map<string, string>();
+  // Scope the elevated aggregate to the same server-owned bindings as the activity policies.
+  const mappingByCompetitor = new Map<string, Pick<GamePlatformProfileRecord, 'competitor_id' | 'synced_user_id' | 'metactf_role' | 'metactf_user_id'>>();
   if (competitorIds.length) {
     const { data: mappings } = await opts.userClient
-      .from('game_platform_profiles').select('competitor_id, synced_user_id')
+      .from('game_platform_profiles').select('competitor_id, synced_user_id, metactf_role, metactf_user_id')
       .in('competitor_id', competitorIds);
     for (const m of mappings ?? []) {
-      if (m.competitor_id && m.synced_user_id) mappingBySid.set(m.competitor_id, m.synced_user_id);
+      if (m.competitor_id) mappingByCompetitor.set(m.competitor_id, m);
     }
   }
 
@@ -77,7 +78,7 @@ export async function loadWblReport(opts: {
     firstName: c.first_name ?? '',
     lastName: c.last_name ?? '',
     division: c.division ?? null,
-    syncedUserId: (c.game_platform_id as string | null) || mappingBySid.get(c.id) || null,
+    syncedUserId: verifiedSyncedUserId(c, mappingByCompetitor.get(c.id)),
   }));
 
   const syncedUserIds = Array.from(

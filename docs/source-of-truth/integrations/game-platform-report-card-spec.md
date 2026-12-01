@@ -1,5 +1,9 @@
 # Game Platform Report Card - Feature Specification
 
+## Verified report-card activity
+
+The verified coach or admin report uses the canonical student mapping. The database report projection returns the existing score and event fields, NICE work-role codes, and legacy rank and maximum-point fallbacks. Provider payloads stay behind the projection. Reports for unbound students keep the student summary without activity. The PDF continues through that same authorized report path.
+
 > **Status (2026-05-03):** Shipped. Backend lives at `app/api/game-platform/report-card/[competitorId]/route.ts` (GET) plus a `pdf/route.ts` sibling for PDF export. Components live in `components/game-platform/report-card/`. The page renders at `/dashboard/game-platform/report-card/[competitorId]`. NICE work-role lookups join against `nice_framework_work_roles` (see `nice-framework-integration-lite.md`).
 
 ## Overview
@@ -518,5 +522,5 @@ async function canViewReportCard(userId: string, competitorId: string) {
 
 ---
 
-**Last verified:** 2026-05-03 against commit `5b49f3ef`.
+**Last verified:** 2026-05-03 against commit `5b49f3ef`. Game activity scoping and report projection checked on local replay on 2026-12-01.
 **Notes:** Verified API route, page, and component structure against the live tree. The route reads from `game_platform_challenge_solves`, `game_platform_flash_ctf_events`, and `nice_framework_work_roles` and computes domains/insights server-side. Updated component list to match the as-built tree. Open concern: the "Caching Strategy" section still talks about Redis/in-memory cache, but the live route uses `dynamic = 'force-dynamic'; revalidate = 0` — there's no caching layer in front of it today.

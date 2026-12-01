@@ -26,6 +26,19 @@ export interface GamePlatformProfileRecord {
   updated_at: string;
 }
 
+export function verifiedSyncedUserId(
+  competitor: { id: string; game_platform_id: string | null },
+  mapping: Pick<GamePlatformProfileRecord, 'competitor_id' | 'synced_user_id' | 'metactf_role' | 'metactf_user_id'> | null | undefined,
+): string | null {
+  if (competitor.game_platform_id !== competitor.id
+    || mapping?.competitor_id !== competitor.id
+    || mapping.synced_user_id !== competitor.id
+    || mapping.metactf_role !== 'user'
+    || (mapping.metactf_user_id ?? 0) <= 0) return null;
+
+  return mapping.synced_user_id;
+}
+
 export interface GamePlatformTeamRecord {
   id: string;
   team_id: string;

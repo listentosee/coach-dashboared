@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '@supabase/supabase-js';
 import { config } from '@/lib/config';
+import { enqueueJob } from '@/lib/jobs/queue';
 import { GamePlatformClient, CreateUserPayload, CreateTeamPayload } from './client';
 import { calculateCompetitorStatus } from '@/lib/utils/competitor-status';
 import {
@@ -34,6 +35,7 @@ export interface OnboardCoachParams extends ServiceOptions {
 
 export interface SyncTeamParams extends ServiceOptions {
   teamId: string;
+  allowCoachProvisioning?: boolean;
 }
 
 export interface OnboardResult {
@@ -548,6 +550,7 @@ export async function onboardCompetitorToGamePlatform({
               teamId,
               dryRun: effectiveDryRun,
               logger,
+              allowCoachProvisioning: true,
             });
           } catch (teamSyncError) {
             logger?.warn?.('Failed to sync team after competitor onboarding', {
@@ -586,6 +589,7 @@ export async function syncTeamWithGamePlatform({
   teamId,
   dryRun,
   logger,
+  allowCoachProvisioning = false,
 }: SyncTeamParams): Promise<SyncTeamResult> {
   const effectiveDryRun = isDryRunOverride(dryRun);
 
@@ -602,20 +606,10 @@ export async function syncTeamWithGamePlatform({
     };
   }
 
-  const teamMapping = await getGamePlatformTeamByTeamId(supabase, teamId).catch(() => null);
-
-  if (!team.syned_coach_user_id && !team.coach_game_platform_id && !team.coach_id) {
-    await updateTeamSyncError(supabase, teamId, 'Missing Game Platform coach mapping');
-    return {
-      status: 'skipped_missing_coach_mapping',
-      team,
-    };
-  }
-
   const { data: coachProfile, error: coachError } = await supabase
     .from('profiles')
     .select('id, role, is_approved, email, first_name, last_name, full_name, school_name, division')
-    .eq('id', team.syned_coach_user_id ?? team.coach_id)
+    .eq('id', team.coach_id)
     .maybeSingle();
 
   if (
@@ -624,21 +618,49 @@ export async function syncTeamWithGamePlatform({
     coachProfile.role !== 'coach' ||
     coachProfile.is_approved === false
   ) {
-    await updateTeamSyncError(supabase, teamId, 'Coach not found or not approved connection');
+    if (allowCoachProvisioning) {
+      await updateTeamSyncError(supabase, teamId, 'Coach not found or not approved connection');
+    }
     throw new Error('Coach not found or not approved connection');
   }
 
-  const resolvedClient = resolveClient(client, logger);
+  let coachMetaId: string | null = null;
+  if (!allowCoachProvisioning || effectiveDryRun) {
+    const coachNotReady = 'Coach Game Platform connection is not ready';
+    const coachMapping = await getGamePlatformProfile(supabase, { coachId: coachProfile.id }).catch(() => {
+      throw new Error(coachNotReady);
+    });
+    if (coachMapping && ['approved', 'user_created'].includes(coachMapping.status)) {
+      coachMetaId = coachMapping.synced_user_id;
+    }
 
-  let coachMetaId =
-    team.syned_coach_user_id ??
-    team.coach_game_platform_id ??
-    coachProfile.game_platform_user_id ??
-    null;
-
-  if (!coachMetaId && !effectiveDryRun) {
-    coachMetaId = await ensureCoachGamePlatformId(supabase, resolvedClient, coachProfile, logger);
+    if (!coachMetaId && !allowCoachProvisioning) {
+      try {
+        await enqueueJob({
+          taskType: 'game_platform_onboard_coaches',
+          payload: { coachId: coachProfile.id, source: 'manual' },
+        });
+      } catch {
+        logger?.warn?.('Failed to enqueue Game Platform coach onboarding');
+      }
+      throw new Error(coachNotReady);
+    }
   }
+
+  const resolvedClientInstance = effectiveDryRun ? undefined : resolveClient(client, logger);
+  if (allowCoachProvisioning && resolvedClientInstance) {
+    coachMetaId = await ensureCoachGamePlatformId(supabase, resolvedClientInstance, coachProfile, logger);
+  }
+
+  if (!coachMetaId) {
+    await updateTeamSyncError(supabase, teamId, 'Missing Game Platform coach mapping');
+    return {
+      status: 'skipped_missing_coach_mapping',
+      team,
+    };
+  }
+
+  const teamMapping = await getGamePlatformTeamByTeamId(supabase, teamId).catch(() => null);
 
   const affiliationFallback = (team.affiliation && team.affiliation.trim().length > 0)
     ? team.affiliation
@@ -655,15 +677,6 @@ export async function syncTeamWithGamePlatform({
     division: sanitizeDivision(divisionSource),
   };
 
-  if (!teamPayload.syned_coach_user_id) {
-    await updateTeamSyncError(supabase, teamId, 'Missing Game Platform coach mapping');
-    return {
-      status: 'skipped_missing_coach_mapping',
-      team,
-    };
-  }
-
-  const resolvedClientInstance = effectiveDryRun ? undefined : resolvedClient;
   let remoteTeamId = existingSyncedTeamId;
   let remoteTeamResponse: any = null;
   let createdTeam = false;
@@ -2233,6 +2246,7 @@ type SyncAllTeamsParams = {
   dryRun?: boolean | null;
   logger?: { info?: (...args: any[]) => void; warn?: (...args: any[]) => void; error?: (...args: any[]) => void } | Console;
   coachId?: string | null;
+  allowCoachProvisioning?: boolean;
 };
 
 type SyncTeamSummaryEntry = {
@@ -2247,6 +2261,7 @@ export async function syncAllTeamsWithGamePlatform({
   dryRun,
   logger,
   coachId,
+  allowCoachProvisioning,
 }: SyncAllTeamsParams) {
   const effectiveDryRun = isDryRunOverride(dryRun);
 
@@ -2275,6 +2290,7 @@ export async function syncAllTeamsWithGamePlatform({
         teamId: team.id,
         dryRun: effectiveDryRun,
         logger,
+        allowCoachProvisioning,
       });
 
       results.push({

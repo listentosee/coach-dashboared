@@ -34,28 +34,35 @@ export default function ForceResetPage() {
     if (pwd !== confirm) { setError('Passwords do not match'); return }
     try {
       setSubmitting(true)
-      const { error: upErr } = await supabase.auth.updateUser({ password: pwd })
-      if (upErr) throw upErr
-
-      // Clear the must_change flag via a trusted server route using service role
-      const res = await fetch('/api/auth/clear-must-change', { method: 'POST' })
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}))
-        throw new Error(j?.error || 'Failed to clear reset flag')
+      const res = await fetch('/api/auth/set-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: pwd }),
+      })
+      if (res.status === 401 || res.status === 403) {
+        router.replace('/auth/login')
+        return
       }
+      if (!res.ok) throw new Error('Could not save password')
 
-      // Refresh the session so middleware sees updated app_metadata immediately
-      await supabase.auth.refreshSession()
+      const { requiresSignIn } = await res.json()
+      if (requiresSignIn) {
+        router.replace('/auth/login')
+        return
+      }
+      const { data, error } = await supabase.auth.refreshSession()
+      if (error || !data.session) {
+        router.replace('/auth/login')
+        return
+      }
 
       // Mark success and let user proceed manually
       setSuccess(true)
       setPwd('')
       setConfirm('')
       // No auto-redirect; user will click Proceed
-    } catch (e: any) {
-      const msg = e?.message || 'Failed to update password'
-      setError(msg)
-      console.error('force-reset error:', e)
+    } catch {
+      setError('Failed to update password. Try again.')
     } finally {
       setSubmitting(false)
     }

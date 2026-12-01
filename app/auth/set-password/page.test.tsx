@@ -7,7 +7,6 @@ import SetPasswordPage from './page'
 const mocks = vi.hoisted(() => ({
   router: { replace: vi.fn() },
   getUser: vi.fn(),
-  updateUser: vi.fn(),
   refreshSession: vi.fn(),
 }))
 
@@ -19,13 +18,17 @@ vi.mock('@/lib/supabase/client', () => ({
   supabase: {
     auth: {
       getUser: mocks.getUser,
-      updateUser: mocks.updateUser,
       refreshSession: mocks.refreshSession,
     },
   },
 }))
 
 const password = 'fixture-password'
+const passwordRequest = {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ password }),
+}
 
 async function submitPassword() {
   fireEvent.change(await screen.findByLabelText('New password'), { target: { value: password } })
@@ -39,8 +42,7 @@ describe('SetPasswordPage', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     mocks.getUser.mockResolvedValue({ data: { user: { id: 'fixture-user' } }, error: null })
-    mocks.updateUser.mockResolvedValue({ error: null })
-    mocks.refreshSession.mockResolvedValue({ error: null })
+    mocks.refreshSession.mockResolvedValue({ data: { session: { access_token: 'fixture' } }, error: null })
   })
 
   afterEach(() => {
@@ -56,25 +58,23 @@ describe('SetPasswordPage', () => {
     expect(screen.queryByLabelText('New password')).toBeNull()
   })
 
-  it('updates the password, clears the flag, refreshes, and opens the dashboard', async () => {
-    const clearFlag = vi.fn().mockResolvedValue({ ok: true })
-    vi.stubGlobal('fetch', clearFlag)
+  it('posts the password to the atomic route, refreshes, and opens the dashboard', async () => {
+    const savePassword = vi.fn().mockResolvedValue(Response.json({ success: true }))
+    vi.stubGlobal('fetch', savePassword)
     render(<SetPasswordPage />)
 
     await submitPassword()
 
     await waitFor(() => expect(mocks.router.replace).toHaveBeenCalledWith('/dashboard'))
-    expect(mocks.updateUser).toHaveBeenCalledExactlyOnceWith({ password })
-    expect(clearFlag).toHaveBeenCalledExactlyOnceWith('/api/auth/clear-must-change', { method: 'POST' })
-    expect(mocks.updateUser).toHaveBeenCalledBefore(clearFlag)
-    expect(clearFlag).toHaveBeenCalledBefore(mocks.refreshSession)
+    expect(savePassword).toHaveBeenCalledExactlyOnceWith('/api/auth/set-password', passwordRequest)
+    expect(savePassword).toHaveBeenCalledBefore(mocks.refreshSession)
   })
 
-  it('retries completion without resubmitting an already updated password', async () => {
-    const clearFlag = vi.fn()
-      .mockResolvedValueOnce({ ok: false })
-      .mockResolvedValueOnce({ ok: true })
-    vi.stubGlobal('fetch', clearFlag)
+  it('retries a failed save with the password still in the form', async () => {
+    const savePassword = vi.fn()
+      .mockResolvedValueOnce(Response.json({ error: 'Fixture' }, { status: 400 }))
+      .mockResolvedValueOnce(Response.json({ success: true }))
+    vi.stubGlobal('fetch', savePassword)
     render(<SetPasswordPage />)
 
     await submitPassword()
@@ -82,11 +82,22 @@ describe('SetPasswordPage', () => {
     expect(mocks.router.replace).not.toHaveBeenCalled()
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Set password' }))
     })
 
     await waitFor(() => expect(mocks.router.replace).toHaveBeenCalledWith('/dashboard'))
-    expect(mocks.updateUser).toHaveBeenCalledOnce()
-    expect(clearFlag).toHaveBeenCalledTimes(2)
+    expect(savePassword).toHaveBeenCalledTimes(2)
+    expect(savePassword).toHaveBeenNthCalledWith(2, '/api/auth/set-password', passwordRequest)
+  })
+
+  it('opens login when the password was saved but the session must be recreated', async () => {
+    const savePassword = vi.fn().mockResolvedValue(Response.json({ success: true, requiresSignIn: true }))
+    vi.stubGlobal('fetch', savePassword)
+    render(<SetPasswordPage />)
+
+    await submitPassword()
+
+    await waitFor(() => expect(mocks.router.replace).toHaveBeenCalledWith('/auth/login'))
+    expect(mocks.refreshSession).not.toHaveBeenCalled()
   })
 })

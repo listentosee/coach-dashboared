@@ -55,21 +55,31 @@ export default function SetPasswordPage() {
     try {
       setSubmitting(true)
       if (!passwordUpdated) {
-        const { error } = await supabase.auth.updateUser({ password })
-        if (error) {
-          setError('Could not update your password. Try a different password.')
+        const response = await fetch('/api/auth/set-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password }),
+        })
+        if (response.status === 401 || response.status === 403) {
+          router.replace('/auth/login')
           return
         }
+        if (!response.ok) throw new Error('Could not save password')
+        const { requiresSignIn } = await response.json()
         setPasswordUpdated(true)
         setPassword('')
         setConfirmation('')
+        if (requiresSignIn) {
+          router.replace('/auth/login')
+          return
+        }
       }
 
-      const response = await fetch('/api/auth/clear-must-change', { method: 'POST' })
-      if (!response.ok) throw new Error('Could not finish password setup')
-
-      const { error } = await supabase.auth.refreshSession()
-      if (error) throw error
+      const { data, error } = await supabase.auth.refreshSession()
+      if (error || !data.session) {
+        router.replace('/auth/login')
+        return
+      }
 
       router.replace('/dashboard')
     } catch {

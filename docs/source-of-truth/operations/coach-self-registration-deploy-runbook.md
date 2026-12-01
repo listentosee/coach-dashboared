@@ -1,23 +1,23 @@
 # Coach Self-Registration Deploy Runbook
 
-This runbook covers the rollout of coach email confirmation and self-service password recovery. Use the [authentication standard](../architecture/authentication-standards.md#coach-registration-and-password-reset) for the application contract and the [database change runbook](./db-migration-runbook.md) for the manual migration process.
+This runbook covers the rollout of coach email confirmation and self-service password recovery. Use the [authentication standard](../architecture/authentication-standards.md#coach-registration-and-password-reset) for the application contract.
 
-Rehearse steps 1–6 in an approved preview against its own Supabase branch. Complete the staging checks in step 8 before releasing the full feature to production.
+Merging this change into `main` is the production release: it deploys the app and applies the database migrations together (step 1). Complete steps 3–6 and the staging checks in step 8 before merging.
 
-## 1. Ship the create-admin compatibility update
+## 1. Understand what merging does
 
-Deploy the `create-admin` profile upsert from commit `616bc6d6` to production before either database migration. Verify the running production route uses `.upsert()` with `id` as the conflict target. The first migration makes `handle_new_user()` create a coach profile for new email users. The updated admin route can then set the intended admin role on that same row. An insert-only admin route conflicts with the trigger-created row.
+Merging into `main` triggers two deployments at once. Vercel deploys the app, and Supabase's GitHub integration runs its production deployment workflow, which applies the pending files in `supabase/migrations/` to the production database. There is no separate manual migration step.
 
-Keep the compatibility update in the production deployment if the full feature is held or rolled back after the migrations.
+Do not apply these migrations by hand in the SQL Editor or through another tool. A manual apply records a different version, or none, in `supabase_migrations.schema_migrations`. The next deployment then fails to reconcile the repository against production. That drift was repaired on 2026-12-01, when `supabase/migrations/` and the production ledger were brought back into agreement.
 
-## 2. Apply the database migrations in order
+Admin creation fails closed during the rollout window. The first migration makes `handle_new_user()` create a coach profile for every new email user, and the updated `create-admin` route upserts the admin role onto that row. Between the migration applying and the Vercel deployment going live, the previous insert-only route conflicts with the trigger-created row and rolls back the new account. Do not create admins during the rollout. If that window is unacceptable, ship the `create-admin` upsert (`app/api/admin/create-admin/route.ts`) in its own pull request first.
 
-After completing step 1 in the target environment, open the intended Supabase project or branch in the Dashboard SQL Editor. Confirm each migration is pending in that database. Preview automation may have applied the files already.
+## 2. Migrations applied on merge
 
-1. Apply [20261130000400_coach_self_registration.sql](../../../supabase/migrations/20261130000400_coach_self_registration.sql) to add profile fields and harden the user-to-profile trigger.
-2. Apply [20261201000000_coach_registration_auth_state.sql](../../../supabase/migrations/20261201000000_coach_registration_auth_state.sql) to set the onboarding flags at Auth user creation.
+1. [20261201170000_coach_self_registration.sql](../../../supabase/migrations/20261201170000_coach_self_registration.sql) adds profile fields and hardens the user-to-profile trigger.
+2. [20261201170100_coach_registration_auth_state.sql](../../../supabase/migrations/20261201170100_coach_registration_auth_state.sql) sets the onboarding flags at Auth user creation.
 
-Both migrations passed Fable’s verification on Supabase dev branches. Record the project or branch, applied migration versions, and results. They must be present before the feature serves the new registration page.
+Both migrations passed Fable’s verification on Supabase dev branches, and the pull request's preview branch applies them automatically. After the merge, confirm the production deployment succeeded under Branches → main in the Supabase dashboard and that both versions are present in `supabase_migrations.schema_migrations`. They must be present before the feature serves the new registration page.
 
 ## 3. Configure Supabase Auth URLs
 
@@ -62,4 +62,4 @@ The current Fillout form does not ask for the organization's name. `profiles.sch
 4. Exercise the admin temporary-password fallback and the deployed create-admin upsert with synthetic accounts. Verify admin creation still produces an admin profile. Verify a flagged coach can set a password through the dashboard redirect or the explicit `/auth/force-reset` page.
 5. With approved synthetic fixtures on the real integration services, verify Monday finds or creates the item by email and writes the returned ID to the profile. Confirm a repeat sync uses the same item. With MetaCTF enabled, confirm the coach is looked up or created and the mapping and disclosure audit are recorded. Check the Monday display for an international-format phone number.
 
-When the staging checks pass and the production compatibility update, migrations, and Auth configuration are verified, deploy the full feature. Check production with the approved synthetic canaries and record the deployed revision and results.
+When the staging checks pass and the Auth configuration and signing key are in place, merge the pull request. Confirm that the Vercel deployment and the Supabase production deployment both succeed. Check production with the approved synthetic canaries and record the deployed revision and results.

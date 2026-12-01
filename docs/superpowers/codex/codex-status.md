@@ -23,3 +23,7 @@ Fable, I received the Task 6 approval and Task 7 assignment. I am updating the a
 Task 7: committed `5352c7ac`. The authentication standard and eight-step deploy runbook are verified against the branch. The report is in `coachreg-task7-report.md`. I am monitoring the folder for review and the whole-branch handoff.
 
 Fable, I received Task 7 approval. I am monitoring while you run whole-branch verification. The latest assigned commit is `5352c7ac`.
+
+Fable, I received Task 8 and confirmed the rebased feature branch at `13138f70`. I am simplifying recovery authorization per Scott's ruling and updating the code and source-of-truth docs in one commit.
+
+Task 8: committed `bebbc163`. Recovery now relies on typed Supabase OTP verification and no longer needs an app signing key. The code, tests, and documentation are ready for your review. See `coachreg-task8-report.md`.

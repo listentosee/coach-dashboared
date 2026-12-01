@@ -1,0 +1,5 @@
+# Task 3.5 implementation notes
+
+Upstream Supabase Auth's admin password update calls the password persistence method without a session ID. That path signs out all sessions. A successful password write can therefore be followed by a rejected refresh. I will still attempt the assigned refresh, then try a normal password sign-in on the cookie-bound server client with the verified user's email and the just-written password if needed. If session restoration fails, the pages will direct the user to sign in with the saved password. [Admin password update](https://github.com/supabase/auth/blob/master/internal/api/admin.go#L217-L249) · [Session revocation](https://github.com/supabase/auth/blob/master/internal/models/user.go#L465-L492)
+
+The service-role password update can bypass provider-level reauthentication requirements for an ordinary, unflagged session. The implementation therefore requires the trusted `must_change_password` flag as well as a verified caller. Tasks 4 and 6 need to establish that flag before routing into password setup.

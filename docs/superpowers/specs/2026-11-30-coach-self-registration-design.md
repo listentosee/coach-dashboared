@@ -253,5 +253,25 @@ UNIQUE(monday_coach_id)). Resolutions:
   duplicate on every finalize. Fix: add a create mutation, match existing records by a
   reliable key, and **write the Monday item id back to `profiles.monday_coach_id`** so
   re-runs update rather than duplicate. Best-effort; never blocks account creation.
+- **R8 — Flag-clear must prove the password write (SECURITY; added 2026-12-01, Scott's ruling).**
+  `/api/auth/clear-must-change` clears `must_change_password` on any valid session without
+  verifying a password was written. For OTP/recovery self-service users the flag is the
+  **sole** enforcement, so it could be cleared while the account stays passwordless (old
+  password still valid). Fix: a server-side `POST /api/auth/set-password` that verifies the
+  session (`getUser()`), then writes the password **and** clears the flag atomically via the
+  service role `admin.updateUserById(user.id, { password, app_metadata:{…, must_change_password:false} })`.
+  The `set-password` page **and** `force-reset` call it; remove `/api/auth/clear-must-change`
+  (its only callers are those two pages) so the flag can never be cleared without the password
+  landing. Implemented as Task 3.5 (before Task 4 wires the flag).
+  - **Flag-gate (added in 3.5):** `set-password` additionally requires `must_change_password=true`
+    (403 otherwise), so an ordinary unflagged session can't use it to bypass provider reauth.
+    Therefore the flag MUST be set **server-side before** the user reaches set-password:
+    admin reset already does (`reset-coach-password`); **Task 4 (registration) and Task 6
+    (reset issue) must set it too** — but only from a signal an ordinary session cannot forge:
+    a **server-owned signup marker** (registration) and a verified `verifyOtp({type:'recovery',token_hash})`
+    (reset). **NOT** from the user-controlled callback `next`/destination and **not** from a PKCE
+    code-exchange (Codex's Task 4 catch, 2026-12-01). Recovery/signup email templates must use
+    `token_hash`+`type` links (Task 7 deploy prereq). Also: the admin password update can revoke sessions, so the route
+    refreshes / re-signs-in and may return `requiresSignIn:true` (pages route such users to login).
 
 §7 is superseded by these where they conflict; the implementation plan builds from §10.

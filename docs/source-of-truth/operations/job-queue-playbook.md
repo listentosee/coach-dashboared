@@ -58,6 +58,8 @@ The queue page, Cron Health and Automatic Processing toggle use the signed-in ad
 2. Optionally record a pause reason for other admins.
 3. When ready, toggle back on and verify via Cron Health that processing has resumed.
 
+The queue pause control uses the singleton provisioned by migration `20261201200400`. Reapplying the migration preserves any saved pause and its reason. For a new environment, verify that the singleton exists and the worker can read it before deploying the strict pause check.
+
 ## Manual Actions
 
 | Action | What it does |
@@ -98,6 +100,6 @@ The queue page, Cron Health and Automatic Processing toggle use the signed-in ad
 
 ---
 
-**Last verified:** 2026-12-01 for admin queue reads and pause/resume on `phase1/p5-admin-jobs-session` using synthetic route, page, and database assertions. The 2026-05-03 task-type review was checked against `84d367e8`.
+**Last verified:** 2026-12-01 for queue pause readiness on local replay and for admin queue reads and pause/resume on `phase1/p5-admin-jobs-session` using synthetic route, page, and database assertions. The 2026-05-03 task-type review was checked against `84d367e8`.
 **Notes:** Added `game_platform_flash_ctf_sync`, `team_image_bulk_generate`, and `team_image_generate` to the task-type table (the codebase had grown past the doc); added a pointer to `lib/jobs/types.ts` and `lib/jobs/handlers/index.ts` as the canonical registries.
 

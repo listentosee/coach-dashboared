@@ -36,6 +36,12 @@ The legacy fallbacks in both chains are no-ops as of the 2026-05-03 rotation rev
   - Enforce administrative access by checking `profiles.role` for `admin`.
   - Send users whose `user.app_metadata.must_change_password` is set to `/auth/set-password` before serving `/dashboard/*`.
 
+### Server-owned profile columns
+
+- The `guard_profile_privileged_columns` trigger protects `profiles.role`, `profiles.is_approved`, and `profiles.monday_coach_id`. After creation, changes to these fields go through trusted service-role workflows. The database also permits trusted Auth triggers and migrations to write them.
+- Authenticated and anonymous API callers can update fields allowed by RLS and retain existing values for the protected fields. Any change to a protected value is rejected with SQLSTATE `42501`. API-created profiles must have role `coach`, approval unset or false, and a NULL Monday association.
+- User-scoped profile upserts must omit the server-owned columns. PostgreSQL checks the proposed insert row before applying the update on a conflict.
+
 ## Client-side rules (Pages/components with "use client")
 
 - `supabase.auth.getSession()` and `onAuthStateChange()` are acceptable for UI refresh and state, but never for authorization.
@@ -106,4 +112,4 @@ Never log a service-role key value. Direct reads of `SUPABASE_SERVICE_ROLE_KEY` 
 
 ---
 
-**Last verified** on 2026-12-01 against the self-service registration and provider-verified recovery flows on `feat/coach-self-registration`. The wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`.
+**Last verified** on 2026-12-01 against the self-service registration and provider-verified recovery flows and the server-owned profile guard on `fix/profile-privileged-columns`. The wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`.

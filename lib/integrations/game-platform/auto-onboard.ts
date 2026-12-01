@@ -3,6 +3,20 @@ import { logger as defaultLogger } from '@/lib/logging/safe-logger';
 import type { AnySupabaseClient } from './service';
 import { onboardCompetitorToGamePlatform } from './service';
 
+export async function recordCompetitorOnboardingDisclosure(
+  supabase: AnySupabaseClient,
+  competitorId: string,
+  userId: string | null,
+): Promise<void> {
+  await AuditLogger.logDisclosure(supabase, {
+    competitorId,
+    disclosedTo: 'MetaCTF Game Platform',
+    purpose: 'Competitor onboarding for cybersecurity competition participation',
+    userId,
+    dataFields: ['first_name', 'last_name', 'email_school', 'grade', 'division'],
+  });
+}
+
 interface AutoOnboardOptions {
   supabase: AnySupabaseClient;
   competitorId: string;
@@ -37,13 +51,7 @@ export async function maybeAutoOnboardCompetitor({
     });
 
     if (result.status === 'synced') {
-      await AuditLogger.logDisclosure(supabase, {
-        competitorId,
-        disclosedTo: 'MetaCTF Game Platform',
-        purpose: 'Competitor onboarding for cybersecurity competition participation',
-        userId: userId ?? null,
-        dataFields: ['first_name', 'last_name', 'email_school', 'grade', 'division'],
-      });
+      await recordCompetitorOnboardingDisclosure(supabase, competitorId, userId ?? null);
     }
   } catch (error) {
     resolvedLogger.warn?.('Auto onboarding to Game Platform failed', {

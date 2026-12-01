@@ -6,6 +6,8 @@
 - Provide visibility into Game Platform activity (scores, assignments, sync health) from a dedicated dashboard section.
 
 ## 2. Context & Constraints
+
+**Competitor onboarding from a verified session.** Student creation accepts ordinary roster fields. Platform identifiers are established through onboarding. The provider request uses the checked competitor row's UUID. The service requires that exact identifier and a valid provider user ID in the response before persisting a link. Existing protected canonical links give the worker its repeat-onboarding check. When an owned student becomes eligible from a coach or acting-admin session, the app queues the competitor and coach scope for the background worker and records the verified actor. An unlinked team member is saved locally and queued. After onboarding, the worker synchronizes the student's current team memberships. A linked team member keeps immediate team sync. On team removal the app rechecks competitor ownership before queuing onboarding for remaining memberships and synchronizes the team from which the membership was removed. Successful worker onboarding records the same FERPA disclosure categories as the existing trusted direct onboarding paths.
 - The Game Platform provides REST endpoints under `/integrations/syned/v1/...` requiring an `Authorization` header (token format TBD).
 - Status model: `pending` (profile incomplete) → `profile` (profile complete, not onboarded) → `in_the_game_not_compliant` (onboarded without release) → `complete` (onboarded with release). Legacy `compliance` is treated as `profile` for onboarding eligibility.
 - App uses Next.js 15 with React Query, Supabase as primary data store, and role-based gating for coaches/admins.
@@ -801,5 +803,5 @@ Coach-facing report under Coach Tools (`/dashboard/work-based-learning-hours`) t
 
 ---
 
-**Last verified:** 2026-05-03 against commit `5b49f3ef`.
+**Last verified:** 2026-05-03 against commit `5b49f3ef`. The P9 onboarding and team handoffs were verified on 2026-12-01 using synthetic route and worker tests.
 **Notes:** Verified client surface (10 methods), retry config (3 attempts), env vars (`GAME_PLATFORM_API_TOKEN`, `GAME_PLATFORM_API_BASE_URL`), and sync-job structure against `lib/integrations/game-platform/*` and `lib/jobs/handlers/gamePlatform*`. Updated §5 API surface to include `getUser`, `unassignMemberFromTeam`, `getFlashCtfProgress`. Added as-built note in §7 (paths live under `lib/integrations/game-platform/`, not `lib/game-platform/`). Flagged §20 (batched sync) as design-future — no `batching.ts` exists yet and `game_platform_sync_runs` lacks the proposed batch columns. Open concern: `lib/integrations/game-platform/service.ts` still uses raw `createClient` with the service-role key in several places (lines 503, 1157, 1629, 1735) rather than `getServiceRoleSupabaseClient()`; route handlers have migrated, services have not.

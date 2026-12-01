@@ -41,6 +41,7 @@ export interface GamePlatformProfileRefreshPayload {
 }
 
 export interface GamePlatformOnboardCompetitorsPayload {
+  initiatedByUserId?: string;
   competitorIds?: string[];
   batchSize?: number;
   coachId?: string | null;

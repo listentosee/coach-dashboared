@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
-import { randomBytes } from 'crypto';
 import { logger } from '@/lib/logging/safe-logger';
 
 export async function POST(
@@ -30,7 +29,7 @@ export async function POST(
     // Verify the competitor belongs to the correct coach
     let q = supabase
       .from('competitors')
-      .select('id, first_name, last_name')
+      .select('id')
       .eq('id', id)
     if (isAdmin) q = q.eq('coach_id', actingCoachId as string)
     else q = q.eq('coach_id', user.id)
@@ -40,32 +39,21 @@ export async function POST(
       return NextResponse.json({ error: 'Competitor not found or access denied' }, { status: 404 });
     }
 
-    // Generate new profile update token using database function
-    const { data: tokenData, error: tokenError } = await supabase
-      .rpc('generate_profile_update_token');
-
-    if (tokenError) {
-      logger.error('Error generating token:', { error: tokenError instanceof Error ? tokenError.message : String(tokenError) });
-      return NextResponse.json({ error: 'Failed to generate token' }, { status: 500 });
-    }
-
-    const newToken = tokenData;
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + 7); // 7 days from now
-
-    // Update the competitor with new token
-    const { error: updateError } = await supabase
-      .from('competitors')
-      .update({
-        profile_update_token: newToken,
-        profile_update_token_expires: expiresAt.toISOString(),
-        updated_at: new Date().toISOString(),
+    const { data: generatedLink, error: linkError } = await supabase
+      .rpc('regenerate_competitor_profile_link', {
+        p_competitor_id: competitor.id,
+        p_acting_coach_id: actingCoachId,
       })
-      .eq('id', id);
+      .single();
 
-    if (updateError) {
-      logger.error('Database error:', { error: updateError instanceof Error ? updateError.message : String(updateError) });
-      return NextResponse.json({ error: 'Failed to regenerate token: ' + updateError.message }, { status: 400 });
+    const link = generatedLink as {
+      profile_update_token: string;
+      profile_update_token_expires: string;
+    } | null;
+
+    if (linkError || !link) {
+      logger.error('Could not regenerate the profile link');
+      return NextResponse.json({ error: 'Failed to regenerate token' }, { status: 400 });
     }
 
     // Log the activity
@@ -77,7 +65,6 @@ export async function POST(
         entity_type: 'competitor',
         entity_id: competitor.id,
         metadata: { 
-          competitor_name: `${competitor.first_name} ${competitor.last_name}`,
           coach_id: isAdmin ? actingCoachId : user.id,
           acting_coach_id: isAdmin ? actingCoachId : undefined
         }
@@ -88,12 +75,12 @@ export async function POST(
     const host = request.headers.get('host')
     const originFromRequest = host ? `${forwardedProto}://${host}` : undefined
     const baseUrl = originFromRequest || process.env.NEXT_PUBLIC_APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000')
-    const profileUpdateUrl = `${baseUrl}/update-profile/${newToken}`;
+    const profileUpdateUrl = `${baseUrl}/update-profile/${link.profile_update_token}`;
 
     return NextResponse.json({
       message: 'Profile update link regenerated successfully',
       profileUpdateUrl,
-      expiresAt: expiresAt.toISOString()
+      expiresAt: link.profile_update_token_expires
     });
 
   } catch (error) {

@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
 import { isUserAdmin } from '@/lib/utils/admin-check';
-import { onboardCompetitorToGamePlatform, syncTeamWithGamePlatform } from '@/lib/integrations/game-platform/service';
+import { syncTeamWithGamePlatform } from '@/lib/integrations/game-platform/service';
+import { enqueueJob } from '@/lib/jobs/queue';
 
 export async function DELETE(
   request: NextRequest,
@@ -88,32 +89,47 @@ export async function DELETE(
         });
     }
 
-    let gamePlatformSync: any = null;
-    try {
-      // If competitor still belongs to another team, ensure they're onboarded (covers mock reseed cases)
-      const { data: remainingMemberships } = await supabase
-        .from('team_members')
-        .select('team_id')
-        .eq('competitor_id', competitorId)
-        .limit(1);
+    if (teamMember) {
+      try {
+        const { data: remainingMemberships } = await supabase
+          .from('team_members')
+          .select('team_id')
+          .eq('competitor_id', competitorId)
+          .limit(1);
 
-      if ((remainingMemberships?.length ?? 0) > 0) {
-        await onboardCompetitorToGamePlatform({
-          supabase,
-          competitorId,
-          coachContextId: team.coach_id,
-          logger: console,
-        });
+        if (remainingMemberships?.length) {
+          // The team gate does not establish ownership of the competitor.
+          const { data: competitor } = await supabase
+            .from('competitors')
+            .select('id, game_platform_id')
+            .eq('id', competitorId)
+            .eq('coach_id', team.coach_id)
+            .maybeSingle();
+
+          if (competitor && !competitor.game_platform_id) {
+            await enqueueJob({
+              taskType: 'game_platform_onboard_competitors',
+              payload: {
+                competitorIds: [competitor.id],
+                coachId: team.coach_id,
+                initiatedByUserId: user.id,
+                onlyActive: false,
+                source: 'manual',
+              },
+            });
+          }
+        }
+      } catch {
+        console.error('Could not queue competitor onboarding after team removal');
       }
+    }
 
-      gamePlatformSync = await syncTeamWithGamePlatform({
-        supabase,
-        teamId,
-        logger: console,
-      });
-    } catch (syncError: any) {
-      console.error('Game Platform team sync failed after member removal', syncError);
-      gamePlatformSync = { error: syncError?.message ?? 'Unknown Game Platform sync error' };
+    let gamePlatformSync: Awaited<ReturnType<typeof syncTeamWithGamePlatform>> | { error: string };
+    try {
+      gamePlatformSync = await syncTeamWithGamePlatform({ supabase, teamId, logger: console });
+    } catch {
+      console.error('Game Platform team sync failed after member removal');
+      gamePlatformSync = { error: 'Game Platform team sync failed' };
     }
 
     return NextResponse.json({

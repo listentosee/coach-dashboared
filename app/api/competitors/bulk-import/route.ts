@@ -6,7 +6,6 @@ import { deriveDivisionFromGrade } from '@/lib/utils/competitor-division'
 import { AuditLogger } from '@/lib/audit/audit-logger';
 import { logger } from '@/lib/logging/safe-logger';
 import { assertEmailsUnique, EmailConflictError } from '@/lib/validation/email-uniqueness';
-import { calculateCompetitorStatus } from '@/lib/utils/competitor-status';
 import { enqueueJob } from '@/lib/jobs/queue';
 
 type IncomingRow = {
@@ -160,28 +159,25 @@ export async function POST(req: NextRequest) {
         // Duplicate check by coach + primary email (school or personal)
         const dedupeEmail = email_school || email_personal || parent_email || null
         let existingId: string | null = null
-        let existingParentEmail: string | null = null
         if (competitor_id) {
           const { data: existing, error: existingError } = await supabase
             .from('competitors')
-            .select('id, parent_email, coach_id')
+            .select('id, coach_id')
             .eq('id', competitor_id)
             .maybeSingle()
           if (existingError) throw existingError
           if (!existing) throw new Error('Competitor ID not found')
           if (existing.coach_id !== coachId) throw new Error('Competitor ID does not belong to this coach')
           existingId = existing.id || null
-          existingParentEmail = existing?.parent_email ? String(existing.parent_email).trim().toLowerCase() : null
         } else if (dedupeEmail) {
           const { data: existing } = await supabase
             .from('competitors')
-            .select('id, email_school, email_personal, coach_id, parent_email')
+            .select('id, email_school, email_personal, coach_id')
             .eq('coach_id', coachId)
             .or(`email_school.eq.${dedupeEmail},email_personal.eq.${dedupeEmail}`)
             .limit(1)
             .maybeSingle()
           existingId = existing?.id || null
-          existingParentEmail = existing?.parent_email ? String(existing.parent_email).trim().toLowerCase() : null
         }
 
         try {
@@ -203,8 +199,7 @@ export async function POST(req: NextRequest) {
         if (existingId) {
           if (!forceUpdate && onConflict === 'skip') { skipped++; duplicates++; continue }
           const incomingParentEmail = parent_email ? String(parent_email).trim().toLowerCase() : null
-          const parentEmailChanged = existingParentEmail !== incomingParentEmail
-          const { error: updErr } = await supabase
+          const { data: updatedRow, error: updErr } = await supabase
             .from('competitors')
             .update({
               first_name, last_name, grade,
@@ -213,13 +208,6 @@ export async function POST(req: NextRequest) {
               email_personal: email_personal || null,
               parent_name: parent_name || null,
               parent_email: incomingParentEmail,
-              ...(parentEmailChanged
-                ? {
-                    parent_email_is_valid: null,
-                    parent_email_validated_at: null,
-                    parent_email_invalid_reason: null,
-                  }
-                : {}),
               division: division || null,
               program_track: program_track,
               gender: gender || null,
@@ -229,24 +217,14 @@ export async function POST(req: NextRequest) {
               years_competing: years_competing as number | null,
             })
             .eq('id', existingId)
+            .eq('coach_id', coachId)
+            .select('id, status, game_platform_id')
+            .single()
           if (updErr) throw updErr
-          const { data: updatedRow } = await supabase
-            .from('competitors')
-            .select('*')
-            .eq('id', existingId)
-            .maybeSingle()
-          if (updatedRow) {
-            const newStatus = calculateCompetitorStatus(updatedRow)
-            if (updatedRow.status !== newStatus) {
-              await supabase
-                .from('competitors')
-                .update({ status: newStatus })
-                .eq('id', existingId)
-            }
-            statusCounts[newStatus] = (statusCounts[newStatus] ?? 0) + 1
-            if (newStatus === 'profile' && !updatedRow.game_platform_id) {
-              autoOnboardIds.push(updatedRow.id)
-            }
+          const status = updatedRow.status ?? 'pending'
+          statusCounts[status] = (statusCounts[status] ?? 0) + 1
+          if (status === 'profile' && !updatedRow.game_platform_id) {
+            autoOnboardIds.push(updatedRow.id)
           }
           updated++
           continue
@@ -269,19 +247,17 @@ export async function POST(req: NextRequest) {
           years_competing: years_competing as number | null,
         }
 
-        const computedStatus = calculateCompetitorStatus(candidate)
-        statusCounts[computedStatus] = (statusCounts[computedStatus] ?? 0) + 1
-
         const { data: insertedRow, error: insErr } = await supabase
           .from('competitors')
           .insert({
             ...candidate,
-            status: computedStatus,
             is_active: true,
           })
           .select('id, status, game_platform_id')
           .single()
         if (insErr) throw insErr
+        const status = insertedRow.status ?? 'pending'
+        statusCounts[status] = (statusCounts[status] ?? 0) + 1
         if (insertedRow?.status === 'profile' && !insertedRow.game_platform_id) {
           autoOnboardIds.push(insertedRow.id)
         }

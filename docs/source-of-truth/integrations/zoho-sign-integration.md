@@ -266,6 +266,8 @@ export async function POST(req: NextRequest) {
 
 ### 5.3 Webhook — verify HMAC, update status, store signed PDF, stamp competitor
 
+**Current database boundary (2026-12-01).** Consent date stamps and agreement/file state are controlled by the admitted Zoho and manual completion server workflows. A human session may read the agreements allowed by RLS and edit approved roster fields. The signed webhook and verified manual completion retain their existing trusted clients. A successful parent-email delivery check is a trusted transition, while a normalized address change in an ordinary roster edit clears previous validation.
+
 `app/api/zoho/webhook/route.ts` (illustrative — see file in tree for full as-built)
 ```ts
 import { NextRequest, NextResponse } from 'next/server';
@@ -438,5 +440,5 @@ In `lib/utils/competitor-status.ts`, align `getStatusDescription()` with your co
 
 ---
 
-**Last verified:** 2026-05-03 against commit `5b49f3ef`.
+**Last verified:** 2026-05-03 against commit `5b49f3ef`. The P9 consent-field write boundary was verified on 2026-12-01 using synthetic local assertions. No vendor request was sent.
 **Notes:** Verified all five Zoho routes exist (`send`, `webhook`, `download`, `upload-manual`, `cancel`) and all use `getServiceRoleSupabaseClient()` from `@/lib/supabase/server` (migrated in PR #99 / `bfe830f6`). Verified `agreements` table schema, the Zoho env-var set, and the parent-email validation layers (Abstract API + SendGrid probe + pre-send block). Updated the Next.js version in the title (15, not 14) and the Supabase env-var block to reflect the modern `SUPABASE_SECRET_KEY` priority. Inline code samples re-pointed to the wrapper helper. The two-template (Adult/Minor) design and webhook HMAC-verification flow remain accurate.

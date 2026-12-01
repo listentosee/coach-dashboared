@@ -14,7 +14,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.game_platform_profiles TO s
 GRANT SELECT, INSERT ON TABLE public.job_queue TO service_role;
 GRANT INSERT ON TABLE public.activity_logs TO service_role;
 
-CREATE FUNCTION public.derive_competitor_status(p_competitor public.competitors)
+CREATE OR REPLACE FUNCTION public.derive_competitor_status(p_competitor public.competitors)
 RETURNS text
 LANGUAGE sql
 IMMUTABLE
@@ -43,7 +43,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.derive_competitor_status(public.competitors) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.derive_competitor_status(public.competitors) TO authenticated;
 
-CREATE FUNCTION public.guard_competitor_server_owned_writes()
+CREATE OR REPLACE FUNCTION public.guard_competitor_server_owned_writes()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = ''
@@ -106,13 +106,14 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.guard_competitor_server_owned_writes() FROM PUBLIC, anon, authenticated;
 
+DROP TRIGGER IF EXISTS guard_competitor_server_owned_writes ON public.competitors;
 CREATE TRIGGER guard_competitor_server_owned_writes
 BEFORE INSERT OR UPDATE ON public.competitors
 FOR EACH ROW EXECUTE FUNCTION public.guard_competitor_server_owned_writes();
 
 ALTER FUNCTION public.generate_profile_update_token() SET search_path = pg_catalog, extensions;
 
-CREATE FUNCTION public.regenerate_competitor_profile_link(
+CREATE OR REPLACE FUNCTION public.regenerate_competitor_profile_link(
   p_competitor_id uuid,
   p_acting_coach_id uuid DEFAULT NULL
 )
@@ -136,7 +137,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.regenerate_competitor_profile_link(uuid, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.regenerate_competitor_profile_link(uuid, uuid) TO authenticated;
 
-CREATE FUNCTION public.recompute_owned_competitor_status(p_competitor_id uuid)
+CREATE OR REPLACE FUNCTION public.recompute_owned_competitor_status(p_competitor_id uuid)
 RETURNS text
 LANGUAGE sql
 SECURITY DEFINER

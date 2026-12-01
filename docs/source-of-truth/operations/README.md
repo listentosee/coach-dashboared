@@ -11,6 +11,7 @@ Runbooks for running, deploying, and maintaining the system.
 | [student-archive-runbook.md](./student-archive-runbook.md) | Season-end student data archive procedure | Added 2026-11-30 with PR #114. No verification footer yet. |
 | [job-processor.md](./job-processor.md) | Background job processor — architecture, evolution, trigger/runner/queue/handlers | ✏️ 2026-05-03 — Comprehensive rewrite consolidating the prior `vercel-job-processing-setup.md` + `supabase-cron-spec.md`. Captures the 3-era evolution. |
 | [job-queue-playbook.md](./job-queue-playbook.md) | Background job queue operations (admin-facing) | ✏️ 2026-05-03 — Added missing task types (`game_platform_flash_ctf_sync`, `team_image_*`); pointed to canonical registry files. |
+| [coach-self-registration-deploy-runbook.md](./coach-self-registration-deploy-runbook.md) | Rollout steps for coach self-registration and self-service password recovery | ✏️ 2026-12-01 — Merge deploys the app and both migrations together. Lists Auth URLs, email templates, SMTP, and staging checks. |
 
 ## Archived from this bucket
 

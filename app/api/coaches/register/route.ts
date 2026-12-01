@@ -1,8 +1,8 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { createServerClient } from '@/lib/supabase/server';
+import { NextResponse } from 'next/server';
+import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { GamePlatformClient } from '@/lib/integrations/game-platform/client';
 import { logger } from '@/lib/logging/safe-logger';
-import { MondayClient } from '@/lib/integrations/monday';
+import { MondayClient, type MondayCoachUpsertProfile } from '@/lib/integrations/monday';
 import {
   upsertGamePlatformProfile,
   type GamePlatformSyncStatus,
@@ -10,241 +10,164 @@ import {
 import { AuditLogger } from '@/lib/audit/audit-logger';
 import { assertEmailsUnique, EmailConflictError } from '@/lib/validation/email-uniqueness';
 
-const FEATURE_ENABLED = process.env.GAME_PLATFORM_INTEGRATION_ENABLED === 'true';
+type ServiceClient = ReturnType<typeof getServiceRoleSupabaseClient>;
 
-/**
- * POST /api/coaches/register
- *
- * Creates a coach profile in local database AND registers them on MetaCTF platform
- * This should be called after Supabase auth.signUp succeeds
- */
-export async function POST(request: NextRequest) {
+function normalizeStatus(status?: string | null): GamePlatformSyncStatus {
+  switch (status) {
+    case 'approved':
+    case 'user_created':
+    case 'pending':
+    case 'denied':
+    case 'error':
+      return status;
+    default:
+      return 'pending';
+  }
+}
+
+async function syncMonday(supabase: ServiceClient, userId: string, coach: MondayCoachUpsertProfile) {
+  try {
+    // Profile fields are coach-editable. Match provider items by verified Auth email.
+    const mondayCoachId = await new MondayClient().upsertCoach(coach);
+    const { error } = await supabase
+      .from('profiles')
+      .update({ monday_coach_id: mondayCoachId })
+      .eq('id', userId);
+    if (error) throw error;
+    return true;
+  } catch {
+    logger.warn('Could not sync coach registration to Monday');
+    return false;
+  }
+}
+
+async function syncMetaCTF(supabase: ServiceClient, userId: string, coach: MondayCoachUpsertProfile) {
+  try {
+    const client = new GamePlatformClient();
+    const lookup = { syned_user_id: userId };
+    let response: Awaited<ReturnType<GamePlatformClient['getUser'] | GamePlatformClient['createUser']>>;
+    try {
+      response = await client.getUser(lookup);
+    } catch (error) {
+      if (!(error && typeof error === 'object' && 'status' in error && error.status === 404)) throw error;
+
+      const payload = {
+        first_name: coach.firstName || 'Coach',
+        last_name: coach.lastName || 'User',
+        email: coach.email,
+        preferred_username:
+          `${coach.firstName}.${coach.lastName}`.toLowerCase().replace(/[^a-z0-9._-]/g, '') || userId,
+        role: 'coach' as const,
+        ...lookup,
+        syned_school_id: coach.schoolName || 'Unknown School',
+        syned_region_id: 'IE',
+      };
+      response = await client.createUser(payload);
+      await AuditLogger.logAction(supabase, {
+        user_id: userId,
+        action: 'data_disclosed_game_platform',
+        entity_type: 'coach',
+        entity_id: userId,
+        metadata: { disclosure_type: 'coach_registration', fields: Object.keys(payload) },
+      });
+    }
+
+    const syncedUserId = response.syned_user_id;
+    if (!syncedUserId) return false;
+
+    const syncedAt = new Date().toISOString();
+    const { error } = await supabase.from('profiles').update({
+      game_platform_user_id: syncedUserId,
+      game_platform_last_synced_at: syncedAt,
+    }).eq('id', userId);
+    if (error) logger.warn('Could not record MetaCTF sync on the coach profile');
+
+    await upsertGamePlatformProfile(supabase, {
+      coachId: userId,
+      metactfRole: 'coach',
+      syncedUserId,
+      metactfUserId: response.metactf_user_id ?? null,
+      metactfUsername: response.metactf_username ?? null,
+      status: normalizeStatus(response.metactf_user_status),
+      lastSyncedAt: syncedAt,
+    });
+    return !error;
+  } catch {
+    logger.warn('Could not sync coach registration to MetaCTF');
+    return false;
+  }
+}
+
+export async function POST() {
   try {
     const supabase = createServerClient();
-
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized - no user session' }, { status: 401 });
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = await request.json();
-    const {
-      email,
-      full_name,
-      first_name,
-      last_name,
-      school_name,
-      mobile_number,
-      division,
-      region,
-      monday_coach_id,
-      is_approved = true,
-    } = body;
-
-    try {
-      await assertEmailsUnique({
-        supabase,
-        emails: [email],
-      });
-    } catch (error) {
-      if (error instanceof EmailConflictError) {
-        return NextResponse.json({
-          error: 'Email already in use',
-          details: error.details,
-        }, { status: 409 });
-      }
-      throw error;
-    }
-
-    // 1. Create local profile
     const { data: profile, error: profileError } = await supabase
       .from('profiles')
-      .insert({
-        id: user.id,
-        email,
-        full_name,
-        first_name,
-        last_name,
-        school_name,
-        mobile_number,
-        division,
-        region: 'IE',
-        monday_coach_id,
-        is_approved,
-        role: 'coach',
-        live_scan_completed: false,
-        mandated_reporter_completed: false,
-      })
-      .select()
+      .select('role, full_name, first_name, last_name, school_name, mobile_number, division')
+      .eq('id', user.id)
       .single();
-
-    if (profileError) {
-      logger.error('Failed to create coach profile', { error: profileError, userId: user.id });
-      return NextResponse.json(
-        { error: 'Failed to create profile', details: profileError.message },
-        { status: 500 }
-      );
+    if (profileError || !profile) throw profileError ?? new Error('Coach profile is missing');
+    if (profile.role !== 'coach' || user.app_metadata.role === 'admin' ||
+        user.app_metadata.coach_registration_pending !== true) {
+      return NextResponse.json({ success: true });
+    }
+    if (!user.email || !user.email_confirmed_at || user.app_metadata.must_change_password !== false) {
+      return NextResponse.json({ error: 'Complete coach verification first' }, { status: 403 });
     }
 
-    const normalizeStatus = (status?: string | null): GamePlatformSyncStatus => {
-      switch (status) {
-        case 'approved':
-        case 'user_created':
-        case 'pending':
-        case 'denied':
-        case 'error':
-          return status;
-        default:
-          return 'pending';
-      }
+    const service = getServiceRoleSupabaseClient();
+    await assertEmailsUnique({ supabase: service, emails: [user.email], ignoreProfileIds: [user.id] });
+
+    const firstName = profile.first_name ?? '';
+    const lastName = profile.last_name ?? '';
+    const fullName = profile.full_name?.trim() || [firstName, lastName].join(' ').trim();
+    const region = 'IE';
+    const { error: updateError } = await service.from('profiles')
+      .update({ full_name: fullName, region })
+      .eq('id', user.id);
+    if (updateError) throw updateError;
+
+    const coach = {
+      email: user.email,
+      firstName,
+      lastName,
+      fullName,
+      schoolName: profile.school_name,
+      mobileNumber: profile.mobile_number,
+      division: profile.division,
+      region,
     };
+    const [mondaySynced, metaCTFSynced] = await Promise.all([
+      syncMonday(service, user.id, coach),
+      process.env.GAME_PLATFORM_INTEGRATION_ENABLED !== 'true' || syncMetaCTF(service, user.id, coach),
+    ]);
 
-    // 2. Register coach on MetaCTF (if feature enabled)
-    let metactfUserId: string | null = null;
-    let metactfStatus: string | null = null;
-    let metactfError: string | null = null;
-
-    if (FEATURE_ENABLED) {
-      try {
-        const gamePlatformClient = new GamePlatformClient({ logger });
-
-        // Build coach user payload - MetaCTF requires syned_school_id and syned_region_id for coaches
-        const coachPayload = {
-          first_name: first_name || full_name?.split(' ')[0] || 'Coach',
-          last_name: last_name || full_name?.split(' ').slice(1).join(' ') || 'User',
-          email: email,
-          preferred_username:
-            `${first_name}.${last_name}`.toLowerCase().replace(/[^a-z0-9._-]/g, '') || user.id,
-          role: 'coach' as const,
-          syned_user_id: user.id,
-          syned_school_id: school_name || 'Unknown School',
-          syned_region_id: 'IE',
-        };
-
-        // Try to get existing user first
-        let metactfResponse;
-        try {
-          metactfResponse = await gamePlatformClient.getUser({ syned_user_id: user.id });
-          metactfUserId = metactfResponse.syned_user_id;
-          metactfStatus = metactfResponse.metactf_user_status;
-          logger.info('Coach already exists on MetaCTF', { userId: user.id, status: metactfStatus });
-        } catch (getUserError: any) {
-          // If 404, create new user
-          if (getUserError?.status === 404) {
-            logger.info('Creating new coach on MetaCTF', { userId: user.id });
-            metactfResponse = await gamePlatformClient.createUser(coachPayload);
-            metactfUserId = metactfResponse.syned_user_id;
-            metactfStatus = metactfResponse.metactf_user_status || null;
-            logger.info('Created coach on MetaCTF', {
-              userId: user.id,
-              metactfUserId,
-              status: metactfStatus,
-            });
-            await AuditLogger.logAction(supabase, {
-              user_id: user.id,
-              action: 'data_disclosed_game_platform',
-              entity_type: 'coach',
-              entity_id: user.id,
-              metadata: {
-                disclosure_type: 'coach_registration',
-                payload: coachPayload,
-                metactf_user_id: metactfUserId,
-                metactf_status: metactfStatus,
-              },
-            });
-          } else {
-            throw getUserError;
-          }
-        }
-
-        // Update local profile with MetaCTF user ID
-        if (metactfUserId) {
-          const { error: updateError } = await supabase
-            .from('profiles')
-            .update({
-              game_platform_user_id: metactfUserId,
-              game_platform_last_synced_at: new Date().toISOString(),
-            })
-            .eq('id', user.id);
-
-          if (updateError) {
-            logger.warn('Failed to update profile with MetaCTF user ID', {
-              error: updateError,
-              userId: user.id,
-            });
-          }
-
-          try {
-          await upsertGamePlatformProfile(supabase, {
-            coachId: user.id,
-            metactfRole: 'coach',
-            syncedUserId: metactfUserId,
-            metactfUserId: metactfResponse?.metactf_user_id ?? null,
-            metactfUsername: metactfResponse?.metactf_username ?? null,
-            status: normalizeStatus(metactfStatus),
-            syncError: metactfError,
-            lastSyncedAt: new Date().toISOString(),
-            });
-          } catch (repoError: any) {
-            logger.warn('Failed to persist game platform coach mapping', {
-              error: repoError?.message,
-              userId: user.id,
-            });
-          }
-        }
-      } catch (error: any) {
-        // Log error but don't fail registration - coach can still use the platform
-        metactfError = error?.message || 'Unknown MetaCTF error';
-        logger.error('Failed to register coach on MetaCTF', { error, userId: user.id });
-      }
-    }
-
-    // 3. Update Monday.com status to "Synced to Dashboard" after successful registration
-    if (monday_coach_id) {
-      try {
-        const mondayClient = new MondayClient();
-        // Status index "9" corresponds to "Synced To Dashboard" in Monday.com
-        const statusUpdated = await mondayClient.updateCoachStatus(monday_coach_id, '9');
-
-        if (statusUpdated) {
-          logger.info('Updated Monday.com status to "Synced to Dashboard"', {
-            userId: user.id,
-            mondayCoachId: monday_coach_id,
-          });
-        } else {
-          logger.warn('Failed to update Monday.com status', {
-            userId: user.id,
-            mondayCoachId: monday_coach_id,
-          });
-        }
-      } catch (error: any) {
-        // Log error but don't fail registration - coach is already onboarded
-        logger.error('Error updating Monday.com status', {
-          error,
-          userId: user.id,
-          mondayCoachId: monday_coach_id,
-        });
-      }
-    }
-
-    return NextResponse.json({
-      success: true,
-      profile,
-      metactf: {
-        enabled: FEATURE_ENABLED,
-        userId: metactfUserId,
-        status: metactfStatus,
-        error: metactfError,
-      },
+    const { error: activityError } = await service.from('activity_logs').insert({
+      user_id: user.id,
+      action: 'coach_registration_finalize_attempted',
+      entity_type: 'coach',
+      entity_id: user.id,
     });
-  } catch (error: any) {
-    logger.error('Coach registration failed', { error: error?.message });
-    return NextResponse.json(
-      { error: 'Registration failed', details: error?.message },
-      { status: 500 }
-    );
+    if (activityError) logger.warn('Could not record coach registration activity');
+
+    if (mondaySynced && metaCTFSynced) {
+      const { error } = await service.auth.admin.updateUserById(user.id, {
+        app_metadata: { coach_registration_pending: false },
+      });
+      if (error) logger.warn('Could not mark coach registration complete');
+    }
+
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    if (error instanceof EmailConflictError) {
+      return NextResponse.json({ error: 'Email already in use' }, { status: 409 });
+    }
+    logger.error('Coach registration finalize failed');
+    return NextResponse.json({ error: 'Registration failed' }, { status: 500 });
   }
 }

@@ -1,23 +1,83 @@
-import { createServerClient } from '@/lib/supabase/server';
-import { NextRequest, NextResponse } from 'next/server';
+import type { EmailOtpType } from '@supabase/supabase-js'
+import { NextRequest, NextResponse } from 'next/server'
+import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
+
+const emailOtpTypes = new Set<string>([
+  'signup', 'invite', 'magiclink', 'recovery', 'email_change', 'email',
+] satisfies EmailOtpType[])
+
+function isEmailOtpType(value: string | null): value is EmailOtpType {
+  return value !== null && emailOtpTypes.has(value)
+}
+
+function internalDestination(next: string | null, origin: string): URL {
+  const fallback = new URL('/dashboard', origin)
+  if (!next?.startsWith('/') || next.startsWith('//')) return fallback
+
+  try {
+    const destination = new URL(next, origin)
+    return destination.origin === origin ? destination : fallback
+  } catch {
+    return fallback
+  }
+}
 
 export async function GET(request: NextRequest) {
-  const requestUrl = new URL(request.url);
-  const code = requestUrl.searchParams.get('code');
-  const accessToken = requestUrl.searchParams.get('access_token');
-  const refreshToken = requestUrl.searchParams.get('refresh_token');
-  const next = requestUrl.searchParams.get('next') ?? '/dashboard';
+  const { origin, searchParams } = new URL(request.url)
+  const login = new URL('/auth/login', origin)
+  const code = searchParams.get('code')
+  const tokenHash = searchParams.get('token_hash')
+  const type = searchParams.get('type')
+  const accessToken = searchParams.get('access_token')
+  const refreshToken = searchParams.get('refresh_token')
 
-  if (code) {
-    const supabase = createServerClient();
-    await supabase.auth.exchangeCodeForSession(code);
-  } else if (accessToken && refreshToken) {
-    // Some Supabase email link flows redirect with tokens instead of a code.
-    // In that case, set the session directly.
-    const supabase = createServerClient();
-    await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+  try {
+    const { auth } = createServerClient()
+    let authResult
+    let verifiedRecovery = false
+
+    if (code) {
+      authResult = await auth.exchangeCodeForSession(code)
+    } else if (tokenHash && isEmailOtpType(type)) {
+      authResult = await auth.verifyOtp({ type, token_hash: tokenHash })
+      verifiedRecovery = type === 'recovery'
+    } else if (accessToken && refreshToken) {
+      authResult = await auth.setSession({ access_token: accessToken, refresh_token: refreshToken })
+    } else {
+      return NextResponse.redirect(login)
+    }
+
+    if (authResult.error || !authResult.data.session) {
+      return NextResponse.redirect(login)
+    }
+
+    const user = authResult.data.user ?? authResult.data.session.user
+    if (!user) return NextResponse.redirect(login)
+
+    if (verifiedRecovery) {
+      try {
+        const { error } = await getServiceRoleSupabaseClient().auth.admin.updateUserById(user.id, {
+          app_metadata: { must_change_password: true },
+        })
+        if (error) throw error
+      } catch {
+        await auth.signOut({ scope: 'local' })
+        return NextResponse.redirect(login)
+      }
+      return NextResponse.redirect(new URL('/auth/set-password', origin))
+    }
+
+    // Auth sets both fields on insert, before any verification path can issue a session.
+    if (user.email_confirmed_at && user.app_metadata.coach_registration_pending === true &&
+        user.app_metadata.must_change_password === true) {
+      return NextResponse.redirect(new URL('/auth/set-password?new=1', origin))
+    }
+
+    const destination = type === 'recovery'
+      ? new URL('/auth/set-password', origin)
+      : internalDestination(searchParams.get('next'), origin)
+    return NextResponse.redirect(destination)
+  } catch {
+    return NextResponse.redirect(login)
   }
-
-  // URL to redirect to after sign in process completes
-  return NextResponse.redirect(new URL(next, requestUrl.origin));
 }

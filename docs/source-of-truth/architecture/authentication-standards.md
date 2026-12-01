@@ -25,7 +25,7 @@ The legacy fallbacks in both chains are no-ops as of the 2026-05-03 rotation rev
 - Use `supabase.auth.getUser()` for authenticated user data.
   - Do not use `supabase.auth.getSession()` to drive authorization decisions. It reads from storage (cookies) and is not authenticated by the Auth server.
   - Lint enforcement: a rule is configured for `app/api/**/*.{ts,tsx}`, `app/**/route.ts`, and `middleware.ts` to disallow `auth.getSession()`.
-- Only trust identifiers from `getUser()`; pass `user.id` to queries/functions.
+- Use the `user.id` returned by `getUser()` for queries and functions that act on an established session.
 - Keep RLS enabled and write queries to respect RLS. RLS remains the last line of defense.
 - Service-role usage:
   - Only in server routes / job handlers where strictly necessary (e.g., admin flows, internal sync). Never expose the service-role client or its key to client code.
@@ -34,7 +34,7 @@ The legacy fallbacks in both chains are no-ops as of the 2026-05-03 rotation rev
 - Middleware gating:
   - Gate `/dashboard/*` with verified `getUser()`.
   - Enforce administrative access by checking `profiles.role` for `admin`.
-  - Enforce "must change password" with `user.app_metadata.must_change_password`.
+  - Send users whose `user.app_metadata.must_change_password` is set to `/auth/set-password` before serving `/dashboard/*`.
 
 ## Client-side rules (Pages/components with "use client")
 
@@ -42,18 +42,32 @@ The legacy fallbacks in both chains are no-ops as of the 2026-05-03 rotation rev
 - Redirects/guards must be enforced by Middleware or server routes, not client code.
 - For component-level reads, import the singleton: `import { supabase } from '@/lib/supabase/client'`. For lifecycle-controlled instances, use `createBrowserClient()` from `@/lib/supabase/browser`.
 
-## Password reset flows
+## Coach registration and password reset
 
-- Admin-initiated reset only (no public reset):
-  - Admin sets a temporary password and flags `app_metadata.must_change_password = true`.
-  - Middleware forces `/auth/force-reset` until completion.
-  - The reset page calls `auth.updateUser({ password })`, clears the flag via a server route, and refreshes the session (server route also refreshes the cookie).
-- Avoid "magic link" for forced-reset; it is optimized for sign-in, not recovery, and can introduce callback fragment/cookie issues.
+The policy adopted on **2026-12-01** enables self-service coach registration and password recovery. Production activation follows the [coach self-registration deploy runbook](../operations/coach-self-registration-deploy-runbook.md).
+
+### Self-service registration
+
+1. `/auth/register` checks email format and availability, then calls `signInWithOtp` with `shouldCreateUser: true` and the coach’s identity and registration fields. A pending, unconfirmed signup can request another confirmation email.
+2. On `auth.users` insertion, `mark_coach_registration_pending()` sets `coach_registration_pending` and `must_change_password` in server-owned Auth app metadata for unconfirmed, non-invited email signups carrying registration fields. `handle_new_user()` creates the approved `coach` profile. The server controls the role and approval and assigns Monday IDs from the integration.
+3. After the coach verifies their email, `/auth/callback` checks the Auth flags and sends them to `/auth/set-password?new=1`. The page submits the password to `POST /api/auth/set-password`.
+4. With an established session, the page calls `POST /api/coaches/register`. The route checks the verified email, coach role, pending marker, and cleared password flag. It updates the trigger-created profile, upserts Monday by verified email and saves the returned ID, and provisions MetaCTF when enabled. Provider work is best-effort and the pending marker clears once the enabled integrations succeed. If the password save requires a separate sign-in, the sign-in page can resume finalization for the marked registration.
+
+### Self-service password recovery
+
+1. `/auth/forgot-password` submits to `POST /api/auth/forgot-password`. The server calls `resetPasswordForEmail` with the same-origin callback and `next=/auth/set-password`. The form gives the same confirmation for validly formatted addresses regardless of account existence or mail request outcome.
+2. `/auth/callback` verifies the emailed token hash with `verifyOtp({ type: 'recovery', token_hash })`. After verification establishes an Auth session, the callback sets `must_change_password` through the service-role client and redirects to `/auth/set-password`.
+
+### Password authorization and admin fallback
+
+- The flag is server-owned. The supported writers are the registration trigger, the verified self-service recovery callback, and the admin reset endpoint. A client-supplied callback destination or an ordinary PKCE sign-in cannot authorize a flag write.
+- `POST /api/auth/set-password` verifies the caller with `getUser()`, reads the trusted flag, and writes the new password and clears the flag in one Auth `admin.updateUserById` call. It refreshes the session or re-establishes it with the saved password. When a session must be established manually, the page redirects to sign-in.
+- `POST /api/admin/reset-coach-password` remains available to admins to set a temporary password and set the flag. `/auth/force-reset` remains available and uses the same atomic password endpoint. `/api/auth/clear-must-change` has been removed.
 
 ## Redirects and origins
 
 - When generating links server-side, prefer `request.nextUrl.origin` or an explicit canonical URL for production.
-- Ensure Supabase redirect URLs include `https://<canonical-domain>/*` and `http://localhost:3000` for local testing.
+- For registration and recovery, configure the exact dashboard callback origins and verify the allow-list preserves their query strings. See the [deploy runbook](../operations/coach-self-registration-deploy-runbook.md#3-configure-supabase-auth-urls).
 
 ## Environment keys
 
@@ -84,11 +98,12 @@ Never log a service-role key value. Direct reads of `SUPABASE_SERVICE_ROLE_KEY` 
 
 - Sign-in/out as admin and coach; unauthorized routes redirect.
 - Admin Tools accessible only to admins; Analytics loads and filters by coach.
-- Forced reset flow: temp password → force reset → set new password → proceed to dashboard; middleware no longer forces reset.
+- Confirm a new self-registered coach by email, set a password, and reach the dashboard after finalization.
+- Request a self-service recovery email, follow its callback, and verify that password setup succeeds without invoking registration finalization.
+- Sign in with an admin-issued temporary password, verify middleware redirects the flagged account to `/auth/set-password`, and confirm that a saved password clears the gate. Check the `/auth/force-reset` fallback uses the same endpoint.
 - API routes return 401 when unauthenticated and behave as expected when authenticated.
 - Service-role-backed admin endpoints (certificates, team-images, jobs queue, cron-jobs) succeed without `Legacy API keys are disabled` errors — proves `SUPABASE_SECRET_KEY` is in play.
 
 ---
 
-**Last verified:** 2026-05-03 against commit `1c60208a`.
-**Notes:** No edits required — doc accurately reflects the current `@supabase/ssr` wrapper layer (`lib/supabase/{server,browser,middleware,client}.ts`), service-role helper (`getServiceRoleSupabaseClient`), key-rotation status (legacy keys revoked 2026-05-03), and middleware gating. Confirmed `auth.getSession()` is lint-banned in `app/api/**`, `app/**/route.ts`, and `middleware.ts`.
+**Last verified** on 2026-12-01 against the self-service registration and provider-verified recovery flows on `feat/coach-self-registration`. The wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`.

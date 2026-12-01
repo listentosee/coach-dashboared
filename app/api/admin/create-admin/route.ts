@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
     // Create profile record
     const { error: profileError } = await supabase
       .from('profiles')
-      .insert({
+      .upsert({
         id: userData.user!.id,
         email: userData.user!.email!,
         role: 'admin',
@@ -80,7 +80,7 @@ export async function POST(request: NextRequest) {
         is_approved: true,
         live_scan_completed: true,
         mandated_reporter_completed: true
-      });
+      }, { onConflict: 'id' });
 
     if (profileError) {
       console.error('Error creating profile:', profileError);

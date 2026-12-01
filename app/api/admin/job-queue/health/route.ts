@@ -1,26 +1,22 @@
 import { NextResponse } from 'next/server';
-import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
 import { createServerClient } from '@/lib/supabase/server';
 
-async function requireAdmin() {
+export async function GET() {
   const supabase = createServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return false;
-  const { data: profile } = await supabase
+  const { data: { user }, error: userError } = await supabase.auth.getUser();
+  if (userError || !user) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const { data: profile, error: profileError } = await supabase
     .from('profiles')
     .select('role')
     .eq('id', user.id)
     .single();
-  return profile?.role === 'admin';
-}
-
-export async function GET() {
-  const authorized = await requireAdmin();
-  if (!authorized) {
+  if (profileError || profile?.role !== 'admin') {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const supabase = getServiceRoleSupabaseClient();
   const now = new Date();
   const expectedWorkerEveryMinutes = 5;
   const workerStaleAfterMinutes = 15;
@@ -44,7 +40,7 @@ export async function GET() {
   // Get job queue counts (best-effort; keep it simple + fast)
   const statuses = ['pending', 'running', 'succeeded', 'failed', 'cancelled'] as const;
   const queueCounts: Array<{ status: string; count: number }> = [];
-  let queueCountsError: string | null = null;
+  let queueCountsFailed = false;
   try {
     const counts = await Promise.all(
       statuses.map(async (status) => {
@@ -57,8 +53,8 @@ export async function GET() {
       })
     );
     queueCounts.push(...counts);
-  } catch (error) {
-    queueCountsError = error instanceof Error ? error.message : String(error);
+  } catch {
+    queueCountsFailed = true;
   }
 
   // Get recent jobs (last 15)
@@ -69,14 +65,14 @@ export async function GET() {
     .limit(15);
 
   // Detect stuck jobs
-  const { data: runningJobs } = await supabase
+  const { data: runningJobs, error: runningJobsError } = await supabase
     .from('job_queue')
     .select('id, task_type, status, created_at, updated_at, run_at, attempts, max_attempts, last_error')
     .eq('status', 'running')
     .order('updated_at', { ascending: true })
     .limit(50);
 
-  const { data: pendingJobs } = await supabase
+  const { data: pendingJobs, error: pendingJobsError } = await supabase
     .from('job_queue')
     .select('id, task_type, status, created_at, updated_at, run_at, last_run_at, is_recurring, recurrence_interval_minutes, attempts, max_attempts, last_error')
     .eq('status', 'pending')
@@ -101,7 +97,7 @@ export async function GET() {
     .slice(0, 25);
 
   // Check processing settings
-  const { data: settings } = await supabase
+  const { data: settings, error: settingsError } = await supabase
     .from('job_queue_settings')
     .select('processing_enabled, paused_reason, updated_at')
     .eq('id', 1)
@@ -109,17 +105,17 @@ export async function GET() {
 
   // Worker run history (best-effort; table may not exist yet)
   let workerRuns: any[] = [];
-  let workerRunsError: string | null = null;
+  let workerRunsFailed = false;
   try {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('job_worker_runs')
       .select('id, started_at, completed_at, source, status, processed, succeeded, failed, message, error_message, results')
       .order('started_at', { ascending: false })
       .limit(20);
+    workerRunsFailed = Boolean(error);
     workerRuns = data ?? [];
-  } catch (error) {
-    workerRunsError = error instanceof Error ? error.message : String(error);
-    workerRuns = [];
+  } catch {
+    workerRunsFailed = true;
   }
 
   const lastWorkerRun = workerRuns[0] ?? null;
@@ -131,21 +127,26 @@ export async function GET() {
 
   // Game Platform sync run status (best-effort)
   let gamePlatformSyncRun: any | null = null;
+  let gamePlatformSyncFailed = false;
   try {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('game_platform_sync_runs')
       .select('started_at, completed_at, status, competitors_synced, competitors_failed, error_message')
       .order('started_at', { ascending: false })
       .limit(1)
       .maybeSingle();
+    gamePlatformSyncFailed = Boolean(error);
     gamePlatformSyncRun = data ?? null;
   } catch {
-    gamePlatformSyncRun = null;
+    gamePlatformSyncFailed = true;
   }
+
+  const incomplete = queueCountsFailed || jobsError || runningJobsError || pendingJobsError
+    || settingsError || workerRunsFailed || gamePlatformSyncFailed;
 
   return NextResponse.json({
     queueCounts,
-    recentJobs: recentJobs || [],
+    recentJobs: recentJobs ?? [],
     vercelCron: {
       configured: !!process.env.CRON_SECRET,
       schedule: '*/5 * * * *', // Every 5 minutes
@@ -164,6 +165,6 @@ export async function GET() {
     },
     workerRuns,
     gamePlatformSyncRun,
-    error: queueCountsError || jobsError || workerRunsError ? 'Partial data loaded' : null,
+    error: incomplete ? 'Partial data loaded' : null,
   });
 }

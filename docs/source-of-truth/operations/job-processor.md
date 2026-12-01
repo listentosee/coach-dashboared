@@ -140,7 +140,7 @@ A row in `job_queue` represents one unit of work. Key columns:
 - `job_queue_mark_failed(id, error, retry_in)` — service-role RPC. Transition with retry-or-terminal logic
 - `job_queue_cleanup(interval)` — legacy bulk cleanup of old `succeeded`/`cancelled` rows; mostly superseded by per-job auto-delete
 
-Queue health, recurring-job scheduling and cron control also use service-role RPCs. Admin endpoints verify the caller’s role before calling those RPCs.
+Recurring-job scheduling, legacy queue-health RPCs and cron control use service-role RPCs. Admin endpoints verify the caller’s role before calling those RPCs.
 
 A small `job_queue_settings` table (single row, `id = 1`) holds the global kill switch:
 
@@ -249,12 +249,16 @@ Out-of-use (Era 2 leftovers):
 
 **Admin UI.** `/dashboard/admin-tools/jobs` shows queue metrics, the global pause toggle, recent Vercel Cron HTTP responses (Cron Health modal), and per-job retry/cancel/delete actions. See [`job-queue-playbook.md`](./job-queue-playbook.md) for the operational walkthrough.
 
+**Admin session access.** The jobs page, health endpoint, and pause toggle check `getUser()` and the caller's admin profile. They reuse the authenticated session for their queries. Existing admin RLS policies authorize reads of `job_queue`, `job_queue_settings`, `job_worker_runs`, and `game_platform_sync_runs`. The pause toggle only writes `processing_enabled` and `paused_reason` for settings row `id = 1`. The settings trigger generates `updated_at`. Scheduler and manual worker execution use the existing worker client and claim RPC.
+
 **Health endpoint.** `GET /api/admin/job-queue/health` returns:
 
 - Queue counts by status
 - `processing_enabled` value and reason
 - Recent run history
 - Oldest pending job's age
+
+A failed diagnostics query returns the fixed partial-data indicator alongside available metrics. The verified admin can inspect stored job errors, worker messages and results, and sync errors in Cron Health. The jobs page passes the stored job payload, output, and error to the admin table.
 
 ## Troubleshooting
 
@@ -298,5 +302,5 @@ If a worker dies mid-handler, the next enabled claim after the stale window can 
 
 ---
 
-**Last verified** on 2026-12-01 for queue and cron RPC permissions and the scheduler credential and pause behavior on `fix/unauthenticated-routes`. The broader job processor review was recorded on 2026-05-03 at `84d367e8`.
+**Last verified:** 2026-12-01 for admin queue session access and the two settings columns on `phase1/p5-admin-jobs-session` using local migration replay, synthetic role assertions, and route/page tests. Scheduler authorization was verified on 2026-12-01. The broader job processor review was recorded on 2026-05-03 at `84d367e8`.
 **Notes:** Comprehensive rewrite consolidating the previous `vercel-job-processing-setup.md` and `supabase-cron-spec.md`. Captures the 3-era evolution (Vercel Cron direct → Supabase pg_cron + Edge Function → current Vercel-Cron-triggered Postgres queue). The pg_cron design is preserved at `docs/operations/historical-supabase-cron-spec.md` as historical record.

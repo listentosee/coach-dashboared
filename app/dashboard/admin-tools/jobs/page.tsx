@@ -2,7 +2,6 @@ import fs from 'fs';
 import path from 'path';
 import { redirect } from 'next/navigation';
 import { createServerClient } from '@/lib/supabase/server';
-import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
 import { JobPlaybookDialog } from '@/components/dashboard/admin/job-playbook-dialog';
 import { JobProcessingToggle } from '@/components/dashboard/admin/job-processing-toggle';
 import { JobHealthDialog } from '@/components/dashboard/admin/job-health-dialog';
@@ -34,22 +33,20 @@ function loadQuickStart(): string {
 export default async function JobQueuePage({ searchParams }: { searchParams?: SearchParams }) {
   const supabase = createServerClient();
 
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) {
+  const { data: { user }, error: userError } = await supabase.auth.getUser();
+  if (userError || !user) {
     redirect('/auth/login');
   }
 
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from('profiles')
     .select('role')
     .eq('id', user.id)
     .single();
 
-  if (!profile || profile.role !== 'admin') {
+  if (profileError || profile?.role !== 'admin') {
     redirect('/dashboard');
   }
-
-  const serviceSupabase = getServiceRoleSupabaseClient();
 
   const statusValues = Object.keys(STATUS_LABELS);
   const requestedStatus = searchParams?.status;
@@ -57,13 +54,13 @@ export default async function JobQueuePage({ searchParams }: { searchParams?: Se
     ? requestedStatus
     : 'all';
 
-  const { data: jobs } = await serviceSupabase
+  const { data: jobs } = await supabase
     .from('job_queue')
-    .select('*')
+    .select('id, task_type, payload, status, run_at, attempts, max_attempts, last_error, output, created_at, updated_at, completed_at, is_recurring, recurrence_interval_minutes, expires_at, last_run_at')
     .order('created_at', { ascending: false })
     .limit(500);
-  const { count: totalJobs } = await serviceSupabase.from('job_queue').select('id', { count: 'exact', head: true });
-  const { data: settings } = await serviceSupabase
+  const { count: totalJobs } = await supabase.from('job_queue').select('id', { count: 'exact', head: true });
+  const { data: settings } = await supabase
     .from('job_queue_settings')
     .select('processing_enabled, paused_reason, updated_at')
     .eq('id', 1)
@@ -104,7 +101,7 @@ export default async function JobQueuePage({ searchParams }: { searchParams?: Se
       </div>
 
       <JobQueueTable
-        jobs={(jobs as JobQueueRow[] | null) ?? []}
+        jobs={(jobs ?? []) as JobQueueRow[]}
         initialStatus={statusFilter}
       />
 

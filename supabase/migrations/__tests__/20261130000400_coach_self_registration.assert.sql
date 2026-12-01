@@ -6,6 +6,7 @@ DECLARE
   v_first_user uuid := gen_random_uuid();
   v_second_user uuid := gen_random_uuid();
   v_blank_id_user uuid := gen_random_uuid();
+  v_supplied_id_user uuid := gen_random_uuid();
   v_registration_meta constant jsonb := '{"experience":"fixture","participated_before":false}';
 BEGIN
   INSERT INTO auth.users (id, email, raw_user_meta_data)
@@ -45,6 +46,19 @@ BEGIN
     SELECT 1 FROM public.profiles WHERE id = v_second_user AND is_approved
   ) THEN
     RAISE EXCEPTION 'Client metadata must not override server approval';
+  END IF;
+
+  INSERT INTO auth.users (id, email, raw_user_meta_data)
+  VALUES (
+    v_supplied_id_user,
+    v_supplied_id_user::text || '@coach-registration.invalid',
+    '{"monday_coach_id":"fixture-client-id"}'
+  );
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.profiles WHERE id = v_supplied_id_user AND monday_coach_id IS NULL
+  ) THEN
+    RAISE EXCEPTION 'A client-supplied Monday ID must be ignored';
   END IF;
 
   IF NOT EXISTS (

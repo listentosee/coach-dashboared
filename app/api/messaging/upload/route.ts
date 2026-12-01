@@ -1,34 +1,40 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { logMessagingFailure } from '@/lib/coach-messaging/log-operation-failure'
+import { MESSAGE_ATTACHMENT_BUCKET } from '@/lib/coach-messaging/attachment-links'
 import { createServerClient } from '@/lib/supabase/server'
 
-// Upload attachments to Supabase Storage bucket 'messages' and return a public URL.
 export async function POST(req: NextRequest) {
   try {
     const supabase = createServerClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError) logMessagingFailure('upload authentication', authError)
+    if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const form = await req.formData()
-    const file = form.get('file') as File | null
-    if (!file) return NextResponse.json({ error: 'No file' }, { status: 400 })
+    const file = form.get('file')
+    if (!(file instanceof File)) return NextResponse.json({ error: 'No file' }, { status: 400 })
 
-    // Store using the original file name under the user's folder; overwrite existing via upsert
-    const filePath = `${user.id}/${file.name}`
+    const { data: path, error: reservationError } = await supabase.rpc('reserve_message_attachment', {
+      p_file_name: file.name,
+    })
+    if (reservationError || typeof path !== 'string' || !path) {
+      logMessagingFailure('upload reservation', reservationError)
+      return NextResponse.json({ error: 'Upload failed' }, { status: 400 })
+    }
 
-    // Ensure the Storage bucket name matches your Supabase bucket.
-    // Configure via env var SUPABASE_MESSAGES_BUCKET (defaults to 'messages').
-    const bucket = process.env.SUPABASE_MESSAGES_BUCKET || 'messages'
-    const { error: upErr } = await supabase.storage.from(bucket).upload(filePath, file, {
+    const { error: uploadError } = await supabase.storage.from(MESSAGE_ATTACHMENT_BUCKET).upload(path, file, {
       contentType: file.type || 'application/octet-stream',
-      upsert: true,
+      upsert: false,
       cacheControl: '3600',
     })
-    if (upErr) return NextResponse.json({ error: upErr.message }, { status: 400 })
+    if (uploadError) {
+      logMessagingFailure('upload storage write', uploadError)
+      return NextResponse.json({ error: 'Upload failed' }, { status: 400 })
+    }
 
-    // Return the storage path (RLS-protected). Clients should use the /api/messaging/file endpoint to access.
-    return NextResponse.json({ path: filePath, name: file.name, contentType: file.type })
-  } catch (e) {
-    console.error('Upload error', e)
+    return NextResponse.json({ path, name: file.name, contentType: file.type })
+  } catch (error) {
+    logMessagingFailure('upload unexpected', error)
     return NextResponse.json({ error: 'Upload failed' }, { status: 500 })
   }
 }

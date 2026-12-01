@@ -58,8 +58,10 @@ All files stored in Supabase Storage buckets are encrypted at rest using **AES-2
 **Retention:** 3 years (operational retention)
 
 **Access Control:**
-- RLS policies enforced
-- Message participants only
+- The bucket is private. Message uploads reserve a fresh immutable key under the verified uploader's /attachments/ namespace. The file endpoint passes the exact stored key and the same verified session to Storage.
+- For new keys, Storage permits the verified uploader to read a pending file. A published attachment is readable by current members of each conversation where its verified uploader shared it, including an admin only when a member. Each new binding requires the uploader to belong to the receiving conversation. Scoped restrictive policies protect new keys during expansion and deny human replacement and deletion of those objects.
+- Migration 20261201202000 materializes historical flat-key ownership and approved conversation bindings. A legacy binding requires an exact matching source link, independently recorded Storage ownership, the same recorded sender, and current membership for that sender. A forward by anyone other than the uploader grants no attachment access.
+- During the expansion release the previous broad Storage rules still apply to legacy flat keys. The contract migration removes those rules after compatible upload and publish paths are verified and late legacy writes are reconciled.
 
 ---
 
@@ -374,6 +376,6 @@ supabase storage download signatures/ ./backups/signatures/
 
 ---
 
-**Last verified:** 2026-12-01 on the coach-library session download change based on `b465acc9`. The route tests and local PostgreSQL replay covered the session lookup and object RLS. The hosted preview checks the Storage download API. The five inline `team-images` routes and the generator's Storage calls were verified on 2026-12-01 with local synthetic sessions and mocked Storage and provider responses; the hosted Storage API checks for them are pending.
+**Last verified:** 2026-12-01 on the coach-library session download change based on `b465acc9`. The route tests and local PostgreSQL replay covered the session lookup and object RLS. The hosted preview checks the Storage download API. The five inline `team-images` routes and the generator's Storage calls were verified on 2026-12-01 with local synthetic sessions and mocked Storage and provider responses; the hosted Storage API checks for them are pending. On 2026-12-01 the message attachment expansion was verified with synthetic route tests and a local Storage RLS replay based on 838c2e6c. Hosted Storage byte delivery is a release check.
 
 **Earlier verification** (2026-05-03, `c075303a`). Code-level claims confirmed: `signatures` bucket is uploaded to from `app/api/zoho/webhook/route.ts:101` and `scripts/recover-agreement-pdfs.ts:56`; `messages` bucket is uploaded to via `SUPABASE_MESSAGES_BUCKET` env in `app/api/messaging/upload/route.ts`. Two production buckets were missing from the doc and have been added: **`team-images`** (AI-generated team avatars) and **`coach-library`** (admin-managed coach resources). No `temp` bucket usage was found in the codebase — flagged for confirmation. **Platform-side encryption claims (AES-256 via AWS S3 SSE) are inherited from Supabase's published documentation and were not re-verified during this audit pass — re-verification requires Supabase dashboard inspection by a compliance officer.**

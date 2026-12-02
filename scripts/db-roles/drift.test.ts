@@ -268,13 +268,20 @@ function activeFixture() {
   for (const grant of manifest.activeObjectGrants) {
     if (grant.kind === 'routine') {
       const identity = grant.arguments.map((type, i) => 'p_arg_' + i + ' ' + type).join(', ')
-      candidate.objects.push([
-        'routine', grant.schema, grant.object, identity, 'postgres',
-        ['f', true, 'boolean', false, 'plpgsql', 'v', false],
-        [['postgres', grant.role, privilege.EXECUTE, 0]], [[grant.role, privilege.EXECUTE, 0]],
-      ])
-      candidate.routineSources.push([grant.schema, grant.object, identity, '8'.repeat(64), false, false, false])
-      candidate.activeProof!.routineArguments.push([grant.schema, grant.object, identity, grant.arguments])
+      const existing = candidate.objects.find(([kind, schema, object, detail]) =>
+        kind === 'routine' && schema === grant.schema && object === grant.object && detail === identity)
+      if (existing) {
+        existing[6].push(['postgres', grant.role, privilege.EXECUTE, 0])
+        existing[7].push([grant.role, privilege.EXECUTE, 0])
+      } else {
+        candidate.objects.push([
+          'routine', grant.schema, grant.object, identity, 'postgres',
+          ['f', true, 'boolean', false, 'plpgsql', 'v', false],
+          [['postgres', grant.role, privilege.EXECUTE, 0]], [[grant.role, privilege.EXECUTE, 0]],
+        ])
+        candidate.routineSources.push([grant.schema, grant.object, identity, '8'.repeat(64), false, false, false])
+        candidate.activeProof!.routineArguments.push([grant.schema, grant.object, identity, grant.arguments])
+      }
       continue
     }
     for (const col of grant.columns) {
@@ -310,6 +317,52 @@ describe('active scoped grant drift', () => {
   it('permits only the declared column ACL, routine type signature, and exact legacy/new policy shape', () => {
     const fixture = activeFixture()
     expect(fixture.inspect()).toBe('')
+  })
+
+  it('applies cumulative job and dashboard grants from the same independently pinned B2 receipt', () => {
+    const { pinned, candidate, manifest } = activeFixture()
+    const compare = () => compareActiveCatalogs(parseCatalog(pinned), parseCatalog(candidate), documentedSchemas, manifest)
+    const dashboard = candidate.objects.find(([kind, schema, name]) =>
+      kind === 'routine' && schema === 'public' && name === 'game_dashboard_private_rows')!
+    expect(dashboard).toBeDefined()
+    expect(candidate.activeProof!.routineArguments.find(([, name]) => name === dashboard[2])?.[3])
+      .toEqual(['uuid', 'uuid', 'uuid[]', 'text[]'])
+    expect(dashboard[6].map(([, role]) => role).sort()).toEqual(['coach_admin', 'coach_app'])
+    expect(compare().differences).toEqual([])
+
+    const existingJob = candidate.objects.find(([kind, , name]) => kind === 'routine' && name === 'job_worker_claim')!
+    existingJob[6] = []
+    existingJob[7] = []
+    expect(compare().differences.some((difference) => difference.includes('Active direct ACL differs')
+      && difference.includes('job_worker_claim'))).toBe(true)
+  })
+
+  it('rejects raw dashboard table SELECT, a grant option, and an extra dashboard grantee', () => {
+    const { pinned, candidate, manifest } = activeFixture()
+    const rawTable: CatalogSnapshot['objects'][number] =
+      ['relation', 'public', 'competitors', null, 'postgres', ['r', true, false, false, false], [], []]
+    pinned.objects.push(rawTable)
+    const broadened = structuredClone(rawTable)
+    broadened[6].push(['postgres', 'coach_app', privilege.SELECT, 0])
+    broadened[7].push(['coach_app', privilege.SELECT, 0])
+    candidate.objects.push(broadened)
+
+    const dashboard = candidate.objects.find(([kind, schema, name]) =>
+      kind === 'routine' && schema === 'public' && name === 'game_dashboard_private_rows')!
+    expect(dashboard).toBeDefined()
+    dashboard[6].find(([, role]) => role === 'coach_admin')![3] = privilege.EXECUTE
+    dashboard[7].find(([role]) => role === 'coach_admin')![2] = privilege.EXECUTE
+    dashboard[6].push(['postgres', 'coach_ingress', privilege.EXECUTE, 0])
+    dashboard[7].push(['coach_ingress', privilege.EXECUTE, 0])
+
+    const differences = compareActiveCatalogs(parseCatalog(pinned), parseCatalog(candidate), documentedSchemas, manifest)
+      .differences.join('\n')
+    expect(differences).toContain('Active direct ACL differs on "relation" "public" "competitors"')
+    expect(differences).toContain('Active effective ACL differs for coach_app on "relation" "public" "competitors"')
+    expect(differences).toContain('Active direct ACL differs on "routine" "public" "game_dashboard_private_rows"')
+    expect(differences).toContain('Active effective ACL differs for coach_admin on "routine" "public" "game_dashboard_private_rows"')
+    expect(differences).toContain('expected grant options none, observed EXECUTE')
+    expect(differences).toContain('Active effective ACL differs for coach_ingress on "routine" "public" "game_dashboard_private_rows"')
   })
 
   it('rejects broader direct and effective ACLs even when the scoped policy is unchanged', () => {

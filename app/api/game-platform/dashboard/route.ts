@@ -1,9 +1,41 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
-import { isUserAdmin } from '@/lib/utils/admin-check';
+import { z } from 'zod';
+import { createServerClient } from '@/lib/supabase/server';
+import { createScopedServerClient } from '@/lib/supabase/scoped-server';
 import { summarizeStatsBreakdown } from '@/lib/integrations/game-platform/challenge-breakdown';
 import { verifiedSyncedUserId, type GamePlatformProfileRecord } from '@/lib/integrations/game-platform/repository';
+
+const nullableTimestamp = z.string().datetime({ offset: true }).nullable();
+const dashboardPrivateRows = z.object({
+  lastSyncAt: nullableTimestamp,
+  stats: z.array(z.object({
+    competitor_id: z.string(),
+    challenges_completed: z.number().int().nullable(),
+    monthly_ctf_challenges: z.number().int().nullable(),
+    last_activity: nullableTimestamp,
+  }).strict()),
+  flashEvents: z.array(z.object({
+    synced_user_id: z.string(),
+    event_id: z.string(),
+    flash_ctf_name: z.string().nullable(),
+    challenges_solved: z.number().int().nullable(),
+    points_earned: z.number().finite().nullable(),
+    max_points_possible: z.number().finite().nullable(),
+    rank: z.number().finite().nullable(),
+    started_at: nullableTimestamp,
+    challenge_details: z.array(z.object({
+      challenge_title: z.string().nullable(),
+      challenge_category: z.string().nullable(),
+      challenge_points: z.number().finite().nullable(),
+      timestamp_unix: z.number().finite().nullable(),
+    }).strict()),
+  }).strict()),
+}).strict();
+
+function dashboardUnavailable() {
+  return NextResponse.json({ error: 'Game Platform dashboard unavailable' }, { status: 503 });
+}
 
 function toIsoOrNull(value?: string | null) {
   if (!value) return null;
@@ -50,17 +82,22 @@ export async function GET(request: NextRequest) {
     const cookieStore = await cookies();
     const supabase = createServerClient();
 
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+    if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     // Get time range from query params (7d, 30d, 90d, or custom)
     const range = request.nextUrl.searchParams.get('range') || '30d';
 
-    const serviceClient = getServiceRoleSupabaseClient();
+    const { data: profile, error: profileError } = await supabase
+      .from('profiles').select('role').eq('id', user.id).single();
+    if (profileError) return dashboardUnavailable();
+    if (profile?.role !== 'coach' && profile?.role !== 'admin') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
 
-    const isAdminUser = await isUserAdmin(supabase, user.id);
+    const isAdminUser = profile.role === 'admin';
     const actingCoachCookie = cookieStore.get('admin_coach_id')?.value || null;
     const coachContextId = isAdminUser ? actingCoachCookie : user.id;
 
@@ -91,7 +128,7 @@ export async function GET(request: NextRequest) {
     const { data: competitors, error: competitorError } = await competitorsQuery;
 
     if (competitorError) {
-      console.error('Dashboard competitors query failed', competitorError);
+      console.error('Dashboard competitors query failed');
       return NextResponse.json({ error: 'Failed to load competitors' }, { status: 500 });
     }
 
@@ -105,10 +142,10 @@ export async function GET(request: NextRequest) {
         .in('competitor_id', competitorIds);
 
       if (mappingError) {
-        console.error('Dashboard profile mapping query failed', mappingError);
-      } else {
-        profileMappings = mappingData ?? [];
+        console.error('Dashboard profile mapping query failed');
+        return dashboardUnavailable();
       }
+      profileMappings = mappingData ?? [];
     }
 
     const mappingByCompetitorId = new Map<string, GamePlatformProfileRecord>();
@@ -122,10 +159,37 @@ export async function GET(request: NextRequest) {
       .map((c) => verifiedSyncedUserId(c, mappingByCompetitorId.get(c.id)))
       .filter((id): id is string => Boolean(id));
 
+    const scoped = isAdminUser
+      ? await createScopedServerClient('coach_admin')
+      : await createScopedServerClient('coach_app');
+    const { data: privateData, error: privateError } = await scoped.rpc('game_dashboard_private_rows', {
+      p_actor: user.id,
+      p_coach_context: coachContextId,
+      p_competitor_ids: competitorIds,
+      p_synced_ids: gamePlatformIds,
+    });
+    if (privateError) {
+      console.error('Dashboard private projection failed');
+      return dashboardUnavailable();
+    }
+
+    const parsed = dashboardPrivateRows.safeParse(privateData);
+    const competitorIdSet = new Set(competitorIds);
+    const syncedIdSet = new Set(gamePlatformIds);
+    if (!parsed.success
+      || (!isAdminUser && parsed.data.stats.length > 0)
+      || parsed.data.stats.some(({ competitor_id }) => !competitorIdSet.has(competitor_id))
+      || parsed.data.flashEvents.some(({ synced_user_id }) => !syncedIdSet.has(synced_user_id))) {
+      console.error('Dashboard private projection is invalid');
+      return dashboardUnavailable();
+    }
+    const { flashEvents } = parsed.data;
+    const lastSyncRunAt = toIsoOrNull(parsed.data.lastSyncAt);
+
     let challengeSolves: any[] = [];
     let flashCtfEvents: any[] = [];
     let syncStates: any[] = [];
-    let stats: any[] = [];
+    let stats = parsed.data.stats;
     let categoryTotals: Array<{
       synced_user_id: string;
       challenge_category: string | null;
@@ -133,69 +197,57 @@ export async function GET(request: NextRequest) {
       points: number;
     }> = [];
 
-    if (competitorIds.length) {
-      const statsClient = serviceClient ?? supabase;
-
-      const { data: statsData, error: statsError } = await statsClient
+    if (!isAdminUser && competitorIds.length) {
+      const { data: statsData, error: statsError } = await supabase
         .from('game_platform_stats')
-        .select('*')
+        .select('competitor_id, challenges_completed, monthly_ctf_challenges, last_activity')
         .in('competitor_id', competitorIds);
       if (statsError) {
-        console.error('Dashboard stats query failed', statsError);
-        stats = [];
-      } else {
-        stats = statsData || [];
+        console.error('Dashboard stats query failed');
+        return dashboardUnavailable();
       }
+      stats = statsData ?? [];
+    }
 
-      // Query challenge solves from the normalized table (used for recent activity only)
-      if (gamePlatformIds.length > 0) {
-        const { data: syncStateData, error: syncStateError } = await statsClient
-          .from('game_platform_sync_state')
-          .select('synced_user_id, last_attempt_at, last_result, last_login_at, error_message')
-          .in('synced_user_id', gamePlatformIds);
-
-        if (syncStateError) {
-          console.error('Dashboard sync state query failed', syncStateError);
-          syncStates = [];
-        } else {
-          syncStates = syncStateData || [];
-        }
-
-        const { data: solvesData, error: solvesError } = await statsClient
-          .from('game_platform_challenge_solves')
-          .select('synced_user_id, challenge_title, challenge_category, challenge_points, source, solved_at')
-          .in('synced_user_id', gamePlatformIds);
-
-        if (solvesError) {
-          console.error('Dashboard challenge solves query failed', solvesError);
-          challengeSolves = [];
-        } else {
-          challengeSolves = solvesData || [];
-        }
-
-        const { data: categoryData, error: categoryError } = await statsClient
-          .rpc('get_dashboard_category_totals', { p_synced_user_ids: gamePlatformIds });
-
-        if (categoryError) {
-          console.error('Dashboard category totals RPC failed', categoryError);
-          categoryTotals = [];
-        } else {
-          categoryTotals = categoryData || [];
-        }
-
-        // Query Flash CTF events from the normalized table
-        const { data: flashData, error: flashError } = await statsClient
-          .from('game_platform_flash_ctf_events')
-          .select('synced_user_id, event_id, flash_ctf_name, challenges_solved, points_earned, max_points_possible, rank, started_at')
-          .in('synced_user_id', gamePlatformIds);
-
-        if (flashError) {
-          console.error('Dashboard Flash CTF events query failed', flashError);
-          flashCtfEvents = [];
-        } else {
-          flashCtfEvents = flashData || [];
-        }
+    if (gamePlatformIds.length > 0) {
+      const { data: syncStateData, error: syncStateError } = await supabase
+        .from('game_platform_sync_state')
+        .select('synced_user_id, last_attempt_at, last_result, last_login_at, error_message')
+        .in('synced_user_id', gamePlatformIds);
+      if (syncStateError) {
+        console.error('Dashboard sync state query failed');
+        return dashboardUnavailable();
       }
+      syncStates = syncStateData ?? [];
+
+      // The normalized solves are for recent activity. The aggregate has a separate query.
+      const { data: solvesData, error: solvesError } = await supabase
+        .from('game_platform_challenge_solves')
+        .select('synced_user_id, challenge_title, challenge_category, challenge_points, source, solved_at')
+        .in('synced_user_id', gamePlatformIds);
+      if (solvesError) {
+        console.error('Dashboard challenge solves query failed');
+        return dashboardUnavailable();
+      }
+      challengeSolves = solvesData ?? [];
+
+      const { data: categoryData, error: categoryError } = await supabase
+        .rpc('get_dashboard_category_totals', { p_synced_user_ids: gamePlatformIds });
+      if (categoryError) {
+        console.error('Dashboard category totals RPC failed');
+        return dashboardUnavailable();
+      }
+      categoryTotals = categoryData ?? [];
+
+      const { data: flashData, error: flashError } = await supabase
+        .from('game_platform_flash_ctf_events')
+        .select('synced_user_id, event_id, flash_ctf_name, challenges_solved, points_earned, max_points_possible, rank, started_at')
+        .in('synced_user_id', gamePlatformIds);
+      if (flashError) {
+        console.error('Dashboard Flash CTF events query failed');
+        return dashboardUnavailable();
+      }
+      flashCtfEvents = flashData ?? [];
     }
 
     // Group challenge solves by competitor (for recent activity only)
@@ -480,35 +532,6 @@ export async function GET(request: NextRequest) {
     let totalChallenges = 0;
     let activeRecently = 0;
     let lastSyncedAt: string | null = null;
-    let lastSyncRunAt: string | null = null;
-
-    // Prefer global sync run tracking (reflects when the sync job actually executed).
-    if (serviceClient) {
-      try {
-        const { data: lastCompleted } = await serviceClient
-          .from('game_platform_sync_runs')
-          .select('completed_at')
-          .eq('status', 'completed')
-          .order('completed_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-
-        if (lastCompleted?.completed_at) {
-          lastSyncRunAt = new Date(lastCompleted.completed_at).toISOString();
-        } else {
-          const { data: latestRun } = await serviceClient
-            .from('game_platform_sync_runs')
-            .select('started_at, completed_at')
-            .order('started_at', { ascending: false })
-            .limit(1)
-            .maybeSingle();
-          const ts = latestRun?.completed_at ?? latestRun?.started_at ?? null;
-          lastSyncRunAt = ts ? new Date(ts).toISOString() : null;
-        }
-      } catch {
-        lastSyncRunAt = null;
-      }
-    }
 
     const leaderboard: Array<{
       competitorId: string;
@@ -799,32 +822,19 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // The roster map only carries synced IDs backed by verified bindings.
-    const allSyncedIds = Array.from(syncedIdToCompetitor.keys());
-
-    if (allSyncedIds.length > 0) {
-      const flashClient = getServiceRoleSupabaseClient();
-
-      const { data: flashEvents } = await flashClient
-          .from('game_platform_flash_ctf_events')
-          .select('synced_user_id, event_id, flash_ctf_name, challenges_solved, points_earned, max_points_possible, rank, started_at, raw_payload')
-          .in('synced_user_id', allSyncedIds)
-        .order('started_at', { ascending: false });
-
+    if (flashEvents.length > 0) {
       // Calculate participants within the selected time range
-      if (flashEvents && flashEvents.length > 0) {
-        const participantsInRange = new Set<string>();
-        for (const event of flashEvents) {
-          if (!event.started_at) continue;
-          const eventDate = new Date(event.started_at);
-          if (rangeStartTime === null || eventDate >= rangeStartTime) {
-            if (event.synced_user_id) {
-              participantsInRange.add(event.synced_user_id);
-            }
+      const participantsInRange = new Set<string>();
+      for (const event of flashEvents) {
+        if (!event.started_at) continue;
+        const eventDate = new Date(event.started_at);
+        if (rangeStartTime === null || eventDate >= rangeStartTime) {
+          if (event.synced_user_id) {
+            participantsInRange.add(event.synced_user_id);
           }
         }
-        monthlyCtfParticipantsFromEvents = participantsInRange.size;
       }
+      monthlyCtfParticipantsFromEvents = participantsInRange.size;
 
       // Group events by competitor, building per-student summaries with nested events
       const studentDataMap = new Map<string, {
@@ -835,7 +845,7 @@ export async function GET(request: NextRequest) {
         events: any[];
       }>();
 
-      (flashEvents || []).forEach(event => {
+      flashEvents.forEach(event => {
         if (!event.synced_user_id) return;
         const competitor = syncedIdToCompetitor.get(event.synced_user_id);
         if (!competitor) return;
@@ -854,35 +864,27 @@ export async function GET(request: NextRequest) {
         student.totalCtfs += 1;
         student.totalScore += event.points_earned || 0;
 
-        // Extract challenge details from raw_payload
-        const challengeDetails: Array<{ name: string; category: string; points: number; solvedAt: string }> = [];
-        const rawPayload = typeof event.raw_payload === 'string'
-          ? (() => { try { return JSON.parse(event.raw_payload); } catch { return null; } })()
-          : event.raw_payload;
-
-        if (rawPayload && Array.isArray(rawPayload.challenge_solves)) {
-          rawPayload.challenge_solves.forEach((ch: any) => {
-            challengeDetails.push({
-              name: ch.challenge_title || 'Unknown Challenge',
-              category: normalizeChallengeCategoryLabel(ch.challenge_category),
-              points: ch.challenge_points || 0,
-              solvedAt: ch.timestamp_unix ? new Date(ch.timestamp_unix * 1000).toISOString() : event.started_at,
-            });
-          });
-        }
-
-        const payloadMaxPoints = typeof rawPayload?.max_points_possible === 'number'
-          ? rawPayload.max_points_possible : null;
-        const payloadRank = typeof rawPayload?.rank === 'number'
-          ? rawPayload.rank : null;
+        const challengeDetails = event.challenge_details.map(challenge => {
+          const timestamp = challenge.timestamp_unix
+            ? new Date(challenge.timestamp_unix * 1000)
+            : null;
+          return {
+            name: challenge.challenge_title || 'Unknown Challenge',
+            category: normalizeChallengeCategoryLabel(challenge.challenge_category),
+            points: challenge.challenge_points || 0,
+            solvedAt: timestamp && !Number.isNaN(timestamp.getTime())
+              ? timestamp.toISOString()
+              : event.started_at,
+          };
+        });
 
         student.events.push({
           eventName: event.flash_ctf_name,
           date: event.started_at,
           challenges: event.challenges_solved || 0,
           points: event.points_earned || 0,
-          pointsPossible: event.max_points_possible ?? payloadMaxPoints ?? null,
-          rank: event.rank ?? payloadRank ?? null,
+          pointsPossible: event.max_points_possible,
+          rank: event.rank,
           challengeDetails,
         });
       });
@@ -934,11 +936,9 @@ export async function GET(request: NextRequest) {
       competitors: competitorList,
     };
 
-    console.log('[dashboard] coachContext', coachContextId, 'teams', teams.length, 'competitors', competitors?.length ?? 0);
-
     return NextResponse.json(response);
-  } catch (error: any) {
-    console.error('Game Platform dashboard route failed', error);
-    return NextResponse.json({ error: error?.message ?? 'Internal server error' }, { status: 500 });
+  } catch {
+    console.error('Game Platform dashboard route failed');
+    return dashboardUnavailable();
   }
 }

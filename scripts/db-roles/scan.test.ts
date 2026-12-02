@@ -173,6 +173,24 @@ export async function GET() { return await getClient(${source}) }`,
     else expect(checkSnapshots(root)).toEqual(expect.arrayContaining([expect.stringContaining('scoped factory')]))
   })
 
+  it('admits exactly the two explicitly selected dashboard workload roles', () => {
+    const route = 'app/api/game-platform/dashboard/route.ts'
+    const root = repo({
+      'lib/supabase/scoped-server.ts': 'export function createScopedServerClient(_role: string): any { throw new Error() }',
+      [route]: `import { createScopedServerClient } from '@/lib/supabase/scoped-server'
+export async function GET() {
+  const verifiedAdmin = await checkedAdmin();
+  return verifiedAdmin ? createScopedServerClient('coach_admin') : createScopedServerClient('coach_app');
+}`,
+    })
+    baseline(root)
+    expect(checkSnapshots(root)).toEqual([])
+    put(root, route, `import { createScopedServerClient } from '@/lib/supabase/scoped-server'
+export async function GET(request: Request) { return createScopedServerClient(request.headers.get('role')) }`)
+    baseline(root)
+    expect(checkSnapshots(root)).toEqual([expect.stringContaining('Unexpected scoped factory caller or role')])
+  })
+
   it('rejects a new legacy factory when the reachability and pending snapshots are regenerated', () => {
     const root = repo(common)
     baseline(root)

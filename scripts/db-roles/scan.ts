@@ -38,10 +38,11 @@ const excluded = new Set(['data', 'reports', '__tests__', 'node_modules', 'db-ro
 const sourceExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/
 const credential = /^(?:DB_)?SUPABASE_(?:SERVICE_ROLE_KEY|SECRET_KEY)$|^SERVICE_ROLE_KEY$/
 const publicKey = /^(?:NEXT_PUBLIC_)?(?:DB_)?SUPABASE_(?:PUBLISHABLE|ANON)_KEY$/
-const approvedScopedCallers = new Map([
-  ['app/api/jobs/run/route.ts', 'coach_app'],
-  ['app/api/admin/jobs/run-worker/route.ts', 'coach_admin'],
-  ['lib/jobs/runner.ts', 'coach_app'],
+const approvedScopedCallers = new Map<string, readonly string[]>([
+  ['app/api/game-platform/dashboard/route.ts', ['coach_app', 'coach_admin']],
+  ['app/api/jobs/run/route.ts', ['coach_app']],
+  ['app/api/admin/jobs/run-worker/route.ts', ['coach_admin']],
+  ['lib/jobs/runner.ts', ['coach_app']],
 ])
 const verbs = new Set(['select', 'insert', 'update', 'upsert', 'delete'])
 const httpMethods = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/
@@ -765,7 +766,9 @@ export function checkSnapshots(root: string): string[] {
   for (const origin of reachability.factories) {
     if (origin.origin !== 'scoped' || origin.path === 'lib/secrets/index.ts') continue
     const expected = approvedScopedCallers.get(origin.path)
-    if (!expected || origin.role !== expected) errors.push(`Unexpected scoped factory caller or role: ${locationKey(origin)}`)
+    if (!origin.role || !expected?.includes(origin.role)) {
+      errors.push(`Unexpected scoped factory caller or role: ${locationKey(origin)}`)
+    }
   }
   const approved = readJson(join(folder, 'legacy-credential-allowlist.json')) as LegacyCredentialReferences
   const direct = reachability.factories.filter(({ origin, factory }) =>

@@ -225,6 +225,38 @@
       },
       "source": "app/api/admin/jobs/run-worker/route.ts",
       "operation": "Complete the worker-run diagnostic record"
+    },
+    {
+      "migrationVersion": "20261202175000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "game_dashboard_private_rows",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "uuid",
+        "uuid[]",
+        "text[]"
+      ],
+      "source": "app/api/game-platform/dashboard/route.ts",
+      "operation": "Read the verified coach roster Flash details and global sync timestamp"
+    },
+    {
+      "migrationVersion": "20261202175000",
+      "role": "coach_admin",
+      "schema": "public",
+      "object": "game_dashboard_private_rows",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "uuid",
+        "uuid[]",
+        "text[]"
+      ],
+      "source": "app/api/game-platform/dashboard/route.ts",
+      "operation": "Read the admitted dashboard roster statistics, Flash details, and global sync timestamp"
     }
   ],
   "legacyPolicyRoleNarrowing": [

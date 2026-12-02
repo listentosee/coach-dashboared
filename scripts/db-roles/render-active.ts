@@ -6,8 +6,19 @@ import { z } from 'zod'
 const repository = resolve(__dirname, '../..')
 const manifestPath = 'deploy/db-roles/coach-role-grants.json'
 const migrationVersion = '20261202174000'
-const generatedPath = `deploy/db-roles/coach_active_grants_${migrationVersion}.sql`
-const migrationPath = `supabase/migrations/${migrationVersion}_scope_job_worker_operations.sql`
+const dashboardVersion = '20261202175000'
+const migrationNames = {
+  [migrationVersion]: 'scope_job_worker_operations',
+  [dashboardVersion]: 'scope_game_dashboard_private_rows',
+} as const
+type MigrationVersion = keyof typeof migrationNames
+
+function artifactPaths(version: MigrationVersion) {
+  return {
+    generatedPath: `deploy/db-roles/coach_active_grants_${version}.sql`,
+    migrationPath: `supabase/migrations/${version}_${migrationNames[version]}.sql`,
+  }
+}
 
 const role = z.enum(['coach_app', 'coach_admin'])
 const identifier = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/)
@@ -42,6 +53,14 @@ const routineGrant = z.object({
   privilege: z.literal('EXECUTE'),
   arguments: z.array(z.enum(['integer', 'uuid', 'jsonb', 'text'])),
 }).strict()
+const dashboardGrant = z.object({
+  ...grantCommon,
+  migrationVersion: z.literal(dashboardVersion),
+  kind: z.literal('routine'),
+  object: z.literal('game_dashboard_private_rows'),
+  privilege: z.literal('EXECUTE'),
+  arguments: z.tuple([z.literal('uuid'), z.literal('uuid'), z.literal('uuid[]'), z.literal('text[]')]),
+}).strict()
 const legacyPolicyRoleNarrowing = z.object({
   migrationVersion: z.literal(migrationVersion),
   schema: z.literal('public'),
@@ -50,7 +69,7 @@ const legacyPolicyRoleNarrowing = z.object({
   role: z.enum(['authenticated', 'service_role']),
 }).strict()
 const activeGrantManifest = z.object({
-  activeObjectGrants: z.array(z.discriminatedUnion('kind', [columnGrant, routineGrant])),
+  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant])),
   legacyPolicyRoleNarrowing: z.array(legacyPolicyRoleNarrowing),
 })
 export type ActiveGrant = z.infer<typeof activeGrantManifest>['activeObjectGrants'][number]
@@ -73,7 +92,13 @@ export function parseActiveGrantManifest(input: unknown) {
   const contract = activeGrantManifest.parse(input)
   const seen = new Set<string>()
   const policies = new Set<string>()
+  const dashboardRoles = new Set<string>()
   for (const grant of contract.activeObjectGrants) {
+    if (grant.migrationVersion === dashboardVersion) {
+      if (dashboardRoles.has(grant.role)) throw new Error('Duplicate dashboard grant: ' + grant.role)
+      dashboardRoles.add(grant.role)
+      continue
+    }
     const key = [grant.kind, grant.object, grant.role, grant.privilege].join(':')
     if (seen.has(key)) throw new Error('Duplicate active grant: ' + key)
     seen.add(key)
@@ -98,6 +123,7 @@ export function parseActiveGrantManifest(input: unknown) {
   if (seen.size !== 11 || policies.size !== 7 || !seen.has('columns:job_queue_settings:coach_app:SELECT')) {
     throw new Error('Active queue grant set must cover four routines and seven column policies')
   }
+  if (dashboardRoles.size !== 2) throw new Error('Dashboard routine requires exactly the app and admin grants')
   const narrowed = new Set<string>()
   for (const policy of contract.legacyPolicyRoleNarrowing) {
     if (!Object.hasOwn(oldPolicyTargets, policy.name)) throw new Error('Unknown legacy policy: ' + policy.name)
@@ -206,12 +232,198 @@ DROP POLICY IF EXISTS ${name} ON ${target};
 CREATE POLICY ${name} ON ${target} FOR ${grant.privilege} TO ${grant.role}${using}${check};`
 }
 
-export function renderActiveGrantsSql(input: unknown) {
+function renderDashboardGrants(grants: ActiveGrant[]) {
+  const signature = 'public.game_dashboard_private_rows(uuid, uuid, uuid[], text[])'
+  const roles = grants.map((grant) => grant.role).sort().join(', ')
+  return `BEGIN;
+
+SET LOCAL search_path = pg_catalog;
+
+DO $preflight$
+BEGIN
+  IF current_user <> 'postgres' OR EXISTS (
+    SELECT FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
+      AND p.proname = 'game_dashboard_private_rows'
+      AND (p.oid IS DISTINCT FROM to_regprocedure('${signature}')
+        OR p.proowner <> 'postgres'::regrole
+        OR obj_description(p.oid, 'pg_proc') IS DISTINCT FROM 'coach-dashboard B3b scoped dashboard projection')
+  ) THEN
+    RAISE EXCEPTION 'Scoped dashboard migration prerequisites do not match';
+  END IF;
+END;
+$preflight$;
+
+CREATE OR REPLACE FUNCTION public.game_dashboard_private_rows(
+  p_actor uuid,
+  p_coach_context uuid,
+  p_competitor_ids uuid[],
+  p_synced_ids text[]
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $dashboard$
+DECLARE
+  caller_role text := pg_catalog.current_setting('role', true);
+  actor_role text;
+BEGIN
+  IF session_user IS DISTINCT FROM 'authenticator'
+    OR caller_role IS NULL OR caller_role NOT IN ('coach_app', 'coach_admin')
+  THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Dashboard scope denied';
+  END IF;
+
+  SELECT profile.role INTO actor_role FROM public.profiles profile WHERE profile.id = p_actor;
+  IF caller_role = 'coach_app' THEN
+    IF actor_role IS DISTINCT FROM 'coach' OR (p_coach_context IS NOT NULL AND p_coach_context <> p_actor) THEN
+      RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Dashboard scope denied';
+    END IF;
+  ELSIF actor_role IS DISTINCT FROM 'admin' OR (
+    p_coach_context IS NOT NULL AND NOT EXISTS (
+      SELECT FROM public.profiles selected WHERE selected.id = p_coach_context AND selected.role = 'coach'
+    )
+  ) THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Dashboard scope denied';
+  END IF;
+
+  RETURN (
+    WITH roster AS MATERIALIZED (
+      SELECT competitor.id, competitor.game_platform_id
+      FROM public.competitors competitor
+      WHERE competitor.id = ANY(p_competitor_ids)
+        AND CASE WHEN caller_role = 'coach_app' THEN competitor.coach_id = p_actor
+          ELSE p_coach_context IS NULL OR competitor.coach_id = p_coach_context END
+    ),
+    events AS (
+      SELECT event.id, event.synced_user_id, event.event_id, event.flash_ctf_name,
+        event.challenges_solved, event.points_earned, event.max_points_possible, event.rank,
+        event.started_at,
+        CASE pg_catalog.jsonb_typeof(event.raw_payload)
+          WHEN 'object' THEN event.raw_payload
+          WHEN 'string' THEN CASE
+            WHEN pg_catalog.pg_input_is_valid(event.raw_payload #>> '{}', 'jsonb')
+              THEN (event.raw_payload #>> '{}')::jsonb
+          END
+        END AS payload
+      FROM public.game_platform_flash_ctf_events event
+      JOIN roster ON event.synced_user_id = roster.id::text
+        AND roster.game_platform_id = roster.id::text
+      WHERE event.synced_user_id = ANY(p_synced_ids)
+        AND EXISTS (
+          SELECT FROM public.game_platform_profiles binding
+          WHERE binding.competitor_id = roster.id AND binding.synced_user_id = roster.id::text
+            AND binding.metactf_role = 'user' AND binding.metactf_user_id > 0
+        )
+      ORDER BY event.started_at DESC, event.id
+      LIMIT 1000
+    ),
+    last_sync AS (
+      SELECT COALESCE(
+        (SELECT pg_catalog.max(run.completed_at) FROM public.game_platform_sync_runs run
+          WHERE run.status = 'completed'),
+        (SELECT COALESCE(run.completed_at, run.started_at) FROM public.game_platform_sync_runs run
+          ORDER BY run.started_at DESC, run.id LIMIT 1)
+      ) AS synced_at
+    )
+    SELECT pg_catalog.jsonb_build_object(
+      'lastSyncAt', (SELECT pg_catalog.to_char(synced_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') FROM last_sync),
+      'stats', CASE WHEN caller_role = 'coach_admin' THEN COALESCE((
+        SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+          'competitor_id', stat.competitor_id,
+          'challenges_completed', stat.challenges_completed,
+          'monthly_ctf_challenges', stat.monthly_ctf_challenges,
+          'last_activity', stat.last_activity
+        ) ORDER BY stat.competitor_id)
+        FROM (
+          SELECT row.competitor_id, row.challenges_completed, row.monthly_ctf_challenges, row.last_activity
+          FROM public.game_platform_stats row JOIN roster ON roster.id = row.competitor_id
+          ORDER BY row.competitor_id
+          LIMIT 1000
+        ) stat
+      ), '[]'::jsonb) ELSE '[]'::jsonb END,
+      'flashEvents', COALESCE((
+        SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+          'synced_user_id', event.synced_user_id,
+          'event_id', event.event_id,
+          'flash_ctf_name', event.flash_ctf_name,
+          'challenges_solved', event.challenges_solved,
+          'points_earned', event.points_earned,
+          'max_points_possible', COALESCE(pg_catalog.to_jsonb(event.max_points_possible),
+            CASE WHEN pg_catalog.jsonb_typeof(event.payload -> 'max_points_possible') = 'number'
+              THEN event.payload -> 'max_points_possible' END),
+          'rank', COALESCE(pg_catalog.to_jsonb(event.rank),
+            CASE WHEN pg_catalog.jsonb_typeof(event.payload -> 'rank') = 'number' THEN event.payload -> 'rank' END),
+          'started_at', event.started_at,
+          'challenge_details', COALESCE((
+            SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+              'challenge_title', CASE WHEN pg_catalog.jsonb_typeof(challenge.value -> 'challenge_title') = 'string'
+                THEN challenge.value -> 'challenge_title' END,
+              'challenge_category', CASE WHEN pg_catalog.jsonb_typeof(challenge.value -> 'challenge_category') = 'string'
+                THEN challenge.value -> 'challenge_category' END,
+              'challenge_points', CASE WHEN pg_catalog.jsonb_typeof(challenge.value -> 'challenge_points') = 'number'
+                THEN challenge.value -> 'challenge_points' END,
+              'timestamp_unix', CASE WHEN pg_catalog.jsonb_typeof(challenge.value -> 'timestamp_unix') = 'number' THEN
+                CASE WHEN (challenge.value ->> 'timestamp_unix')::numeric BETWEEN -8640000000000 AND 8640000000000
+                  THEN challenge.value -> 'timestamp_unix' END
+              END
+            ) ORDER BY challenge.ordinality)
+            FROM pg_catalog.jsonb_array_elements(CASE
+              WHEN pg_catalog.jsonb_typeof(event.payload -> 'challenge_solves') = 'array'
+                THEN event.payload -> 'challenge_solves'
+              ELSE '[]'::jsonb END) WITH ORDINALITY AS challenge(value, ordinality)
+            WHERE pg_catalog.jsonb_typeof(challenge.value) = 'object'
+          ), '[]'::jsonb)
+        ) ORDER BY event.started_at DESC, event.id) FROM events event
+      ), '[]'::jsonb)
+    )
+  );
+END;
+$dashboard$;
+
+REVOKE ALL ON FUNCTION ${signature} FROM PUBLIC, anon, authenticated, authenticator, service_role, coach_ingress, coach_app, coach_admin;
+GRANT EXECUTE ON FUNCTION ${signature} TO ${roles};
+COMMENT ON FUNCTION ${signature} IS 'coach-dashboard B3b scoped dashboard projection';
+
+DO $acl$
+DECLARE
+  routine oid := '${signature}'::regprocedure;
+  owner_role oid := 'postgres'::regrole;
+  allowed oid[] := ARRAY['coach_admin'::regrole::oid, 'coach_app'::regrole::oid];
+  admitted oid;
+BEGIN
+  FOREACH admitted IN ARRAY allowed LOOP
+    IF NOT has_function_privilege(admitted, routine, 'EXECUTE')
+      OR has_function_privilege(admitted, routine, 'EXECUTE WITH GRANT OPTION')
+    THEN
+      RAISE EXCEPTION 'Scoped dashboard routine effective ACL does not match';
+    END IF;
+  END LOOP;
+  IF EXISTS (
+    SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
+    WHERE p.oid = routine AND (acl.grantor <> owner_role OR (
+      acl.grantee <> owner_role AND (acl.is_grantable OR acl.grantee <> ALL(allowed))
+    ))
+  ) THEN
+    RAISE EXCEPTION 'Scoped dashboard routine direct ACL does not match';
+  END IF;
+END;
+$acl$;
+
+NOTIFY pgrst, 'reload schema';
+COMMIT;
+`
+}
+
+export function renderActiveGrantsSql(input: unknown, version: MigrationVersion = migrationVersion) {
   const { activeObjectGrants, legacyPolicyRoleNarrowing } = parseActiveGrantManifest(input)
+  const projected = activeObjectGrants.filter((grant) => grant.migrationVersion === version)
+  if (version === dashboardVersion) return fingerprint(renderDashboardGrants(projected))
   const legacy = order(legacyPolicyRoleNarrowing, (policy) => policy.name).map(
     ({ schema, table, name, role }) => `ALTER POLICY ${name} ON ${schema}.${table} TO ${role};`,
   ).join('\n')
-  const grants = order(activeObjectGrants, (grant) => [grant.kind, grant.object, grant.role, grant.privilege].join(':'))
+  const grants = order(projected, (grant) => [grant.kind, grant.object, grant.role, grant.privilege].join(':'))
   const expectedRoutines = grants.flatMap((grant) => grant.kind === 'routine'
     ? [`'public.${grant.object}(${grant.arguments.join(', ')})'::regprocedure`]
     : [])
@@ -283,6 +495,10 @@ $exact_rpc_acl$;
 NOTIFY pgrst, 'reload schema';
 COMMIT;
 `
+  return fingerprint(body)
+}
+
+function fingerprint(body: string) {
   const sha256 = createHash('sha256').update(body).digest('hex')
   return {
     sql: `-- Generated from ${manifestPath} by scripts/db-roles/render-active.ts.\n-- SQL body SHA-256: ${sha256}\n${body}`,
@@ -290,8 +506,11 @@ COMMIT;
   }
 }
 
-export function checkActiveGrantArtifacts(input: unknown, generated: string, migration: string) {
-  const { sql } = renderActiveGrantsSql(input)
+export function checkActiveGrantArtifacts(
+  input: unknown, generated: string, migration: string, version: MigrationVersion = migrationVersion,
+) {
+  const { generatedPath, migrationPath } = artifactPaths(version)
+  const { sql } = renderActiveGrantsSql(input, version)
   return [
     ...(sql === generated ? [] : [`${generatedPath} differs from the active role grant manifest`]),
     ...(sql === migration ? [] : [`${migrationPath} differs from the active role grant manifest`]),
@@ -306,24 +525,27 @@ function main(args: string[]) {
   for (const { source } of parseActiveGrantManifest(input).activeObjectGrants) {
     if (!existsSync(resolve(repository, source))) throw new Error('Active grant source is missing: ' + source)
   }
-  const { sql, sha256 } = renderActiveGrantsSql(input)
-  const generated = resolve(repository, generatedPath)
-  const migration = resolve(repository, migrationPath)
-  if (args[0] === '--check') {
-    const problems = checkActiveGrantArtifacts(input, readFileSync(generated, 'utf8'), readFileSync(migration, 'utf8'))
-    if (problems.length > 0) throw new Error(problems.join('\n'))
-  } else {
-    try {
-      writeFileSync(migration, sql, { flag: 'wx' })
-    } catch (error) {
-      if (!(error instanceof Error) || !('code' in error) || error.code !== 'EEXIST') throw error
-      if (readFileSync(migration, 'utf8') !== sql) {
-        throw new Error('Refusing to overwrite an existing active grants migration. Use a new migration for a changed contract.')
+  for (const version of [migrationVersion, dashboardVersion] as const) {
+    const { sql, sha256 } = renderActiveGrantsSql(input, version)
+    const { generatedPath, migrationPath } = artifactPaths(version)
+    const generated = resolve(repository, generatedPath)
+    const migration = resolve(repository, migrationPath)
+    if (args[0] === '--check') {
+      const problems = checkActiveGrantArtifacts(input, readFileSync(generated, 'utf8'), readFileSync(migration, 'utf8'), version)
+      if (problems.length > 0) throw new Error(problems.join('\n'))
+    } else {
+      try {
+        writeFileSync(migration, sql, { flag: 'wx' })
+      } catch (error) {
+        if (!(error instanceof Error) || !('code' in error) || error.code !== 'EEXIST') throw error
+        if (readFileSync(migration, 'utf8') !== sql) {
+          throw new Error('Refusing to overwrite an existing active grants migration. Use a new migration for a changed contract.')
+        }
       }
+      writeFileSync(generated, sql)
     }
-    writeFileSync(generated, sql)
+    process.stdout.write(`Active role grants ${version} SQL SHA-256 ${sha256}\n`)
   }
-  process.stdout.write(`Active role grants ${migrationVersion} SQL SHA-256 ${sha256}\n`)
 }
 
 if (require.main === module) {

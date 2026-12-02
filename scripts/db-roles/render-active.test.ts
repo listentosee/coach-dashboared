@@ -55,3 +55,36 @@ describe('B3a queue and worker grants renderer', () => {
     expect(checkActiveGrantArtifacts(raw, sql, sql + ' ')).toHaveLength(1)
   })
 })
+
+describe('B3b dashboard projection renderer', () => {
+  it('projects each version without changing the historical migration bytes', () => {
+    const version = '20261202175000'
+    const { sql, sha256 } = renderActiveGrantsSql(raw, version)
+    expect(sha256).toBe(createHash('sha256').update(sql.split('\n').slice(2).join('\n')).digest('hex'))
+    expect(sql).toContain(
+      'GRANT EXECUTE ON FUNCTION public.game_dashboard_private_rows(uuid, uuid, uuid[], text[]) TO coach_admin, coach_app;',
+    )
+    expect(sql).not.toMatch(/GRANT (SELECT|INSERT|UPDATE|DELETE|ALL)|job_worker_claim/)
+    expect(sql).toContain("SET search_path = ''")
+    expect(renderActiveGrantsSql(raw).sql).toBe(readFileSync(
+      'supabase/migrations/20261202174000_scope_job_worker_operations.sql', 'utf8',
+    ))
+  })
+
+  it('requires the same exact dashboard signature for both admitted roles', () => {
+    const contract = parseActiveGrantManifest(raw)
+    const rows = contract.activeObjectGrants.filter((grant) => grant.migrationVersion === '20261202175000')
+    expect(rows).toHaveLength(2)
+    expect(rows.map((row) => row.role).sort()).toEqual(['coach_admin', 'coach_app'])
+    expect(() => parseActiveGrantManifest({
+      ...contract,
+      activeObjectGrants: contract.activeObjectGrants.filter((grant) => grant !== rows[0]),
+    })).toThrow()
+    expect(() => parseActiveGrantManifest({
+      ...contract,
+      activeObjectGrants: contract.activeObjectGrants.map((grant) => grant === rows[0]
+        ? { ...grant, arguments: ['uuid', 'uuid', 'text[]', 'uuid[]'] }
+        : grant),
+    })).toThrow()
+  })
+})

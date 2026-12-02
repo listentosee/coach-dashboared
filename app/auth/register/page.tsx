@@ -16,8 +16,13 @@ import {
   shippingOptions, type CoachRegistration,
 } from '@/lib/validation/coach-registration'
 
+// The site's dark theme in Tailwind's slate palette (globals.css meta colors).
+const fieldClass = 'border-slate-600 bg-slate-900 text-slate-50 placeholder:text-slate-400 ring-offset-slate-800 focus-visible:ring-blue-500'
+const choiceClass = 'mt-0.5 h-4 w-4 shrink-0 accent-blue-500'
+const linkClass = 'text-sm font-medium text-blue-400 underline-offset-4 hover:text-blue-300 hover:underline'
+
 function FieldError({ message }: { message?: string }) {
-  return message ? <p className="text-sm text-red-700" role="alert">{message}</p> : null
+  return message ? <p className="text-sm text-red-400" role="alert">{message}</p> : null
 }
 
 export default function RegisterPage() {
@@ -96,55 +101,55 @@ export default function RegisterPage() {
 
   if (sent) {
     return (
-      <main className="min-h-screen bg-slate-50 px-4 py-12">
-        <Card className="mx-auto max-w-lg">
+      <main className="min-h-screen bg-slate-900 px-4 py-12">
+        <Card className="mx-auto max-w-lg border-slate-700 bg-slate-800 text-slate-50">
           <CardHeader>
             <CardTitle>Check your email</CardTitle>
-            <CardDescription>Open your verification link to set a password and finish registration.</CardDescription>
+            <CardDescription className="text-slate-400">Open your verification link to set a password and finish registration.</CardDescription>
           </CardHeader>
-          <CardContent><Link href="/auth/login" className="text-sm underline">Back to sign in</Link></CardContent>
+          <CardContent><Link href="/auth/login" className={linkClass}>Back to sign in</Link></CardContent>
         </Card>
       </main>
     )
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-8 sm:py-12">
-      <Card className="mx-auto max-w-3xl border-slate-200 text-slate-900">
-        <CardHeader className="border-b border-slate-100">
+    <main className="min-h-screen bg-slate-900 px-4 py-8 sm:py-12">
+      <Card className="mx-auto max-w-3xl border-slate-700 bg-slate-800 text-slate-50">
+        <CardHeader className="border-b border-slate-700">
           <CardTitle>Coach registration</CardTitle>
-          <CardDescription>Complete the form to receive a verification link by email.</CardDescription>
+          <CardDescription className="text-slate-400">Complete the form to receive a verification link by email.</CardDescription>
         </CardHeader>
         <CardContent className="pt-6">
-          <form noValidate onSubmit={onSubmit} className="space-y-6">
+          <form noValidate onSubmit={onSubmit} className="space-y-6 [color-scheme:dark]">
             <fieldset disabled={isSubmitting} className="grid gap-4 sm:grid-cols-2">
               <legend className="mb-3 text-base font-semibold">Coach information</legend>
               <div className="space-y-2">
                 <Label htmlFor="first-name">First Name *</Label>
-                <Input id="first-name" autoComplete="given-name" required {...register('firstName')} />
+                <Input id="first-name" className={fieldClass} autoComplete="given-name" required {...register('firstName')} />
                 <FieldError message={errors.firstName?.message} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="last-name">Last Name *</Label>
-                <Input id="last-name" autoComplete="family-name" required {...register('lastName')} />
+                <Input id="last-name" className={fieldClass} autoComplete="family-name" required {...register('lastName')} />
                 <FieldError message={errors.lastName?.message} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="coach-email">Coach Email *</Label>
-                <Input id="coach-email" type="email" autoComplete="email" required {...register('email')} />
+                <Input id="coach-email" className={fieldClass} type="email" autoComplete="email" required {...register('email')} />
                 <FieldError message={errors.email?.message} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="coach-mobile">Coach Mobile Number</Label>
-                <Input id="coach-mobile" type="tel" autoComplete="tel" {...register('mobileNumber')} />
+                <Input id="coach-mobile" className={fieldClass} type="tel" autoComplete="tel" {...register('mobileNumber')} />
               </div>
             </fieldset>
 
-            <fieldset disabled={isSubmitting} className="space-y-2 border-t border-slate-100 pt-3">
+            <fieldset disabled={isSubmitting} className="space-y-2">
               <legend className="text-base font-semibold">Organization type *</legend>
               {organizationOptions.map(option => (
                 <label className="flex items-start gap-2 text-sm" key={option}>
-                  <input type="radio" value={option} {...register('organizationType')} />
+                  <input type="radio" className={choiceClass} value={option} {...register('organizationType')} />
                   {option}
                 </label>
               ))}
@@ -155,18 +160,19 @@ export default function RegisterPage() {
               <legend className="text-base font-semibold">Ship coins/awards to? *</legend>
               {shippingOptions.map(option => (
                 <label className="flex items-start gap-2 text-sm" key={option}>
-                  <input type="radio" value={option} {...register('shipping')} />
+                  <input type="radio" className={choiceClass} value={option} {...register('shipping')} />
                   {option}
                 </label>
               ))}
               <FieldError message={errors.shipping?.message} />
               {shipping === 'Other' && (
-                <div className="grid gap-4 rounded-md bg-slate-50 p-4 sm:grid-cols-2">
+                <div className="grid gap-4 rounded-md border border-slate-700 bg-slate-900/40 p-4 sm:grid-cols-2">
                   {addressFields.map(field => (
                     <div className="space-y-2" key={field.key}>
                       <Label htmlFor={`alternate-${field.key}`}>{field.label}</Label>
                       <Input
                         id={`alternate-${field.key}`}
+                        className={fieldClass}
                         autoComplete={field.autoComplete}
                         required
                         {...register(`alternateAddress.${field.key}`)}
@@ -182,7 +188,7 @@ export default function RegisterPage() {
               <legend className="text-base font-semibold">Participated in a Mayors Cyber Cup before? *</legend>
               {(['Yes', 'No'] as const).map(option => (
                 <label className="flex items-start gap-2 text-sm" key={option}>
-                  <input type="radio" value={option} {...register('participated')} />
+                  <input type="radio" className={choiceClass} value={option} {...register('participated')} />
                   {option}
                 </label>
               ))}
@@ -194,7 +200,7 @@ export default function RegisterPage() {
               <div className="grid gap-2 sm:grid-cols-2">
                 {experienceOptions.map(option => (
                   <label className="flex items-start gap-2 text-sm" key={option}>
-                    <input type="checkbox" value={option} {...register('experience')} />
+                    <input type="checkbox" className={choiceClass} value={option} {...register('experience')} />
                     {option}
                   </label>
                 ))}
@@ -205,15 +211,15 @@ export default function RegisterPage() {
             <fieldset disabled={isSubmitting} className="space-y-2">
               <legend className="text-base font-semibold">Verification</legend>
               <label className="flex items-start gap-2 text-sm">
-                <input type="checkbox" {...register('allStudentsOver18')} />
+                <input type="checkbox" className={choiceClass} {...register('allStudentsOver18')} />
                 All Students are Over 18 Years Old
               </label>
               <label className="flex items-start gap-2 text-sm">
-                <input type="checkbox" {...register('liveScanCompleted')} />
+                <input type="checkbox" className={choiceClass} {...register('liveScanCompleted')} />
                 I have completed a Live Scan.
               </label>
               <label className="flex items-start gap-2 text-sm">
-                <input type="checkbox" {...register('mandatedReporterCompleted')} />
+                <input type="checkbox" className={choiceClass} {...register('mandatedReporterCompleted')} />
                 I have completed Mandated Reporter training.
               </label>
             </fieldset>
@@ -222,7 +228,7 @@ export default function RegisterPage() {
               <Label htmlFor="registration-fee">Registration Fee Option *</Label>
               <select
                 id="registration-fee"
-                className="min-h-10 w-full rounded-md border border-input bg-white px-3 py-2 text-sm"
+                className="min-h-10 w-full rounded-md border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
                 defaultValue=""
                 disabled={isSubmitting}
                 required
@@ -236,7 +242,7 @@ export default function RegisterPage() {
 
             <div className="space-y-2">
               <Label htmlFor="registration-comments">Comments</Label>
-              <Textarea id="registration-comments" disabled={isSubmitting} {...register('comments')} />
+              <Textarea id="registration-comments" className={fieldClass} disabled={isSubmitting} {...register('comments')} />
             </div>
 
             <FieldError message={error} />
@@ -249,10 +255,10 @@ export default function RegisterPage() {
               onError={() => updateCaptchaToken(null)}
             />
             <div className="flex flex-wrap items-center gap-4">
-              <Button type="submit" disabled={isSubmitting || !captchaToken}>
+              <Button type="submit" disabled={isSubmitting || !captchaToken} className="bg-blue-500 text-white hover:bg-blue-600">
                 {isSubmitting ? 'Sending…' : 'Send verification link'}
               </Button>
-              <Link href="/auth/login" className="text-sm underline">Back to sign in</Link>
+              <Link href="/auth/login" className={linkClass}>Back to sign in</Link>
             </div>
           </form>
         </CardContent>

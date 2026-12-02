@@ -124,11 +124,11 @@ BEGIN
     pg_catalog.jsonb_build_object('role','authenticated','sub',admin_id)::text,true);
   INSERT INTO storage.objects (bucket_id,name,owner_id)
   VALUES ('team-images',staged,admin_id::text),('team-images',final_a,admin_id::text);
-  INSERT INTO storage.objects (bucket_id,name,owner_id)
-  VALUES ('team-images',staged,admin_id::text),('team-images',final_a,admin_id::text)
-  ON CONFLICT (bucket_id,name) DO UPDATE SET owner_id = EXCLUDED.owner_id;
+  -- Exercise SELECT and UPDATE with the versioned Storage index layout.
+  UPDATE storage.objects SET owner_id = admin_id::text
+  WHERE bucket_id = 'team-images' AND name IN (staged,final_a);
   GET DIAGNOSTICS changed = ROW_COUNT;
-  IF changed <> 2 THEN RAISE EXCEPTION 'Verified admin cannot upsert existing staged and final paths'; END IF;
+  IF changed <> 2 THEN RAISE EXCEPTION 'Verified admin cannot update existing staged and final paths'; END IF;
   IF (SELECT count(*) FROM storage.objects WHERE bucket_id = 'team-images' AND name IN (staged,final_a,upload_a)) <> 3
     OR EXISTS (SELECT FROM storage.objects WHERE bucket_id = 'team-images' AND name IN (legacy_a,old_final_a))
   THEN

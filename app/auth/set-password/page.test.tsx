@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   router: { replace: vi.fn() },
   getUser: vi.fn(),
   refreshSession: vi.fn(),
+  resetCaptcha: vi.fn(),
+  nextToken: vi.fn(),
 }))
 
 vi.mock('next/navigation', () => ({
@@ -23,16 +25,36 @@ vi.mock('@/lib/supabase/client', () => ({
   },
 }))
 
+vi.mock('@/components/auth/turnstile-widget', () => ({
+  TurnstileWidget: React.forwardRef<unknown, {
+    action: string
+    onSuccess: (token: string) => void
+    onExpire: () => void
+    onError: () => void
+  }>(function MockTurnstile({ action, onSuccess, onExpire, onError }, ref) {
+    React.useImperativeHandle(ref, () => ({ reset: mocks.resetCaptcha }))
+    return (
+      <>
+        <button type="button" onClick={() => onSuccess(mocks.nextToken(action))}>Verify browser</button>
+        <button type="button" onClick={onExpire}>Expire verification</button>
+        <button type="button" onClick={onError}>Fail verification</button>
+      </>
+    )
+  }),
+}))
+
 const password = 'fixture-password'
+const captchaToken = 'captcha-set-password'
 const passwordRequest = {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ password }),
+  body: JSON.stringify({ password, captchaToken }),
 }
 
 async function submitPassword() {
   fireEvent.change(await screen.findByLabelText('New password'), { target: { value: password } })
   fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: password } })
+  fireEvent.click(screen.getByRole('button', { name: 'Verify browser' }))
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Set password' }))
   })
@@ -41,6 +63,7 @@ async function submitPassword() {
 describe('SetPasswordPage', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    mocks.nextToken.mockImplementation((action: string) => 'captcha-' + action)
     window.history.replaceState({}, '', '/auth/set-password')
     mocks.getUser.mockResolvedValue({ data: { user: { id: 'fixture-user' } }, error: null })
     mocks.refreshSession.mockResolvedValue({ data: { session: { access_token: 'fixture' } }, error: null })
@@ -59,6 +82,43 @@ describe('SetPasswordPage', () => {
     expect(screen.queryByLabelText('New password')).toBeNull()
   })
 
+  it('blocks password writes without a token, including after expiry or error', async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    render(<SetPasswordPage />)
+    const submit = await screen.findByRole('button', { name: 'Set password' }) as HTMLButtonElement
+    const form = submit.form!
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: password } })
+    fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: password } })
+    expect(submit.disabled).toBe(true)
+    for (const event of ['Expire verification', 'Fail verification']) {
+      fireEvent.click(screen.getByRole('button', { name: 'Verify browser' }))
+      expect(submit.disabled).toBe(false)
+      fireEvent.click(screen.getByRole('button', { name: event }))
+      expect(submit.disabled).toBe(true)
+      fireEvent.submit(form)
+    }
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('uses a single token only once for simultaneous form submissions', async () => {
+    let finish: (response: Response) => void = () => {}
+    const save = vi.fn(() => new Promise<Response>(resolve => { finish = resolve }))
+    vi.stubGlobal('fetch', save)
+    render(<SetPasswordPage />)
+    fireEvent.change(await screen.findByLabelText('New password'), { target: { value: password } })
+    fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: password } })
+    fireEvent.click(screen.getByRole('button', { name: 'Verify browser' }))
+    const form = (screen.getByRole('button', { name: 'Set password' }) as HTMLButtonElement).form!
+    act(() => {
+      fireEvent.submit(form)
+      fireEvent.submit(form)
+    })
+    expect(save).toHaveBeenCalledExactlyOnceWith('/api/auth/set-password', passwordRequest)
+    await act(async () => finish(Response.json({ success: true })))
+    expect(mocks.resetCaptcha).toHaveBeenCalledOnce()
+  })
+
   it('posts the password to the atomic route, refreshes, and opens the dashboard', async () => {
     const savePassword = vi.fn().mockResolvedValue(Response.json({ success: true }))
     vi.stubGlobal('fetch', savePassword)
@@ -69,6 +129,20 @@ describe('SetPasswordPage', () => {
     await waitFor(() => expect(mocks.router.replace).toHaveBeenCalledWith('/dashboard'))
     expect(savePassword).toHaveBeenCalledExactlyOnceWith('/api/auth/set-password', passwordRequest)
     expect(savePassword).toHaveBeenCalledBefore(mocks.refreshSession)
+  })
+
+  it('resets the widget after the password succeeds and an asynchronous refresh completes', async () => {
+    let finishRefresh: (value: { data: { session: object }; error: null }) => void = () => {}
+    mocks.refreshSession.mockImplementationOnce(() => new Promise(resolve => { finishRefresh = resolve }))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ success: true })))
+    render(<SetPasswordPage />)
+
+    await submitPassword()
+    expect(mocks.refreshSession).toHaveBeenCalledOnce()
+    await act(async () => finishRefresh({ data: { session: {} }, error: null }))
+
+    expect(mocks.resetCaptcha).toHaveBeenCalledOnce()
+    expect(mocks.router.replace).toHaveBeenCalledWith('/dashboard')
   })
 
   it('finalizes a new coach after refreshing and proceeds if finalize fails', async () => {
@@ -102,6 +176,10 @@ describe('SetPasswordPage', () => {
     await submitPassword()
     expect(await screen.findByRole('alert')).toBeTruthy()
     expect(mocks.router.replace).not.toHaveBeenCalled()
+    expect(mocks.resetCaptcha).toHaveBeenCalledOnce()
+    expect((screen.getByRole('button', { name: 'Set password' }) as HTMLButtonElement).disabled).toBe(true)
+    mocks.nextToken.mockReturnValueOnce('captcha-set-password-retry')
+    fireEvent.click(screen.getByRole('button', { name: 'Verify browser' }))
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Set password' }))
@@ -109,7 +187,10 @@ describe('SetPasswordPage', () => {
 
     await waitFor(() => expect(mocks.router.replace).toHaveBeenCalledWith('/dashboard'))
     expect(savePassword).toHaveBeenCalledTimes(2)
-    expect(savePassword).toHaveBeenNthCalledWith(2, '/api/auth/set-password', passwordRequest)
+    expect(savePassword).toHaveBeenNthCalledWith(2, '/api/auth/set-password', {
+      ...passwordRequest,
+      body: JSON.stringify({ password, captchaToken: 'captcha-set-password-retry' }),
+    })
   })
 
   it('opens login when the password was saved but the session must be recreated', async () => {

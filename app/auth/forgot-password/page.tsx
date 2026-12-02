@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { TurnstileWidget, type TurnstileWidgetHandle } from '@/components/auth/turnstile-widget';
+import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -12,6 +14,16 @@ import { Label } from '@/components/ui/label';
 const schema = z.object({ email: z.string().trim().email('Enter a valid email address.').max(254) });
 
 export default function ForgotPasswordPage() {
+  const [captchaReady, setCaptchaReady] = useState(false);
+  const pendingToken = useRef<string | null>(null);
+  const widgetRef = useRef<TurnstileWidgetHandle>(null);
+  const submitting = useRef(false);
+
+  function setCaptchaToken(token: string | null) {
+    pendingToken.current = token;
+    setCaptchaReady(Boolean(token));
+  }
+  const [verificationError, setVerificationError] = useState(false);
   const [sent, setSent] = useState(false);
   const { handleSubmit, register, formState: { errors, isSubmitting } } = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
@@ -19,14 +31,27 @@ export default function ForgotPasswordPage() {
   });
 
   async function submit({ email }: z.infer<typeof schema>) {
+    const captchaToken = pendingToken.current;
+    if (!captchaToken || submitting.current) return;
+    submitting.current = true;
+    setCaptchaToken(null);
+    setVerificationError(false);
     try {
-      await fetch('/api/auth/forgot-password', {
+      const response = await fetch('/api/auth/forgot-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, captchaToken }),
       });
+      if (response.status === 403) {
+        setVerificationError(true);
+        return;
+      }
     } catch {
       // Keep the confirmation independent of the mail request outcome.
+    } finally {
+      setCaptchaToken(null);
+      widgetRef.current?.reset();
+      submitting.current = false;
     }
     setSent(true);
   }
@@ -56,7 +81,18 @@ export default function ForgotPasswordPage() {
               />
               {errors.email && <p id="recovery-email-error" role="alert" className="text-sm text-red-400">{errors.email.message}</p>}
             </div>
-            <Button type="submit" disabled={isSubmitting} className="w-full bg-meta-accent text-white hover:bg-blue-600">
+            <TurnstileWidget
+              ref={widgetRef}
+              siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ''}
+              action={TURNSTILE_ACTIONS.forgotPassword}
+              onSuccess={setCaptchaToken}
+              onExpire={() => setCaptchaToken(null)}
+              onError={() => setCaptchaToken(null)}
+            />
+            {verificationError && (
+              <p role="alert" className="text-sm text-red-400">Verification failed. Please try again.</p>
+            )}
+            <Button type="submit" disabled={isSubmitting || !captchaReady} className="w-full bg-meta-accent text-white hover:bg-blue-600">
               {isSubmitting ? 'Sending…' : 'Send reset link'}
             </Button>
           </form>

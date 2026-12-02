@@ -7,6 +7,7 @@ import LoginPage from './page';
 const mocks = vi.hoisted(() => ({
   router: { push: vi.fn() },
   signInWithPassword: vi.fn(),
+  resetCaptcha: vi.fn(),
   callbackError: null as string | null,
 }));
 
@@ -15,6 +16,24 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(mocks.callbackError ? { error: mocks.callbackError } : undefined),
 }));
 vi.mock('@/lib/supabase/client', () => ({ supabase: { auth: { signInWithPassword: mocks.signInWithPassword } } }));
+vi.mock('@/components/auth/turnstile-widget', async () => {
+  const { forwardRef, useImperativeHandle } = await import('react');
+  return {
+    TurnstileWidget: forwardRef<{ reset: () => void }, {
+      onSuccess: (token: string) => void;
+      onExpire?: () => void;
+    }>(function TestTurnstile({ onSuccess, onExpire }, ref) {
+      useImperativeHandle(ref, () => ({ reset: mocks.resetCaptcha }));
+      return (
+        <>
+          <button type="button" onClick={() => onSuccess('fixture-captcha')}>Solve CAPTCHA</button>
+          <button type="button" onClick={onExpire}>Expire CAPTCHA</button>
+        </>
+      );
+    }),
+  };
+});
+
 
 describe('login after coach password setup', () => {
   beforeEach(() => {
@@ -49,6 +68,33 @@ describe('login after coach password setup', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('requires a fresh token after a failed sign-in and clears an expired token', async () => {
+    mocks.signInWithPassword.mockResolvedValue({ error: new Error('Fixture wrong password') });
+    render(<LoginPage />);
+
+    const button = screen.getByRole('button', { name: 'Sign in' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Solve CAPTCHA' }));
+    expect(button.disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Expire CAPTCHA' }));
+    expect(button.disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Solve CAPTCHA' }));
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'fixture@example.invalid' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fixture-password' } });
+    const form = button.closest('form')!;
+    await act(async () => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+
+    expect(mocks.signInWithPassword).toHaveBeenCalledExactlyOnceWith({
+      email: 'fixture@example.invalid', password: 'fixture-password', options: { captchaToken: 'fixture-captcha' },
+    });
+    expect(mocks.resetCaptcha).toHaveBeenCalledTimes(1);
+    expect(button.disabled).toBe(true);
+  });
+
   it.each([
     { query: '?finishRegistration=1', pending: true, calls: 1 },
     { query: '?finishRegistration=1', pending: false, calls: 0 },
@@ -63,6 +109,7 @@ describe('login after coach password setup', () => {
     vi.stubGlobal('fetch', requests);
     render(<LoginPage />);
 
+    fireEvent.click(screen.getByRole('button', { name: 'Solve CAPTCHA' }));
     fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'fixture@example.invalid' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fixture-password' } });
     await act(async () => {

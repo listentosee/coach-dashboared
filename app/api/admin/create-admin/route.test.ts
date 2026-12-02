@@ -5,6 +5,8 @@ import { POST } from './route'
 
 const mocks = vi.hoisted(() => ({
   getServiceRoleSupabaseClient: vi.fn(),
+  verifyTurnstile: vi.fn(),
+  requestHostnames: vi.fn(),
   assertEmailsUnique: vi.fn(),
   listUsers: vi.fn(),
   createUser: vi.fn(),
@@ -13,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   insertProfile: vi.fn(),
   upsertProfile: vi.fn(),
 }))
+
+vi.mock('@/lib/auth/turnstile', () => ({ verifyTurnstile: mocks.verifyTurnstile, requestHostnames: mocks.requestHostnames }))
 
 vi.mock('@/lib/supabase/server', () => ({
   getServiceRoleSupabaseClient: mocks.getServiceRoleSupabaseClient,
@@ -33,9 +37,10 @@ const body = {
   lastName: 'Admin',
   schoolName: 'Fixture School',
   adminKey,
+  captchaToken: 'fixture-admin-captcha',
 }
 
-function makeRequest(payload = body) {
+function makeRequest(payload: Omit<typeof body, 'captchaToken'> & { captchaToken?: string } = body) {
   return new NextRequest('http://localhost/api/admin/create-admin', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -46,6 +51,8 @@ function makeRequest(payload = body) {
 describe('POST /api/admin/create-admin', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    mocks.requestHostnames.mockReturnValue(['localhost'])
+    mocks.verifyTurnstile.mockResolvedValue(true)
     vi.stubEnv('ADMIN_CREATION_KEY_HASH', createHash('sha256').update(adminKey).digest('hex'))
     mocks.getServiceRoleSupabaseClient.mockReturnValue({
       auth: {
@@ -70,6 +77,27 @@ describe('POST /api/admin/create-admin', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllEnvs()
+  })
+
+  it.each([undefined, 'fixture-wrong-action'])('requires the admin setup challenge before checking the admin key (%s)', async (captchaToken) => {
+    vi.stubEnv('ADMIN_CREATION_KEY_HASH', undefined)
+    mocks.verifyTurnstile.mockResolvedValue(false)
+    const request = makeRequest({ ...body, adminKey: 'invalid', captchaToken })
+
+    const response = await POST(request)
+
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({ error: 'Verification failed. Please try again.' })
+    expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
+    expect(mocks.assertEmailsUnique).not.toHaveBeenCalled()
+    if (captchaToken) {
+      expect(mocks.requestHostnames).toHaveBeenCalledExactlyOnceWith(request)
+      expect(mocks.verifyTurnstile).toHaveBeenCalledExactlyOnceWith(captchaToken, {
+        hostnames: ['localhost'], action: 'admin-setup',
+      })
+    } else {
+      expect(mocks.verifyTurnstile).not.toHaveBeenCalled()
+    }
   })
 
   it('upserts the trigger-created profile with the admin role', async () => {

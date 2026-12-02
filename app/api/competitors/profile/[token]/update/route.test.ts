@@ -4,6 +4,8 @@ import { PUT } from './route';
 
 const mocks = vi.hoisted(() => ({
   findActiveProfileUpdateToken: vi.fn(),
+  verifyTurnstile: vi.fn(),
+  requestHostnames: vi.fn(),
   serviceClient: vi.fn(),
   eq: vi.fn(),
   gt: vi.fn(),
@@ -13,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   maybeAutoOnboardCompetitor: vi.fn(),
   checkEmailDeliverability: vi.fn(),
 }));
+
+vi.mock('@/lib/auth/turnstile', () => ({ verifyTurnstile: mocks.verifyTurnstile, requestHostnames: mocks.requestHostnames }));
 
 vi.mock('@/lib/competitors/profile-update-token', () => ({
   findActiveProfileUpdateToken: mocks.findActiveProfileUpdateToken,
@@ -31,13 +35,13 @@ vi.mock('@/lib/validation/email-deliverability', () => ({
   checkEmailDeliverability: mocks.checkEmailDeliverability,
 }));
 
-function updateProfile(parentEmail?: string) {
+function updateProfile(parentEmail?: string, captchaToken: string | null = 'fixture-profile-captcha') {
   return PUT(new NextRequest('https://dashboard.example.invalid/api/competitors/profile/fixture-token/update', {
     method: 'PUT',
     body: JSON.stringify({
       first_name: 'Fixture', last_name: 'Fixture', grade: '12', gender: 'fixture',
       race: 'fixture', ethnicity: 'fixture', years_competing: 0, level_of_technology: 'fixture',
-      competition_type: 'mayors_cup', parent_email: parentEmail,
+      competition_type: 'mayors_cup', parent_email: parentEmail, captchaToken: captchaToken ?? undefined,
     }),
   }), { params: Promise.resolve({ token: 'fixture-token' }) });
 }
@@ -45,6 +49,8 @@ function updateProfile(parentEmail?: string) {
 describe('competitor profile token update', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.requestHostnames.mockReturnValue(['dashboard.example.invalid']);
+    mocks.verifyTurnstile.mockResolvedValue(true);
     const query = {
       select: () => query,
       eq: mocks.eq.mockImplementation(() => query),
@@ -53,6 +59,25 @@ describe('competitor profile token update', () => {
       update: mocks.update.mockImplementation(() => query),
     };
     mocks.serviceClient.mockReturnValue({ from: () => query });
+  });
+
+  it.each([null, 'fixture-wrong-action'])('requires the profile update challenge before any lookup (%s)', async (captchaToken) => {
+    mocks.verifyTurnstile.mockResolvedValue(false);
+
+    const response = await updateProfile(undefined, captchaToken);
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: 'Verification failed. Please try again.' });
+    expect(mocks.findActiveProfileUpdateToken).not.toHaveBeenCalled();
+    expect(mocks.serviceClient).not.toHaveBeenCalled();
+    expect(mocks.checkEmailDeliverability).not.toHaveBeenCalled();
+    if (captchaToken) {
+      expect(mocks.verifyTurnstile).toHaveBeenCalledExactlyOnceWith(captchaToken, {
+        hostnames: ['dashboard.example.invalid'], action: 'profile-update',
+      });
+    } else {
+      expect(mocks.verifyTurnstile).not.toHaveBeenCalled();
+    }
   });
 
   it('refuses an invalid token before reading or updating the competitor record', async () => {
@@ -94,12 +119,30 @@ describe('competitor profile token update', () => {
     });
     mocks.checkEmailDeliverability.mockResolvedValue({ isValid: false, wasChecked: true });
 
-    const response = await updateProfile('new-guardian@example.invalid');
+    const firstCaptcha = 'fixture-parent-validation-first';
+    const response = await updateProfile('new-guardian@example.invalid', firstCaptcha);
 
     expect(response.status).toBe(422);
     expect(await response.json()).toMatchObject({ error: 'parent_email_invalid', field: 'parent_email' });
     expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.maybeAutoOnboardCompetitor).not.toHaveBeenCalled();
+
+    mocks.verifyTurnstile.mockResolvedValueOnce(false);
+    const replay = await updateProfile('corrected-guardian@example.invalid', firstCaptcha);
+    expect(replay.status).toBe(403);
+    expect(mocks.findActiveProfileUpdateToken).toHaveBeenCalledOnce();
+    expect(mocks.update).not.toHaveBeenCalled();
+
+    mocks.maybeSingle
+      .mockResolvedValueOnce({ data: { parent_email: 'previous-guardian@example.invalid' }, error: null })
+      .mockResolvedValueOnce({ data: { id: 'fixture', status: 'pending' }, error: null });
+    mocks.checkEmailDeliverability.mockResolvedValueOnce({ isValid: true, wasChecked: true });
+    const retry = await updateProfile('corrected-guardian@example.invalid', 'fixture-parent-validation-retry');
+    expect(retry.status).toBe(200);
+    expect(mocks.findActiveProfileUpdateToken).toHaveBeenCalledTimes(2);
+    expect(mocks.update.mock.calls[0][0]).toMatchObject({
+      profile_update_token: null, profile_update_token_expires: null,
+    });
   });
 
   it('preserves recorded guardian verification when the normalized address is unchanged', async () => {

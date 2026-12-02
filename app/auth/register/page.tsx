@@ -1,74 +1,20 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { type FormEvent, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { supabase } from '@/lib/supabase/client'
-
-const organizationOptions = ['CA Education Institution (In IE Region)', 'Other'] as const
-const shippingOptions = ['Organization Address', 'Other'] as const
-const experienceOptions = [
-  'Cyber Coach',
-  'New to coaching',
-  'Participated in CyberPatriot',
-  "Participated in CTF's",
-  'Teach cybersecurity classes',
-  'Participated in NCL',
-  'Participated in Mayors Cup',
-  'Teach computer science classes',
-  'Participated in College Cyber Competitions',
-] as const
-const feeOptions = [
-  'K-12 public school in Inland Empire (fee waived)',
-  'K-12 school outside IE region ($500 fee per coach required)',
-  'Charter or Private School ($500 fee per coach required)',
-  'Community College ($500 fee per coach required)',
-] as const
-const addressFields = [
-  { key: 'address', label: 'Address', autoComplete: 'street-address', error: 'Enter an address.' },
-  { key: 'city', label: 'City', autoComplete: 'address-level2', error: 'Enter a city.' },
-  { key: 'state', label: 'State/Province', autoComplete: 'address-level1', error: 'Enter a state or province.' },
-  { key: 'zip', label: 'ZIP/Postal code', autoComplete: 'postal-code', error: 'Enter a ZIP or postal code.' },
-] as const
-
-const registration = z.object({
-  firstName: z.string().trim().min(1, 'Enter your first name.'),
-  lastName: z.string().trim().min(1, 'Enter your last name.'),
-  email: z.string().trim().email('Enter a valid email address.').toLowerCase(),
-  mobileNumber: z.string().trim(),
-  organizationType: z.enum(organizationOptions, { message: 'Select an organization type.' }),
-  shipping: z.enum(shippingOptions, { message: 'Select a shipping address.' }),
-  alternateAddress: z.object({
-    address: z.string().trim(),
-    city: z.string().trim(),
-    state: z.string().trim(),
-    zip: z.string().trim(),
-  }),
-  participated: z.enum(['Yes', 'No'], { message: 'Select Yes or No.' }),
-  experience: z.array(z.enum(experienceOptions)).min(1, 'Select at least one experience option.'),
-  feeOption: z.enum(feeOptions, { message: 'Select a registration fee option.' }),
-  comments: z.string().trim(),
-  allStudentsOver18: z.boolean(),
-  liveScanCompleted: z.boolean(),
-  mandatedReporterCompleted: z.boolean(),
-}).superRefine((value, context) => {
-  if (value.shipping === 'Other') {
-    for (const field of addressFields) {
-      if (!value.alternateAddress[field.key]) {
-        context.addIssue({ code: 'custom', path: ['alternateAddress', field.key], message: field.error })
-      }
-    }
-  }
-})
-
-type Registration = z.infer<typeof registration>
+import { TurnstileWidget, type TurnstileWidgetHandle } from '@/components/auth/turnstile-widget'
+import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions'
+import {
+  addressFields, coachRegistrationSchema, experienceOptions, feeOptions, organizationOptions,
+  shippingOptions, type CoachRegistration,
+} from '@/lib/validation/coach-registration'
 
 function FieldError({ message }: { message?: string }) {
   return message ? <p className="text-sm text-red-700" role="alert">{message}</p> : null
@@ -77,8 +23,12 @@ function FieldError({ message }: { message?: string }) {
 export default function RegisterPage() {
   const [error, setError] = useState<string>()
   const [sent, setSent] = useState(false)
-  const { register, handleSubmit, watch, formState: { errors, isSubmitting } } = useForm<Registration>({
-    resolver: zodResolver(registration),
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null)
+  const captchaTokenRef = useRef<string | null>(null)
+  const widgetRef = useRef<TurnstileWidgetHandle>(null)
+  const submittingRef = useRef(false)
+  const { register, handleSubmit, watch, formState: { errors, isSubmitting } } = useForm<CoachRegistration>({
+    resolver: zodResolver(coachRegistrationSchema),
     defaultValues: {
       firstName: '', lastName: '', email: '', mobileNumber: '',
       alternateAddress: { address: '', city: '', state: '', zip: '' },
@@ -88,57 +38,59 @@ export default function RegisterPage() {
   })
   const shipping = watch('shipping')
 
-  async function submit(values: Registration) {
+  function updateCaptchaToken(token: string | null) {
+    captchaTokenRef.current = token
+    setCaptchaToken(token)
+  }
+
+  async function submit(values: CoachRegistration) {
+    const token = captchaTokenRef.current
+    if (!token) return
+
+    updateCaptchaToken(null)
     setError(undefined)
 
     try {
-      const validation = await fetch('/api/validation/email', {
+      const result = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ emails: [values.email], purpose: 'coach_registration' }),
+        body: JSON.stringify({ ...values, captchaToken: token }),
       })
-      if (validation.status === 409) {
+      if (result.status === 409) {
         setError('That email cannot be used for a new registration. Sign in or use another email.')
         return
       }
-      if (!validation.ok) {
-        setError('Could not verify the email address. Try again.')
+      if (result.status === 403) {
+        setError('Verification failed. Please try again.')
         return
       }
-
-      const redirect = `${window.location.origin}/auth/callback?next=${encodeURIComponent('/auth/set-password?new=1')}`
-      const { error: otpError } = await supabase.auth.signInWithOtp({
-        email: values.email,
-        options: {
-          shouldCreateUser: true,
-          emailRedirectTo: redirect,
-          data: {
-            first_name: values.firstName,
-            last_name: values.lastName,
-            mobile_number: values.mobileNumber,
-            organization_type: values.organizationType,
-            live_scan_completed: values.liveScanCompleted,
-            mandated_reporter_completed: values.mandatedReporterCompleted,
-            registration_meta: {
-              experience: values.experience,
-              participated_before: values.participated === 'Yes',
-              fee_option: values.feeOption,
-              shipping_address_choice: values.shipping,
-              ...(values.shipping === 'Other' ? { alternate_address: values.alternateAddress } : {}),
-              comments: values.comments,
-              all_students_over_18: values.allStudentsOver18,
-            },
-          },
-        },
-      })
-      if (otpError) {
+      if (result.status === 502) {
         setError('Could not send the verification link. Try again.')
+        return
+      }
+      if (!result.ok) {
+        setError('Could not verify the email address. Try again.')
         return
       }
 
       setSent(true)
     } catch {
       setError('Registration could not be submitted. Try again.')
+    } finally {
+      updateCaptchaToken(null)
+      widgetRef.current?.reset()
+    }
+  }
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (submittingRef.current || !captchaTokenRef.current) return
+
+    submittingRef.current = true
+    try {
+      await handleSubmit(submit)(event)
+    } finally {
+      submittingRef.current = false
     }
   }
 
@@ -164,7 +116,7 @@ export default function RegisterPage() {
           <CardDescription>Complete the form to receive a verification link by email.</CardDescription>
         </CardHeader>
         <CardContent className="pt-6">
-          <form noValidate onSubmit={handleSubmit(submit)} className="space-y-6">
+          <form noValidate onSubmit={onSubmit} className="space-y-6">
             <fieldset disabled={isSubmitting} className="grid gap-4 sm:grid-cols-2">
               <legend className="mb-3 text-base font-semibold">Coach information</legend>
               <div className="space-y-2">
@@ -288,8 +240,16 @@ export default function RegisterPage() {
             </div>
 
             <FieldError message={error} />
+            <TurnstileWidget
+              ref={widgetRef}
+              siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ''}
+              action={TURNSTILE_ACTIONS.register}
+              onSuccess={updateCaptchaToken}
+              onExpire={() => updateCaptchaToken(null)}
+              onError={() => updateCaptchaToken(null)}
+            />
             <div className="flex flex-wrap items-center gap-4">
-              <Button type="submit" disabled={isSubmitting}>
+              <Button type="submit" disabled={isSubmitting || !captchaToken}>
                 {isSubmitting ? 'Sending…' : 'Send verification link'}
               </Button>
               <Link href="/auth/login" className="text-sm underline">Back to sign in</Link>

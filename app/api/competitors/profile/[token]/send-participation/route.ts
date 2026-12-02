@@ -1,12 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server'
 import { getZohoAccessToken } from '@/app/api/zoho/_lib/token'
+import { requestHostnames, verifyTurnstile } from '@/lib/auth/turnstile'
+import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions'
+import { logger } from '@/lib/logging/safe-logger'
 
-export async function POST(req: NextRequest, context: { params: Promise<{ token: string }> }) {
-  const { token } = await context.params
-  // Align with the profile GET route environment usage for consistency
-  const supabase = getServiceRoleSupabaseClient()
+export async function POST(request: NextRequest, context: { params: Promise<{ token: string }> }) {
   try {
+    const body = await request.json().catch(() => null)
+    const captchaToken = body?.captchaToken
+    if (typeof captchaToken !== 'string' || !captchaToken
+      || !await verifyTurnstile(captchaToken, {
+        hostnames: requestHostnames(request), action: TURNSTILE_ACTIONS.sendParticipation,
+      })) {
+      return NextResponse.json({ error: 'Verification failed. Please try again.' }, { status: 403 })
+    }
+
+    const { token } = await context.params
+    const supabase = getServiceRoleSupabaseClient()
     // Lookup competitor by profile token
     const { data: competitor, error } = await supabase
       .from('competitors')
@@ -29,11 +40,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ token:
       return NextResponse.json({ error: 'Grade is required before sending.' }, { status: 400 })
     }
     // Accept personal email override from the request body (unsaved form value)
-    let emailOverride: string | undefined
-    try {
-      const body = await req.json().catch(() => null)
-      if (body && typeof body.email_personal === 'string') emailOverride = body.email_personal
-    } catch {}
+    const emailOverride = typeof body.email_personal === 'string' ? body.email_personal : undefined
 
     // Prefer override > competitor.personal > school
     const email = ((emailOverride || (competitor as any).email_personal || competitor.email_school) || '').trim()
@@ -65,8 +72,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ token:
       headers: { Authorization: `Zoho-oauthtoken ${accessToken}` },
     })
     if (!tRes.ok) {
-      const txt = await tRes.text()
-      return NextResponse.json({ error: 'Failed to load template', detail: txt }, { status: 502 })
+      await tRes.body?.cancel().catch(() => {})
+      logger.error('Participation template lookup failed')
+      return NextResponse.json({ error: 'Failed to load template' }, { status: 502 })
     }
     const tJson = await tRes.json()
     const action = tJson.templates?.actions?.[0]
@@ -102,7 +110,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ token:
     })
     const createJson = await createRes.json().catch(() => ({}))
     if (!createRes.ok || createJson.status !== 'success') {
-      return NextResponse.json({ error: 'Zoho Sign create failed', detail: createJson }, { status: 502 })
+      logger.error('Participation agreement provider request failed')
+      return NextResponse.json({ error: 'Zoho Sign create failed' }, { status: 502 })
     }
     const requestId = createJson.requests?.request_id as string
 
@@ -119,8 +128,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ token:
     if (agreementError) return NextResponse.json({ error: 'Failed to create agreement record' }, { status: 500 })
 
     return NextResponse.json({ ok: true, requestId })
-  } catch (e) {
-    console.error('send-participation error', e)
+  } catch {
+    logger.error('Participation agreement send failed')
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

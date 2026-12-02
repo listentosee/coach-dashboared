@@ -1,0 +1,168 @@
+import { NextRequest } from 'next/server'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { POST } from './route'
+
+const mocks = vi.hoisted(() => ({
+  createServerClient: vi.fn(),
+  getServiceRoleSupabaseClient: vi.fn(),
+  findEmailConflicts: vi.fn(),
+  getUserById: vi.fn(),
+  signInWithOtp: vi.fn(),
+  verifyTurnstile: vi.fn(),
+}))
+
+vi.mock('@/lib/supabase/server', () => ({
+  createServerClient: mocks.createServerClient,
+  getServiceRoleSupabaseClient: mocks.getServiceRoleSupabaseClient,
+}))
+vi.mock('@/lib/validation/email-uniqueness', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/validation/email-uniqueness')>()),
+  findEmailConflicts: mocks.findEmailConflicts,
+}))
+vi.mock('@/lib/auth/turnstile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/turnstile')>()),
+  verifyTurnstile: mocks.verifyTurnstile,
+}))
+
+const origin = 'https://coach.example.invalid'
+const email = 'coach@example.invalid'
+const captchaToken = 'fixture-captcha'
+const recordId = '6affea17-3fde-4973-bb3d-de4bf4cdce73'
+const registration = {
+  firstName: ' Fixture ',
+  lastName: 'Coach',
+  email: 'COACH@EXAMPLE.INVALID',
+  mobileNumber: '',
+  organizationType: 'CA Education Institution (In IE Region)',
+  shipping: 'Organization Address',
+  alternateAddress: { address: '', city: '', state: '', zip: '' },
+  participated: 'No',
+  experience: ['Cyber Coach'],
+  feeOption: 'K-12 public school in Inland Empire (fee waived)',
+  comments: '',
+  allStudentsOver18: false,
+  liveScanCompleted: false,
+  mandatedReporterCompleted: false,
+  captchaToken,
+}
+
+function register(overrides: object = {}) {
+  return POST(new NextRequest(`${origin}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', host: 'coach.example.invalid' },
+    body: JSON.stringify({ ...registration, ...overrides }),
+  }))
+}
+
+describe('POST /api/auth/register', () => {
+  const service = { auth: { admin: { getUserById: mocks.getUserById } } }
+
+  beforeEach(() => {
+    vi.resetAllMocks()
+    mocks.createServerClient.mockReturnValue({ auth: { signInWithOtp: mocks.signInWithOtp } })
+    mocks.getServiceRoleSupabaseClient.mockReturnValue(service)
+    mocks.findEmailConflicts.mockResolvedValue({ normalizedEmails: [email], conflicts: [] })
+    mocks.signInWithOtp.mockResolvedValue({ data: { user: null, session: null }, error: null })
+  })
+
+  it('forwards one token to publishable-key Auth with the same callback and signup metadata', async () => {
+    const response = await register({ redirectTo: 'https://other.example.invalid', profileRole: 'admin' })
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true })
+    expect(mocks.findEmailConflicts).toHaveBeenCalledExactlyOnceWith({ emails: [email], supabase: service })
+    expect(mocks.createServerClient).toHaveBeenCalledOnce()
+    expect(mocks.verifyTurnstile).not.toHaveBeenCalled()
+    expect(mocks.signInWithOtp).toHaveBeenCalledExactlyOnceWith({
+      email,
+      options: {
+        captchaToken,
+        shouldCreateUser: true,
+        emailRedirectTo: `${origin}/auth/callback?next=%2Fauth%2Fset-password%3Fnew%3D1`,
+        data: {
+          first_name: 'Fixture',
+          last_name: 'Coach',
+          mobile_number: '',
+          organization_type: registration.organizationType,
+          live_scan_completed: false,
+          mandated_reporter_completed: false,
+          registration_meta: {
+            experience: ['Cyber Coach'],
+            participated_before: false,
+            fee_option: registration.feeOption,
+            shipping_address_choice: 'Organization Address',
+            comments: '',
+            all_students_over_18: false,
+          },
+        },
+      },
+    })
+  })
+
+  it('rejects invalid fields or missing token before any service call', async () => {
+    expect((await register({ shipping: 'Other' })).status).toBe(400)
+    expect((await register({ captchaToken: undefined })).status).toBe(403)
+    expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
+    expect(mocks.verifyTurnstile).not.toHaveBeenCalled()
+    expect(mocks.signInWithOtp).not.toHaveBeenCalled()
+  })
+
+  it('preserves OTP resending for a matching pending profile with unconfirmed Auth email', async () => {
+    mocks.findEmailConflicts.mockResolvedValue({ conflicts: [{ source: 'profile', email, recordId }] })
+    mocks.getUserById.mockResolvedValue({
+      data: { user: { email, app_metadata: { coach_registration_pending: true } } }, error: null,
+    })
+
+    expect((await register()).status).toBe(200)
+    expect(mocks.getUserById).toHaveBeenCalledExactlyOnceWith(recordId)
+    expect(mocks.signInWithOtp).toHaveBeenCalledOnce()
+    expect(mocks.verifyTurnstile).not.toHaveBeenCalled()
+  })
+
+  it('verifies a competitor conflict once after checking it and never starts OTP', async () => {
+    mocks.findEmailConflicts.mockResolvedValue({ conflicts: [{ source: 'competitor_school', email, recordId }] })
+    mocks.verifyTurnstile.mockResolvedValue(true)
+
+    const response = await register()
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({ error: 'Email already in use' })
+    expect(mocks.verifyTurnstile).toHaveBeenCalledExactlyOnceWith(captchaToken, {
+      hostnames: ['coach.example.invalid'], action: 'register',
+    })
+    expect(mocks.findEmailConflicts.mock.invocationCallOrder[0]).toBeLessThan(mocks.verifyTurnstile.mock.invocationCallOrder[0])
+    expect(mocks.getUserById).not.toHaveBeenCalled()
+    expect(mocks.createServerClient).not.toHaveBeenCalled()
+    expect(mocks.signInWithOtp).not.toHaveBeenCalled()
+  })
+
+  it('gives the same 403 for a wrong-action conflict token and a Supabase CAPTCHA failure', async () => {
+    mocks.findEmailConflicts.mockResolvedValueOnce({ conflicts: [{ source: 'profile', email, recordId }] })
+    mocks.getUserById.mockResolvedValue({
+      data: { user: { email, email_confirmed_at: '2026-12-01', app_metadata: { coach_registration_pending: true } } },
+      error: null,
+    })
+    mocks.verifyTurnstile.mockResolvedValue(false)
+    mocks.signInWithOtp.mockResolvedValue({ error: { code: 'captcha_failed', message: 'Fixture Auth detail' } })
+
+    const conflict = await register()
+    expect(conflict.status).toBe(403)
+    expect(mocks.verifyTurnstile).toHaveBeenCalledOnce()
+    expect(mocks.signInWithOtp).not.toHaveBeenCalled()
+
+    const noConflict = await register()
+    expect(noConflict.status).toBe(403)
+    expect(await conflict.json()).toEqual(await noConflict.json())
+    expect(mocks.verifyTurnstile).toHaveBeenCalledOnce()
+    expect(mocks.signInWithOtp).toHaveBeenCalledOnce()
+  })
+
+  it('returns a fixed error when Auth fails for another reason', async () => {
+    mocks.signInWithOtp.mockResolvedValue({ error: { code: 'unexpected_failure', message: 'Fixture Auth detail' } })
+
+    const response = await register()
+
+    expect(response.status).toBe(502)
+    expect(await response.json()).toEqual({ error: 'Could not send the verification link. Try again.' })
+  })
+})

@@ -2,10 +2,22 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { createHash } from 'crypto';
 import { assertEmailsUnique, EmailConflictError } from '@/lib/validation/email-uniqueness';
+import { requestHostnames, verifyTurnstile } from '@/lib/auth/turnstile';
+import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions';
+import { logger } from '@/lib/logging/safe-logger';
 
 export async function POST(request: NextRequest) {
   try {
-    const { email, password, fullName, firstName, lastName, schoolName, adminKey } = await request.json();
+    const body = await request.json().catch(() => null);
+    const captchaToken = body?.captchaToken;
+    if (typeof captchaToken !== 'string' || !captchaToken
+      || !await verifyTurnstile(captchaToken, {
+        hostnames: requestHostnames(request), action: TURNSTILE_ACTIONS.adminSetup,
+      })) {
+      return NextResponse.json({ error: 'Verification failed. Please try again.' }, { status: 403 });
+    }
+
+    const { email, password, fullName, firstName, lastName, schoolName, adminKey } = body;
     
     // Validate required fields
     if (!email || !password || !fullName || !firstName || !lastName || !schoolName || !adminKey) {
@@ -33,7 +45,7 @@ export async function POST(request: NextRequest) {
       });
     } catch (error) {
       if (error instanceof EmailConflictError) {
-        return NextResponse.json({ error: 'Email already in use', details: error.details }, { status: 409 });
+        return NextResponse.json({ error: 'Email already in use' }, { status: 409 });
       }
       throw error;
     }
@@ -62,7 +74,7 @@ export async function POST(request: NextRequest) {
     });
 
     if (createError) {
-      console.error('Error creating admin user:', createError);
+      logger.error('Admin setup user creation failed');
       return NextResponse.json({ error: 'Failed to create user' }, { status: 500 });
     }
 
@@ -83,7 +95,7 @@ export async function POST(request: NextRequest) {
       }, { onConflict: 'id' });
 
     if (profileError) {
-      console.error('Error creating profile:', profileError);
+      logger.error('Admin setup profile creation failed');
       // Clean up the created user
       await supabase.auth.admin.deleteUser(userData.user!.id);
       return NextResponse.json({ error: 'Failed to create profile' }, { status: 500 });
@@ -99,8 +111,8 @@ export async function POST(request: NextRequest) {
       }
     });
 
-  } catch (error) {
-    console.error('Error creating admin:', error);
+  } catch {
+    logger.error('Admin setup failed');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

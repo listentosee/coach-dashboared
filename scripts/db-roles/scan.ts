@@ -41,6 +41,9 @@ const publicKey = /^(?:NEXT_PUBLIC_)?(?:DB_)?SUPABASE_(?:PUBLISHABLE|ANON)_KEY$/
 const approvedScopedCallers = new Map<string, readonly string[]>([
   ['app/api/game-platform/dashboard/route.ts', ['coach_app', 'coach_admin']],
   ['app/api/internal/sync/route.ts', ['coach_app']],
+  ['app/api/messaging/announcements/competitors/drafts/route.ts', ['coach_admin']],
+  ['app/api/messaging/announcements/competitors/drafts/[id]/route.ts', ['coach_admin']],
+  ['app/dashboard/admin-tools/mailer/page.tsx', ['coach_admin']],
   ['app/api/jobs/run/route.ts', ['coach_app']],
   ['app/api/admin/jobs/run-worker/route.ts', ['coach_admin']],
   ['lib/jobs/queue.ts', ['coach_app', 'coach_admin']],

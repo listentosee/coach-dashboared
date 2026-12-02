@@ -179,3 +179,44 @@ describe('B3e scoped game stats sync renderer', () => {
     ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
   })
 })
+
+describe('B3f scoped admin announcement drafts and history renderer', () => {
+  const version = '20261202185000'
+
+  it('renders only the three fixed admin RPC grants and preserves previous SQL', () => {
+    const { sql, sha256 } = renderActiveGrantsSql(raw, version)
+    expect(sql.match(/^GRANT .*$/gm)).toEqual([
+      'GRANT EXECUTE ON FUNCTION public.announcement_admin_save_draft(uuid, uuid, text, text, text) TO coach_admin;',
+      'GRANT EXECUTE ON FUNCTION public.announcement_admin_delete_draft(uuid, uuid) TO coach_admin;',
+      'GRANT EXECUTE ON FUNCTION public.announcement_admin_history_stats(uuid, uuid[]) TO coach_admin;',
+    ])
+    expect(sql).not.toMatch(/^\s*(ALTER TABLE|CREATE TABLE)\b/m)
+    const contract = parseActiveGrantManifest(raw)
+    expect(renderActiveGrantsSql({
+      ...contract,
+      activeObjectGrants: [...contract.activeObjectGrants].reverse(),
+    }, version)).toEqual({ sql, sha256 })
+    for (const [previous, name] of [
+      ['20261202174000', 'scope_job_worker_operations'],
+      ['20261202175000', 'scope_game_dashboard_private_rows'],
+      ['20261202180000', 'scope_job_enqueue'],
+      ['20261202181000', 'scope_game_dashboard_coach_stats'],
+      ['20261202182000', 'scope_game_stats_sync_runs'],
+    ] as const) {
+      expect(renderActiveGrantsSql(raw, previous).sql).toBe(readFileSync(
+        'supabase/migrations/' + previous + '_' + name + '.sql', 'utf8',
+      ))
+    }
+  })
+
+  it('rejects incomplete, duplicated, broadened or differently typed grants', () => {
+    const contract = parseActiveGrantManifest(raw)
+    const row = contract.activeObjectGrants.find((grant) => grant.migrationVersion === version)!
+    for (const activeObjectGrants of [
+      contract.activeObjectGrants.filter((grant) => grant !== row),
+      [...contract.activeObjectGrants, row],
+      contract.activeObjectGrants.map((grant) => grant === row ? { ...grant, role: 'coach_app' } : grant),
+      contract.activeObjectGrants.map((grant) => grant === row ? { ...grant, arguments: ['uuid'] } : grant),
+    ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
+  })
+})

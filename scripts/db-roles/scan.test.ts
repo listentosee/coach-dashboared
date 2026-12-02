@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { checkSnapshots, scan } from './scan'
+import { collectLegacyCredentialReferences } from './legacy-credential-ratchet'
 
 const roots: string[] = []
 
@@ -19,10 +20,16 @@ function put(root: string, path: string, source: string) {
   writeFileSync(destination, source, 'utf8')
 }
 
-function baseline(root: string) {
+function baseline(root: string, refreshAllowlist = true) {
   const { reachability, unresolved } = scan(root)
   put(root, 'deploy/db-roles/reachability.json', JSON.stringify(reachability))
   put(root, 'deploy/db-roles/unresolved.json', JSON.stringify(unresolved))
+  if (refreshAllowlist) {
+    const direct = reachability.factories.filter(({ origin, factory }) =>
+      origin === 'legacy-service' && factory === 'createClient')
+    const references = collectLegacyCredentialReferences(root, direct.map(({ path }) => path))
+    put(root, 'deploy/db-roles/legacy-credential-allowlist.json', JSON.stringify(references))
+  }
 }
 
 const factory = 'export function getServiceRoleSupabaseClient(): any { throw new Error() }\nexport function createServerClient(): any { throw new Error() }'
@@ -151,6 +158,17 @@ export async function GET() { const scoped = createScopedServerClient; return sc
     })
     baseline(root)
     expect(checkSnapshots(root)).toEqual(expect.arrayContaining([expect.stringContaining('scoped factory')]))
+  })
+
+  it('rejects a new legacy factory when the reachability and pending snapshots are regenerated', () => {
+    const root = repo(common)
+    baseline(root)
+    put(root, 'app/unsafe.ts', `import { getServiceRoleSupabaseClient as legacy } from '@/lib/supabase/server'
+export const database = legacy()`)
+    baseline(root, false)
+    expect(checkSnapshots(root)).toEqual([
+      'New legacy database factory reference: app/unsafe.ts',
+    ])
   })
 
   it('records credential forwarding and unknown direct constructors without echoing a key or endpoint input', () => {

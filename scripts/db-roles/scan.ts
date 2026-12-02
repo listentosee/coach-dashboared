@@ -3,6 +3,9 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
+import {
+  checkLegacyCredentialRatchet, collectLegacyCredentialReferences, type LegacyCredentialReferences,
+} from './legacy-credential-ratchet'
 
 type Location = { path: string; line: number; column: number }
 type OriginKind = 'legacy-service' | 'session' | 'scoped' | 'unknown'
@@ -753,6 +756,11 @@ export function checkSnapshots(root: string): string[] {
   for (const origin of reachability.factories) {
     if (origin.origin === 'scoped') errors.push(`P2.1 admits no scoped factory consumers: ${locationKey(origin)}`)
   }
+  const approved = readJson(join(folder, 'legacy-credential-allowlist.json')) as LegacyCredentialReferences
+  const direct = reachability.factories.filter(({ origin, factory }) =>
+    origin === 'legacy-service' && factory === 'createClient')
+  const observed = collectLegacyCredentialReferences(root, direct.map(({ path }) => path))
+  errors.push(...checkLegacyCredentialRatchet(approved, observed))
   return errors
 }
 

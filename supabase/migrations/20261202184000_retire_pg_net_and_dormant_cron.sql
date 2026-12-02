@@ -58,20 +58,20 @@ BEGIN
 
   SELECT * INTO net_extension FROM pg_catalog.pg_extension WHERE extname = 'pg_net';
 
-  -- Look for enabled database webhooks without reading trigger arguments.
+  -- A disabled webhook could be re-enabled after retirement. Check all attachments.
   IF EXISTS (
     SELECT FROM pg_catalog.pg_trigger t
     JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid
     JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
-    WHERE NOT t.tgisinternal AND t.tgenabled <> 'D'
+    WHERE NOT t.tgisinternal
       AND (n.nspname IN ('supabase_functions', 'net') OR p.prosrc ~* dependency_marker)
   ) THEN
-    RAISE EXCEPTION 'Retirement refused because an enabled database webhook trigger remains';
+    RAISE EXCEPTION 'Retirement refused because a database webhook trigger remains';
   END IF;
 
   -- SQL-language catalog dependencies also block RESTRICT. PL/pgSQL bodies can
   -- name objects without a catalog dependency, so check the reviewed markers.
-  -- The two managed event handlers support later provider extension installs.
+  -- Keep the provider event handlers and the unattached managed preview webhook helper.
   SELECT p.oid::regprocedure INTO blocker
   FROM pg_catalog.pg_proc p
   JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
@@ -100,6 +100,14 @@ BEGIN
             ('issue_pg_cron_access', 'grant_pg_cron_access')
           )
       )
+    )
+    AND NOT (
+      n.nspname = 'supabase_functions' AND n.nspowner = 'supabase_admin'::regrole
+      AND p.proname = 'http_request' AND p.pronargs = 0 AND p.prokind = 'f'
+      AND p.prorettype = 'pg_catalog.trigger'::regtype AND p.prosecdef
+      AND p.prolang = (SELECT oid FROM pg_catalog.pg_language WHERE lanname = 'plpgsql')
+      AND pg_catalog.pg_get_userbyid(p.proowner) = 'supabase_functions_admin'
+      AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=supabase_functions']
     )
   ORDER BY p.oid
   LIMIT 1;

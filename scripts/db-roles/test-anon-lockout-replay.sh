@@ -56,6 +56,31 @@ SQL
 
 for migration in supabase/migrations/*.sql; do
   printf 'Replaying %s\n' "${migration##*/}"
+  if [[ "${migration##*/}" == 20261202184000_retire_pg_net_and_dormant_cron.sql ]]; then
+    run_sql supabase_admin < supabase/migrations/__tests__/fixtures/pg_net_provider_webhook.sql
+    # A disabled provider trigger must block retirement and roll back.
+    if webhook_output="$(
+      {
+        cat <<'SQL'
+BEGIN;
+CREATE TEMP TABLE disposable_webhook_sink (id integer);
+CREATE TRIGGER disposable_webhook AFTER INSERT ON disposable_webhook_sink
+  FOR EACH ROW EXECUTE FUNCTION supabase_functions.http_request();
+ALTER TABLE disposable_webhook_sink DISABLE TRIGGER disposable_webhook;
+SQL
+        cat "$migration"
+      } | run_sql postgres 2>&1
+    )"; then
+      printf 'Retirement accepted a disabled webhook trigger\n' >&2
+      exit 1
+    fi
+    if [[ "$webhook_output" != *'a database webhook trigger remains'* ]]; then
+      printf '%s\n' "$webhook_output" >&2
+      exit 1
+    fi
+    test "$(run_sql postgres -c "SELECT to_regprocedure('public.job_queue_health()') IS NOT NULL
+      AND EXISTS (SELECT FROM pg_extension WHERE extname = 'pg_net')")" = t
+  fi
   run_sql postgres < "$migration"
 
   case "${migration##*/}" in
@@ -75,6 +100,7 @@ done
 # Run the invariant after the final migration so a later grant also fails CI.
 run_sql postgres < supabase/migrations/__tests__/20261202183000_lock_out_anon_in_public.assert.sql
 run_sql postgres < supabase/migrations/__tests__/20261202184000_retire_pg_net_and_dormant_cron.assert.sql
+test "$(run_sql postgres -c "SELECT to_regprocedure('supabase_functions.http_request()') IS NOT NULL")" = t
 
 # Exercise the same catalog-only query used for the hosted post-merge check.
 test "$(run_sql postgres < deploy/db-roles/anon-lockout-production-probe.sql)" = 1

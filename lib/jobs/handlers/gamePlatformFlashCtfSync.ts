@@ -3,16 +3,19 @@ import { syncAllCompetitorGameStats } from '@/lib/integrations/game-platform/ser
 
 const DEFAULT_BATCH_SIZE = 25;
 
-export const handleGamePlatformFlashCtfSync: JobHandler<'game_platform_flash_ctf_sync'> = async (job, { supabase, logger }) => {
+export const handleGamePlatformFlashCtfSync: JobHandler<'game_platform_flash_ctf_sync'> = async (job, { supabase, workload, logger }) => {
+  if (!workload) throw new Error('Game Platform sync workload unavailable');
+
   const payload: JobPayloadMap['game_platform_flash_ctf_sync'] = job.payload ?? {};
   const log = logger ?? console;
 
   const batchSize = payload.batchSize ?? DEFAULT_BATCH_SIZE;
 
-  log.info?.(`Starting Flash CTF sync job (batch ${batchSize}, cursor: ${payload.cursor ? payload.cursor.id : 'start'})`);
+  log.info?.(`Starting Flash CTF sync job (batch ${batchSize}, cursor: ${payload.cursor ? 'resume' : 'start'})`);
 
   const summary = await syncAllCompetitorGameStats({
     supabase,
+    workload,
     dryRun: payload.dryRun ?? false,
     coachId: payload.coachId ?? null,
     forceFullSync: false,
@@ -38,11 +41,8 @@ export const handleGamePlatformFlashCtfSync: JobHandler<'game_platform_flash_ctf
       .from('job_queue')
       .update({ payload: nextPayload })
       .eq('id', job.id);
-  } catch (error) {
-    log.warn?.('Failed to update Flash CTF sync cursor', {
-      jobId: job.id,
-      error: error instanceof Error ? error.message : String(error),
-    });
+  } catch {
+    log.warn?.('Failed to update Flash CTF sync cursor');
   }
 
   log.info?.(`Flash CTF sync batch complete: ${summary.synced} synced, ${summary.results.filter(r => r.status === 'error').length} failed, ${summary.skipped} skipped${wrapped ? ' (wrapped)' : ''}`);

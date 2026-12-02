@@ -6,7 +6,7 @@ The existing worker and trusted server routes bind a provider user to the actual
 
 The Game Platform dashboard verifies the signed-in coach or admin and resolves linked IDs from the session's roster and server-owned mapping. The same session reads normalized activity and the category aggregate. A fixed workload RPC supplies the last global sync timestamp, four roster-scoped dashboard stats fields for both roles, and the event challenge details used by the Flash CTF view. The RPC rechecks the actor, selected coach, and student bindings against the database. It extracts the permitted event fields inside PostgreSQL and keeps the raw provider payload there. A failed session or workload read produces a dashboard error.
 
-The verified session provides the roster and server-owned bindings for both Work-Based Learning endpoints. The same session runs the existing caller-rights aggregate using the verified linked IDs. Ordinary coach reports omit activity until onboarding supplies a verified binding. The public shared analytics path uses its authorized aggregate. Internal sync requires its configured secret. Admin operators use the worker enqueue route.
+The verified session provides the roster and server-owned bindings for both Work-Based Learning endpoints. The same session runs the existing caller-rights aggregate using the verified linked IDs. Ordinary coach reports omit activity until onboarding supplies a verified binding. The public shared analytics path uses its authorized aggregate. Internal sync requires its configured secret. Admin operators enqueue the fixed worker tasks. After admission, internal sync and the two Game Platform batch handlers use `coach_app` for sync-run bookkeeping and Flash CTF detection. Each run starts with its own database-generated handle, kept in server memory through finish. The scoped routines preserve global incremental history and verify the run and coach scope before returning an aggregate or changing the run status.
 
 When a verified session syncs a team, it reads the current team owner's coach mapping. A missing or pending mapping queues the existing coach-onboarding worker for that owner and returns a fixed connection status before calling the provider or writing sync state. The existing trusted worker and secret-gated sync route explicitly enable provisioning.
 
@@ -700,82 +700,22 @@ Flash CTF events are **monthly** and **global** (if one user can participate, al
 - 22 competitors × 48 syncs/day = **1,056 Flash CTF API calls/day**
 - 99% of these calls returned the same historical data (no new events)
 
-### 22.2 Solution: Sentinel User Detection
+### 22.2 Sentinel user detection
 
-Since Flash CTF events are global, we only need to check **one user** to detect new events:
+A batch fetches Flash CTF activity for its first selected competitor. MetaCTF identifies events by name. PostgreSQL checks whether any of those names is absent globally. A new name enables Flash refresh for the entire batch. If every name already exists, a competitor is eligible for refresh when their existing event count is below the sentinel's event count.
 
-1. **Sentinel Check** (before competitor loop):
-   - Pick first competitor as "sentinel user"
-   - Fetch their Flash CTF events
-   - Compare event IDs against known events in database
-   - If new event detected → sync Flash CTF for ALL users
-   - Otherwise → skip Flash CTF API calls entirely
+### 22.3 Scoped Flash planning
 
-2. **Conditional Flash CTF Sync**:
-   - Pass `skipFlashCtfSync` flag to `syncCompetitorGameStats()`
-   - Only fetch Flash CTF data if flag is `false`
-   - Maintains backward compatibility for standalone syncs
+The worker uses `game_stats_flash_plan` with the current run handle, optional coach scope, provider event names, and the selected competitor IDs. The routine checks current competitor scope and computes the complete counts inside PostgreSQL. It returns a new-event flag and approved batch indexes. No event rows travel to the batch for counting. The incremental roster and Flash input lists have a 1,000-row bound. The wave query retains its smaller batch size.
 
-### 22.3 Implementation
-
-**Sentinel Detection** ([lib/integrations/game-platform/service.ts](../../../lib/integrations/game-platform/service.ts#L1231-L1274)):
-
-```typescript
-// Sentinel user detection for Flash CTF events
-let hasNewFlashCtfEvent = false;
-
-if (competitors && competitors.length > 0) {
-  const sentinelUser = competitors[0];
-
-  const sentinelFlash = await resolvedClient.getFlashCtfProgress({
-    syned_user_id: sentinelUser.game_platform_id!,
-  });
-
-  const sentinelEventIds = (sentinelFlash?.flash_ctfs || [])
-    .map((e: any) => e.event_id)
-    .filter(Boolean);
-
-  if (sentinelEventIds.length > 0) {
-    const { data: knownEvents } = await statsClient
-      .from('game_platform_flash_ctf_events')
-      .select('event_id')
-      .in('event_id', sentinelEventIds);
-
-    const knownEventIds = new Set((knownEvents || []).map((e: any) => e.event_id));
-    const newEventIds = sentinelEventIds.filter((id: string) => !knownEventIds.has(id));
-
-    if (newEventIds.length > 0) {
-      hasNewFlashCtfEvent = true;
-      logger?.info?.(`✨ New Flash CTF event(s) detected: ${newEventIds.join(', ')}`);
-    }
-  }
-}
-
-// Pass flag to each competitor sync
-skipFlashCtfSync: !hasNewFlashCtfEvent
-```
-
-**Conditional API Call** ([lib/integrations/game-platform/service.ts](../../../lib/integrations/game-platform/service.ts#L805-L816)):
-
-```typescript
-let flash: any = null;
-
-// Only fetch Flash CTF data if sentinel detected new events
-if (!skipFlashCtfSync) {
-  try {
-    flash = await resolvedClient.getFlashCtfProgress({ syned_user_id: synedUserId });
-  } catch (err: any) {
-    // Handle errors...
-  }
-}
-```
+If the provider sentinel request fails, the batch continues without that optional probe. A database denial stops the batch and attempts to record a failed run. A forced Flash run skips the sentinel. An unconfirmed run finalization returns a fixed failure.
 
 ### 22.4 Performance Impact
 
 **API Call Reduction**:
 - **Before**: 22 Flash CTF calls per sync
-- **After**: 1 sentinel call + 0-22 calls (only if new event)
-- **Typical case** (no new events): 1 call instead of 22 = **95% reduction**
+- **After**: 1 sentinel call + 0-22 calls for a new event or missing competitor history
+- **Typical case** (complete history and no new events): 1 call instead of 22 = **95% reduction**
 - **New event case**: 1 + 22 = 23 calls (acceptable once/month)
 
 **Example: 300 Competitors, 48 Syncs/Day**:

@@ -22,7 +22,7 @@ vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: mocks
 vi.mock('@/lib/jobs/supabase', () => ({ getServiceRoleSupabaseClient: mocks.getClient }));
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: mocks.loggerError } }));
 
-const workerClient = { from: mocks.from };
+const workerClient = { from: mocks.from, rpc: vi.fn() };
 const handlerClient = {};
 const unavailable = {
   status: 'paused',
@@ -146,7 +146,7 @@ describe('queue pause state', () => {
     });
   });
 
-  it('keeps queue completion and prune on the scoped client while passing the handler its existing data client', async () => {
+  it('keeps queue completion and prune on the scoped client while forwarding the same worker identity separately from handler data', async () => {
     const job = { id: 'fixture-job', taskType: 'game_platform_sync', status: 'running', attempts: 1, lastError: null };
     const output = { result: 'fixture' };
     mocks.claimJobs.mockResolvedValueOnce([job]);
@@ -155,11 +155,29 @@ describe('queue pause state', () => {
 
     expect(await runJobs()).toMatchObject({ status: 'ok', processed: 1, succeeded: 1 });
     expect(mocks.handler).toHaveBeenCalledExactlyOnceWith(job, expect.objectContaining({ supabase: handlerClient }));
+    expect(mocks.handler.mock.calls[0]?.[1].workload).toBe(workerClient);
+    expect(mocks.createScopedServerClient).toHaveBeenCalledExactlyOnceWith('coach_app');
     expect(mocks.markJobSucceeded).toHaveBeenCalledExactlyOnceWith({
       jobId: job.id, attempts: 1, output, client: workerClient,
     });
     expect(mocks.pruneSucceededJob).toHaveBeenCalledExactlyOnceWith(job.id, workerClient);
     expect(mocks.from).toHaveBeenCalledExactlyOnceWith('job_queue_settings');
+  });
+
+  it('records a fixed job failure and omits success when the handler workload is denied', async () => {
+    const job = { id: 'fixture-job', taskType: 'game_platform_sync', status: 'running', attempts: 1 };
+    mocks.claimJobs.mockResolvedValueOnce([job]);
+    mocks.handler.mockRejectedValueOnce(Object.assign(new Error('private database detail'), { code: '42501' }));
+    mocks.markJobFailed.mockResolvedValueOnce({ ...job, status: 'failed', lastError: 'Job handler failed' });
+
+    const result = await runJobs();
+
+    expect(result).toMatchObject({ status: 'ok', processed: 1, succeeded: 0, failed: 1 });
+    expect(mocks.markJobFailed).toHaveBeenCalledExactlyOnceWith({
+      jobId: job.id, attempts: 1, error: 'Job handler failed', client: workerClient,
+    });
+    expect(mocks.markJobSucceeded).not.toHaveBeenCalled();
+    expect(mocks.pruneSucceededJob).not.toHaveBeenCalled();
   });
 
   it('surfaces prune permission denial without marking a completed job as failed', async () => {

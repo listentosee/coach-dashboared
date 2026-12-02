@@ -6,7 +6,7 @@ External system contracts — game platform (MetaCTF, NICE), Zoho Sign, SSO part
 
 | File | Purpose | Last verified |
 |---|---|---|
-| [game-platform-integration.md](./game-platform-integration.md) | Coach Dashboard ↔ MetaCTF integration | 2026-12-02 — Verified roster-scoped dashboard stats and verified-session Work-Based Learning JSON and workbook reads on local fixtures. Owned-session onboarding, team handoffs, worker disclosure, game activity scoping, and the verified admin roster session were verified locally on 2026-12-01. |
+| [game-platform-integration.md](./game-platform-integration.md) | Coach Dashboard ↔ MetaCTF integration | 2026-12-02 — Verified roster-scoped dashboard stats, verified-session Work-Based Learning reports, and scoped Game Platform run and Flash planning on local fixtures. Owned-session onboarding, team handoffs, worker disclosure, game activity scoping, and the verified admin roster session were verified locally on 2026-12-01. |
 | [game-platform-report-card-spec.md](./game-platform-report-card-spec.md) | Per-competitor report card feature spec | 2026-12-01 — Game activity binding and report access verified locally. Earlier verification 2026-05-03 (`5b49f3ef`). |
 | [nice-framework-integration-lite.md](./nice-framework-integration-lite.md) | NIST NICE Framework reference lookup and admin statistics | 2026-12-01 — Verified the statistics session read locally. Broader lookup and seed behavior was verified 2026-05-03 at `5b49f3ef`. |
 | [zoho-sign-integration.md](./zoho-sign-integration.md) | Zoho Sign agreements/release-form integration | 2026-05-03 (`5b49f3ef`) 2026-12-01: verified the consent-field ownership contract in local replay. 2026-12-01: updated the current application environment names. |

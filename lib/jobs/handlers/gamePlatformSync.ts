@@ -1,12 +1,15 @@
 import type { JobHandler, JobPayloadMap } from '../types';
 import { syncAllCompetitorGameStats, syncAllTeamsWithGamePlatform } from '@/lib/integrations/game-platform/service';
 
-export const handleGamePlatformSync: JobHandler<'game_platform_sync'> = async (job, { supabase, logger }) => {
+export const handleGamePlatformSync: JobHandler<'game_platform_sync'> = async (job, { supabase, workload, logger }) => {
+  if (!workload) throw new Error('Game Platform sync workload unavailable');
+
   const payload: JobPayloadMap['game_platform_sync'] = job.payload ?? {};
   const useWave = payload.mode === 'wave' || typeof payload.batchSize === 'number';
 
   const competitorSummary = await syncAllCompetitorGameStats({
     supabase,
+    workload,
     dryRun: payload.dryRun ?? false,
     coachId: payload.coachId ?? null,
     forceFullSync: payload.forceFullSync ?? false,
@@ -31,11 +34,8 @@ export const handleGamePlatformSync: JobHandler<'game_platform_sync'> = async (j
         .from('job_queue')
         .update({ payload: nextPayload })
         .eq('id', job.id);
-    } catch (error) {
-      logger?.warn?.('Failed to update wave sync cursor', {
-        jobId: job.id,
-        error: error instanceof Error ? error.message : String(error),
-      });
+    } catch {
+      logger?.warn?.('Failed to update wave sync cursor');
     }
   }
 

@@ -78,8 +78,8 @@ importers:
         specifier: ^4.0.8
         version: 4.0.8(@types/react@18.3.25)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@vercel/kms':
-        specifier: 0.3.13
-        version: 0.3.13
+        specifier: 0.3.12
+        version: 0.3.12
       class-variance-authority:
         specifier: ^0.7.0
         version: 0.7.1
@@ -96,8 +96,8 @@ importers:
         specifier: ^4.29.1
         version: 4.29.1
       jose:
-        specifier: 6.2.19
-        version: 6.2.19
+        specifier: 6.2.17
+        version: 6.2.17
       leaflet:
         specifier: ^1.9.4
         version: 1.9.4
@@ -2398,12 +2398,12 @@ packages:
     resolution: {integrity: sha512-g9XerViJ/paZujufXYcu5XYI2vU2rtB4sgdpjUHde5RnOkdmpu0ngH46LCFGHoPXO/C+qDPSczIHIRN+8Q2YKQ==}
     engines: {node: '>= 18'}
 
-  '@vercel/kms@0.3.13':
-    resolution: {integrity: sha512-M3knpxHIITrVBWdG7lUxQwbsgdH0g/yCGmlfa0c4tXPY6H5Q6wJ+naQRGF5Me2HAw4tqGcVQPztLsyvUOTfLyg==}
+  '@vercel/kms@0.3.12':
+    resolution: {integrity: sha512-QD1Z97FIx/3foSmBvdXlctcp23I+/vw6OoP0br9Tvfexa0++usPD/zfbm0DMwfykqLG892cbgsm6WIYpwMlrcQ==}
     engines: {node: '>= 20'}
 
-  '@vercel/oidc@5.0.0':
-    resolution: {integrity: sha512-lDKpcgVemApinr+DfFd3LYUac9yarx+Q/I0yJpdSfTdYQMK/Qso7BBYIc1YIgo6czRnpBi3hZTGBrmOrm/A+Xg==}
+  '@vercel/oidc@4.0.9':
+    resolution: {integrity: sha512-LBNEPlKHv3ZAhOX2Dcj1hrxdmqYrdzxukGltouKbyjU8IeJvAFSuOHn5X0ZWg0qG2huANcgrHAb03giWeUyubQ==}
     engines: {node: '>= 20'}
 
   '@vitejs/plugin-react@5.0.4':
@@ -4027,8 +4027,11 @@ packages:
     resolution: {integrity: sha512-/imKNG4EbWNrVjoNC/1H5/9GFy+tqjGBHCaSsN+P2RnPqjsLmv6UD3Ej+Kj8nBWaRAwyk7kK5ZUc+OEatnTR3A==}
     hasBin: true
 
-  jose@6.2.19:
-    resolution: {integrity: sha512-NnThKzdK4dJTUQOBoMB0bF3Xmw4EtbFTo4xzeLaoBwcuOdBVDQcKB3/86DUTWjVMXkZOdaqZVo2OU6DllhS+9Q==}
+  jose@5.10.0:
+    resolution: {integrity: sha512-s+3Al/p9g32Iq+oqXxkW//7jk2Vig6FF1CFqzVXoTUXt2qz89YWbL+OwS17NFYEvxC35n0FKeGO2LGYSxeM2Gg==}
+
+  jose@6.2.17:
+    resolution: {integrity: sha512-wOuK9V1yujQFH5S0ZWmLcDZN7+IKh9bUCC2ZPCf2HDlol3WWHy+PPyNjEI75FXRLMp3vDKQcupP59xhVU95hcg==}
 
   js-levenshtein@1.1.6:
     resolution: {integrity: sha512-X2BB11YZtrRqY4EnQcLX5Rh373zbK4alC1FW7D7MBhL2gtcC17cTnr6DmfHZeS0s2rTHjUTMMHfG7gO8SSdw+g==}
@@ -8390,14 +8393,15 @@ snapshots:
     dependencies:
       execa: 5.1.1
 
-  '@vercel/kms@0.3.13':
+  '@vercel/kms@0.3.12':
     dependencies:
-      '@vercel/oidc': 5.0.0
+      '@vercel/oidc': 4.0.9
 
-  '@vercel/oidc@5.0.0':
+  '@vercel/oidc@4.0.9':
     dependencies:
       '@vercel/cli-config': 0.4.0
       '@vercel/cli-exec': 1.0.1
+      jose: 5.10.0
 
   '@vitejs/plugin-react@5.0.4(vite@7.1.7(@types/node@20.19.19)(jiti@1.21.7)(terser@5.44.1)(tsx@4.20.6)(yaml@2.7.1))':
     dependencies:
@@ -10337,7 +10341,9 @@ snapshots:
 
   jiti@1.21.7: {}
 
-  jose@6.2.19: {}
+  jose@5.10.0: {}
+
+  jose@6.2.17: {}
 
   js-levenshtein@1.1.6: {}
 

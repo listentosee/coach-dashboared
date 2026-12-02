@@ -199,12 +199,21 @@
   },
   {
     "path": "app/auth/callback/route.ts",
-    "line": 25,
+    "line": 5,
     "column": 1,
     "issue": "ingress",
     "owner": "Supabase access maintainer",
     "disposition": "pending",
-    "proof": "The callback supports multiple flows. Prove that the verified recovery outcome and allowed redirect are the only authority for the password-reset flag Auth Admin call."
+    "proof": "The legacy callback supports PKCE, email OTP and token pairs. Only successful recovery OTP verification with a session can reach the password flag Auth Admin call. Prove the hosted legacy path and the local sign-out on flag failure before replacing the service-role client."
+  },
+  {
+    "path": "app/auth/confirm/route.ts",
+    "line": 5,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "The confirmation route verifies the email OTP and requires a session before using its Auth user. Only verified recovery can reach the password flag Auth Admin call. Prove hosted recovery, rejection, and the local sign-out and cookie handling before replacing the service-role client."
   },
   {
     "path": "app/certificate/claim/[token]/page.tsx",

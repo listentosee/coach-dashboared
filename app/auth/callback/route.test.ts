@@ -8,6 +8,7 @@ const auth = vi.hoisted(() => ({
   setSession: vi.fn(),
   signOut: vi.fn(),
   updateUserById: vi.fn(),
+  info: vi.fn(),
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -15,7 +16,10 @@ vi.mock('@/lib/supabase/server', () => ({
   getServiceRoleSupabaseClient: () => ({ auth: { admin: { updateUserById: auth.updateUserById } } }),
 }))
 
+vi.mock('@/lib/logging/safe-logger', () => ({ logger: { info: auth.info } }))
+
 const origin = 'https://coach.test'
+const loginError = `${origin}/auth/login?error=auth_callback_failed`
 const user = {
   id: 'fixture-user',
   email: 'fixture@example.invalid',
@@ -49,7 +53,7 @@ describe('GET /auth/callback', () => {
 
     const response = await GET(makeRequest({ code: 'expired', next: '/dashboard/admin' }))
 
-    expect(response.headers.get('location')).toBe(`${origin}/auth/login`)
+    expect(response.headers.get('location')).toBe(loginError)
   })
 
   it('verifies a recovery token hash and sends the session to set-password', async () => {
@@ -67,6 +71,9 @@ describe('GET /auth/callback', () => {
       app_metadata: { must_change_password: true },
     })
     expect(response.headers.get('location')).toBe(`${origin}/auth/set-password`)
+    expect(auth.info).toHaveBeenCalledExactlyOnceWith('auth_confirm', {
+      type: 'recovery', outcome: 'verified', country: null, region: null,
+    })
   })
 
   it('ends the recovered session when the trusted password requirement cannot be saved', async () => {
@@ -74,7 +81,7 @@ describe('GET /auth/callback', () => {
     const response = await GET(makeRequest({ token_hash: 'fixture-recovery', type: 'recovery' }))
 
     expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' })
-    expect(response.headers.get('location')).toBe(`${origin}/auth/login`)
+    expect(response.headers.get('location')).toBe(loginError)
   })
 
   it('opens password setup only for an Auth-marked pending registration even without next', async () => {
@@ -115,7 +122,7 @@ describe('GET /auth/callback', () => {
 
     expect(auth.verifyOtp).toHaveBeenCalledExactlyOnceWith({ token_hash: 'invalid', type: 'recovery' })
     expect(auth.updateUserById).not.toHaveBeenCalled()
-    expect(response.headers.get('location')).toBe(`${origin}/auth/login`)
+    expect(response.headers.get('location')).toBe(loginError)
   })
 
   it('accepts a valid code and safe dashboard path', async () => {
@@ -161,12 +168,12 @@ describe('GET /auth/callback', () => {
     const response = await GET(makeRequest({ token_hash: 'fixture', type: 'sms', next: '/dashboard' }))
 
     expect(auth.verifyOtp).not.toHaveBeenCalled()
-    expect(response.headers.get('location')).toBe(`${origin}/auth/login`)
+    expect(response.headers.get('location')).toBe(loginError)
   })
 
   it('redirects to login when no callback credential is present', async () => {
     const response = await GET(makeRequest({ next: '/dashboard' }))
 
-    expect(response.headers.get('location')).toBe(`${origin}/auth/login`)
+    expect(response.headers.get('location')).toBe(loginError)
   })
 })

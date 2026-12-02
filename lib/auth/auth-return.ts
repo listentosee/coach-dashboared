@@ -1,0 +1,91 @@
+import type { EmailOtpType, SupabaseClient } from '@supabase/supabase-js'
+import { NextResponse, type NextRequest } from 'next/server'
+import { logger } from '@/lib/logging/safe-logger'
+import { getServiceRoleSupabaseClient } from '@/lib/supabase/server'
+
+const emailOtpTypes = new Set<string>([
+  'signup', 'invite', 'magiclink', 'recovery', 'email_change', 'email',
+] satisfies EmailOtpType[])
+
+export function isEmailOtpType(value: string | null): value is EmailOtpType {
+  return value !== null && emailOtpTypes.has(value)
+}
+
+type AuthReturnType = EmailOtpType | 'pkce' | 'session' | 'unknown'
+export type AuthReturnResult =
+  | { outcome: 'verified'; destination: URL }
+  | { outcome: 'rejected' | 'malformed' | 'flag_failed' }
+
+function internalDestination(next: string | null, origin: string): URL {
+  const fallback = new URL('/dashboard', origin)
+  if (!next?.startsWith('/') || next.startsWith('//')) return fallback
+
+  try {
+    const destination = new URL(next, origin)
+    return destination.origin === origin ? destination : fallback
+  } catch {
+    return fallback
+  }
+}
+
+export async function resolveAuthReturn(
+  auth: Pick<SupabaseClient['auth'], 'signOut'>,
+  result: Awaited<ReturnType<SupabaseClient['auth']['verifyOtp']>>,
+  { origin, next, type, verifiedRecovery }: {
+    origin: string
+    next: string | null
+    type: string | null
+    verifiedRecovery: boolean
+  },
+): Promise<AuthReturnResult> {
+  if (result.error || !result.data.session) return { outcome: 'rejected' }
+
+  const user = result.data.user ?? result.data.session.user
+  if (!user) return { outcome: 'rejected' }
+
+  if (verifiedRecovery) {
+    try {
+      const { error } = await getServiceRoleSupabaseClient().auth.admin.updateUserById(user.id, {
+        app_metadata: { must_change_password: true },
+      })
+      if (error) throw error
+    } catch {
+      try {
+        await auth.signOut({ scope: 'local' })
+      } catch {
+        // Report the flag failure even if the local session cannot be revoked.
+      }
+      return { outcome: 'flag_failed' }
+    }
+    return { outcome: 'verified', destination: new URL('/auth/set-password', origin) }
+  }
+
+  // Auth sets both fields on insert, before any verification path can issue a session.
+  if (user.email_confirmed_at && user.app_metadata.coach_registration_pending === true &&
+      user.app_metadata.must_change_password === true) {
+    return { outcome: 'verified', destination: new URL('/auth/set-password?new=1', origin) }
+  }
+
+  const destination = type === 'recovery'
+    ? new URL('/auth/set-password', origin)
+    : internalDestination(next, origin)
+  return { outcome: 'verified', destination }
+}
+
+export function authReturnResponse(request: NextRequest, type: AuthReturnType, result: AuthReturnResult) {
+  const country = request.headers.get('x-vercel-ip-country')
+  const region = request.headers.get('x-vercel-ip-country-region')
+  logger.info('auth_confirm', {
+    type,
+    outcome: result.outcome,
+    country: country && /^[A-Z]{2}$/.test(country) ? country : null,
+    region: region && /^[A-Z0-9]{1,3}$/.test(region) ? region : null,
+  })
+
+  const destination = result.outcome === 'verified'
+    ? result.destination
+    : new URL('/auth/login?error=auth_callback_failed', request.url)
+  return NextResponse.redirect(destination, {
+    headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' },
+  })
+}

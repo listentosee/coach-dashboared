@@ -4,13 +4,23 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import LoginPage from './page';
 
-const mocks = vi.hoisted(() => ({ router: { push: vi.fn() }, signInWithPassword: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  router: { push: vi.fn() },
+  signInWithPassword: vi.fn(),
+  callbackError: null as string | null,
+}));
 
-vi.mock('next/navigation', () => ({ useRouter: () => mocks.router }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => mocks.router,
+  useSearchParams: () => new URLSearchParams(mocks.callbackError ? { error: mocks.callbackError } : undefined),
+}));
 vi.mock('@/lib/supabase/client', () => ({ supabase: { auth: { signInWithPassword: mocks.signInWithPassword } } }));
 
 describe('login after coach password setup', () => {
-  beforeEach(() => vi.resetAllMocks());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.callbackError = null;
+  });
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
@@ -21,6 +31,22 @@ describe('login after coach password setup', () => {
 
     expect(screen.getByRole('link', { name: 'create a new account' }).getAttribute('href')).toBe('/auth/register');
     expect(screen.getByRole('link', { name: 'Forgot password?' }).getAttribute('href')).toBe('/auth/forgot-password');
+  });
+
+  it('shows the link error and a password recovery action', () => {
+    mocks.callbackError = 'auth_callback_failed';
+    render(<LoginPage />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toBe('That link expired or was already used. Request a new one.');
+    expect(screen.getByRole('link', { name: 'Request a new one.' }).getAttribute('href')).toBe('/auth/forgot-password');
+  });
+
+  it('omits the link error for other query values', () => {
+    mocks.callbackError = 'other';
+    render(<LoginPage />);
+
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it.each([

@@ -6,13 +6,18 @@ import JobQueuePage from './page';
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(), from: vi.fn(), profile: vi.fn(), createServerClient: vi.fn(),
   serviceClient: vi.fn(), redirect: vi.fn(), jobTable: vi.fn(), processingToggle: vi.fn(),
-  selectQueue: vi.fn(),
+  selectQueue: vi.fn(), playbook: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({ redirect: mocks.redirect }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: mocks.createServerClient }));
 vi.mock('@/lib/jobs/supabase', () => ({ getServiceRoleSupabaseClient: mocks.serviceClient }));
-vi.mock('@/components/dashboard/admin/job-playbook-dialog', () => ({ JobPlaybookDialog: () => null }));
+vi.mock('@/components/dashboard/admin/job-playbook-dialog', () => ({
+  JobPlaybookDialog: (props: unknown) => {
+    mocks.playbook(props);
+    return null;
+  },
+}));
 vi.mock('@/components/dashboard/admin/job-health-dialog', () => ({ JobHealthDialog: () => null }));
 vi.mock('@/components/dashboard/admin/quick-sync-actions', () => ({ QuickSyncActions: () => null }));
 vi.mock('@/components/dashboard/admin/run-worker-button', () => ({ RunWorkerButton: () => null }));
@@ -96,6 +101,21 @@ describe('jobs dashboard session', () => {
     expect(mocks.processingToggle).toHaveBeenCalledExactlyOnceWith({ enabled: false, pausedReason: 'Fixture pause' });
     expect(mocks.createServerClient).toHaveBeenCalledOnce();
     expect(mocks.serviceClient).not.toHaveBeenCalled();
+  });
+
+  it('shows admin help for the current Vercel schedule and recurring queue jobs', async () => {
+    renderToStaticMarkup(await JobQueuePage({}));
+
+    expect(mocks.playbook).toHaveBeenCalledOnce();
+    const { content, totalJobs } = mocks.playbook.mock.calls[0][0];
+    expect(totalJobs).toBe(1);
+    expect(content).toContain('Vercel Cron');
+    expect(content).toContain('every five minutes');
+    expect(content).toContain('Recurring Job');
+    expect(content).toContain('Run Worker Now');
+    expect(content).toContain('Job Queue Off');
+    expect(content).toContain('Job health');
+    expect(content).not.toMatch(/Supabase SQL Editor|Schedule Templates|JOB_QUEUE_RUNNER_SECRET/);
   });
 
   it('selects and passes stored diagnostics, payload, and output to the admin job table', async () => {

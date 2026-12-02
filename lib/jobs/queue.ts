@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getServiceRoleSupabaseClient } from './supabase';
-import type { JobPayload, JobRecord, JobResult, JobStatus, JobTaskType } from './types';
+import type { JobPayload, JobRecord, JobStatus, JobTaskType } from './types';
 
 interface EnqueueOptions<T extends JobTaskType> {
   taskType: T;
@@ -12,20 +12,22 @@ interface EnqueueOptions<T extends JobTaskType> {
 
 interface ClaimOptions {
   limit?: number;
-  client?: SupabaseClient<any, any, any>;
+  client: SupabaseClient<any, any, any>;
 }
 
 interface MarkSuccessOptions {
   jobId: string;
+  attempts: number;
   output?: unknown;
-  client?: SupabaseClient<any, any, any>;
+  client: SupabaseClient<any, any, any>;
 }
 
 interface MarkFailureOptions {
   jobId: string;
+  attempts: number;
   error: string;
   retryInMs?: number;
-  client?: SupabaseClient<any, any, any>;
+  client: SupabaseClient<any, any, any>;
 }
 
 type JobRow = {
@@ -78,17 +80,14 @@ export async function enqueueJob<T extends JobTaskType>(options: EnqueueOptions<
   return toJobRecord(data) as JobRecord<T>;
 }
 
-export async function claimJobs(options: ClaimOptions = {}): Promise<JobRecord[]> {
+export async function claimJobs(options: ClaimOptions): Promise<JobRecord[]> {
   const { limit = 1, client } = options;
-  const supabase = client ?? getServiceRoleSupabaseClient();
-
-  // job_queue_claim returns SETOF (array), not a single row - don't use type param
-  const { data, error } = await supabase.rpc('job_queue_claim', {
+  const { data, error } = await client.rpc('job_worker_claim', {
     p_limit: limit,
   });
 
   if (error) {
-    throw Object.assign(new Error(`Failed to claim jobs: ${error.message}`), { code: error.code });
+    throw Object.assign(new Error('Failed to claim jobs'), { code: error.code });
   }
 
   if (!data) return [];
@@ -97,43 +96,37 @@ export async function claimJobs(options: ClaimOptions = {}): Promise<JobRecord[]
 }
 
 export async function markJobSucceeded(options: MarkSuccessOptions): Promise<JobRecord> {
-  const { jobId, output, client } = options;
-  const supabase = client ?? getServiceRoleSupabaseClient();
-
-  const { data, error } = await supabase.rpc<JobRow>('job_queue_mark_succeeded', {
+  const { jobId, attempts, output, client } = options;
+  const { data, error } = await client.rpc('job_worker_succeed', {
     p_job_id: jobId,
+    p_attempts: attempts,
     p_output: output ?? null,
   });
 
   if (error || !data) {
-    throw new Error(`Failed to mark job ${jobId} as succeeded: ${error?.message ?? 'unknown error'}`);
+    throw Object.assign(new Error('Failed to mark job as succeeded'), { code: error?.code });
   }
 
   return toJobRecord(data);
 }
 
 export async function markJobFailed(options: MarkFailureOptions): Promise<JobRecord> {
-  const { jobId, error: message, retryInMs, client } = options;
-  const supabase = client ?? getServiceRoleSupabaseClient();
-
-  const { data, error } = await supabase.rpc<JobRow>('job_queue_mark_failed', {
+  const { jobId, attempts, error: message, retryInMs, client } = options;
+  const { data, error } = await client.rpc('job_worker_fail', {
     p_job_id: jobId,
+    p_attempts: attempts,
     p_error: message,
     p_retry_in_ms: retryInMs ?? null,
   });
 
   if (error || !data) {
-    throw new Error(`Failed to mark job ${jobId} as failed: ${error?.message ?? 'unknown error'}`);
+    throw Object.assign(new Error('Failed to mark job as failed'), { code: error?.code });
   }
 
   return toJobRecord(data);
 }
 
-export async function finalizeJobFromResult(job: JobRecord, result: JobResult, client?: SupabaseClient<any, any, any>): Promise<JobRecord> {
-  if (result.status === 'succeeded') {
-    return markJobSucceeded({ jobId: job.id, output: result.output, client });
-  }
-
-  const retryIn = result.retryInMs ?? undefined;
-  return markJobFailed({ jobId: job.id, error: result.error, retryInMs: retryIn, client });
+export async function pruneSucceededJob(jobId: string, client: SupabaseClient<any, any, any>): Promise<void> {
+  const { error } = await client.rpc('job_worker_prune_succeeded', { p_job_id: jobId });
+  if (error) throw Object.assign(new Error('Failed to prune completed job'), { code: error.code });
 }

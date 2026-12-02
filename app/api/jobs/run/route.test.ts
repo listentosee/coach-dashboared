@@ -5,7 +5,7 @@ import { CredentialUnavailableError } from '@/lib/secrets';
 import { GET, POST } from './route';
 
 const mocks = vi.hoisted(() => ({
-  readCredential: vi.fn(), runJobs: vi.fn(), serviceClient: vi.fn(), update: vi.fn(), logError: vi.fn(), captureMessage: vi.fn(),
+  readCredential: vi.fn(), runJobs: vi.fn(), scopedClient: vi.fn(), insert: vi.fn(), inserted: vi.fn(), update: vi.fn(), updated: vi.fn(), logError: vi.fn(), captureMessage: vi.fn(),
 }));
 
 vi.mock('@/lib/secrets', () => ({
@@ -16,7 +16,8 @@ vi.mock('@/lib/secrets', () => ({
 vi.mock('@sentry/nextjs', () => ({ captureMessage: mocks.captureMessage }));
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: mocks.logError } }));
 vi.mock('@/lib/jobs/runner', () => ({ runJobs: mocks.runJobs }));
-vi.mock('@/lib/jobs/supabase', () => ({ getServiceRoleSupabaseClient: mocks.serviceClient }));
+vi.mock('@/lib/jobs/supabase', () => ({ getServiceRoleSupabaseClient: vi.fn() }));
+vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: mocks.scopedClient }));
 
 function request(headers: HeadersInit = {}, body?: object) {
   return new NextRequest('https://dashboard.example.invalid/api/jobs/run', {
@@ -30,10 +31,12 @@ describe('scheduled job runner authorization', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.readCredential.mockResolvedValue('test-secret');
-    mocks.serviceClient.mockReturnValue({
+    mocks.inserted.mockResolvedValue({ data: { id: 'fixture-run' }, error: null });
+    mocks.updated.mockResolvedValue({ data: { id: 'fixture-run' }, error: null });
+    mocks.scopedClient.mockResolvedValue({
       from: () => ({
-        insert: () => ({ select: () => ({ single: async () => ({ data: { id: 'fixture-run' } }) }) }),
-        update: mocks.update.mockImplementation(() => ({ eq: vi.fn() })),
+        insert: mocks.insert.mockReturnValue({ select: () => ({ single: mocks.inserted }) }),
+        update: mocks.update.mockReturnValue({ eq: () => ({ select: () => ({ single: mocks.updated }) }) }),
       }),
     });
     mocks.runJobs.mockResolvedValue({ status: 'paused', processed: 0 });
@@ -44,12 +47,13 @@ describe('scheduled job runner authorization', () => {
   it('rejects scheduler metadata without the scheduler credential', async () => {
     expect((await GET(request({ 'user-agent': 'vercel-cron/1.0' }))).status).toBe(401);
     expect(mocks.readCredential).not.toHaveBeenCalled();
-    expect(mocks.serviceClient).not.toHaveBeenCalled();
+    expect(mocks.scopedClient).not.toHaveBeenCalled();
     expect(mocks.runJobs).not.toHaveBeenCalled();
   });
 
   it('rejects an incorrect scheduler credential', async () => {
     expect((await GET(request({ authorization: 'Bearer wrong-test-secret' }))).status).toBe(401);
+    expect(mocks.scopedClient).not.toHaveBeenCalled();
     expect(mocks.runJobs).not.toHaveBeenCalled();
   });
 
@@ -61,14 +65,68 @@ describe('scheduled job runner authorization', () => {
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: 'Service temporarily unavailable' });
     expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('jobCronVerify', 'coach_ingress');
-    expect(mocks.serviceClient).not.toHaveBeenCalled();
+    expect(mocks.scopedClient).not.toHaveBeenCalled();
     expect(mocks.runJobs).not.toHaveBeenCalled();
   });
 
   it('runs with the configured scheduler credential', async () => {
     expect((await GET(request({ authorization: 'Bearer test-secret' }))).status).toBe(200);
     expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('jobCronVerify', 'coach_ingress');
+    expect(mocks.scopedClient).toHaveBeenCalledExactlyOnceWith('coach_app');
+    expect(mocks.readCredential).toHaveBeenCalledBefore(mocks.scopedClient);
+    expect(mocks.insert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      source: 'vercel_cron_secret', http_method: 'GET',
+    }));
+    expect(mocks.inserted).toHaveBeenCalledBefore(mocks.runJobs);
     expect(mocks.runJobs).toHaveBeenCalledOnce();
+  });
+
+  it('fails before claiming jobs when scoped minting fails', async () => {
+    mocks.scopedClient.mockRejectedValueOnce(new Error('fixture private identity detail'));
+
+    const response = await GET(request({ authorization: 'Bearer test-secret' }));
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'Worker unavailable' });
+    expect(mocks.runJobs).not.toHaveBeenCalled();
+  });
+
+  it('fails before claiming jobs if the telemetry insert is denied', async () => {
+    mocks.inserted.mockResolvedValueOnce({ data: null, error: { code: '42501', message: 'fixture private detail' } });
+
+    const response = await GET(request({ authorization: 'Bearer test-secret' }));
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'Worker unavailable' });
+    expect(mocks.runJobs).not.toHaveBeenCalled();
+  });
+
+  it('reports an RLS-filtered finalization after processing rather than returning a success', async () => {
+    mocks.updated.mockResolvedValueOnce({ data: null, error: { code: 'PGRST116', message: 'fixture private detail' } });
+
+    const response = await GET(request({ authorization: 'Bearer test-secret' }));
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'Worker finished, but its status could not be recorded.' });
+    expect(mocks.runJobs).toHaveBeenCalledOnce();
+  });
+
+  it('does not return or store raw job errors', async () => {
+    const result = {
+      status: 'ok', processed: 1, failed: 1, succeeded: 0,
+      results: [{ id: 'fixture-job', status: 'failed', attempts: 1, lastError: 'fixture private detail' }],
+    };
+    mocks.runJobs.mockResolvedValueOnce(result);
+
+    const response = await GET(request({ authorization: 'Bearer test-secret' }));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      ...result, results: [{ ...result.results[0], lastError: 'Job failed' }],
+    });
+    expect(mocks.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      results: [{ ...result.results[0], lastError: 'Job failed' }],
+    }));
   });
 
   it('honors the pause even if a scheduled request includes force', async () => {

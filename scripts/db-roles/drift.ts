@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto'
 import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { parseActiveGrantManifest } from './render-active'
 
 const subjectRoles = ['anon', 'authenticated', 'authenticator', 'service_role', 'postgres', 'supabase_admin'] as const
 const workloadRoles = ['coach_app', 'coach_admin'] as const
 const isWorkload = (name: string) => name === 'coach_app' || name === 'coach_admin'
+const activeRoles = [...workloadRoles, 'coach_ingress'] as const
+const isActiveWorkload = (name: string) => isWorkload(name) || name === 'coach_ingress'
 
 export const privilege = {
   SELECT: 1, INSERT: 2, UPDATE: 4, DELETE: 8, TRUNCATE: 16, REFERENCES: 32, TRIGGER: 64,
@@ -57,6 +60,13 @@ type RoutineSource = [
   schema: string, name: string, arguments: string, sourceHash: string,
   directNetReference: boolean, dynamicSql: boolean, mayReachNet: boolean,
 ]
+type RoutineArguments = [schema: string, name: string, identity: string, types: string[]]
+type ScopeKind = 'shared' | 'current' | 'other'
+type ActiveProof = {
+  routineArguments: RoutineArguments[]
+  unprojectedScopedDependencies: Dependency[]
+  scopedRoleSettings: [role: string, scope: ScopeKind][]
+}
 type PostgrestSetting = [databaseScope: 'all' | 'current', roleScope: 'all' | 'authenticator', schemas: string[]]
 
 export interface CatalogSnapshot {
@@ -75,6 +85,7 @@ export interface CatalogSnapshot {
   storageRelations: StorageRelation[]
   scopedDependencies: Dependency[]
   vaultNameContract: [string]
+  activeProof?: ActiveProof
 }
 
 type Mode = 'p21' | 'unchanged'
@@ -176,6 +187,10 @@ function attributes(kind: Kind, value: unknown): boolean {
   }
 }
 
+function scopeKind(value: unknown): value is ScopeKind {
+  return value === 'shared' || value === 'current' || value === 'other'
+}
+
 function nullableHash(value: unknown): boolean {
   return value === null || (typeof value === 'string' && sha256.test(value))
 }
@@ -213,7 +228,8 @@ function validateReferences(snapshot: CatalogSnapshot) {
 export function parseCatalog(raw: unknown): CatalogSnapshot {
   requireShape(raw !== null && typeof raw === 'object' && !Array.isArray(raw), 'root')
   const value = raw as Record<string, unknown>
-  requireShape(sameSet(Object.keys(value), fields), 'fields')
+  const hasActiveProof = Object.hasOwn(value, 'activeProof')
+  requireShape(sameSet(Object.keys(value), hasActiveProof ? [...fields, 'activeProof'] : fields), 'fields')
   requireShape(value.format === 1 && (value.postgresMajor === 16 || value.postgresMajor === 17), 'format/version')
   const major = value.postgresMajor
   const supportedMask = (mask: number) => major === 16 ? mask & ~privilege.MAINTAIN : mask
@@ -223,7 +239,8 @@ export function parseCatalog(raw: unknown): CatalogSnapshot {
   const roleIds = new Set(roles.map(([name]) => name))
   requireShape(roles.some(([name, , , superuser]) => name === value.bootstrapRole && superuser), 'bootstrapRole')
   requireShape(subjectRoles.every((role) => roleIds.has(role)), 'observed legacy roles')
-  const observers = new Set<string>([...subjectRoles, ...workloadRoles.filter((role) => roleIds.has(role))])
+  const observedWorkloads = hasActiveProof ? activeRoles : workloadRoles
+  const observers = new Set<string>([...subjectRoles, ...observedWorkloads.filter((role) => roleIds.has(role))])
   requireShape(Array.isArray(value.effectiveRoles) && sameSet(value.effectiveRoles, [...observers]), 'effectiveRoles')
 
   section(value.memberships, 'memberships', (row) => tuple(row, 6)
@@ -260,10 +277,29 @@ export function parseCatalog(raw: unknown): CatalogSnapshot {
   section(value.storageRelations, 'storageRelations', (row) => tuple(row, 5)
     && (row[0] === 'storage' || row[0] === 'realtime') && row.slice(1, 4).every((name) => text(name))
     && typeof row[4] === 'string' && sha256.test(row[4]), (row) => keyOf(row.slice(0, 3)))
-  section(value.scopedDependencies, 'scopedDependencies', (row) => tuple(row, 5)
-    && roleExists(roleIds, row[0]) && isWorkload(row[0]) && text(row[1]) && text(row[2], 1, 1)
-    && (row[3] === 'shared' || row[3] === 'current' || row[3] === 'other') && integer(row[4], 1),
-  (row) => keyOf(row.slice(0, 4)))
+  const dependency = (row: unknown) => tuple(row, 5)
+    && roleExists(roleIds, row[0]) && (hasActiveProof ? isActiveWorkload(row[0]) : isWorkload(row[0]))
+    && text(row[1]) && text(row[2], 1, 1) && scopeKind(row[3]) && integer(row[4], 1)
+  const dependencyKey = (row: readonly unknown[]) => keyOf(row.slice(0, 4))
+  section(value.scopedDependencies, 'scopedDependencies', dependency, dependencyKey)
+  if (hasActiveProof) {
+    requireShape(value.activeProof !== null && typeof value.activeProof === 'object', 'activeProof')
+    const proof = value.activeProof as Record<string, unknown>
+    requireShape(sameSet(Object.keys(proof), [
+      'routineArguments', 'unprojectedScopedDependencies', 'scopedRoleSettings',
+    ]), 'activeProof fields')
+    section(proof.routineArguments, 'activeProof routineArguments', (row) => tuple(row, 4)
+      && text(row[0]) && text(row[1]) && text(row[2], 0) && Array.isArray(row[3])
+      && row[3].every((type) => text(type)), firstThree)
+    const signatures = proof.routineArguments as RoutineArguments[]
+    requireShape(sameSet(signatures.map(firstThree), (value.routineSources as RoutineSource[]).map(firstThree)),
+      'activeProof routineArguments references')
+    requireShape(new Set(signatures.map(([schema, name, , types]) => keyOf([schema, name, types]))).size === signatures.length,
+      'activeProof duplicate routine signature')
+    section(proof.unprojectedScopedDependencies, 'activeProof unprojectedScopedDependencies', dependency, dependencyKey)
+    section(proof.scopedRoleSettings, 'activeProof scopedRoleSettings', (row) => tuple(row, 2)
+      && roleExists(roleIds, row[0]) && isActiveWorkload(row[0]) && scopeKind(row[1]), keyOf)
+  }
   requireShape(Array.isArray(value.vaultNameContract) && sameSet(value.vaultNameContract, vaultNameContract), 'vaultNameContract')
 
   const snapshot = raw as CatalogSnapshot
@@ -483,6 +519,9 @@ export function compareCatalogs(
     differences.push('PostgreSQL major or bootstrap role changed')
   }
   const projection = mode === 'p21'
+  // An older format-1 receipt did not observe ingress effective ACLs. Compare
+  // the observation shared by both inputs in the historical modes.
+  const observeIngress = Boolean(expected.activeProof && candidate.activeProof)
   const candidateRoles = candidate.roles.filter(([name]) => !projection || !isWorkload(name))
   const candidateMemberships = candidate.memberships.filter((row) => !projection || !isScopedMembership(row))
   compareRows('role', expected.roles, candidateRoles, first, plain, differences)
@@ -490,7 +529,8 @@ export function compareCatalogs(
   compareRows('default ACL', expected.defaults, candidate.defaults, firstThree,
     (row) => [...row.slice(0, 3), ordered(row[3])], differences)
   compareRows('object owner/ACL/attributes', expected.objects, candidate.objects, objectKeyFromRow,
-    (row) => [...row.slice(0, 6), ordered(row[6]), ordered(row[7].filter(([role]) => !projection || !isWorkload(role)))],
+    (row) => [...row.slice(0, 6), ordered(row[6]), ordered(row[7].filter(([role]) => (!projection || !isWorkload(role))
+      && (role !== 'coach_ingress' || observeIngress)))],
     differences)
   compareRows('routine source/security signals', expected.routineSources, candidate.routineSources, firstThree, plain, differences)
   compareRows('PostgREST DB setting', expected.postgrestSettings, candidate.postgrestSettings,
@@ -500,15 +540,233 @@ export function compareCatalogs(
   compareRows('trigger', expected.triggers, candidate.triggers, firstThree, plain, differences)
   compareRows('Storage/Realtime relation', expected.storageRelations, candidate.storageRelations, firstThree, plain, differences)
   if (projection) differences.push(...checkScopeAddition(expected, candidate, creator))
-  else compareRows('scoped object dependency', expected.scopedDependencies, candidate.scopedDependencies,
+  else compareRows('scoped object dependency',
+    expected.scopedDependencies.filter(([role]) => role !== 'coach_ingress' || observeIngress),
+    candidate.scopedDependencies.filter(([role]) => role !== 'coach_ingress' || observeIngress),
     (row) => keyOf(row.slice(0, 4)), plain, differences)
   const exposure = exposureChecks(candidate, exposedSchemas)
   differences.push(...exposure.violations)
   return { differences, inheritedProviderRelations: exposure.providerRelations }
 }
 
+type ActiveManifest = ReturnType<typeof parseActiveGrantManifest>
+type ActiveGrant = ActiveManifest['activeObjectGrants'][number]
+type ActiveColumnGrant = Extract<ActiveGrant, { kind: 'columns' }>
+type ActiveDirectGrants = Map<string, Map<string, number>>
+
+function requireActiveRoleGraph(expected: CatalogSnapshot, candidate: CatalogSnapshot, creator: string, differences: string[]) {
+  compareRows('Active role', expected.roles, candidate.roles, first, plain, differences)
+  compareRows('Active membership', expected.memberships, candidate.memberships, firstThree, plain, differences)
+  for (const role of activeRoles) {
+    const inert: Role = [role, false, false, false, false, false, false, false, -1, null]
+    if (keyOf(candidate.roles.find(([name]) => name === role) ?? []) !== keyOf(inert)) {
+      differences.push('Active inert role attributes are missing or differ for ' + role)
+    }
+    const gatewayEdge: Membership = [role, 'authenticator', creator, false, false, true]
+    const ownerAdmin: Membership = [role, creator, candidate.bootstrapRole, true, false, false]
+    const edges = candidate.memberships.filter((membership) => membership.slice(0, 3).includes(role))
+    if (!edges.some((edge) => keyOf(edge) === keyOf(gatewayEdge))) {
+      differences.push('Active exact SET-only authenticator membership is missing for ' + role)
+    }
+    for (const edge of edges) {
+      if (keyOf(edge) !== keyOf(gatewayEdge)
+        && !(creator !== candidate.bootstrapRole && creator !== 'authenticator' && keyOf(edge) === keyOf(ownerAdmin))) {
+        differences.push('Active unexpected workload membership ' + keyOf(edge))
+      }
+    }
+  }
+  for (const member of ['anon', 'authenticated', 'service_role', ...activeRoles]) {
+    const reachable = reachableMemberships(candidate.memberships, member)
+    for (const target of [...activeRoles, ...(isActiveWorkload(member) ? ['service_role'] : [])]) {
+      if (reachable.has(target)) differences.push('Active forbidden membership path from ' + member + ' to ' + target)
+    }
+  }
+}
+
+const policyCommand = { SELECT: 'r', INSERT: 'a', UPDATE: 'w', DELETE: 'd' } as const
+const hashSql = (sql: string) => createHash('sha256').update(sql, 'utf8').digest('hex')
+
+function expectedActivePolicy(grant: ActiveColumnGrant): Policy {
+  const { column, equals } = grant.policy.predicate
+  // Match pg_get_expr with pg_catalog-only search path. The renderer's
+  // approved predicate is an equality against an integer or a text literal.
+  const literal = typeof equals === 'number' ? String(equals) : "'" + equals.replaceAll("'", "''") + "'::text"
+  const hash = hashSql('(' + column + ' = ' + literal + ')')
+  const command = policyCommand[grant.privilege]
+  return [grant.schema, grant.object, grant.policy.name, command, true, [grant.role],
+    command === 'a' ? null : hash, command === 'a' || command === 'w' ? hash : null]
+}
+
+function activePolicies(
+  baseline: Policy[], candidate: Policy[], manifest: ActiveManifest, differences: string[],
+) {
+  const reviewed = new Map(baseline.map((policy) => [firstThree(policy), policy]))
+  for (const { schema, table, name, role } of manifest.legacyPolicyRoleNarrowing) {
+    const key = keyOf([schema, table, name])
+    const policy = reviewed.get(key)
+    if (!policy || !sameSet(policy[5], [null])) {
+      differences.push('Active legacy policy role narrowing must target a pinned PUBLIC policy ' + key)
+      continue
+    }
+    reviewed.set(key, [policy[0], policy[1], policy[2], policy[3], policy[4], [role], policy[6], policy[7]])
+  }
+  const scopedPolicyKeys = new Set<string>()
+  const policyRows = manifest.activeObjectGrants.filter((grant): grant is ActiveColumnGrant => grant.kind === 'columns')
+  for (const grant of policyRows) {
+    const policy = expectedActivePolicy(grant)
+    const key = firstThree(policy)
+    if (reviewed.has(key)) {
+      differences.push('Active manifest scoped policy collides with a pinned policy ' + key)
+      continue
+    }
+    reviewed.set(key, policy)
+    scopedPolicyKeys.add(key)
+  }
+  compareRows('Active policy', [...reviewed.values()], candidate, firstThree,
+    (row) => [...row.slice(0, 5), ordered(row[5]), ...row.slice(6)], differences)
+  // A matching policy does not close another permissive policy on that
+  // operation. Unknown memberships have already been rejected independently.
+  for (const policy of candidate) {
+    const [schema, table, , command, , roles] = policy
+    if (!scopedPolicyKeys.has(firstThree(policy)) && policyRows.some((grant) => grant.schema === schema
+      && grant.object === table && (command === '*' || command === policyCommand[grant.privilege])
+      && (roles.includes(null) || roles.includes(grant.role)))) {
+      differences.push('Active extra applicable policy for a manifest operation ' + firstThree(policy))
+    }
+  }
+}
+
+function manifestDirectGrants(candidate: CatalogSnapshot, manifest: ActiveManifest, creator: string, differences: string[]) {
+  const direct: ActiveDirectGrants = new Map()
+  const index = indexCatalog(candidate)
+  const routineTypes = new Map(candidate.activeProof!.routineArguments.map(([schema, name, identity, types]) =>
+    [keyOf([schema, name, types]), objectKey('routine', schema, name, identity)]))
+  function add(key: string, role: string, mask: number) {
+    const grants = direct.get(key) ?? new Map<string, number>()
+    grants.set(role, (grants.get(role) ?? 0) | mask)
+    direct.set(key, grants)
+  }
+  for (const grant of manifest.activeObjectGrants) {
+    const { schema, object, role } = grant
+    if (grant.kind === 'routine') {
+      const signature = keyOf([schema, object, grant.arguments])
+      const key = routineTypes.get(signature)
+      const routine = key === undefined ? undefined : index.get(key)
+      if (!key || !routine) {
+        differences.push('Active manifest routine missing ' + signature)
+        continue
+      }
+      if (routine[4] !== creator || routine[5][0] !== 'f' || routine[5][1] !== true) {
+        differences.push('Active manifest routine must be a reviewed owner SECURITY DEFINER ' + signature)
+      }
+      add(key, role, privilege.EXECUTE)
+      continue
+    }
+    const relation = index.get(objectKey('relation', schema, object, null))
+    if (!relation || !['r', 'p'].includes(String(relation[5][0])) || relation[5][1] !== true) {
+      differences.push('Active scoped policy requires enabled RLS on ' + keyOf([schema, object]))
+    }
+    for (const column of grant.columns) {
+      const key = objectKey('column', schema, object, column)
+      if (!index.has(key)) differences.push('Active manifest column missing ' + key)
+      else add(key, role, privilege[grant.privilege])
+    }
+  }
+  return direct
+}
+
+function isVaultObject(row: CatalogObject) {
+  return row[1] === 'coach_secrets' || row[1] === 'coach_vault_private'
+    || (row[0] === 'schema' && (row[2] === 'coach_secrets' || row[2] === 'coach_vault_private'))
+}
+
+function baselineVaultUnchanged(expected: CatalogSnapshot, candidate: CatalogSnapshot, differences: string[]) {
+  compareRows('Active pinned B2 Vault object', expected.objects.filter(isVaultObject), candidate.objects.filter(isVaultObject),
+    objectKeyFromRow, (row) => [...row.slice(0, 6), ordered(row[6]), ordered(row[7])], differences)
+  const isVaultSource = ([schema]: RoutineSource) => schema === 'coach_secrets' || schema === 'coach_vault_private'
+  compareRows('Active pinned B2 Vault routine source', expected.routineSources.filter(isVaultSource),
+    candidate.routineSources.filter(isVaultSource), firstThree, plain, differences)
+}
+
+function scopedObjectAcls(
+  expected: CatalogSnapshot, candidate: CatalogSnapshot, direct: ActiveDirectGrants, creator: string, differences: string[],
+) {
+  const before = indexCatalog(expected)
+  const after = indexCatalog(candidate)
+  for (const row of expected.objects) {
+    if (!isVaultObject(row) && row[6].some(([, grantee]) => grantee !== null && isActiveWorkload(grantee))) {
+      differences.push('Active B2 pin contains a named workload grant outside Vault on ' + objectLabel(row))
+    }
+  }
+
+  for (const row of candidate.objects) {
+    if (isVaultObject(row)) continue
+    const key = objectKeyFromRow(row)
+    const previous = before.get(key)
+    const declared = direct.get(key)
+    const scopedGrant = ([, grantee]: Grant) => grantee !== null && isActiveWorkload(grantee)
+    if (isActiveWorkload(row[4])) differences.push('Active workload owns ' + objectLabel(row))
+    if (previous && !sameSet(previous[6].filter((grant) => !scopedGrant(grant)), row[6].filter((grant) => !scopedGrant(grant)))) {
+      differences.push('Active legacy/PUBLIC ACL differs on ' + objectLabel(row))
+    }
+    if (!previous && (declared || row[0] === 'routine') && row[6].some((grant) =>
+      !scopedGrant(grant) && grant[1] !== row[4])) {
+      differences.push('Active non-owner legacy/PUBLIC grant on a new routine or manifest object ' + objectLabel(row))
+    }
+    const expectedDirect = [...(declared ?? [])].map(([role, mask]): Grant => [creator, role, mask, 0])
+    if (!sameSet(row[6].filter(scopedGrant), expectedDirect)) {
+      differences.push('Active direct ACL differs on ' + objectLabel(row))
+    }
+    const ambient = previous ? expectedPublic(previous, before) : [0, 0]
+    for (const role of activeRoles) {
+      const [allowed, grantable] = roleMasks(candidate, row, role, after)
+      const expectedAllowed = ambient[0] | (declared?.get(role) ?? 0)
+      if (allowed !== expectedAllowed || grantable !== ambient[1]) {
+        differences.push('Active effective ACL differs for ' + role + ' on ' + objectLabel(row)
+          + '; expected ' + privilegeNames(expectedAllowed) + ', observed ' + privilegeNames(allowed)
+          + '; expected grant options ' + privilegeNames(ambient[1]) + ', observed ' + privilegeNames(grantable))
+      }
+    }
+  }
+}
+
+export function compareActiveCatalogs(
+  expected: CatalogSnapshot, candidate: CatalogSnapshot, exposedSchemas: readonly string[],
+  manifestInput: unknown, creator = 'postgres',
+): { differences: string[]; inheritedProviderRelations: string[] } {
+  const differences: string[] = []
+  if (!expected.activeProof || !candidate.activeProof
+    || !activeRoles.every((role) => expected.effectiveRoles.includes(role) && candidate.effectiveRoles.includes(role))) {
+    return { differences: ['Active mode requires a complete B2 and candidate catalog receipt'], inheritedProviderRelations: [] }
+  }
+  const manifest = parseActiveGrantManifest(manifestInput)
+  if (expected.postgresMajor !== candidate.postgresMajor || expected.bootstrapRole !== candidate.bootstrapRole) {
+    differences.push('PostgreSQL major or bootstrap role changed')
+  }
+  requireActiveRoleGraph(expected, candidate, creator, differences)
+  for (const [role, scope] of candidate.activeProof.scopedRoleSettings) {
+    differences.push('Active workload role has unexpected configuration ' + keyOf([role, scope]))
+  }
+  for (const dependency of candidate.activeProof.unprojectedScopedDependencies) {
+    differences.push('Active unprojected scoped dependency ' + keyOf(dependency))
+  }
+  compareRows('Active default ACL', expected.defaults, candidate.defaults, firstThree,
+    (row) => [...row.slice(0, 3), ordered(row[3])], differences)
+  baselineVaultUnchanged(expected, candidate, differences)
+  for (const schema of ['vault', 'coach_vault_private']) {
+    if (exposedSchemas.includes(schema)) differences.push('PostgREST exposes a private Vault schema: ' + schema)
+  }
+  activePolicies(expected.policies, candidate.policies, manifest, differences)
+
+  const direct = manifestDirectGrants(candidate, manifest, creator, differences)
+  scopedObjectAcls(expected, candidate, direct, creator, differences)
+  const exposure = exposureChecks(candidate, exposedSchemas)
+  differences.push(...exposure.violations)
+  return { differences, inheritedProviderRelations: exposure.providerRelations }
+}
+
 const usage = 'Usage: tsx scripts/db-roles/drift.ts --catalog <candidate.json> --expected <reviewed-before.json> '
-  + '--expected-sha256 <digest> --exposed-schemas <operator-verified,csv> [--mode p21|unchanged] [--creator <role>]'
+  + '--expected-sha256 <digest> --exposed-schemas <operator-verified,csv> [--mode p21|unchanged|active] [--creator <role>]'
 
 const maxSnapshotBytes = 32 * 1024 * 1024
 
@@ -536,7 +794,7 @@ export function runCatalogDrift(args: string[]) {
   const schemas = flags.get('--exposed-schemas')?.split(',').map((value) => value.trim()) ?? []
   const mode = flags.get('--mode') ?? 'p21'
   const creator = flags.get('--creator') ?? 'postgres'
-  if (!catalogPath || !expectedPath || !digest || !sha256.test(digest) || (mode !== 'p21' && mode !== 'unchanged')
+  if (!catalogPath || !expectedPath || !digest || !sha256.test(digest) || (mode !== 'p21' && mode !== 'unchanged' && mode !== 'active')
     || schemas.length === 0 || schemas.some((schema) => !schemaIdentifier.test(schema))
     || new Set(schemas).size !== schemas.length || !text(creator)
     || (mode === 'unchanged' && flags.has('--creator'))) throw new Error(usage)
@@ -553,6 +811,11 @@ export function runCatalogDrift(args: string[]) {
   }
   const expected = parseCatalog(JSON.parse(expectedBytes.toString('utf8')))
   const observed = parseCatalog(JSON.parse(readSnapshot(candidate, 'Candidate').toString('utf8')))
+  if (mode === 'active') {
+    const path = new URL('../../deploy/db-roles/coach-role-grants.json', import.meta.url)
+    const manifest: unknown = JSON.parse(readFileSync(path, 'utf8'))
+    return compareActiveCatalogs(expected, observed, schemas, manifest, creator)
+  }
   return compareCatalogs(expected, observed, mode, schemas, creator)
 }
 

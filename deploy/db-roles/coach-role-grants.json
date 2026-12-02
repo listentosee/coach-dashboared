@@ -6,7 +6,257 @@
     "coach_admin",
     "coach_app"
   ],
-  "activeObjectGrants": [],
+  "activeObjectGrants": [
+    {
+      "migrationVersion": "20261202174000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "job_queue_settings",
+      "kind": "columns",
+      "privilege": "SELECT",
+      "columns": [
+        "id",
+        "processing_enabled",
+        "paused_reason"
+      ],
+      "policy": {
+        "name": "job_queue_settings_coach_app_select",
+        "predicate": {
+          "column": "id",
+          "equals": 1
+        }
+      },
+      "source": "lib/jobs/runner.ts",
+      "operation": "Read the singleton worker pause state"
+    },
+    {
+      "migrationVersion": "20261202174000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "job_worker_claim",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "integer"
+      ],
+      "source": "lib/jobs/queue.ts",
+      "operation": "Claim a bounded worker batch with the fixed reclaim lease"
+    },
+    {
+      "migrationVersion": "20261202174000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "job_worker_succeed",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "integer",
+        "jsonb"
+      ],
+      "source": "lib/jobs/queue.ts",
+      "operation": "Settle the running job at the claimed attempt as successful"
+    },
+    {
+      "migrationVersion": "20261202174000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "job_worker_fail",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "integer",
+        "text",
+        "integer"
+      ],
+      "source": "lib/jobs/queue.ts",
+      "operation": "Settle the running job at the claimed attempt as retryable or terminal"
+    },
+    {
+      "migrationVersion": "20261202174000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "job_worker_prune_succeeded",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid"
+      ],
+      "source": "lib/jobs/queue.ts",
+      "operation": "Remove the matching successful nonrecurring job"
+    },
+    {
+      "migrationVersion": "20261202174000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "job_worker_runs",
+      "kind": "columns",
+      "privilege": "INSERT",
+      "columns": [
+        "source",
+        "started_at",
+        "http_method",
+        "user_agent"
+      ],
+      "policy": {
+        "name": "job_worker_runs_coach_app_insert",
+        "predicate": {
+          "column": "source",
+          "equals": "vercel_cron_secret"
+        }
+      },
+      "source": "app/api/jobs/run/route.ts",
+      "operation": "Start a worker-run diagnostic record"
+    },
+    {
+      "migrationVersion": "20261202174000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "job_worker_runs",
+      "kind": "columns",
+      "privilege": "SELECT",
+      "columns": [
+        "id"
+      ],
+      "policy": {
+        "name": "job_worker_runs_coach_app_select",
+        "predicate": {
+          "column": "source",
+          "equals": "vercel_cron_secret"
+        }
+      },
+      "source": "app/api/jobs/run/route.ts",
+      "operation": "Return the worker-run id from diagnostic writes"
+    },
+    {
+      "migrationVersion": "20261202174000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "job_worker_runs",
+      "kind": "columns",
+      "privilege": "UPDATE",
+      "columns": [
+        "completed_at",
+        "status",
+        "processed",
+        "succeeded",
+        "failed",
+        "message",
+        "results",
+        "error_message"
+      ],
+      "policy": {
+        "name": "job_worker_runs_coach_app_update",
+        "predicate": {
+          "column": "source",
+          "equals": "vercel_cron_secret"
+        }
+      },
+      "source": "app/api/jobs/run/route.ts",
+      "operation": "Complete the worker-run diagnostic record"
+    },
+    {
+      "migrationVersion": "20261202174000",
+      "role": "coach_admin",
+      "schema": "public",
+      "object": "job_worker_runs",
+      "kind": "columns",
+      "privilege": "INSERT",
+      "columns": [
+        "source",
+        "started_at",
+        "http_method",
+        "user_agent"
+      ],
+      "policy": {
+        "name": "job_worker_runs_coach_admin_insert",
+        "predicate": {
+          "column": "source",
+          "equals": "admin_manual"
+        }
+      },
+      "source": "app/api/admin/jobs/run-worker/route.ts",
+      "operation": "Start a worker-run diagnostic record"
+    },
+    {
+      "migrationVersion": "20261202174000",
+      "role": "coach_admin",
+      "schema": "public",
+      "object": "job_worker_runs",
+      "kind": "columns",
+      "privilege": "SELECT",
+      "columns": [
+        "id"
+      ],
+      "policy": {
+        "name": "job_worker_runs_coach_admin_select",
+        "predicate": {
+          "column": "source",
+          "equals": "admin_manual"
+        }
+      },
+      "source": "app/api/admin/jobs/run-worker/route.ts",
+      "operation": "Return the worker-run id from diagnostic writes"
+    },
+    {
+      "migrationVersion": "20261202174000",
+      "role": "coach_admin",
+      "schema": "public",
+      "object": "job_worker_runs",
+      "kind": "columns",
+      "privilege": "UPDATE",
+      "columns": [
+        "completed_at",
+        "status",
+        "processed",
+        "succeeded",
+        "failed",
+        "message",
+        "results",
+        "error_message"
+      ],
+      "policy": {
+        "name": "job_worker_runs_coach_admin_update",
+        "predicate": {
+          "column": "source",
+          "equals": "admin_manual"
+        }
+      },
+      "source": "app/api/admin/jobs/run-worker/route.ts",
+      "operation": "Complete the worker-run diagnostic record"
+    }
+  ],
+  "legacyPolicyRoleNarrowing": [
+    {
+      "migrationVersion": "20261202174000",
+      "schema": "public",
+      "table": "job_queue_settings",
+      "name": "job_queue_settings_admin",
+      "role": "authenticated"
+    },
+    {
+      "migrationVersion": "20261202174000",
+      "schema": "public",
+      "table": "job_queue_settings",
+      "name": "job_queue_settings_service_role",
+      "role": "service_role"
+    },
+    {
+      "migrationVersion": "20261202174000",
+      "schema": "public",
+      "table": "job_worker_runs",
+      "name": "job_worker_runs_admin_read",
+      "role": "authenticated"
+    },
+    {
+      "migrationVersion": "20261202174000",
+      "schema": "public",
+      "table": "job_worker_runs",
+      "name": "job_worker_runs_service_role_full",
+      "role": "service_role"
+    }
+  ],
   "namedVaultReaders": [],
   "proposedConsumers": [
     {

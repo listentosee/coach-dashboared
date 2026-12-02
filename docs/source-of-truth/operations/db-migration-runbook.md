@@ -176,6 +176,16 @@ Register the verification-only issuer with Supabase Third-Party Auth under the r
 
 B2, B3, and B4 merge with the production slots vacant. After B4, disconnect the Supabase store from the Vercel project while keeping the Marketplace integration installed, then restore the public URL and publishable key. Before entering freshly rotated values, confirm that app hosts and eligible rollback deployments have no direct database credential or SQL proxy that can reach the decrypted view. Keep actual secret values out of migrations, runbooks and receipts. [Supabase managed Vault privileges](https://supabase.com/kb/troubleshooting/revoking-privileges-on-storage-pg_cron-vault-and-extension-objects-has-no-effect-916576#limit-access-to-vault-secrets)
 
+## Active application grants
+
+The B3 renderer uses the versioned entries in `activeObjectGrants` to produce one SQL artifact and one immutable migration per slice. Capture an independently reviewed B2 catalog with the current read-only collector before applying B3 grants. Pin its digest and the independently verified Data API schema list. Capture the candidate with the same collector after replaying the migrations.
+
+```sh
+pnpm db:roles:drift -- --mode active --catalog candidate-after.json --expected reviewed-b2.json --expected-sha256 "$REVIEWED_B2_CATALOG_SHA256" --exposed-schemas "$REVIEWED_DATA_API_SCHEMAS"
+```
+
+Active mode compares the declared scoped ACL and policy changes against the effective catalog, with the reviewed B2 Vault grants and role membership as the baseline. The B3a assertion exercises worker claims, attempt-bound settlement, pruning, and run telemetry with synthetic rows in a disposable database.
+
 ---
 
 **Last verified:** 2026-12-01 against commit `2579184a` for the migration workflow and the local P6a replay for the team-image session grants. The reconnected integration targets were recorded on 2026-12-01 and cross-checked against the cutover source. The scoped role render, SET-only membership, application-data denials, inverse and legacy parity were verified on 2026-12-01 in disposable PostgreSQL 17. The scoped catalog controls distinguish existing managed pg_net privileges from new reachable paths. B1 verified the local grant and reachability checks with the legacy credential allowlist on 2026-12-02. The role-only migration and assertion remain tracked.

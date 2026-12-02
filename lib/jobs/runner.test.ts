@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { runJobs } from './runner';
 import { CredentialUnavailableError } from '@/lib/secrets/errors';
+import { ScopedIdentityUnavailableError } from '@/lib/supabase/scoped-token';
 
 const mocks = vi.hoisted(() => ({
   getClient: vi.fn(), from: vi.fn(), select: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn(),
   claimJobs: vi.fn(), loggerError: vi.fn(), handler: vi.fn(), markJobFailed: vi.fn(),
+  createScopedServerClient: vi.fn(), markJobSucceeded: vi.fn(), pruneSucceededJob: vi.fn(),
 }));
 
 vi.mock('@sentry/nextjs', () => ({ captureMessage: vi.fn(), captureException: vi.fn() }));
@@ -12,12 +14,16 @@ vi.mock('@/lib/jobs/handlers', () => ({ getJobHandler: () => mocks.handler }));
 vi.mock('@/lib/jobs/queue', () => ({
   claimJobs: mocks.claimJobs,
   markJobFailed: mocks.markJobFailed,
-  markJobSucceeded: vi.fn(),
+  markJobSucceeded: mocks.markJobSucceeded,
+  pruneSucceededJob: mocks.pruneSucceededJob,
 }));
+vi.mock('server-only', () => ({}));
+vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: mocks.createScopedServerClient }));
 vi.mock('@/lib/jobs/supabase', () => ({ getServiceRoleSupabaseClient: mocks.getClient }));
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: mocks.loggerError } }));
 
 const workerClient = { from: mocks.from };
+const handlerClient = {};
 const unavailable = {
   status: 'paused',
   processed: 0,
@@ -27,7 +33,8 @@ const unavailable = {
 describe('queue pause state', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    mocks.getClient.mockReturnValue(workerClient);
+    mocks.getClient.mockReturnValue(handlerClient);
+    mocks.createScopedServerClient.mockResolvedValue(workerClient);
     mocks.from.mockReturnValue({ select: mocks.select });
     mocks.select.mockReturnValue({ eq: mocks.eq });
     mocks.eq.mockReturnValue({ maybeSingle: mocks.maybeSingle });
@@ -40,9 +47,9 @@ describe('queue pause state', () => {
       kind: 'returned read error',
       setReadResult: () => mocks.maybeSingle.mockResolvedValue({
         data: { processing_enabled: true, paused_reason: null },
-        error: { name: 'PostgrestError', code: '42501', message: 'Private fixture detail' },
+        error: { name: 'PostgrestError', code: '08006', message: 'Private fixture detail' },
       }),
-      log: ['Job queue pause state read failed', { errorName: 'PostgrestError', errorCode: '42501' }],
+      log: ['Job queue pause state read failed', { errorName: 'PostgrestError', errorCode: '08006' }],
     },
     {
       kind: 'thrown read',
@@ -102,12 +109,27 @@ describe('queue pause state', () => {
     expect(mocks.loggerError).not.toHaveBeenCalled();
   });
 
+  it('surfaces a scoped pause read permission denial before a claim', async () => {
+    mocks.maybeSingle.mockResolvedValueOnce({
+      data: null,
+      error: { name: 'PostgrestError', code: '42501', message: 'Private fixture detail' },
+    });
+
+    await expect(runJobs()).rejects.toMatchObject({
+      message: 'Worker queue settings access denied',
+      code: '42501',
+    });
+    expect(mocks.claimJobs).not.toHaveBeenCalled();
+  });
+
   it('reads only the singleton projection and claims once when explicitly enabled', async () => {
     expect(await runJobs({ limit: 100 })).toEqual({ status: 'ok', processed: 0, message: 'no jobs available' });
     expect(mocks.from).toHaveBeenCalledExactlyOnceWith('job_queue_settings');
     expect(mocks.select).toHaveBeenCalledExactlyOnceWith('processing_enabled, paused_reason');
     expect(mocks.eq).toHaveBeenCalledExactlyOnceWith('id', 1);
     expect(mocks.claimJobs).toHaveBeenCalledExactlyOnceWith({ limit: 10, client: workerClient });
+    expect(mocks.createScopedServerClient).toHaveBeenCalledExactlyOnceWith('coach_app');
+    expect(mocks.getClient).not.toHaveBeenCalled();
     expect(mocks.loggerError).not.toHaveBeenCalled();
   });
 
@@ -120,7 +142,45 @@ describe('queue pause state', () => {
     await runJobs();
 
     expect(mocks.markJobFailed).toHaveBeenCalledExactlyOnceWith({
-      jobId: job.id, error: 'Credential unavailable', retryInMs: 60_000, client: workerClient,
+      jobId: job.id, attempts: 1, error: 'Credential unavailable', retryInMs: 60_000, client: workerClient,
     });
+  });
+
+  it('keeps queue completion and prune on the scoped client while passing the handler its existing data client', async () => {
+    const job = { id: 'fixture-job', taskType: 'game_platform_sync', status: 'running', attempts: 1, lastError: null };
+    const output = { result: 'fixture' };
+    mocks.claimJobs.mockResolvedValueOnce([job]);
+    mocks.handler.mockResolvedValueOnce({ status: 'succeeded', output });
+    mocks.markJobSucceeded.mockResolvedValueOnce({ ...job, status: 'succeeded' });
+
+    expect(await runJobs()).toMatchObject({ status: 'ok', processed: 1, succeeded: 1 });
+    expect(mocks.handler).toHaveBeenCalledExactlyOnceWith(job, expect.objectContaining({ supabase: handlerClient }));
+    expect(mocks.markJobSucceeded).toHaveBeenCalledExactlyOnceWith({
+      jobId: job.id, attempts: 1, output, client: workerClient,
+    });
+    expect(mocks.pruneSucceededJob).toHaveBeenCalledExactlyOnceWith(job.id, workerClient);
+    expect(mocks.from).toHaveBeenCalledExactlyOnceWith('job_queue_settings');
+  });
+
+  it('surfaces prune permission denial without marking a completed job as failed', async () => {
+    const job = { id: 'fixture-job', taskType: 'game_platform_sync', status: 'running', attempts: 1, lastError: null };
+    const error = Object.assign(new Error('Failed to prune completed job'), { code: '42501' });
+    mocks.claimJobs.mockResolvedValueOnce([job]);
+    mocks.handler.mockResolvedValueOnce({ status: 'succeeded' });
+    mocks.markJobSucceeded.mockResolvedValueOnce({ ...job, status: 'succeeded' });
+    mocks.pruneSucceededJob.mockRejectedValueOnce(error);
+
+    await expect(runJobs()).rejects.toBe(error);
+    expect(mocks.markJobFailed).not.toHaveBeenCalled();
+  });
+
+  it('fails before the pause read and claim when workload identity is unavailable', async () => {
+    const error = new ScopedIdentityUnavailableError();
+    mocks.createScopedServerClient.mockRejectedValueOnce(error);
+
+    await expect(runJobs()).rejects.toBe(error);
+    expect(mocks.from).not.toHaveBeenCalled();
+    expect(mocks.claimJobs).not.toHaveBeenCalled();
+    expect(mocks.getClient).not.toHaveBeenCalled();
   });
 });

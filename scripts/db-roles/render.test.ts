@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { checkedArtifacts, renderSql } from './render'
 
-const manifest = JSON.parse(readFileSync('deploy/db-roles/coach-role-grants.json', 'utf8'))
+const currentManifest = JSON.parse(readFileSync('deploy/db-roles/coach-role-grants.json', 'utf8'))
+const { legacyPolicyRoleNarrowing: _policyOverlay, ...manifest } = { ...currentManifest, activeObjectGrants: [] }
 
 describe('scoped database role renderer', () => {
   it('renders the same SQL and fingerprint for the same role contract', () => {

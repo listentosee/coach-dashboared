@@ -120,7 +120,11 @@ function main(args: string[]) {
     throw new Error('Usage: render.ts [--check]')
   }
   const input: unknown = JSON.parse(readFileSync(resolve(repository, manifestPath), 'utf8'))
-  const manifest = manifestSchema.parse(input)
+  // The original migration only creates roles. Later grants have their own versioned renderer.
+  const { legacyPolicyRoleNarrowing: _policyOverlay, ...current } =
+    z.object({ activeObjectGrants: z.array(z.unknown()), legacyPolicyRoleNarrowing: z.array(z.unknown()).optional() })
+      .passthrough().parse(input)
+  const manifest = manifestSchema.parse({ ...current, activeObjectGrants: [] })
   for (const { source } of manifest.proposedConsumers) {
     if (source.split('/').some((part) => part === '..' || part === '.') || !existsSync(resolve(repository, source))) {
       throw new Error(`Proposed consumer has no source file: ${source}`)

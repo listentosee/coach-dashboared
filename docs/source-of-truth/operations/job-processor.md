@@ -19,7 +19,7 @@ The job processor evolved across three eras as constraints surfaced.
 ## Architecture at a glance
 
 ```
-Vercel Cron  ──*/5 * * * *──▶  /api/jobs/run  ──runJobs()──▶  job_queue_claim()
+Vercel Cron  ──*/5 * * * *──▶  /api/jobs/run  ──runJobs()──▶  job_worker_claim()
                                      │                             │
                                      │                             ▼
                                      │                       (up to 5 jobs
@@ -135,9 +135,9 @@ A row in `job_queue` represents one unit of work. Key columns:
 **Database functions:**
 
 - `job_queue_enqueue(task_type, payload, run_at, max_attempts)` — insert a new pending job
-- `job_queue_claim(p_limit, p_stale_after)` — service-role RPC. Defaults are five jobs and 30 minutes. Locks eligible rows with `FOR UPDATE SKIP LOCKED`. Reclaims retryable running rows older than the cutoff and marks exhausted one-time rows failed. Fills remaining slots with due pending recurring jobs first, then due pending one-time jobs. Each returned row is marked running with its attempts incremented. The worker supplies only `p_limit`.
-- `job_queue_mark_succeeded(id, output)` — service-role RPC. Transition `running` → `succeeded` (and, for recurring rows, immediately back to `pending` with new `run_at`)
-- `job_queue_mark_failed(id, error, retry_in)` — service-role RPC. Transition with retry-or-terminal logic
+- `job_worker_claim(p_limit)` checks the singleton pause in the database and accepts 1–10 jobs. It uses the existing stale-reclaim and lock ordering with a fixed 30-minute lease. Each returned row has its attempt count incremented.
+- `job_worker_succeed(p_job_id, p_attempts, p_output)` and `job_worker_fail(p_job_id, p_attempts, p_error, p_retry_in_ms)` settle only a running row with the same claimed attempt. Successful recurring jobs return to pending at the next scheduled time.
+- `job_worker_prune_succeeded(p_job_id)` removes only the matching nonrecurring success. A repeated prune call is safe.
 - `job_queue_cleanup(interval)` — legacy bulk cleanup of old `succeeded`/`cancelled` rows; mostly superseded by per-job auto-delete
 
 Recurring-job scheduling, legacy queue-health RPCs and cron control use service-role RPCs. Admin endpoints verify the caller’s role before calling those RPCs.
@@ -249,13 +249,13 @@ Out-of-use (Era 2 leftovers):
 
 ## Monitoring
 
-**Logs.** Each job run emits structured `console.log`/`console.warn`/`console.error` lines tagged with `[job-runner]`, `jobId`, and `taskType`. Visible in Vercel function logs.
+**Logs.** The queue runner reports unexpected handler failures by task type. HTTP worker diagnostics record fixed error names and reason codes. Worker run results omit raw job error details.
 
-**Sentry.** Permanent failures (terminal `failed` state, no more retries) call `Sentry.captureMessage('Job permanently failed', ...)` with `level: 'error'`. Unexpected exceptions call `Sentry.captureException(...)`. Both attach `jobId` and `taskType` as tags.
+**Sentry.** The queue runner reports terminal failures and unexpected handler exceptions as fixed messages tagged with the task type. It does not include exception payloads or job errors in these events.
 
 **Admin UI.** `/dashboard/admin-tools/jobs` shows queue metrics, the global pause toggle, recent Vercel Cron HTTP responses (Cron Health modal), and per-job retry/cancel/delete actions. See [`job-queue-playbook.md`](./job-queue-playbook.md) for the operational walkthrough.
 
-**Admin session access.** The jobs page, health endpoint, and pause toggle check `getUser()` and the caller's admin profile. They reuse the authenticated session for their queries. Existing admin RLS policies authorize reads of `job_queue`, `job_queue_settings`, `job_worker_runs`, and `game_platform_sync_runs`. The pause toggle only writes `processing_enabled` and `paused_reason` for settings row `id = 1`. The settings trigger generates `updated_at`. Scheduler and manual worker execution use the existing worker client and claim RPC.
+**Admin session access.** The jobs page, health endpoint, and pause toggle check `getUser()` and the caller's admin profile. They reuse the authenticated session for their queries. Existing admin RLS policies authorize reads of `job_queue`, `job_queue_settings`, `job_worker_runs`, and `game_platform_sync_runs`. The pause toggle only writes `processing_enabled` and `paused_reason` for settings row `id = 1`. The settings trigger generates `updated_at`. Both worker entry points use the fixed `coach_app` queue lifecycle. The scheduled route records only scheduler telemetry as `coach_app`, and the manual route records only admin-manual telemetry as `coach_admin`. A failed initial record prevents a claim. A failed final record returns a fixed failure after processing.
 
 **Health endpoint.** `GET /api/admin/job-queue/health` returns:
 

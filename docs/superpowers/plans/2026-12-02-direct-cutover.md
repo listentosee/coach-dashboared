@@ -60,6 +60,11 @@ Design, "Vault readers and runtime identity"; Phase 2 plan, Tasks P2.4a and P2.4
 
 Design, "Caller admission and database roles" and "Grants manifest and drift". One migration set granting `coach_app` and `coach_admin` exactly what the 248 table operations, 14 RPCs and 23 Storage operations need, with policies and the `guard_competitor_server_owned_writes` update. Use the caller's session wherever existing RLS already covers the operation. Switch all 49 runtime files. Move the two Edge senders into the app. Retire the dormant cron routes and `pg_net`. End state: the scanner reports zero legacy-service factories in runtime code and `activeObjectGrants` matches the catalog.
 
+### B3x — Anon lockout and explicit policy targets
+**Prior-art use:** PostgreSQL `REVOKE`, `ALTER DEFAULT PRIVILEGES`, and `ALTER POLICY … TO`. The independently captured production ACL supplies the reviewed grants and targets.
+
+Scott’s 14:25 PST ruling places B3x ahead of the remaining B3 caller work. Remove `anon` object privileges on relations, sequences and routines in `public`. Remove ambient `PUBLIC` routine execution and preserve the reviewed execution grants for existing signed-in and workload roles. Target the existing row policies to their explicit roles and retain their predicates. Public application flows go through server routes that verify their capability before accessing internal data. Disable the unused GraphQL API and verify the five public invoker views. Move the approved pg_net and dormant cron retirement directly after B3x. Other managed-schema privileges have their own review.
+
 ### B4 — Auth Admin facade
 **Prior-art use:** Supabase Auth Admin API through `supabase-js` `auth.admin`; a dedicated Vault reader; the existing recovery and registration rules in `lib/auth/auth-return.ts` and `app/api/coaches/register/route.ts`.
 
@@ -75,9 +80,14 @@ Vercel Schedules private function for the job runner; webhooks verify through `c
 
 Design, "Data API guard" and "Integration disconnect and credential removal". The Data API hook rejects `service_role`. Revoke that role's application grants, policies and default privileges. Reconcile or delete the scripts. Then the owner steps below.
 
-The production catalog check during B3 found ambient default privileges for tables, routines and sequences created in `public` by `postgres` and `supabase_admin`. Before revoking those defaults for `anon`, `authenticated` and `service_role`, derive the public and verified-session operation list from a read-only production ACL receipt and tracked caller reachability. Record each required grant in the role manifest and verify the corresponding browser flow under RLS. Revoke the ambient defaults and existing table privileges in `public` outside the approved inventory, including TRUNCATE, REFERENCES and TRIGGER for both browser roles. Give `anon` access only for a named public flow. Verify the full ACL diff against an independently pinned before-catalog that reflects the production defaults.
+The production catalog check during B3 found ambient default privileges for tables, routines and sequences created in `public` by `postgres` and `supabase_admin`. Use the captured production object ACLs and tracked caller reachability to derive the exact verified-session operation list before revoking the remaining defaults for `authenticated` and `service_role`. Record each required grant in the role manifest and verify the corresponding browser flow under RLS. Revoke the ambient defaults and existing table privileges in `public` outside the approved inventory, including TRUNCATE, REFERENCES and TRIGGER for both browser roles. Keep the B3x `anon` lockout as an enforced invariant. Verify the full ACL diff against an independently pinned before-catalog that reflects the production defaults.
 
-### B7 — Final verification (the only user-facing test pass)
+### B7 — API path hardening
+**Prior-art use:** verified `getUser()` sessions, Zod schemas, the existing Turnstile helper, FERPA-safe logging and the auth lint rules.
+
+Review every handler under `app/api` and `app/auth`. Record the verified session and role or public capability that admits each request, the input and method checks, and the fixed error and logging behavior. Review Turnstile and rate limits where they apply. Fix admission gaps and add a test or lint gate for new handlers.
+
+### B8 — Final verification (the only user-facing test pass)
 **Prior-art use:** the scanner and drift checks; `supabase/tests` conventions; the existing Playwright and Vitest suites.
 
 Security: the old service key is refused; no secret remains in Vercel; scanner and drift checks are clean; each Vault reader refuses the wrong role. Then user functionality end to end: sign-in, registration, reset, roster, teams and images, messaging and attachments, agreements, certificates, jobs, game-platform sync, admin tools. The Monday sync fix (PR #142, `monday-sync-diagnosis.md`) and the registration-finish gap are closed here.
@@ -92,7 +102,7 @@ B2, B3, and B4 merge with production Vault slots vacant. After B4 is live, the o
 4. Enter freshly rotated provider credentials under the fixed names in the B2 report and the Auth Admin key under the name in the B4 report.
 5. Remove the old provider variables from Vercel and rotate the Supabase keys and database password. Retain the matching Production `CRON_SECRET` sender value for native Cron through B5.
 
-The application paths that read Vault credentials remain unavailable between the B2 deployment and enrollment. B5, B6, and B7 follow the owner session.
+The application paths that read Vault credentials remain unavailable between the B2 deployment and enrollment. B5 through B8 follow the owner session.
 
 ## Source-of-Truth Impact
 

@@ -188,5 +188,23 @@ Active mode compares the declared scoped ACL and policy changes against the effe
 
 ---
 
+
+### Signed-out database object privileges
+
+B3x removes `anon` privileges on relations, views, columns, sequences, and routines in `public`. Existing public-targeted policies are pinned by table and policy name and now each name an explicit role. The role-only ALTER preserves the command and predicates. The reviewed production catalog and policy targets are the inputs for both the generated migration and the post-apply drift check. The migration also removes the unused `pg_graphql` extension and verifies the five public invoker views.
+
+Run the catalog check against a read-only capture in the deployment environment. The SHA-256 values below pin the separately reviewed ACL and policy inputs. A catalog with a new effective `anon` privilege, implicit `PUBLIC` routine execution, or a role-free policy fails. The verifier reports the reviewed managed creator defaults if the migration role lacks authority to remove them. Object grants traced to those defaults still fail.
+
+```bash
+psql -X -qAt -v ON_ERROR_STOP=1 -f deploy/db-roles/capture-catalog.sql > candidate-after.json
+pnpm db:roles:anon:drift --catalog candidate-after.json \
+  --production deploy/db-roles/anon-lockout-reviewed-catalog.json \
+  --production-sha256 34d223c347c76a9200148d62398e6cc253d622ff8df6e4f9550d8a93aa89d494 \
+  --policies deploy/db-roles/anon-lockout-policy-targets.json \
+  --policies-sha256 2c6145e9dca7acb3cfe1f5359b6bef31aa47e4d060643ecc7d8c8c1f434dd208
+```
+
+The database-role CI job replays tracked migrations in a disposable PostgreSQL 17 container and runs the signed-out invariant after the last migration. It also reapplies B3x to check idempotence. Keep this synthetic replay distinct from the strict production-catalog comparison. The known historical three-argument unread-alert overload in a stock replay is absent in the hosted baseline.
+
 **Last verified:** 2026-12-01 against commit `2579184a` for the migration workflow and the local P6a replay for the team-image session grants. The reconnected integration targets were recorded on 2026-12-01 and cross-checked against the cutover source. The scoped role render, SET-only membership, application-data denials, inverse and legacy parity were verified on 2026-12-01 in disposable PostgreSQL 17. The scoped catalog controls distinguish existing managed pg_net privileges from new reachable paths. B1 verified the local grant and reachability checks with the legacy credential allowlist on 2026-12-02. The role-only migration and assertion remain tracked.
 **Notes:** Rewrote the migration workflow. The previous version told readers to apply SQL to production by hand and treated migration files as a historical record; production deployments are in fact applied by the Supabase GitHub integration on merge, confirmed from Supabase's branching documentation and from the production deployment that followed pull request #117. Added version naming and ordering rules, the manual-change recovery procedure, troubleshooting, and the 2026-12-01 reconciliation history. The Vercel environment section records the 2026-12-01 integration reconnect.

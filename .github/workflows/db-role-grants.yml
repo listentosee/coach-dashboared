@@ -23,3 +23,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm db:roles:check
       - run: pnpm exec vitest run scripts/db-roles
+      - name: Fetch disposable PostgreSQL 17 image
+        run: docker pull public.ecr.aws/supabase/postgres:17.6.1.143
+      - name: Replay migrations and verify the anon lockout
+        run: pnpm db:roles:anon:replay

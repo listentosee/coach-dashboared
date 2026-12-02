@@ -21,7 +21,7 @@ export class MondayBoardMapper {
 
   private constructor() {
     this.supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_DB_SUPABASE_URL!,
       config.supabase.secretKey
     );
   }

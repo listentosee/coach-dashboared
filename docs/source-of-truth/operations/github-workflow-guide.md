@@ -56,15 +56,9 @@ STORAGE_S3_URL="http://127.0.0.1:54321/storage/v1/s3"
 STUDIO_URL="http://127.0.0.1:54323"
 ```
 
-**6. Keep `.env` file for production** (committed to Git, used by Vercel)
+**6. Configure the application’s Supabase environment**
 
-> **Note (2026-05):** the legacy JWT keys `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` were revoked during the 2026-05-02 rotation. Use the modern names below.
-
-```bash
-NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<sb_publishable_…>
-SUPABASE_SECRET_KEY=<sb_secret_…>
-```
+Vercel receives the `DB_` variables from the reconnected Supabase integration. See the [environment targets](./db-migration-runbook.md#2-configure-vercel). For a local run, map the Supabase CLI output to the matching names in an untracked `.env.local`. Keep [the example configuration](../../../.env.example) free of values.
 
 ### B. GitHub/Vercel/Supabase Integrations
 - Supabase GitHub integration enabled (for branching)
@@ -216,7 +210,7 @@ They provide an identical production environment for testing without risking liv
 
 ---
 
-**Last verified:** 2026-12-01 against commit `2579184a` (migration statements only; the rest stands as verified 2026-05-03 against `84d367e8`).
+**Last verified:** 2026-12-01 against commit `2579184a` (migration statements only; the rest stands as verified 2026-05-03 against `84d367e8`). The application environment names were verified on 2026-12-01 against the cutover source.
 **Notes (2026-12-01):** Corrected the "merge PR" section and the top-of-doc note. Production migrations are applied by the Supabase GitHub integration on merge, not by hand; the earlier statement to the contrary was wrong.
 **Notes (2026-05-03):** Added a top-of-doc clarifier that the local-Supabase-via-Docker workflow is documented but not the team’s default path; updated env-var examples to use the post-2026-05-02 modern Supabase key names (`SUPABASE_SECRET_KEY`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`); corrected the "merge PR" section — production migrations are run manually in the Supabase Dashboard, not auto-applied; called out squash-merge as the project convention.
 

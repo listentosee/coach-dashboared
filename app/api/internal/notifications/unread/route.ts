@@ -3,9 +3,9 @@ import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { config } from '@/lib/config';
 
 const INTERNAL_AUTOMATION_SECRET = process.env.INTERNAL_AUTOMATION_SECRET || process.env.INTERNAL_SYNC_SECRET;
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const SUPABASE_SERVICE_ROLE_KEY = config.supabase.secretKey;
-const SUPABASE_FUNCTION_BASE = SUPABASE_URL ? `${SUPABASE_URL}/functions/v1` : null;
+const DB_SUPABASE_URL = process.env.NEXT_PUBLIC_DB_SUPABASE_URL;
+const DB_SUPABASE_SERVICE_ROLE_KEY = config.supabase.secretKey;
+const SUPABASE_FUNCTION_BASE = DB_SUPABASE_URL ? `${DB_SUPABASE_URL}/functions/v1` : null;
 const VALID_ALERT_ROLES = new Set(['coach', 'admin']);
 
 function getHeaderSecret(request: NextRequest) {
@@ -33,7 +33,7 @@ function normalizeRoles(roles: unknown): Array<'coach' | 'admin'> | null {
 }
 
 function ensureSupabaseConfig() {
-  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+  if (!DB_SUPABASE_URL || !DB_SUPABASE_SERVICE_ROLE_KEY) {
     throw new Error('Missing Supabase configuration for unread notifications route');
   }
 }
@@ -84,7 +84,7 @@ async function sendEmailAlert({
   const response = await fetch(`${SUPABASE_FUNCTION_BASE}/send-email-alert`, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      Authorization: `Bearer ${DB_SUPABASE_SERVICE_ROLE_KEY}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
@@ -129,7 +129,7 @@ async function sendSmsAlert({
   const response = await fetch(`${SUPABASE_FUNCTION_BASE}/send-sms-notification`, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      Authorization: `Bearer ${DB_SUPABASE_SERVICE_ROLE_KEY}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({

@@ -3,8 +3,8 @@ const { createClient } = require('@supabase/supabase-js');
  
 async function setupMondayStorage() {
   const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL,
-    process.env.SUPABASE_SERVICE_ROLE_KEY
+    process.env.NEXT_PUBLIC_DB_SUPABASE_URL,
+    process.env.DB_SUPABASE_SERVICE_ROLE_KEY
   );
 
   try {

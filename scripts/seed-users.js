@@ -22,11 +22,11 @@ for (const file of envFiles) {
   }
 }
 
-const supabaseUrl = process.env.SUPABASE_URL
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+const supabaseUrl = process.env.DB_SUPABASE_URL
+const supabaseServiceKey = process.env.DB_SUPABASE_SERVICE_ROLE_KEY
 
 if (!supabaseUrl || !supabaseServiceKey) {
-  console.error('Error: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY required in environment')
+  console.error('Error: DB_SUPABASE_URL and DB_SUPABASE_SERVICE_ROLE_KEY required in environment')
   process.exit(1)
 }
 
@@ -179,7 +179,7 @@ seedUsers().catch((err) => {
   console.error('\nFailed to seed users:', err)
   const code = err?.cause?.code || err?.code
   if (code === 'ENOTFOUND') {
-    console.error('  Hint: run this script from a networked environment or verify SUPABASE_URL.')
+    console.error('  Hint: run this script from a networked environment or verify DB_SUPABASE_URL.')
   }
   process.exit(1)
 })

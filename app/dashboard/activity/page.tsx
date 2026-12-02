@@ -20,8 +20,8 @@ export default function ActivityPage() {
   const fetchActivities = useCallback(async () => {
     try {
       const supabase = createClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+        process.env.NEXT_PUBLIC_DB_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_DB_SUPABASE_ANON_KEY!
       );
 
       const { data: { user } } = await supabase.auth.getUser();

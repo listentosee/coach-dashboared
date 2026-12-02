@@ -9,23 +9,23 @@ describe('config.supabase.secretKey resolver', () => {
   beforeEach(() => {
     vi.resetModules()
     process.env = { ...originalEnv }
-    delete process.env.SUPABASE_SECRET_KEY
-    delete process.env.SUPABASE_SERVICE_ROLE_KEY
+    delete process.env.DB_SUPABASE_SECRET_KEY
+    delete process.env.DB_SUPABASE_SERVICE_ROLE_KEY
   })
 
   afterAll(() => {
     process.env = originalEnv
   })
 
-  it('prefers SUPABASE_SECRET_KEY when both are set', async () => {
-    process.env.SUPABASE_SECRET_KEY = 'sb_secret_new'
-    process.env.SUPABASE_SERVICE_ROLE_KEY = 'eyJlegacy'
+  it('prefers DB_SUPABASE_SECRET_KEY when both are set', async () => {
+    process.env.DB_SUPABASE_SECRET_KEY = 'sb_secret_new'
+    process.env.DB_SUPABASE_SERVICE_ROLE_KEY = 'eyJlegacy'
     const { config } = await import('./index')
     expect(config.supabase.secretKey).toBe('sb_secret_new')
   })
 
-  it('falls back to SUPABASE_SERVICE_ROLE_KEY when SUPABASE_SECRET_KEY is unset', async () => {
-    process.env.SUPABASE_SERVICE_ROLE_KEY = 'eyJlegacy'
+  it('falls back to DB_SUPABASE_SERVICE_ROLE_KEY when DB_SUPABASE_SECRET_KEY is unset', async () => {
+    process.env.DB_SUPABASE_SERVICE_ROLE_KEY = 'eyJlegacy'
     const { config } = await import('./index')
     expect(config.supabase.secretKey).toBe('eyJlegacy')
   })

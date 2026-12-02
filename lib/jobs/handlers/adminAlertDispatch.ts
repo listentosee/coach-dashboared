@@ -12,7 +12,7 @@ export const handleAdminAlertDispatch: JobHandler<'admin_alert_dispatch'> = asyn
     // Honor a window passed in by the job payload; fall back to a conservative default (60m) if none supplied.
     const windowMinutes = payload.windowMinutes ?? 60;
 
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseUrl = process.env.NEXT_PUBLIC_DB_SUPABASE_URL;
     const serviceRoleKey = config.supabase.secretKey;
     if (!supabaseUrl) {
       throw new Error('Missing Supabase configuration for admin alert dispatch');

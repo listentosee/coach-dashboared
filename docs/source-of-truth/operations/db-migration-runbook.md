@@ -107,9 +107,11 @@ To ensure the preview stack works end to end:
 - Keep a `preview.env` (not committed) with safe non-prod defaults for quick testing.
 
 ### 2. Configure Vercel
-- In **Vercel → Project → Settings → Environment Variables**:
-  - **Production** mode: add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` (the modern post-2026-05-02 keys), plus any app-specific keys (`SENDGRID_API_KEY`, `JOB_QUEUE_RUNNER_SECRET`, `INTERNAL_AUTOMATION_SECRET`, etc.). Legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY` were retired during the 2026-05-02 rotation and should no longer be set. The Vercel-Supabase Native Integration auto-injects `POSTGRES_*` direct-connection vars.
-  - **Preview** mode: mirror the same keys (or their preview equivalents). Vercel exposes them to every preview build (e.g., `NEXT_PUBLIC_SUPABASE_URL` pointing at the Supabase preview branch).
+- In **Vercel → Project → Settings → Environment Variables**, the reconnected Supabase integration uses the `DB_` prefix.
+  - **Production and Preview** receive `NEXT_PUBLIC_DB_SUPABASE_URL`, `NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_DB_SUPABASE_ANON_KEY`, `DB_SUPABASE_URL`, `DB_SUPABASE_PUBLISHABLE_KEY`, and `DB_SUPABASE_ANON_KEY`.
+  - **Production** also receives `DB_SUPABASE_SECRET_KEY`, `DB_SUPABASE_SERVICE_ROLE_KEY`, `DB_SUPABASE_JWT_SECRET`, and the seven `DB_POSTGRES_*` variables listed in [the example configuration](../../../.env.example). The app prefers the modern keys. It has no direct Postgres environment readers.
+  - **Development** requires manual local configuration in `.env.local`. The integration has no Development target.
+- Configure app-specific variables such as `SENDGRID_API_KEY`, `JOB_QUEUE_RUNNER_SECRET`, and `INTERNAL_AUTOMATION_SECRET` separately. `SUPABASE_MESSAGES_BUCKET` is also managed separately.
 
 ### 3. Configure Supabase
 - **Built-ins** are automatically available: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`.
@@ -146,5 +148,5 @@ To ensure the preview stack works end to end:
 
 ---
 
-**Last verified:** 2026-12-01 against commit `2579184a` for the migration workflow and the local P6a replay for the team-image session grants.
-**Notes:** Rewrote the migration workflow. The previous version told readers to apply SQL to production by hand and treated migration files as a historical record; production deployments are in fact applied by the Supabase GitHub integration on merge, confirmed from Supabase's branching documentation and from the production deployment that followed pull request #117. Added version naming and ordering rules, the manual-change recovery procedure, troubleshooting, and the 2026-12-01 reconciliation history. The environment-variable section is carried over from the 2026-05-03 verification and was not re-verified.
+**Last verified:** 2026-12-01 against commit `2579184a` for the migration workflow and the local P6a replay for the team-image session grants. The reconnected integration targets were recorded on 2026-12-01 and cross-checked against the cutover source.
+**Notes:** Rewrote the migration workflow. The previous version told readers to apply SQL to production by hand and treated migration files as a historical record; production deployments are in fact applied by the Supabase GitHub integration on merge, confirmed from Supabase's branching documentation and from the production deployment that followed pull request #117. Added version naming and ordering rules, the manual-change recovery procedure, troubleshooting, and the 2026-12-01 reconciliation history. The Vercel environment section records the 2026-12-01 integration reconnect.

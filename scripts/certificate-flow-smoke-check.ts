@@ -33,14 +33,14 @@ import { createClient } from '@supabase/supabase-js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '';
-const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const supabaseUrl = process.env.NEXT_PUBLIC_DB_SUPABASE_URL || process.env.DB_SUPABASE_URL || '';
+const serviceRoleKey = process.env.DB_SUPABASE_SERVICE_ROLE_KEY || '';
 const webhookSecret = process.env.FILLOUT_WEBHOOK_SECRET || '';
 const baseUrl = (process.env.BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
 const bucketName = process.env.SUPABASE_CERTIFICATES_BUCKET || 'competition-certificates';
 
 if (!supabaseUrl || !serviceRoleKey) {
-  console.error('Missing SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY');
+  console.error('Missing DB_SUPABASE_URL / DB_SUPABASE_SERVICE_ROLE_KEY');
   process.exit(1);
 }
 if (!webhookSecret) {

@@ -73,11 +73,11 @@ ZOHO_WEBHOOK_SECRET=...        # same secret configured in Zoho Sign webhook
 
 # App & Supabase
 APP_URL=https://your-app.vercel.app
-NEXT_PUBLIC_SUPABASE_URL=...
-SUPABASE_SECRET_KEY=...        # modern key (preferred); SUPABASE_SERVICE_ROLE_KEY still read as fallback
+NEXT_PUBLIC_DB_SUPABASE_URL=...
+DB_SUPABASE_SECRET_KEY=...        # modern key (preferred); DB_SUPABASE_SERVICE_ROLE_KEY still read as fallback
 ```
 
-> The Supabase wrapper at `lib/supabase/server.ts` reads `SUPABASE_SECRET_KEY` first, then falls back to `SUPABASE_SERVICE_ROLE_KEY`, then `SERVICE_ROLE_KEY`. New deployments should set `SUPABASE_SECRET_KEY`; existing prod deploys may still use the legacy name during rotation.
+> The Supabase wrapper at `lib/supabase/server.ts` reads `DB_SUPABASE_SECRET_KEY` first, then falls back to `DB_SUPABASE_SERVICE_ROLE_KEY`, then `SERVICE_ROLE_KEY`. New deployments should set `DB_SUPABASE_SECRET_KEY`; existing prod deploys may still use the legacy name during rotation.
 
 ---
 
@@ -440,5 +440,5 @@ In `lib/utils/competitor-status.ts`, align `getStatusDescription()` with your co
 
 ---
 
-**Last verified:** 2026-05-03 against commit `5b49f3ef`. The P9 consent-field write boundary was verified on 2026-12-01 using synthetic local assertions. No vendor request was sent.
+**Last verified:** 2026-05-03 against commit `5b49f3ef`. The P9 consent-field write boundary was verified on 2026-12-01 using synthetic local assertions. No vendor request was sent. The application Supabase environment names were verified against the shared factory on 2026-12-01.
 **Notes:** Verified all five Zoho routes exist (`send`, `webhook`, `download`, `upload-manual`, `cancel`) and all use `getServiceRoleSupabaseClient()` from `@/lib/supabase/server` (migrated in PR #99 / `bfe830f6`). Verified `agreements` table schema, the Zoho env-var set, and the parent-email validation layers (Abstract API + SendGrid probe + pre-send block). Updated the Next.js version in the title (15, not 14) and the Supabase env-var block to reflect the modern `SUPABASE_SECRET_KEY` priority. Inline code samples re-pointed to the wrapper helper. The two-template (Adult/Minor) design and webhook HMAC-verification flow remain accurate.

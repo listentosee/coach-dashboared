@@ -387,6 +387,51 @@
       ],
       "source": "lib/integrations/game-platform/service.ts",
       "operation": "Read only scoped Flash novelty and missing competitor indexes for a running stats sync"
+    },
+    {
+      "migrationVersion": "20261202185000",
+      "role": "coach_admin",
+      "schema": "public",
+      "object": "announcement_admin_save_draft",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "uuid",
+        "text",
+        "text",
+        "text"
+      ],
+      "source": "app/api/messaging/announcements/competitors/drafts/route.ts",
+      "operation": "Create or edit a competitor announcement draft"
+    },
+    {
+      "migrationVersion": "20261202185000",
+      "role": "coach_admin",
+      "schema": "public",
+      "object": "announcement_admin_delete_draft",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "uuid"
+      ],
+      "source": "app/api/messaging/announcements/competitors/drafts/[id]/route.ts",
+      "operation": "Delete an existing competitor announcement draft"
+    },
+    {
+      "migrationVersion": "20261202185000",
+      "role": "coach_admin",
+      "schema": "public",
+      "object": "announcement_admin_history_stats",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "uuid[]"
+      ],
+      "source": "app/dashboard/admin-tools/mailer/page.tsx",
+      "operation": "Read aggregate counts for verified non-draft campaigns in the displayed history"
     }
   ],
   "legacyPolicyRoleNarrowing": [

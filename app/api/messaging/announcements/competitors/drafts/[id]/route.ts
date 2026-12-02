@@ -1,14 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
+import { createServerClient } from '@/lib/supabase/server';
+import { createScopedServerClient } from '@/lib/supabase/scoped-server';
 import { isUserAdmin } from '@/lib/utils/admin-check';
 import { logger } from '@/lib/logging/safe-logger';
 import { z } from 'zod';
 
 const draftIdSchema = z.string().uuid();
-
-function getServiceClient() {
-  return getServiceRoleSupabaseClient();
-}
 
 export async function GET(
   _req: NextRequest,
@@ -60,40 +57,43 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-
     const { id } = await params;
-
     const supabase = createServerClient();
 
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+    if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const isAdmin = await isUserAdmin(supabase, user.id);
-    if (!isAdmin) {
+    const { data: profile, error: profileError } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .single();
+    if (profileError || profile?.role !== 'admin') {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    const serviceClient = getServiceClient();
-    if (!serviceClient) {
-      return NextResponse.json({ error: 'Server configuration error' }, { status: 500 });
+    const errorMessage = 'Failed to delete draft';
+    if (!draftIdSchema.safeParse(id).success) {
+      return NextResponse.json({ error: errorMessage }, { status: 500 });
     }
 
-    const { error } = await serviceClient
-      .from('competitor_announcement_campaigns')
-      .delete()
-      .eq('id', id)
-      .eq('status', 'draft');
+    try {
+      const scoped = await createScopedServerClient('coach_admin');
+      const { data, error } = await scoped.rpc('announcement_admin_delete_draft', {
+        p_actor: user.id,
+        p_draft_id: id,
+      });
+      if (error || data !== true) throw new Error(errorMessage);
 
-    if (error) {
-      console.error('[competitor-announcement-drafts] Failed to delete draft', error.message);
-      return NextResponse.json({ error: 'Failed to delete draft' }, { status: 500 });
+      return NextResponse.json({ success: true });
+    } catch {
+      logger.error(errorMessage);
+      return NextResponse.json({ error: errorMessage }, { status: 500 });
     }
-
-    return NextResponse.json({ success: true });
-  } catch (error: any) {
-    console.error('[competitor-announcement-drafts] Unexpected error', error?.message);
+  } catch {
+    logger.error('Announcement draft deletion failed');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

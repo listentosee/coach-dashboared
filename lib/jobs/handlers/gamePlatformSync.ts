@@ -62,6 +62,7 @@ export const handleGamePlatformSync: JobHandler<'game_platform_sync'> = async (j
         dryRun: payload.dryRun ?? false,
         coachId: payload.coachId ?? null,
         logger: logger ?? console,
+        allowCoachProvisioning: true,
       })
     : { total: 0, synced: 0, skipped: 0, results: [] };
 

@@ -6,7 +6,7 @@ Live-feature specifications.
 
 | File | Status | Last verified | Summary |
 |---|---|---|---|
-| [analytics-implementation.md](./analytics-implementation.md) | Verified | 2026-05-03 (`e5b937b9`) | Original feature checklist; admin analytics dashboard at `app/dashboard/admin-tools/analytics/page.tsx` is shipped and exceeds the checklist. |
+| [analytics-implementation.md](./analytics-implementation.md) | Verified | 2026-05-03 (`e5b937b9`) | Original feature checklist; admin analytics dashboard at `app/dashboard/admin-tools/analytics/page.tsx` is shipped and exceeds the checklist. Game activity binding and report access verified locally on 2026-12-01. |
 | [sms-admin-notification-spec.md](./sms-admin-notification-spec.md) | Verified | 2026-05-03 (`e5b937b9`) | Admin SMS/email alerts via `admin_alert_queue` + `admin_alert_dispatch` job + `send-email-alert` Edge Function. SMS disabled in this flow. |
 | [sms-coach-notification-spec.md](./sms-coach-notification-spec.md) | Verified | 2026-05-03 (`e5b937b9`) | Coach unread-message alerts via `fetch_unread_alert_candidates` RPC + `/api/internal/notifications/unread` + `sms_digest_processor` job. |
 | [email-sms-coding-spec.md](./email-sms-coding-spec.md) | Partially shipped | 2026-05-03 (`e5b937b9`) | Original implementation plan. Data-model and Edge Functions shipped; proposed `sms_alerts_enabled` rename and `unreadAlertProcessor` rename did NOT ship. |

@@ -51,6 +51,7 @@ The team-image preload and status routes use the cookie-bound session that verif
 | Certificate claim and download, shared analytics, and coach survey links | Require a valid claim token or active share token. The coach survey page checks that the supplied profile identifier belongs to a coach before rendering the survey or its completion state. |
 | Zoho and Fillout webhooks | Check the provider HMAC or configured webhook secret before changing records. Zoho's unsigned verification request only receives an acknowledgment. |
 | `/api/jobs/run` and internal integration routes | Check the configured scheduler bearer credential or the route's internal shared credential before loading jobs or protected data. |
+| `GET /api/internal/sync` and `POST /api/internal/sync` | Require the configured `INTERNAL_SYNC_SECRET` as a bearer credential or in `x-internal-sync-secret`. Admin requests use the verified `trigger-sync` endpoint to enqueue the existing worker. |
 | `POST /api/admin/create-admin` | Compare the presented bootstrap key with the configured hash before account creation. |
 
 The general `/api/validation/email` branch verifies the user and checks uniqueness across profiles and competitors through the server client. For a coach, ignore IDs must name their own profile or competitors visible to their session. An admin can use ignore IDs across coaches. A conflict identifies positions in the submitted list. Zoho agreement downloads and report-card PDFs require the record's owning coach or an admin. The release downloader accepts an agreement ID and a signed or manual file selector. It reads the file path from the authorized agreement and uses a generic response filename. The browser assigns the download name from data it already holds.
@@ -142,4 +143,4 @@ Never log a service-role key value. Direct reads of `SUPABASE_SERVICE_ROLE_KEY` 
 
 ---
 
-**Last verified** on 2026-12-01 against the team-image admin metadata session boundary, the profile deletion boundary on `fix/profiles-no-api-delete`, the caller checks on `fix/unauthenticated-routes`, and the registration and recovery flows on `feat/coach-self-registration`. Wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`.
+**Last verified** on 2026-12-01 against the secret-only game-platform sync gate, the team-image admin metadata session boundary, the profile deletion boundary on `fix/profiles-no-api-delete`, the caller checks on `fix/unauthenticated-routes`, and the registration and recovery flows on `feat/coach-self-registration`. Wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`.

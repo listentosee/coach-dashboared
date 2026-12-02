@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation';
 import { createServerClient } from '@/lib/supabase/server';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { GamePlatformRosterTable, type GamePlatformRosterRow } from '@/components/dashboard/admin/game-platform-roster-table';
-import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
+import { verifiedSyncedUserId, type GamePlatformProfileRecord } from '@/lib/integrations/game-platform/repository';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,14 +25,9 @@ type CompetitorRow = {
   game_platform_id: string | null;
 };
 
-type ProfileRow = {
-  competitor_id: string | null;
-  metactf_role: string | null;
-  synced_user_id: string | null;
-  metactf_user_id: number | null;
-  metactf_username: string | null;
-  status: string | null;
-};
+type ProfileRow = Pick<GamePlatformProfileRecord,
+  'competitor_id' | 'metactf_role' | 'synced_user_id' | 'metactf_user_id' | 'metactf_username' | 'status'
+>;
 
 type SyncStateRow = {
   synced_user_id: string;
@@ -55,115 +50,77 @@ export default async function GamePlatformRosterPage({
 }) {
   const supabase = createServerClient();
 
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) {
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError || !user) {
     redirect('/auth/login');
   }
 
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from('profiles')
     .select('role')
     .eq('id', user.id)
     .single();
 
-  if (!profile || profile.role !== 'admin') {
+  if (profileError || profile?.role !== 'admin') {
     redirect('/dashboard');
   }
 
   const resolvedParams = searchParams ? await Promise.resolve(searchParams) : undefined;
   const coachId = resolvedParams?.coach_id?.trim() || '';
 
-  const { data: coaches } = await supabase
-    .from('profiles')
-    .select('id, full_name, email')
-    .eq('role', 'coach')
-    .order('full_name');
-
-  const coachRows = (coaches as CoachRow[] | null) || [];
-  const selectedCoach = coachRows.find((coach) => coach.id === coachId) || null;
-  const coachLabel = selectedCoach
-    ? (selectedCoach.full_name || selectedCoach.email || selectedCoach.id)
-    : null;
-
+  let coachRows: CoachRow[] = [];
   let rows: GamePlatformRosterRow[] = [];
-  let errorMessage: string | null = null;
+  let loadFailed = false;
 
-  if (coachId) {
-    const { data: competitors, error: competitorError } = await supabase
-      .from('competitors')
-      .select('id, first_name, last_name, email_school, email_personal, game_platform_id')
-      .eq('coach_id', coachId)
-      .order('last_name', { ascending: true });
+  try {
+    const { data: coaches, error: coachError } = await supabase
+      .from('profiles')
+      .select('id, full_name, email')
+      .eq('role', 'coach')
+      .order('full_name');
+    if (coachError) throw coachError;
+    coachRows = coaches ?? [];
 
-    if (competitorError) {
-      errorMessage = competitorError.message;
-    } else {
-      const competitorRows = (competitors as CompetitorRow[] | null) || [];
-      const competitorIds = competitorRows.map((competitor) => competitor.id);
+    if (coachId) {
+      const { data: competitors, error: competitorError } = await supabase
+        .from('competitors')
+        .select('id, first_name, last_name, email_school, email_personal, game_platform_id')
+        .eq('coach_id', coachId)
+        .order('last_name', { ascending: true });
+      if (competitorError) throw competitorError;
 
-      let profileMappings: ProfileRow[] = [];
-      if (competitorIds.length) {
-        const { data: mappingData } = await supabase
+      const competitorRows: CompetitorRow[] = competitors ?? [];
+      const mappingByCompetitorId = new Map<string, ProfileRow>();
+      if (competitorRows.length) {
+        const { data, error: mappingError } = await supabase
           .from('game_platform_profiles')
           .select('competitor_id, metactf_role, synced_user_id, metactf_user_id, metactf_username, status')
-          .in('competitor_id', competitorIds);
+          .in('competitor_id', competitorRows.map((competitor) => competitor.id));
+        if (mappingError) throw mappingError;
 
-        profileMappings = (mappingData as ProfileRow[] | null) || [];
-      }
-
-      const mappingByCompetitorId = new Map<string, ProfileRow>();
-      for (const mapping of profileMappings) {
-        if (mapping.competitor_id) {
-          mappingByCompetitorId.set(mapping.competitor_id, mapping);
+        for (const mapping of (data as ProfileRow[] | null) ?? []) {
+          if (mapping.competitor_id) mappingByCompetitorId.set(mapping.competitor_id, mapping);
         }
       }
 
-      const syncedUserIds = competitorRows
-        .map((competitor) => {
-          const mapping = mappingByCompetitorId.get(competitor.id);
-          return competitor.game_platform_id || mapping?.synced_user_id || null;
-        })
-        .filter((value): value is string => Boolean(value));
-
-      const uniqueSyncedIds = Array.from(new Set(syncedUserIds));
-
-      let syncStates: SyncStateRow[] = [];
-      if (uniqueSyncedIds.length) {
-        const fetchSyncStates = async (client: any) => {
-          const { data: syncStateData, error: syncStateError } = await client
-            .from('game_platform_sync_state')
-            .select('synced_user_id, last_result, last_attempt_at, last_remote_accessed_at, last_login_at, error_message')
-            .in('synced_user_id', uniqueSyncedIds);
-
-          if (syncStateError) {
-            throw syncStateError;
-          }
-          return (syncStateData as SyncStateRow[] | null) || [];
-        };
-
-        try {
-          const serviceSupabase = getServiceRoleSupabaseClient();
-          syncStates = await fetchSyncStates(serviceSupabase);
-        } catch (err) {
-          console.error('Service role query failed for game_platform_sync_state', err);
-          try {
-            syncStates = await fetchSyncStates(supabase);
-          } catch (fallbackError) {
-            console.error('Fallback query failed for game_platform_sync_state', fallbackError);
-          }
-        }
-      }
+      const cohort = competitorRows.map((competitor) => {
+        const mapping = mappingByCompetitorId.get(competitor.id);
+        return { competitor, mapping, syncedUserId: verifiedSyncedUserId(competitor, mapping) };
+      });
+      const uniqueSyncedIds = [...new Set(cohort.flatMap(({ syncedUserId }) => syncedUserId ? [syncedUserId] : []))];
 
       const syncStateByUserId = new Map<string, SyncStateRow>();
-      for (const state of syncStates) {
-        if (state?.synced_user_id) {
-          syncStateByUserId.set(state.synced_user_id, state);
-        }
+      if (uniqueSyncedIds.length) {
+        const { data, error: syncStateError } = await supabase
+          .from('game_platform_sync_state')
+          .select('synced_user_id, last_result, last_attempt_at, last_remote_accessed_at, last_login_at, error_message')
+          .in('synced_user_id', uniqueSyncedIds);
+        if (syncStateError) throw syncStateError;
+
+        for (const state of data ?? []) syncStateByUserId.set(state.synced_user_id, state);
       }
 
-      rows = competitorRows.map((competitor) => {
-        const mapping = mappingByCompetitorId.get(competitor.id);
-        const syncedUserId = competitor.game_platform_id || mapping?.synced_user_id || null;
+      rows = cohort.map(({ competitor, mapping, syncedUserId }) => {
         const syncState = syncedUserId ? syncStateByUserId.get(syncedUserId) : null;
         const onboardedEmailType = competitor.email_personal
           ? 'personal'
@@ -177,7 +134,7 @@ export default async function GamePlatformRosterPage({
           email_school: competitor.email_school ?? null,
           email_personal: competitor.email_personal ?? null,
           onboarded_email_type: onboardedEmailType,
-          game_platform_id: competitor.game_platform_id ?? mapping?.synced_user_id ?? null,
+          game_platform_id: syncedUserId,
           metactf_role: mapping?.metactf_role ?? null,
           metactf_user_id: mapping?.metactf_user_id ?? null,
           metactf_username: mapping?.metactf_username ?? null,
@@ -190,7 +147,12 @@ export default async function GamePlatformRosterPage({
         };
       });
     }
+  } catch {
+    loadFailed = true;
   }
+
+  const selectedCoach = coachRows.find((coach) => coach.id === coachId);
+  const coachLabel = selectedCoach ? selectedCoach.full_name || selectedCoach.email || selectedCoach.id : null;
 
   return (
     <div className="container mx-auto py-6 px-4 space-y-6">
@@ -231,25 +193,24 @@ export default async function GamePlatformRosterPage({
             </button>
           </form>
 
-          {!coachId && (
+          {loadFailed && (
+            <div role="alert" className="rounded border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-200">
+              Failed to load roster.
+            </div>
+          )}
+
+          {!loadFailed && !coachId && (
             <div className="rounded border border-dashed border-meta-border p-4 text-sm text-meta-muted">
               Select a coach to load their roster.
             </div>
           )}
 
-          {coachId && (
+          {!loadFailed && coachId && (
             <>
               <div className="text-sm text-meta-muted">
                 {coachLabel ? `Showing ${rows.length} students for ${coachLabel}.` : `Showing ${rows.length} students.`}
               </div>
-
-              {errorMessage ? (
-                <div className="rounded border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-200">
-                  Failed to load roster: {errorMessage}
-                </div>
-              ) : (
-                <GamePlatformRosterTable rows={rows} coachLabel={coachLabel} />
-              )}
+              <GamePlatformRosterTable rows={rows} coachLabel={coachLabel} />
             </>
           )}
         </CardContent>

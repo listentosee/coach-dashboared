@@ -1,5 +1,9 @@
 # Admin Analytics Dashboard
 
+## Game activity visibility
+
+Coach reporting resolves verified student bindings within the authenticated roster. The database applies the same ownership rule to direct activity and caller-rights aggregates. Verified admin organization reports and the already authorized shared report aggregate remain available.
+
 > **Status (2026-05-03): IMPLEMENTED — and substantially expanded beyond this checklist.** The bulleted list below was the original feature request. The shipped dashboard at `app/dashboard/admin-tools/analytics/page.tsx` covers all of it and adds: school geographic distribution, demographic breakdowns, division/program-track enrollment mix, Flash CTF participation, school-day vs. outside-school activity buckets (Pacific time), challenge topic clustering, coach summary table with sortable competitor counts, team summary table by division, and a shareable analytics view via `app/api/admin/analytics/share/`. The Challenge & Activity section splits challenge solves into non-CTF (ODL) and Flash CTF from the timestamped `game_platform_challenge_solves.source` column, each with its own outside-school-day breakout; adds a coach-scoped "challenges solved by students who have never entered a CTF" line; and renders an org-wide Nov 2025–May 2026 monthly activity line chart (non-CTF vs CTF) fed by the `get_analytics_challenge_activity_monthly()` RPC, which intentionally ignores the coach filter. Treat the implementation as the source of truth; this doc is preserved for historical context.
 
 ## Location
@@ -53,5 +57,5 @@ This was inserted as a sub-menu item under the Admin Tool menu in admin context.
 
 ---
 
-**Last verified:** 2026-05-03 against commit `e5b937b9`.
+**Last verified:** 2026-05-03 against commit `e5b937b9`. Game activity scoping and report projection checked on local replay on 2026-12-01.
 **Notes:** Verified analytics page + API route exist; implementation exceeds the original checklist. Final-competition leaderboard is **parked** for a future feature add — not a current-state gap.

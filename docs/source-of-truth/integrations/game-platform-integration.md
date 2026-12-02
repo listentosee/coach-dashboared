@@ -1,5 +1,15 @@
 # Game Platform Integration Spec
 
+## Verified student activity access
+
+The existing worker and trusted server routes bind a provider user to the actual competitor UUID. An authenticated session may read its own mappings through the existing profile policies. Mapping writes belong to the integration identity. Coach reads of challenge solves, Flash CTF events, and sync state follow that canonical binding and the current competitor owner. The three activity tables admit verified admins for their existing reports and have no anonymous or browser mutation grants. PostgreSQL evaluates the coach's allowed student IDs and the admin check once per activity query.
+
+Dashboard and work-based learning queries resolve linked IDs from the authenticated roster and the same server-owned mapping before using their existing reporting clients. Ordinary coach reports omit activity until onboarding supplies a verified binding. The public shared analytics path continues through its existing authorized aggregate. Internal sync requires its configured secret. Admin operators use the existing worker enqueue route.
+
+When a verified session syncs a team, it reads the current team owner's coach mapping. A missing or pending mapping queues the existing coach-onboarding worker for that owner and returns a fixed connection status before calling the provider or writing sync state. The existing trusted worker and secret-gated sync route explicitly enable provisioning.
+
+The Game Platform Roster at `/dashboard/admin-tools/game-platform-roster` verifies the signed-in admin and uses the same session for the coach list, selected coach's competitors, mapping rows, and six-column sync-state lookup. Only verified bindings contribute sync-state keys. Unlinked students remain in the roster with their mapping review status and no sync activity or linked platform ID. A failed roster query shows a fixed error without a partial roster.
+
 ## 1. Objectives
 - Enable coaches to add profile-complete competitors to the SynED Game Platform (even before releases are complete) and keep platform rosters in sync with our internal data.
 - Mirror team structure and roster changes between Coach Dashboard and the Game Platform in near real-time.
@@ -803,5 +813,5 @@ Coach-facing report under Coach Tools (`/dashboard/work-based-learning-hours`) t
 
 ---
 
-**Last verified:** 2026-05-03 against commit `5b49f3ef`. The P9 onboarding and team handoffs were verified on 2026-12-01 using synthetic route and worker tests.
+**Last verified:** 2026-12-01 for the onboarding and team handoffs, game activity scope, and report projection using synthetic application tests and local replay. The verified admin roster session and exact P11 mapping and sync-state projections were checked locally. Hosted roster preview verification follows P11. Earlier verification 2026-05-03 against commit `5b49f3ef`.
 **Notes:** Verified client surface (10 methods), retry config (3 attempts), env vars (`GAME_PLATFORM_API_TOKEN`, `GAME_PLATFORM_API_BASE_URL`), and sync-job structure against `lib/integrations/game-platform/*` and `lib/jobs/handlers/gamePlatform*`. Updated §5 API surface to include `getUser`, `unassignMemberFromTeam`, `getFlashCtfProgress`. Added as-built note in §7 (paths live under `lib/integrations/game-platform/`, not `lib/game-platform/`). Flagged §20 (batched sync) as design-future — no `batching.ts` exists yet and `game_platform_sync_runs` lacks the proposed batch columns. Open concern: `lib/integrations/game-platform/service.ts` still uses raw `createClient` with the service-role key in several places (lines 503, 1157, 1629, 1735) rather than `getServiceRoleSupabaseClient()`; route handlers have migrated, services have not.

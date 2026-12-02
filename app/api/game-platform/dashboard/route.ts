@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { isUserAdmin } from '@/lib/utils/admin-check';
 import { summarizeStatsBreakdown } from '@/lib/integrations/game-platform/challenge-breakdown';
+import { verifiedSyncedUserId, type GamePlatformProfileRecord } from '@/lib/integrations/game-platform/repository';
 
 function toIsoOrNull(value?: string | null) {
   if (!value) return null;
@@ -118,7 +119,7 @@ export async function GET(request: NextRequest) {
     }
 
     const gamePlatformIds = (competitors || [])
-      .map((c) => c.game_platform_id || mappingByCompetitorId.get(c.id)?.synced_user_id)
+      .map((c) => verifiedSyncedUserId(c, mappingByCompetitorId.get(c.id)))
       .filter((id): id is string => Boolean(id));
 
     let challengeSolves: any[] = [];
@@ -295,7 +296,7 @@ export async function GET(request: NextRequest) {
 
     for (const competitor of competitors || []) {
       const profileMapping = mappingByCompetitorId.get(competitor.id) ?? null;
-      const syncedUserId = competitor.game_platform_id || profileMapping?.synced_user_id || null;
+      const syncedUserId = verifiedSyncedUserId(competitor, profileMapping);
       const membershipRaw = competitor.team_members;
       const teamMembership = Array.isArray(membershipRaw)
         ? membershipRaw[0] ?? null
@@ -614,7 +615,7 @@ export async function GET(request: NextRequest) {
     const unsyncedCompetitors = (competitors || [])
       .filter((c) => {
         const mapping = mappingByCompetitorId.get(c.id);
-        return !c.game_platform_id && !mapping?.synced_user_id;
+        return !verifiedSyncedUserId(c, mapping);
       })
       .map((c) => ({
         competitorId: c.id,
@@ -638,7 +639,7 @@ export async function GET(request: NextRequest) {
     const approvalConflicts = (competitors || [])
       .map((c) => {
         const mapping = mappingByCompetitorId.get(c.id);
-        const syncedUserId = c.game_platform_id || mapping?.synced_user_id || null;
+        const syncedUserId = verifiedSyncedUserId(c, mapping);
         if (!syncedUserId) return null;
         const syncState = syncStateByUserId.get(syncedUserId) ?? null;
         if (!syncState || syncState.last_result !== 'failure') return null;
@@ -664,7 +665,7 @@ export async function GET(request: NextRequest) {
       .map((c) => {
         const mapping = mappingByCompetitorId.get(c.id);
         if (!mapping || mapping.status !== 'user_created') return null;
-        const syncedUserId = c.game_platform_id || mapping.synced_user_id || null;
+        const syncedUserId = verifiedSyncedUserId(c, mapping);
         if (!syncedUserId) return null;
         const syncState = syncStateByUserId.get(syncedUserId) ?? null;
         if (syncState?.last_login_at) return null;
@@ -707,7 +708,7 @@ export async function GET(request: NextRequest) {
       const competitorBySyncedUserId = new Map<string, { competitorId: string; name: string }>();
       for (const competitor of competitors || []) {
         const mapping = mappingByCompetitorId.get(competitor.id);
-        const syncedUserId = competitor.game_platform_id || mapping?.synced_user_id || null;
+        const syncedUserId = verifiedSyncedUserId(competitor, mapping);
         if (!syncedUserId) continue;
         competitorBySyncedUserId.set(syncedUserId, {
           competitorId: competitor.id,
@@ -798,7 +799,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Use the full set of synced IDs (includes profile mapping fallbacks)
+    // The roster map only carries synced IDs backed by verified bindings.
     const allSyncedIds = Array.from(syncedIdToCompetitor.keys());
 
     if (allSyncedIds.length > 0) {
@@ -907,7 +908,7 @@ export async function GET(request: NextRequest) {
         totalCompetitors: competitors?.length ?? 0,
         syncedCompetitors: (competitors || []).filter((c) => {
           const mapping = mappingByCompetitorId.get(c.id);
-          return Boolean(c.game_platform_id || mapping?.synced_user_id);
+          return Boolean(verifiedSyncedUserId(c, mapping));
         }).length,
         activeRecently,
         totalChallenges,

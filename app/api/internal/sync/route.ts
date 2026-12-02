@@ -1,34 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
+import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
+import { logger } from '@/lib/logging/safe-logger';
 import { syncAllCompetitorGameStats, syncAllTeamsWithGamePlatform } from '@/lib/integrations/game-platform/service';
 
-const INTERNAL_SYNC_SECRET = process.env.INTERNAL_SYNC_SECRET;
-
-function getHeaderSecret(request: NextRequest) {
-  return (
-    request.headers.get('x-internal-sync-secret') ||
-    request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ||
-    null
-  );
-}
-
-async function getSupabaseClient(isInternal: boolean) {
-  if (isInternal) {
-    return getServiceRoleSupabaseClient();
-  }
-
-  return createServerClient();
+function isAuthorized(request: NextRequest): boolean {
+  const secret = process.env.INTERNAL_SYNC_SECRET;
+  const bearer = request.headers.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1];
+  const presented = request.headers.get('x-internal-sync-secret') || bearer;
+  return Boolean(secret && presented === secret);
 }
 
 async function handleSync({
-  supabase,
   coachId,
   dryRun,
 }: {
-  supabase: any;
   coachId: string | null;
   dryRun: boolean;
 }) {
+  const supabase = getServiceRoleSupabaseClient();
   const competitorSummary = await syncAllCompetitorGameStats({
     supabase,
     dryRun,
@@ -41,6 +30,7 @@ async function handleSync({
     dryRun,
     logger: console,
     coachId,
+    allowCoachProvisioning: true,
   });
 
   return NextResponse.json({
@@ -53,56 +43,26 @@ async function handleSync({
 }
 
 export async function POST(request: NextRequest) {
-  const headerSecret = getHeaderSecret(request);
-  const isInternal = INTERNAL_SYNC_SECRET && headerSecret === INTERNAL_SYNC_SECRET;
+  if (!isAuthorized(request)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
 
   try {
-    if (!isInternal) {
-      const supabase = await getSupabaseClient(false);
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) {
-        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-      }
-
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('role')
-        .eq('id', user.id)
-        .single();
-
-      if (profile?.role !== 'admin') {
-        return NextResponse.json({ error: 'Admins only' }, { status: 403 });
-      }
-
-      const params = await request.json().catch(() => ({}));
-      const dryRun = !!params.dryRun;
-      const coachId = params.coachId ?? null;
-      return await handleSync({ supabase, coachId, dryRun });
-    }
-
-    const params = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
-    const dryRun = !!params.dryRun;
-    const coachId = params.coachId ?? null;
-
-    const supabase = await getSupabaseClient(true);
-    return await handleSync({ supabase, coachId, dryRun });
-  } catch (error: any) {
-    console.error('[internal/sync] failed', error);
-    return NextResponse.json({ error: error?.message ?? 'Internal server error' }, { status: 500 });
+    const params = await request.json().catch(() => ({}));
+    return await handleSync({ coachId: params.coachId ?? null, dryRun: Boolean(params.dryRun) });
+  } catch {
+    logger.error('Internal game platform sync failed');
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
 export async function GET(request: NextRequest) {
-  const headerSecret = getHeaderSecret(request);
-  const isInternal = INTERNAL_SYNC_SECRET && headerSecret === INTERNAL_SYNC_SECRET;
-
-  if (!isInternal) {
+  if (!isAuthorized(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const supabase = await getSupabaseClient(true);
-  const dryRun = request.nextUrl.searchParams.get('dryRun') === 'true';
-  const coachId = request.nextUrl.searchParams.get('coachId');
-
-  return handleSync({ supabase, coachId, dryRun });
+  return handleSync({
+    coachId: request.nextUrl.searchParams.get('coachId'),
+    dryRun: request.nextUrl.searchParams.get('dryRun') === 'true',
+  });
 }

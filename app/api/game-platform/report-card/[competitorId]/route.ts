@@ -1,9 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { getGamePlatformProfile } from '@/lib/integrations/game-platform/repository';
+import { getGamePlatformProfile, verifiedSyncedUserId } from '@/lib/integrations/game-platform/repository';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
+
+type ReportActivity = {
+  solves: {
+    id: number;
+    challenge_title: string | null;
+    challenge_category: string | null;
+    challenge_points: number | null;
+    source: string;
+    solved_at: string | null;
+    nist_roles: string[];
+  }[];
+  events: {
+    event_id: string;
+    flash_ctf_name: string | null;
+    started_at: string | null;
+    challenges_solved: number | null;
+    points_earned: number | null;
+    rank: number | null;
+    max_points_possible: number | null;
+  }[];
+};
 
 // NIST NICE Work Role code mappings
 const NIST_ROLE_NAMES: Record<string, string> = {
@@ -90,79 +111,63 @@ export async function GET(
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    // If no game platform ID, return minimal data
     const profileMapping = await getGamePlatformProfile(supabase, { competitorId: competitor.id }).catch(() => null);
-    const syncedUserId = profileMapping?.synced_user_id ?? competitor.game_platform_id ?? null;
+    const syncedUserId = verifiedSyncedUserId(competitor, profileMapping);
 
-    // Fetch summary stats
-    const { data: summaryData } = syncedUserId
-      ? await supabase
-          .from('game_platform_challenge_solves')
-          .select('challenge_points, solved_at, challenge_category')
-          .eq('synced_user_id', syncedUserId)
-      : { data: null };
-
-    const totalChallenges = summaryData?.length || 0;
-    const totalPoints = summaryData?.reduce((sum, c) => sum + (c.challenge_points || 0), 0) || 0;
-
-    const odlChallenges = summaryData?.filter(c => c.solved_at).length || 0; // Simplified
-    const daysActive = new Set(summaryData?.map(c => c.solved_at?.split('T')[0])).size || 0;
-
-    // Calculate domain breakdown from challenge solves (source of truth)
-    let domains = [];
-    if (summaryData) {
-      const domainMap = new Map<string, { challenges: number; points: number; minPoints: number; maxPoints: number }>();
-
-      for (const challenge of summaryData) {
-        const categoryRaw = (challenge as any).challenge_category || 'miscellaneous';
-        const category = normalizeChallengeCategoryLabel(categoryRaw);
-        const points = challenge.challenge_points || 0;
-
-        if (!domainMap.has(category)) {
-          domainMap.set(category, { challenges: 0, points: 0, minPoints: points, maxPoints: points });
-        }
-
-        const stats = domainMap.get(category)!;
-        stats.challenges++;
-        stats.points += points;
-        stats.minPoints = Math.min(stats.minPoints, points);
-        stats.maxPoints = Math.max(stats.maxPoints, points);
+    let activity: ReportActivity = { solves: [], events: [] };
+    if (syncedUserId) {
+      try {
+        const { data, error } = await supabase.rpc('get_competitor_game_report_activity', {
+          p_competitor_id: competitor.id,
+        });
+        if (error || !data) throw error ?? new Error('Missing report activity');
+        activity = data;
+      } catch {
+        return NextResponse.json({ error: 'Failed to load report activity' }, { status: 500 });
       }
-
-      domains = Array.from(domainMap.entries())
-        .map(([category, stats], index) => ({
-          category,
-          challengesCompleted: stats.challenges,
-          totalPoints: stats.points,
-          avgDifficulty: stats.maxPoints > 400 ? 'hard' : stats.maxPoints > 200 ? 'medium' : 'easy',
-          rank: index + 1,
-          strength: stats.points > totalPoints / 5 ? 'strong' : stats.challenges < 3 ? 'growth_area' : 'developing'
-        }))
-        .sort((a, b) => b.totalPoints - a.totalPoints)
-        .map((d, i) => ({ ...d, rank: i + 1 }));
     }
 
-    // Fetch ALL challenges for NIST role calculation
-    const { data: allChallenges } = syncedUserId
-      ? await supabase
-          .from('game_platform_challenge_solves')
-          .select('*')
-          .eq('synced_user_id', syncedUserId)
-      : { data: null };
+    const { solves, events: flashCtfEvents } = activity;
+    const totalChallenges = solves.length;
+    const totalPoints = solves.reduce((sum, c) => sum + (c.challenge_points || 0), 0);
 
-    // Fetch recent challenges for display (limited to 50)
-    const recentChallenges = allChallenges?.slice(0, 50).sort((a, b) =>
-      new Date(b.solved_at).getTime() - new Date(a.solved_at).getTime()
-    ) || [];
+    const odlChallenges = solves.filter(c => c.solved_at).length; // Simplified
+    const daysActive = new Set(solves.map(c => c.solved_at?.split('T')[0])).size;
 
-    // Fetch Flash CTF events
-    const { data: flashCtfEvents } = syncedUserId
-      ? await supabase
-          .from('game_platform_flash_ctf_events')
-          .select('*')
-          .eq('synced_user_id', syncedUserId)
-          .order('started_at', { ascending: false })
-      : { data: null };
+    // Calculate domain breakdown from challenge solves
+    const domainMap = new Map<string, { challenges: number; points: number; minPoints: number; maxPoints: number }>();
+
+    for (const challenge of solves) {
+      const category = normalizeChallengeCategoryLabel(challenge.challenge_category);
+      const points = challenge.challenge_points || 0;
+
+      if (!domainMap.has(category)) {
+        domainMap.set(category, { challenges: 0, points: 0, minPoints: points, maxPoints: points });
+      }
+
+      const stats = domainMap.get(category)!;
+      stats.challenges++;
+      stats.points += points;
+      stats.minPoints = Math.min(stats.minPoints, points);
+      stats.maxPoints = Math.max(stats.maxPoints, points);
+    }
+
+    const domains = Array.from(domainMap.entries())
+      .map(([category, stats], index) => ({
+        category,
+        challengesCompleted: stats.challenges,
+        totalPoints: stats.points,
+        avgDifficulty: stats.maxPoints > 400 ? 'hard' : stats.maxPoints > 200 ? 'medium' : 'easy',
+        rank: index + 1,
+        strength: stats.points > totalPoints / 5 ? 'strong' : stats.challenges < 3 ? 'growth_area' : 'developing'
+      }))
+      .sort((a, b) => b.totalPoints - a.totalPoints)
+      .map((d, i) => ({ ...d, rank: i + 1 }));
+
+    // Show up to 50 challenges, preserving the report's display order.
+    const recentChallenges = solves.slice(0, 50).sort((a, b) =>
+      new Date(b.solved_at ?? 0).getTime() - new Date(a.solved_at ?? 0).getTime()
+    );
 
     // Build activity timeline (last 90 days)
     const ninetyDaysAgo = new Date();
@@ -170,7 +175,7 @@ export async function GET(
 
     const timelineMap = new Map<string, { points: number; challenges: number }>();
 
-    for (const challenge of summaryData || []) {
+    for (const challenge of solves) {
       if (!challenge.solved_at) continue;
       const date = challenge.solved_at.split('T')[0];
       const solvedDate = new Date(date);
@@ -193,18 +198,17 @@ export async function GET(
     const insights = generateInsights({
       domains,
       activityTimeline,
-      flashCtfEvents: flashCtfEvents || [],
+      flashCtfEvents,
       totalChallenges,
     });
 
     // Calculate NIST coverage with points per role from ALL challenges
     const nistRolesMap = new Map<string, number>(); // role_id -> total points
-    for (const challenge of allChallenges || []) {
-      const roles = (challenge.raw_payload as any)?.nist_nice_work_roles || [];
+    for (const challenge of solves) {
       const points = challenge.challenge_points || 0;
-      roles.forEach((role: string) => {
+      for (const role of challenge.nist_roles) {
         nistRolesMap.set(role, (nistRolesMap.get(role) || 0) + points);
-      });
+      }
     }
 
     // Fetch work role details from database
@@ -250,27 +254,27 @@ export async function GET(
         totalPoints,
         totalChallenges,
         odlChallenges,
-        flashCtfEvents: flashCtfEvents?.length || 0,
+        flashCtfEvents: flashCtfEvents.length,
         daysActive,
       },
       domains,
-      recentChallenges: (recentChallenges || []).map(c => ({
+      recentChallenges: recentChallenges.map(c => ({
         id: c.id,
         solvedAt: c.solved_at,
         title: c.challenge_title,
         category: c.challenge_category,
         source: c.source === 'odl' ? 'ODL' : c.source,
         points: c.challenge_points,
-        nistRoles: (c.raw_payload as any)?.nist_nice_work_roles || [],
+        nistRoles: c.nist_roles,
       })),
-      flashCtfEvents: (flashCtfEvents || []).map(e => ({
+      flashCtfEvents: flashCtfEvents.map(e => ({
         eventId: e.event_id,
         name: e.flash_ctf_name,
         date: e.started_at,
-        rank: e.rank ?? (e.raw_payload as any)?.rank ?? null,
+        rank: e.rank,
         challengesSolved: e.challenges_solved,
         pointsEarned: e.points_earned,
-        pointsPossible: e.max_points_possible ?? (e.raw_payload as any)?.max_points_possible ?? null,
+        pointsPossible: e.max_points_possible,
         topCategory: null, // Would need to calculate from challenge solves
       })),
       activityTimeline,
@@ -299,7 +303,7 @@ function generateInsights({
 }: {
   domains: any[];
   activityTimeline: any[];
-  flashCtfEvents: any[];
+  flashCtfEvents: ReportActivity['events'];
   totalChallenges: number;
 }) {
   const insights = [];
@@ -419,7 +423,7 @@ function generateInsights({
   // Flash CTF progress
   if (flashCtfEvents.length >= 2) {
     const sorted = [...flashCtfEvents].sort((a, b) =>
-      new Date(a.date || a.started_at).getTime() - new Date(b.date || b.started_at).getTime()
+      new Date(a.started_at ?? 0).getTime() - new Date(b.started_at ?? 0).getTime()
     );
     const latest = sorted[sorted.length - 1];
     const previous = sorted[sorted.length - 2];

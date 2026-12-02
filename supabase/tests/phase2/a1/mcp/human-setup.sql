@@ -1,5 +1,6 @@
 -- Paste this entire file into the Supabase management SQL tool bound to project ejoplrkrqvddiklwsfoj.
 -- The tool's project selector is the target receipt.
+-- Substitute the two owner-verified Auth UUIDs only in the private MCP request.
 BEGIN;
 SET LOCAL search_path = pg_catalog;
 SET LOCAL lock_timeout = '5s';
@@ -8,6 +9,9 @@ SET LOCAL statement_timeout = '30s';
 DO $preflight$
 DECLARE
   workload text;
+  owner_input CONSTANT text := '__A1_OWNER_AUTH_UUID__';
+  opposite_input CONSTANT text := '__A1_OPPOSITE_AUTH_UUID__';
+  uuid_pattern CONSTANT text := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
   owner_id uuid;
   opposite_id uuid;
 BEGIN
@@ -35,9 +39,13 @@ BEGIN
     END IF;
   END LOOP;
 
+  IF owner_input !~* uuid_pattern OR opposite_input !~* uuid_pattern THEN
+    RAISE EXCEPTION 'A1-H requires two privately substituted fixture Auth UUIDs';
+  END IF;
+
   SELECT a.id INTO owner_id
   FROM auth.users AS a JOIN public.profiles AS p ON p.id = a.id AND p.email = a.email
-  WHERE a.email = 'phase2-probe-1@example.com' AND a.email_confirmed_at IS NOT NULL
+  WHERE a.id = owner_input::uuid AND a.email_confirmed_at IS NOT NULL
     AND a.raw_app_meta_data @> '{"phase2_probe_fixture":true}'::jsonb
     AND coalesce(a.raw_app_meta_data -> 'must_change_password', 'false'::jsonb) = 'false'::jsonb
     AND coalesce(a.raw_app_meta_data -> 'coach_registration_pending', 'false'::jsonb) = 'false'::jsonb
@@ -45,14 +53,13 @@ BEGIN
     AND p.role = 'coach' AND nullif(p.monday_coach_id, '') IS NULL;
   SELECT a.id INTO opposite_id
   FROM auth.users AS a JOIN public.profiles AS p ON p.id = a.id AND p.email = a.email
-  WHERE a.email = 'phase2-probe-2@example.com' AND a.email_confirmed_at IS NOT NULL
+  WHERE a.id = opposite_input::uuid AND a.email_confirmed_at IS NOT NULL
     AND a.raw_app_meta_data @> '{"phase2_probe_fixture":true}'::jsonb
     AND coalesce(a.raw_app_meta_data -> 'must_change_password', 'false'::jsonb) = 'false'::jsonb
     AND coalesce(a.raw_app_meta_data -> 'coach_registration_pending', 'false'::jsonb) = 'false'::jsonb
     AND p.registration_meta @> '{"phase2_probe_fixture":true}'::jsonb
     AND p.role = 'coach' AND nullif(p.monday_coach_id, '') IS NULL;
   IF owner_id IS NULL OR opposite_id IS NULL OR owner_id = opposite_id
-    OR (SELECT count(*) FROM auth.users WHERE email IN ('phase2-probe-1@example.com','phase2-probe-2@example.com')) <> 2
     OR EXISTS (
       SELECT FROM unnest(ARRAY[owner_id, opposite_id]) AS subjects(id)
       WHERE subjects.id IN (

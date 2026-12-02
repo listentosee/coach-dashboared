@@ -4,16 +4,16 @@ Use production Supabase project `ejoplrkrqvddiklwsfoj` only when the release own
 
 ## Supabase Dashboard and sign-in
 
-1. Scott opens the selected project's **Authentication → Users → Add user → Create new user**. Create these three accounts using the per-user **Auto Confirm User** option. Fable recorded that Scott already completed this step for these accounts. Reuse those exact Auth users for this run. [Supabase Auth users](https://supabase.com/docs/guides/auth/users) · [Admin creation and per-user confirmation](https://supabase.com/docs/reference/javascript/auth-admin-createuser)
-2. Use the reserved `example.com` addresses below. Scott chooses and retains distinct passwords privately. Use the creation form with password and auto-confirm. The invitation, reset, magic-link, SSO and self-registration flows are outside this fixture. If any address matches an existing account beyond the recorded fixture, stop and report the collision as a boolean. [RFC 2606](https://www.rfc-editor.org/rfc/rfc2606.html#section-3)
+1. Scott opens the selected project's **Authentication → Users → Add user → Create new user**. Create these three accounts using the per-user **Auto Confirm User** option. Fable recorded that Scott already created these accounts using owner-chosen addresses and that all three passed the marker check. Use those exact Auth users for this run. [Supabase Auth users](https://supabase.com/docs/guides/auth/users) · [Admin creation and per-user confirmation](https://supabase.com/docs/reference/javascript/auth-admin-createuser)
+2. For a future run, Scott chooses distinct disposable addresses and retains distinct passwords privately. Reserved `example.com` addresses are an option. Use the creation form with password and auto-confirm. The invitation, reset, magic-link, SSO and self-registration flows are outside this fixture. If an address matches a pre-existing account beyond the recorded fixture, stop and report the collision as a boolean. [RFC 2606](https://www.rfc-editor.org/rfc/rfc2606.html#section-3)
 
-   | Reserved address | Probe and session |
-   | --- | --- |
-   | `phase2-probe-1@example.com` | A1-H owner |
-   | `phase2-probe-2@example.com` | A1-H opposite |
-   | `phase2-probe-3@example.com` | A3 Storage |
+3. Scott verifies the three Auth UUIDs against their Dashboard accounts. Record the role-to-UUID mapping privately in this order for the SQL and Production allowlist configuration.
 
-3. Scott takes each exact Auth UUID from these Dashboard rows and supplies it privately to the authorized release operator for the SQL and Production allowlist configuration. Mark the users before signing in. Match the owner and opposite UUIDs to `PHASE2_A1_HUMAN_OWNER_ID` and `PHASE2_A1_HUMAN_OPPOSITE_ID`, and the third to `PHASE2_A3_HUMAN_SUBJECT`. The release operator arms the deployed routes for the test window with Production-only `PHASE2_HUMAN_PROBES_ARMED=1`.
+   1. A1-H owner
+   2. A1-H opposite
+   3. A3 Storage subject
+
+   Mark new fixture users before signing in. Match the owner and opposite UUIDs to `PHASE2_A1_HUMAN_OWNER_ID` and `PHASE2_A1_HUMAN_OPPOSITE_ID`, and the third to `PHASE2_A3_HUMAN_SUBJECT`. The release operator arms the deployed routes for the test window with Production-only `PHASE2_HUMAN_PROBES_ARMED=1`.
 4. Scott signs in directly on the production coach app at plain `/auth/login` in a dedicated private browser session. Let its ordinary redirect complete. Hand over only the authenticated pane so Fable can navigate directly to the probe GET. For A1-H use `/api/internal/phase2/a1/human-ownership`. Use the A3 operator procedure for its corresponding route. Sign out or close the private session before switching users and verify the next session matches the assigned fixture. Probe navigation uses the verified session. Keep passwords, cookies, tokens and account UUIDs out of receipts and shared messages.
 
 ### What creation and first sign-in do
@@ -24,7 +24,7 @@ Plain password sign-in sets the session and redirects to `/dashboard`. Without t
 
 ## Mark the three fixture users
 
-Fable runs this in a single Supabase management SQL call on the selected production project. Replace the three angle-bracket UUID placeholders using the reviewed Dashboard rows in the order above. Keep the input out of the repository and run receipt. This uses one boolean marker in `auth.users.raw_app_meta_data` and `public.profiles.registration_meta`. It preserves the profile's trigger-generated approval and the rest of both metadata objects. The managed profile timestamp can advance on a new mark. A repeated run with the exact same marks succeeds without updating those metadata fields or the timestamp.
+Fable runs this in a single Supabase management SQL call on the selected production project. Replace the three angle-bracket placeholders with the owner-verified Auth UUIDs in the order above. Check each placeholder against the private role-to-UUID mapping before submitting. The SQL compares Auth and profile addresses internally for those UUIDs. Keep the mapping and input out of the repository and run receipt. This uses one boolean marker in `auth.users.raw_app_meta_data` and `public.profiles.registration_meta`. It preserves the profile's trigger-generated approval and the rest of both metadata objects. The managed profile timestamp can advance on a new mark. A repeated run with the exact same marks succeeds without updating those metadata fields or the timestamp.
 
 ```sql
 BEGIN;
@@ -38,11 +38,6 @@ DECLARE
     '<A1-H owner Auth UUID>'::uuid,
     '<A1-H opposite Auth UUID>'::uuid,
     '<A3 Storage Auth UUID>'::uuid
-  ];
-  emails CONSTANT text[] := ARRAY[
-    'phase2-probe-1@example.com',
-    'phase2-probe-2@example.com',
-    'phase2-probe-3@example.com'
   ];
   marker CONSTANT jsonb := '{"phase2_probe_fixture":true}';
   expected_auth jsonb;
@@ -83,10 +78,10 @@ BEGIN
 
   IF (
     SELECT count(*)
-    FROM unnest(ids, emails) AS fixture(id, email)
-    JOIN auth.users AS u ON u.id = fixture.id AND u.email = fixture.email
-    JOIN public.profiles AS p ON p.id = fixture.id AND p.email = fixture.email
-    WHERE u.role = 'authenticated' AND u.email_confirmed_at IS NOT NULL
+    FROM auth.users AS u
+    JOIN public.profiles AS p ON p.id = u.id AND p.email = u.email
+    WHERE u.id = ANY(ids) AND nullif(btrim(u.email), '') IS NOT NULL
+      AND u.role = 'authenticated' AND u.email_confirmed_at IS NOT NULL
       AND p.role::text = 'coach' AND p.is_approved IS TRUE
       AND p.monday_coach_id IS NULL AND p.game_platform_user_id IS NULL
       AND p.game_platform_last_synced_at IS NULL
@@ -108,9 +103,12 @@ BEGIN
   END IF;
 
   IF to_regclass('public.coaches') IS NOT NULL THEN
-    EXECUTE 'SELECT EXISTS (SELECT FROM public.coaches
-      WHERE auth_user_id = ANY($1) OR lower(email) = ANY($2))'
-      INTO legacy_link USING ids, emails;
+    EXECUTE 'SELECT EXISTS (SELECT FROM public.coaches AS coach
+      WHERE coach.auth_user_id = ANY($1) OR EXISTS (
+        SELECT FROM auth.users AS u
+        WHERE u.id = ANY($1) AND lower(u.email) = lower(coach.email)
+      ))'
+      INTO legacy_link USING ids;
     IF legacy_link THEN
       RAISE EXCEPTION 'An existing legacy coach link or email matched';
     END IF;
@@ -146,17 +144,17 @@ $mark$;
 COMMIT;
 ```
 
-Use the receipt below immediately after marking. Expect `authUsers=3`, `profiles=3`, `authMarked=3`, `profilesMarked=3`, `reservedAuthEmails=3`, and zero in the app-data counts. The marker transaction rolls back on error. Retain only the aggregate receipt.
+Use the receipt below immediately after marking. Expect `authUsers=3`, `profiles=3`, `authMarked=3`, `profilesMarked=3`, `matchedProfiles=3`, and zero in the app-data counts. The marker transaction rolls back on error. Retain only the aggregate receipt.
 
 ## Disposal and count-only receipt
 
 1. Finish the A1-H and A3 probe checks, then close or sign out of the three browser sessions and disarm the human routes. Remove the three Production allowlist entries after the window. Confirm the routes are disarmed on the active deployment.
 2. Run the A1-H and A3 cleanup procedures. Remove any A3 scratch bytes through the approved Storage surface before its management SQL cleanup. That script refuses to delete a nonempty bucket. The two human ownership fixtures and the A3 scratch bucket should then be absent. Use each probe's cleanup receipt to cover its fixture-specific records. [A1-H cleanup](a1/mcp/human-cleanup.sql) · [A3 cleanup](../production/phase2-a3/mcp/cleanup.sql)
 3. Run the query below while the users still exist. Expect the same five account counts to stay at three and the remaining counts to be zero. Stop on app-data residue and reconcile it with the fixture cleanup owner before deleting the accounts. Some Auth or profile foreign keys set their reference to null on delete, so a post-deletion query alone would miss previously linked app activity or conversations.
-4. In the selected Supabase Dashboard project, open **Authentication → Users**. For each reserved address, verify the same UUID and choose **Delete user** in the row actions. Confirm permanent deletion for these three fixture users. If Storage ownership blocks deletion, remove the fixture object via Storage and recheck before retrying. [Deleting users and Storage ownership](https://supabase.com/docs/guides/auth/managing-user-data#deleting-users)
+4. In the selected Supabase Dashboard project, open **Authentication → Users**. For each of the three privately recorded UUIDs, verify the matching owner-chosen account and choose **Delete user** in the row actions. Confirm permanent deletion for these three fixture users. If Storage ownership blocks deletion, remove the fixture object via Storage and recheck before retrying. [Deleting users and Storage ownership](https://supabase.com/docs/guides/auth/managing-user-data#deleting-users)
 5. Rerun the query with the same three UUIDs. All returned counts should be zero. Supabase Auth's managed audit trail retains lifecycle events under its configured retention. The app-log count below measures application activity associated with the fixtures. Record platform audit retention separately and allow any issued token to expire under normal Auth settings. Closing sessions and disarming the routes limit fixture access during that interval. [Auth audit retention](https://supabase.com/docs/guides/auth/audit-logs) · [Auth token lifetime after deletion](https://supabase.com/docs/guides/auth/managing-user-data#deleting-users)
 
-Run the receipt through the project-bound management SQL tool. Keep the same private UUID list for all three stages. The message Storage check also covers subject-namespaced files without ownership metadata. The A3 cleanup procedure verifies its separate, fixture-only bucket, including objects for which Storage ownership is unset.
+Run the receipt through the project-bound management SQL tool. Use the same owner-verified Auth UUIDs and private role order for all three stages. The message Storage check also covers subject-namespaced files without ownership metadata. The A3 cleanup procedure verifies its separate, fixture-only bucket, including objects for which Storage ownership is unset.
 
 ```sql
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
@@ -171,10 +169,10 @@ BEGIN
 END;
 $receipt$;
 
-WITH fixture(id, email) AS (VALUES
-  ('<A1-H owner Auth UUID>'::uuid, 'phase2-probe-1@example.com'),
-  ('<A1-H opposite Auth UUID>'::uuid, 'phase2-probe-2@example.com'),
-  ('<A3 Storage Auth UUID>'::uuid, 'phase2-probe-3@example.com')
+WITH fixture(id) AS (VALUES
+  ('<A1-H owner Auth UUID>'::uuid),
+  ('<A1-H opposite Auth UUID>'::uuid),
+  ('<A3 Storage Auth UUID>'::uuid)
 ),
 competitor AS (SELECT id FROM public.competitors WHERE coach_id IN (SELECT id FROM fixture)),
 team AS (SELECT id FROM public.teams WHERE coach_id IN (SELECT id FROM fixture)),
@@ -201,7 +199,9 @@ SELECT
     AND raw_app_meta_data @> '{"phase2_probe_fixture":true}') AS "authMarked",
   (SELECT count(*) FROM public.profiles WHERE id IN (SELECT id FROM fixture)
     AND registration_meta @> '{"phase2_probe_fixture":true}') AS "profilesMarked",
-  (SELECT count(*) FROM auth.users WHERE email IN (SELECT email FROM fixture)) AS "reservedAuthEmails",
+  (SELECT count(*) FROM auth.users AS u
+    JOIN public.profiles AS p ON p.id = u.id AND p.email = u.email
+    WHERE u.id IN (SELECT id FROM fixture) AND nullif(btrim(u.email), '') IS NOT NULL) AS "matchedProfiles",
   (SELECT count(*) FROM competitor) AS "competitors",
   (SELECT count(*) FROM team) AS "teams",
   (SELECT count(*) FROM public.team_members

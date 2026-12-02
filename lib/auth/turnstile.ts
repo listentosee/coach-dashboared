@@ -53,6 +53,7 @@ export async function verifyTurnstile(token: string, { hostnames, action }: Veri
   try {
     const response = await fetch(SITEVERIFY_URL, {
       method: 'POST',
+      signal: AbortSignal.timeout(10_000),
       body: new URLSearchParams({ secret, response: token }),
     });
     if (!response.ok) return verificationFailed();

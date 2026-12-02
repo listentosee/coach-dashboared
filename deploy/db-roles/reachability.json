@@ -478,7 +478,7 @@
     "lib/audit/audit-logger.ts": "42d68e1df9235246a92436c4a0f0973ab7bf28d441a0a0bb6cd2117d1af77e3c",
     "lib/auth/auth-return.ts": "153922dde8deef7b0f84d842494758567142b18f4a894b03f93db00f9d15a67f",
     "lib/auth/turnstile-actions.ts": "53bab4e72c0d39c5d15412ebd40ce3a8cee9369549659e5813d7e9524dc29863",
-    "lib/auth/turnstile.ts": "3546fd53b363ff67b81a38d167cb99fe6880d9793025bbf364983f28f0682125",
+    "lib/auth/turnstile.ts": "55560f1a53174514f5657f7cceed813808cd53ea7f9c151bd8bb30f622f800b2",
     "lib/certificates/generate.ts": "03a231641e8b24743ea2af76d7875bd107b95d4d84023d8f6af60d0af7669db2",
     "lib/certificates/public.ts": "606d52a3cfffe7c90298f6da640fe99bb6adb81312e86981b99e1210d7d474ca",
     "lib/coach-messaging/log-operation-failure.ts": "906297cc50020cdadaa9a2ca5fbffba4faa6afc08113a852594986c4fedaed46",

@@ -1,7 +1,7 @@
 'use client';
 
 import { Turnstile, type TurnstileInstance } from '@marsidev/react-turnstile';
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { TurnstileAction } from '@/lib/auth/turnstile-actions';
 
 const HANG_TIMEOUT_MS = 20_000;

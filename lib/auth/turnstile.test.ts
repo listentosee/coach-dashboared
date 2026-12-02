@@ -61,6 +61,27 @@ describe('verifyTurnstile', () => {
     expect(JSON.stringify(info.mock.calls)).not.toContain('fixture response');
   });
 
+  it('fails closed at the Siteverify deadline and logs only the fixed event', async () => {
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
+    try {
+      request.mockImplementationOnce((_url, { signal }: RequestInit) => new Promise<Response>((_, reject) => {
+        signal!.addEventListener('abort', () => reject(signal!.reason), { once: true });
+      }));
+
+      const verification = verifyTurnstile(token, options);
+      deadline.abort(new DOMException('Fixture private timeout detail', 'TimeoutError'));
+
+      expect(await verification).toBe(false);
+      expect(timeout).toHaveBeenCalledExactlyOnceWith(10_000);
+      expect(info).toHaveBeenCalledExactlyOnceWith('turnstile_verification_failed', {
+        errorCodes: [], hostname: null,
+      });
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
   it('records provider codes and hostname with a fixed event, leaving credentials out', async () => {
     request.mockResolvedValueOnce(Response.json({
       success: false, hostname: 'coach.test', 'error-codes': ['timeout-or-duplicate', token],

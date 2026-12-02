@@ -2,7 +2,7 @@
 
 The release owner runs these checks after the DB-prefix release and P2.1. Use synthetic fixtures and dedicated disposable Auth accounts. Keep the existing coach accounts outside the test. Production trusts only the approved production issuers. Each check ends with fixture cleanup and a redacted receipt.
 
-The SQL is manual psql input outside the migration ledger. Run a script from its tracked location so its relative includes work. Use an independently verified direct TLS connection on port 5432, or the project-specific session pooler login on that port. Use `sslmode=verify-full` and a trusted credential source outside shell history and arguments. Verify the project ref and provider certificate before SQL. The database scripts also check connection metadata and server-side TLS.
+The human-ownership and fresh-PR SQL files use psql outside the migration ledger. The workload-only management SQL path is documented separately below. Run a script from its tracked location so its relative includes work. Use an independently verified direct TLS connection on port 5432, or the project-specific session pooler login on that port. Use `sslmode=verify-full` and a trusted credential source outside shell history and arguments. Verify the project ref and provider certificate before SQL. The database scripts also check connection metadata and server-side TLS.
 
 ## Admission and prerequisite checks
 
@@ -11,7 +11,21 @@ The SQL is manual psql input outside the migration ledger. Run a script from its
 - Enable Vercel system environment variables. Production handlers require project `prj_9HfdEd9tIgsVn9DmlOd2LZ4CEpsf`, exact Production environment and target, git branch `main`, and a platform deployment ID. Configure `PHASE2_A1_PROBE_SECRET` for Production only, using a unique 32-byte random secret encoded as canonical unpadded base64url.
 - Keep credentials, cookie state, Authorization values, access-bearing URLs, vendor error bodies, and human account identifiers out of receipts and logs. Use trusted, ephemeral operator clients. Record commit, project and environment, timestamp, operation label, status, booleans and cleanup outcome.
 
-## Production workload and human proof
+## A1-W production workload proof via the Supabase management SQL channel
+
+Use the Supabase management SQL tool bound to project `ejoplrkrqvddiklwsfoj` as `postgres`. The tool's verified project selection is the target receipt. Confirm the deployed commit and that only the approved Data API schemas are exposed. Send each complete SQL file in one call. The fixed synthetic sentinel has no Auth user or profile, and the setup verifies all three subjects against both catalogs before creating the fixture.
+
+1. Merge the approved branch to `main` and wait for the production deployment.
+2. Set `PHASE2_A1_PROBE_SECRET` for Production only and activate a fresh production deployment that receives it. [Vercel deployment environment behavior](https://vercel.com/docs/environment-variables/managing-environment-variables).
+3. Run [workload-setup.sql](./mcp/workload-setup.sql).
+4. Run [workload-verify.sql](./mcp/workload-verify.sql). Both SQL role checks must pass. The transaction ends with rollback.
+5. Invoke the protected `POST /api/internal/phase2/scoped-role-probe`. Require both verified roles, valid lifetimes, status 200 from the Data API, and all workload ownership checks true. Keep receipts to fixed statuses, numbers, and booleans.
+6. Run [workload-cleanup.sql](./mcp/workload-cleanup.sql), including after a setup or verification error. It accepts absent objects, verifies ownership and fixture markers before deleting, and drops only its workload RPC, sentinel table, and private schema. Verify fixture absence.
+7. Remove `PHASE2_A1_PROBE_SECRET` and activate a fresh production deployment. Confirm the canonical production probe returns 404. Apply the existing deployment protection controls to the earlier probe-enabled deployment URL.
+
+Complete A1-W cleanup before starting the human receipt. Keep the human probe settings unset until the two disposable Auth users and cookie sessions are available through the owner.
+
+## A1-H production human ownership with owner-provisioned accounts
 
 1. Have the owner provision two confirmed disposable Auth users through the approved test-only flow. Apply the administrative `raw_app_meta_data.phase2_a1_fixture` marker to each, using the boolean value `true`. The email Auth trigger can create a profile. Its supported registration metadata should include `phase2_a1_fixture: true` so that the new synthetic coach profile is identifiable. The fixture accepts that profile only for the corresponding marked Auth user with matching email and coach role. Use new synthetic identities rather than existing coach accounts. Configure `PHASE2_A1_HUMAN_OWNER_ID` and `PHASE2_A1_HUMAN_OPPOSITE_ID` as distinct Production-only settings whose UUIDs match the two supplied to the SQL.
 2. Run `production-setup.sql` with psql variable `phase2_a1_target=ejoplrkrqvddiklwsfoj` and variables `phase2_a1_human_owner_id` and `phase2_a1_human_opposite_id` for the approved disposable users. The scripts check that the workload UUIDs have no human Auth user or profile. Verify the private `phase2_a1_production` schema is excluded from PostgREST's exposed schemas. SQL uses no Auth or profile writes.

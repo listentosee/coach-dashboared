@@ -82,13 +82,15 @@ Security: the old service key is refused; no secret remains in Vercel; scanner a
 
 ## Owner steps (Scott)
 
-| When | Step |
-|---|---|
-| After the B2 migration | Register Fable's Production `coach_ingress` issuer in Supabase Third-Party Auth and expose the `coach_secrets` Data API schema. B2 ships without production Vault values. |
-| Before enrolling B2 values | Remove the seven `DB_POSTGRES_*` variables from Vercel and confirm application hosts and eligible rollback deployments have no direct SQL path to Vault. Keep the `vault` and `coach_vault_private` schemas unexposed. |
-| After the host SQL path is closed | Enter each value in Vault under the fixed name in the B2 report. Remove the corresponding application-host copy after its reader is proven. Retain the native scheduler's Production `CRON_SECRET` sender value until B5. |
-| With B4 | Enter the Auth Admin key in Vault under its fixed name. |
-| After B6 | Remove any remaining retired secret variables from Vercel. Disconnect (not uninstall) the Supabase store if the integration-managed variables cannot be removed otherwise. Rotate the Supabase keys, the database password and every provider credential that ever sat in a Vercel variable. |
+B2, B3, and B4 merge with production Vault slots vacant. After B4 is live, the owner and Fable complete the following steps in one cutover session.
+
+1. Disconnect the Supabase store from the Vercel project. Keep the Marketplace integration installed. The disconnect removes the integration-provided database variables together.
+2. Restore `NEXT_PUBLIC_DB_SUPABASE_URL` and `NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY` as plain public values, plus their `DB_` equivalents if a remaining caller needs them. Redeploy and confirm the direct SQL credentials and role keys are absent. Before enrollment, verify that active and eligible rollback deployments and SQL proxies have no direct SQL access to the decrypted Vault view.
+3. Register Fable's Production `coach_ingress` issuer in Supabase Third-Party Auth and expose `coach_secrets` through the Data API. Keep `coach_vault_private` and `vault` unexposed.
+4. Enter freshly rotated provider credentials under the fixed names in the B2 report and the Auth Admin key under the name in the B4 report.
+5. Remove the old provider variables from Vercel and rotate the Supabase keys and database password. Retain the matching Production `CRON_SECRET` sender value for native Cron through B5.
+
+The application paths that read Vault credentials remain unavailable between the B2 deployment and enrollment. B5, B6, and B7 follow the owner session.
 
 ## Source-of-Truth Impact
 

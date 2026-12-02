@@ -163,7 +163,7 @@
   },
   {
     "path": "app/api/jobs/run/route.ts",
-    "line": 119,
+    "line": 121,
     "column": 1,
     "issue": "ingress",
     "owner": "Job processing maintainer",
@@ -172,7 +172,7 @@
   },
   {
     "path": "app/api/jobs/run/route.ts",
-    "line": 123,
+    "line": 125,
     "column": 1,
     "issue": "ingress",
     "owner": "Job processing maintainer",
@@ -424,39 +424,12 @@
   },
   {
     "path": "lib/jobs/queue.ts",
-    "line": 67,
+    "line": 69,
     "column": 33,
     "issue": "origin",
     "owner": "Job processing maintainer",
     "disposition": "pending",
     "proof": "The optional injected client and fallback canonical service factory meet here. Enumerate all job runner and enqueue call modes with tests for explicit injection and omitted client before narrowing either."
-  },
-  {
-    "path": "lib/jobs/queue.ts",
-    "line": 103,
-    "column": 33,
-    "issue": "origin",
-    "owner": "Job processing maintainer",
-    "disposition": "pending",
-    "proof": "The optional injected client and fallback canonical service factory meet here. Enumerate all job runner and enqueue call modes with tests for explicit injection and omitted client before narrowing either."
-  },
-  {
-    "path": "lib/jobs/queue.ts",
-    "line": 119,
-    "column": 33,
-    "issue": "origin",
-    "owner": "Job processing maintainer",
-    "disposition": "pending",
-    "proof": "The optional injected client and fallback canonical service factory meet here. Enumerate all job runner and enqueue call modes with tests for explicit injection and omitted client before narrowing either."
-  },
-  {
-    "path": "lib/jobs/queue.ts",
-    "line": 119,
-    "column": 33,
-    "issue": "routine-overload",
-    "owner": "Job processing maintainer",
-    "disposition": "pending",
-    "proof": "Check the job_queue_mark_failed function overloads against the target catalog and the exact named arguments recorded here. Do not grant the unrelated overload or infer ownership from the TypeScript return type."
   },
   {
     "path": "lib/secrets/index.ts",

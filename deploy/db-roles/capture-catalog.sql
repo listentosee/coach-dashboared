@@ -1,6 +1,7 @@
 -- psql -X -qAt -v ON_ERROR_STOP=1 -f deploy/db-roles/capture-catalog.sql
 -- The JSON uses privilege bits documented in scripts/db-roles/drift.ts.
--- No business, Storage bucket/object, Vault, or role password rows are selected. Only pgrst.db_schemas is read from role settings.
+-- No business, Storage bucket/object, Vault, or role password rows are selected.
+-- Of role setting values, only pgrst.db_schemas is read. Workload settings are checked for presence.
 \set ON_ERROR_STOP on
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL search_path = pg_catalog;
@@ -12,7 +13,7 @@ role_names AS MATERIALIZED (SELECT oid, rolname::text AS name FROM pg_roles),
 observed_roles AS (
   SELECT oid, name FROM role_names WHERE name IN (
     'anon', 'authenticated', 'authenticator', 'service_role', 'postgres', 'supabase_admin',
-    'coach_app', 'coach_admin'
+    'coach_app', 'coach_admin', 'coach_ingress'
   )
 ),
 namespaces AS (
@@ -199,17 +200,45 @@ normalized_defaults AS (
     ) grouped
   ) grants
 ),
-scoped_dependencies AS (
-  -- Also catch named grants, ownership or policy dependencies on system/shared
-  -- objects outside the projected application schema inventory.
+scoped_dependency_rows AS MATERIALIZED (
   SELECT r.name, d.classid::regclass::text AS catalog, d.deptype,
     CASE WHEN d.dbid = 0 THEN 'shared' WHEN db.datname = current_database() THEN 'current' ELSE 'other' END AS scope,
-    count(*) AS occurrences
+    (
+      d.deptype IN ('o', 'a') AND (
+        (d.dbid = 0 AND d.classid = 'pg_database'::regclass
+          AND d.objid = (SELECT oid FROM pg_database WHERE datname = current_database()))
+        OR (db.datname = current_database() AND (
+          CASE d.classid
+            WHEN 'pg_namespace'::regclass THEN EXISTS (SELECT FROM namespaces WHERE oid = d.objid)
+            WHEN 'pg_type'::regclass THEN EXISTS (SELECT FROM objects WHERE kind = 'type' AND object_oid = d.objid)
+            WHEN 'pg_class'::regclass THEN EXISTS (
+              SELECT FROM objects WHERE kind IN ('relation', 'sequence', 'column') AND object_oid = d.objid
+                AND coalesce(column_number, 0) = d.objsubid)
+            WHEN 'pg_proc'::regclass THEN EXISTS (SELECT FROM routines WHERE oid = d.objid)
+            WHEN 'pg_default_acl'::regclass THEN EXISTS (SELECT FROM pg_default_acl WHERE oid = d.objid)
+            ELSE false
+          END
+        ))
+      )
+      OR (d.deptype = 'r' AND db.datname = current_database() AND d.classid = 'pg_policy'::regclass
+        AND EXISTS (SELECT FROM pg_policy p JOIN relations c ON c.oid = p.polrelid WHERE p.oid = d.objid))
+    ) IS TRUE AS projected
   FROM pg_shdepend d JOIN observed_roles r ON r.oid = d.refobjid
   LEFT JOIN pg_database db ON db.oid = d.dbid
-  WHERE r.name IN ('coach_app', 'coach_admin') AND d.refclassid = 'pg_authid'::regclass
+  WHERE r.name IN ('coach_app', 'coach_admin', 'coach_ingress') AND d.refclassid = 'pg_authid'::regclass
     AND d.classid <> 'pg_auth_members'::regclass
-  GROUP BY 1, 2, 3, 4
+),
+scoped_dependencies AS (
+  SELECT name, catalog, deptype, scope, count(*) AS occurrences,
+    count(*) FILTER (WHERE NOT projected) AS unprojected
+  FROM scoped_dependency_rows GROUP BY 1, 2, 3, 4
+),
+scoped_role_settings AS (
+  SELECT DISTINCT r.name,
+    CASE WHEN s.setdatabase = 0 THEN 'shared' WHEN db.datname = current_database() THEN 'current' ELSE 'other' END AS scope
+  FROM pg_db_role_setting s JOIN observed_roles r ON r.oid = s.setrole
+  LEFT JOIN pg_database db ON db.oid = s.setdatabase
+  WHERE r.name IN ('coach_app', 'coach_admin', 'coach_ingress')
 )
 SELECT jsonb_build_object(
   'format', 1,
@@ -257,6 +286,20 @@ SELECT jsonb_build_object(
     ORDER BY name COLLATE "C", catalog COLLATE "C", deptype, scope COLLATE "C"), '[]'::jsonb)
     FROM scoped_dependencies),
   -- This approved name is a source contract, not a query, existence claim, or enabled reader.
-  'vaultNameContract', jsonb_build_array('coach_dashboard_auth_admin_key')
+  'vaultNameContract', jsonb_build_array('coach_dashboard_auth_admin_key'),
+  'activeProof', jsonb_build_object(
+    'routineArguments', (SELECT coalesce(jsonb_agg(jsonb_build_array(
+      schema_name, proname, identity_arguments, to_jsonb(ARRAY(
+        SELECT format_type(argument.type_oid, NULL)
+        FROM unnest(proargtypes::oid[]) WITH ORDINALITY AS argument(type_oid, position)
+        ORDER BY argument.position
+      ))) ORDER BY schema_name COLLATE "C", proname::text COLLATE "C", identity_arguments COLLATE "C"), '[]'::jsonb)
+      FROM routines),
+    'unprojectedScopedDependencies', (SELECT coalesce(jsonb_agg(jsonb_build_array(name, catalog, deptype, scope, unprojected)
+      ORDER BY name COLLATE "C", catalog COLLATE "C", deptype, scope COLLATE "C"), '[]'::jsonb)
+      FROM scoped_dependencies WHERE unprojected > 0),
+    'scopedRoleSettings', (SELECT coalesce(jsonb_agg(jsonb_build_array(name, scope)
+      ORDER BY name COLLATE "C", scope COLLATE "C"), '[]'::jsonb) FROM scoped_role_settings)
+  )
 );
 ROLLBACK;

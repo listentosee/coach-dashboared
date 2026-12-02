@@ -9,7 +9,7 @@ import {
 
 type Location = { path: string; line: number; column: number }
 type OriginKind = 'legacy-service' | 'session' | 'scoped' | 'unknown'
-type Origin = Location & { origin: OriginKind; factory: string }
+type Origin = Location & { origin: OriginKind; factory: string; role?: string }
 type OperationKind = 'table' | 'rpc' | 'bucket' | 'auth-admin' | 'forward'
 type Embed = { relation: string; alias: string | null; hints: string[]; projection: string; parent: string | null }
 type Ingress = Location & { entry: string; evidence: Array<Location & { check: string }> }
@@ -38,6 +38,11 @@ const excluded = new Set(['data', 'reports', '__tests__', 'node_modules', 'db-ro
 const sourceExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/
 const credential = /^(?:DB_)?SUPABASE_(?:SERVICE_ROLE_KEY|SECRET_KEY)$|^SERVICE_ROLE_KEY$/
 const publicKey = /^(?:NEXT_PUBLIC_)?(?:DB_)?SUPABASE_(?:PUBLISHABLE|ANON)_KEY$/
+const approvedScopedCallers = new Map([
+  ['app/api/jobs/run/route.ts', 'coach_app'],
+  ['app/api/admin/jobs/run-worker/route.ts', 'coach_admin'],
+  ['lib/jobs/runner.ts', 'coach_app'],
+])
 const verbs = new Set(['select', 'insert', 'update', 'upsert', 'delete'])
 const httpMethods = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/
 const proofByIssue: Record<string, string> = {
@@ -382,7 +387,11 @@ export function scan(root: string): Findings {
       return { ...location, origin: 'session', factory: name! }
     }
     if (source === 'lib/supabase/scoped-server.ts' && name === 'createScopedServerClient') {
-      return { ...location, origin: 'scoped', factory: name }
+      const role = call.arguments[0] && unwind(call.arguments[0])
+      return {
+        ...location, origin: 'scoped', factory: name,
+        ...(role && ts.isStringLiteralLike(role) ? { role: role.text } : {}),
+      }
     }
     if (!external || !/^(?:@supabase\/(?:supabase-js|ssr)|(?:npm:|https:\/\/)[^\s]*supabase-js(?:@|$))/.test(external.module)) return
     if (external.name === 'createServerClient' || external.name === 'createBrowserClient') {
@@ -754,9 +763,9 @@ export function checkSnapshots(root: string): string[] {
     errors.push('Database operation snapshot differs. Inspect --candidate and review the affected origins and access before updating.')
   }
   for (const origin of reachability.factories) {
-    if (origin.origin === 'scoped' && origin.path !== 'lib/secrets/index.ts') {
-      errors.push(`B2 admits scoped factory calls only from the named Vault reader: ${locationKey(origin)}`)
-    }
+    if (origin.origin !== 'scoped' || origin.path === 'lib/secrets/index.ts') continue
+    const expected = approvedScopedCallers.get(origin.path)
+    if (!expected || origin.role !== expected) errors.push(`Unexpected scoped factory caller or role: ${locationKey(origin)}`)
   }
   const approved = readJson(join(folder, 'legacy-credential-allowlist.json')) as LegacyCredentialReferences
   const direct = reachability.factories.filter(({ origin, factory }) =>

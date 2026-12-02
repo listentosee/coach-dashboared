@@ -1,9 +1,10 @@
 import * as Sentry from '@sentry/nextjs';
 import { getJobHandler } from '@/lib/jobs/handlers';
-import { claimJobs, markJobFailed, markJobSucceeded } from '@/lib/jobs/queue';
+import { claimJobs, markJobFailed, markJobSucceeded, pruneSucceededJob } from '@/lib/jobs/queue';
 import type { JobRecord, JobResult } from '@/lib/jobs/types';
 import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
 import { logger } from '@/lib/logging/safe-logger';
+import { createScopedServerClient } from '@/lib/supabase/scoped-server';
 import { CredentialUnavailableError } from '@/lib/secrets/errors';
 
 interface RunJobsOptions {
@@ -26,66 +27,41 @@ interface RunJobsResult {
   }>;
 }
 
-async function processJob(job: JobRecord) {
-  const supabase = getServiceRoleSupabaseClient();
+async function processJob(job: JobRecord, worker: Awaited<ReturnType<typeof createScopedServerClient>>) {
   const handler = getJobHandler(job.taskType);
-
+  let result: JobResult | void;
   try {
-    const result = (await handler(job, { supabase, logger: console })) as JobResult | void;
-    if (result && result.status === 'failed') {
-      console.warn('[job-runner] handler reported failure', {
-        jobId: job.id,
-        taskType: job.taskType,
-        error: result.error,
-        retryInMs: result.retryInMs,
-      });
-      if (result.retryInMs === undefined) {
-        Sentry.captureMessage('Job permanently failed', {
-          level: 'error',
-          tags: { jobId: job.id, taskType: job.taskType },
-          extra: { error: result.error, attempts: job.attempts, maxAttempts: job.maxAttempts },
-        });
-      }
-      return await markJobFailed({
-        jobId: job.id,
-        error: result.error,
-        retryInMs: result.retryInMs,
-        client: supabase,
-      });
-    }
-
-    const updatedJob = await markJobSucceeded({
-      jobId: job.id,
-      output: result?.output,
-      client: supabase,
-    });
-
-    // Auto-delete non-recurring jobs after success (recurring jobs return as 'pending')
-    if (updatedJob.status === 'succeeded') {
-      await supabase.from('job_queue').delete().eq('id', job.id);
-    }
-
-    return updatedJob;
+    // Handler data access moves in later B3 slices. Queue mutations always use the worker client.
+    result = await handler(job, { supabase: getServiceRoleSupabaseClient(), logger: console });
   } catch (error) {
     if (error instanceof CredentialUnavailableError) {
-      return markJobFailed({ jobId: job.id, error: 'Credential unavailable', retryInMs: 60_000, client: supabase });
+      return markJobFailed({
+        jobId: job.id, attempts: job.attempts, error: 'Credential unavailable', retryInMs: 60_000, client: worker,
+      });
     }
-    console.error('[job-runner] job failed unexpectedly', {
-      jobId: job.id,
-      error,
-    });
-    Sentry.captureException(error, {
-      tags: { jobId: job.id, taskType: job.taskType },
-      extra: { attempts: job.attempts, maxAttempts: job.maxAttempts },
-    });
+    logger.error('Job handler failed', { taskType: job.taskType });
+    Sentry.captureMessage('Job handler failed', { level: 'error', tags: { taskType: job.taskType } });
+    return markJobFailed({ jobId: job.id, attempts: job.attempts, error: 'Job handler failed', client: worker });
+  }
 
-    return await markJobFailed({
+  if (result?.status === 'failed') {
+    if (result.retryInMs === undefined) {
+      Sentry.captureMessage('Job permanently failed', { level: 'error', tags: { taskType: job.taskType } });
+    }
+    return markJobFailed({
       jobId: job.id,
-      error: error instanceof Error ? error.message : String(error),
-      retryInMs: undefined,
-      client: supabase,
+      attempts: job.attempts,
+      error: result.error,
+      retryInMs: result.retryInMs,
+      client: worker,
     });
   }
+
+  const updatedJob = await markJobSucceeded({
+    jobId: job.id, attempts: job.attempts, output: result?.output, client: worker,
+  });
+  if (updatedJob.status === 'succeeded') await pruneSucceededJob(job.id, worker);
+  return updatedJob;
 }
 
 function logPauseReadError(error: unknown) {
@@ -102,8 +78,10 @@ function logPauseReadError(error: unknown) {
 }
 
 export async function runJobs(options: RunJobsOptions = {}): Promise<RunJobsResult> {
-  const limit = options.limit && options.limit > 0 ? Math.min(options.limit, 10) : 5;
-  const supabase = getServiceRoleSupabaseClient();
+  const limit = typeof options.limit === 'number' && Number.isFinite(options.limit) && options.limit >= 1
+    ? Math.min(Math.floor(options.limit), 10)
+    : 5;
+  const supabase = await createScopedServerClient('coach_app');
   const unavailable: RunJobsResult = {
     status: 'paused',
     processed: 0,
@@ -118,10 +96,7 @@ export async function runJobs(options: RunJobsOptions = {}): Promise<RunJobsResu
       .eq('id', 1)
       .maybeSingle();
 
-    if (error) {
-      logPauseReadError(error);
-      return unavailable;
-    }
+    if (error) throw error;
     if (typeof settings?.processing_enabled !== 'boolean') {
       logger.error(settings ? 'Job queue pause state is malformed' : 'Job queue pause state row is missing');
       return unavailable;
@@ -129,6 +104,9 @@ export async function runJobs(options: RunJobsOptions = {}): Promise<RunJobsResu
     processingEnabled = settings.processing_enabled;
   } catch (error) {
     logPauseReadError(error);
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === '42501') {
+      throw Object.assign(new Error('Worker queue settings access denied'), { code: '42501' });
+    }
     return unavailable;
   }
 
@@ -148,12 +126,12 @@ export async function runJobs(options: RunJobsOptions = {}): Promise<RunJobsResu
 
   const results = [] as Array<{ id: string; status: string; attempts: number; lastError: string | null }>;
   for (const job of jobs) {
-    const updatedJob = await processJob(job);
+    const updatedJob = await processJob(job, supabase);
     results.push({
       id: updatedJob.id,
       status: updatedJob.status,
       attempts: updatedJob.attempts,
-      lastError: updatedJob.last_error ?? null,
+      lastError: updatedJob.lastError ?? null,
     });
   }
 

@@ -72,7 +72,7 @@ Direct API writes to `public.agreements` require a trusted server route or job. 
 
 - Anonymous callers cannot execute public `SECURITY DEFINER` RPCs. `is_admin_user()` retains anonymous execution so RLS can evaluate policies that use it.
 - User-scoped functions that take an account ID must bind it to the verified caller. The messaging definer functions enforce this through `caller_may_act_as()`, and the API passes the account ID returned by `getUser()`. Trusted service jobs can supply another account ID.
-- Queue processing, recurring-job scheduling, queue diagnostics, campaign statistics, thread maintenance, and cron control use service-role RPCs. Admin routes verify the user and admin role before invoking them.
+- Queue claim, settlement, and completed-job pruning use the fixed `coach_app` worker RPCs. Scheduled run diagnostics use `coach_app` after bearer verification. Manual run diagnostics use `coach_admin` after the verified session and admin check. Recurring-job scheduling, campaign statistics, thread maintenance, and dormant cron control retain their current admission until their cutover.
 
 ## Client-side rules (Pages/components with "use client")
 

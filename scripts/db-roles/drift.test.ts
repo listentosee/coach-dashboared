@@ -3,7 +3,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { compareCatalogs, parseCatalog, privilege, runCatalogDrift, type CatalogSnapshot } from './drift'
+import activeManifest from '../../deploy/db-roles/coach-role-grants.json'
+import { parseActiveGrantManifest } from './render-active'
+import { compareActiveCatalogs, compareCatalogs, parseCatalog, privilege, runCatalogDrift, type CatalogSnapshot } from './drift'
 
 const baselineRoles = ['anon', 'authenticated', 'authenticator', 'postgres', 'service_role', 'supabase_admin'] as const
 const scoped = ['coach_app', 'coach_admin'] as const
@@ -220,4 +222,206 @@ describe('normalized catalog drift', () => {
       rmSync(directory, { recursive: true, force: true })
     }
   })
+})
+
+const activeRole = 'coach_app'
+const predicateHash = (sql: string) => createHash('sha256').update(sql).digest('hex')
+
+function activeFixture() {
+  const pinned = after()
+  pinned.roles.push(['coach_ingress', false, false, false, false, false, false, false, -1, null])
+  pinned.memberships.push(['coach_ingress', 'authenticator', 'postgres', false, false, true])
+  pinned.effectiveRoles.push('coach_ingress')
+  pinned.objects[1][7].push(['coach_ingress', privilege.USAGE, 0])
+  pinned.objects[5][7].push(['coach_ingress', privilege.EXECUTE, 0])
+  pinned.objects[3][5][1] = 'integer'
+  pinned.objects.push(
+    ['schema', null, 'coach_secrets', null, 'postgres', [],
+      [['postgres', 'coach_app', privilege.USAGE, 0], ['postgres', 'coach_ingress', privilege.USAGE, 0]],
+      [['coach_app', privilege.USAGE, 0], ['coach_ingress', privilege.USAGE, 0]]],
+    ['routine', 'coach_secrets', 'read_fixture', '', 'postgres', ['f', false, 'text', false, 'sql', 's', false],
+      [['postgres', 'coach_ingress', privilege.EXECUTE, 0]], [['coach_ingress', privilege.EXECUTE, 0]]],
+  )
+  pinned.routineSources.push(['coach_secrets', 'read_fixture', '', '6'.repeat(64), false, false, false])
+  pinned.activeProof = {
+    routineArguments: [
+      ['public', 'probe', '', []],
+      ['public', 'native_trigger', '', []],
+      ['coach_secrets', 'read_fixture', '', []],
+    ],
+    unprojectedScopedDependencies: [],
+    scopedRoleSettings: [],
+  }
+  const manifest = parseActiveGrantManifest(activeManifest)
+  for (const table of ['job_queue_settings', 'job_worker_runs']) {
+    pinned.objects.push(['relation', 'public', table, null, 'postgres', ['r', true, false, false, false], [], []])
+    const columns = new Set(manifest.activeObjectGrants.flatMap((grant) =>
+      grant.kind === 'columns' && grant.object === table ? grant.columns : []))
+    for (const [i, column] of [...columns].entries()) {
+      pinned.objects.push(['column', 'public', table, column, 'postgres', [i + 1, 'text', false], [], []])
+    }
+  }
+  for (const [i, policy] of manifest.legacyPolicyRoleNarrowing.entries()) {
+    pinned.policies.push([policy.schema, policy.table, policy.name, 'r', true, [null], String(i + 5).repeat(64), null])
+  }
+  const candidate = structuredClone(pinned)
+  for (const grant of manifest.activeObjectGrants) {
+    if (grant.kind === 'routine') {
+      const identity = grant.arguments.map((type, i) => 'p_arg_' + i + ' ' + type).join(', ')
+      candidate.objects.push([
+        'routine', grant.schema, grant.object, identity, 'postgres',
+        ['f', true, 'boolean', false, 'plpgsql', 'v', false],
+        [['postgres', grant.role, privilege.EXECUTE, 0]], [[grant.role, privilege.EXECUTE, 0]],
+      ])
+      candidate.routineSources.push([grant.schema, grant.object, identity, '8'.repeat(64), false, false, false])
+      candidate.activeProof!.routineArguments.push([grant.schema, grant.object, identity, grant.arguments])
+      continue
+    }
+    for (const col of grant.columns) {
+      const column = candidate.objects.find(([kind, schema, table, detail]) =>
+        kind === 'column' && schema === grant.schema && table === grant.object && detail === col)!
+      const acl = column[6].find(([, role]) => role === grant.role)
+      const effective = column[7].find(([role]) => role === grant.role)
+      if (acl) acl[2] |= privilege[grant.privilege]
+      else column[6].push(['postgres', grant.role, privilege[grant.privilege], 0])
+      if (effective) effective[1] |= privilege[grant.privilege]
+      else column[7].push([grant.role, privilege[grant.privilege], 0])
+    }
+    const { column, equals } = grant.policy.predicate
+    const hash = predicateHash(typeof equals === 'number' ? `(${column} = ${equals})` : `(${column} = '${equals}'::text)`)
+    candidate.policies.push([
+      grant.schema, grant.object, grant.policy.name, { SELECT: 'r', INSERT: 'a', UPDATE: 'w' }[grant.privilege], true,
+      [grant.role], grant.privilege === 'INSERT' ? null : hash, grant.privilege === 'SELECT' ? null : hash,
+    ])
+  }
+  for (const narrowing of manifest.legacyPolicyRoleNarrowing) {
+    candidate.policies.find(([, , name]) => name === narrowing.name)![5] = [narrowing.role]
+  }
+
+  return {
+    pinned, candidate, manifest,
+    inspect: () => compareActiveCatalogs(
+      parseCatalog(pinned), parseCatalog(candidate), [...documentedSchemas, 'coach_secrets'], manifest,
+    ).differences.join('\n'),
+  }
+}
+
+describe('active scoped grant drift', () => {
+  it('permits only the declared column ACL, routine type signature, and exact legacy/new policy shape', () => {
+    const fixture = activeFixture()
+    expect(fixture.inspect()).toBe('')
+  })
+
+  it('rejects broader direct and effective ACLs even when the scoped policy is unchanged', () => {
+    const fixture = activeFixture()
+    const table = fixture.candidate.objects.find(([kind, , name]) => kind === 'relation' && name === 'job_queue_settings')!
+    table[6].push(['postgres', activeRole, privilege.SELECT, 0])
+    table[7].push([activeRole, privilege.SELECT, 0])
+    const differences = fixture.inspect()
+    expect(differences).toContain('Active direct ACL differs')
+    expect(differences).toContain('Active effective ACL differs')
+  })
+
+  it('rejects a named ACL that is redundant with PUBLIC and a same-mask wrong grantor', () => {
+    const fixture = activeFixture()
+    fixture.candidate.objects[1][6].push(['postgres', activeRole, privilege.USAGE, 0])
+    fixture.candidate.objects.find(([kind, , name, column]) =>
+      kind === 'column' && name === 'job_queue_settings' && column === 'id')![6][0][0] = 'supabase_admin'
+    expect(fixture.inspect().match(/Active direct ACL differs/g)).toHaveLength(2)
+  })
+
+  it('rejects unrelated Storage and Realtime effective rights and unprojected scoped dependencies', () => {
+    const fixture = activeFixture()
+    for (const [schema, table] of [['storage', 'objects'], ['realtime', 'messages']]) {
+      fixture.candidate.objects.push(
+        ['schema', null, schema, null, 'postgres', [], [], []],
+        ['relation', schema, table, null, 'postgres', ['r', true, false, false, false], [],
+          [[activeRole, privilege.SELECT, 0]]],
+      )
+    }
+    fixture.candidate.activeProof!.unprojectedScopedDependencies.push(['coach_app', 'pg_language', 'a', 'shared', 1])
+    const differences = fixture.inspect()
+    expect(differences).toContain('Active effective ACL differs for coach_app on "relation" "storage" "objects"')
+    expect(differences).toContain('Active effective ACL differs for coach_app on "relation" "realtime" "messages"')
+    expect(differences).toContain('Active unprojected scoped dependency')
+  })
+
+  it('rejects widened policy predicates, unexpected permissive policies, and disabled RLS', () => {
+    const fixture = activeFixture()
+    fixture.candidate.policies.at(-1)![6] = predicateHash('true')
+    fixture.candidate.policies.push(['public', 'job_queue_settings', 'extra', '*', true, [null], null, null])
+    fixture.candidate.objects.find(([kind, , name]) => kind === 'relation' && name === 'job_queue_settings')![5][1] = false
+    const differences = fixture.inspect()
+    expect(differences).toContain('Active policy changed')
+    expect(differences).toContain('Active policy unexpected')
+    expect(differences).toContain('Active extra applicable policy')
+    expect(differences).toContain('Active scoped policy requires enabled RLS')
+  })
+
+  it('rejects missing and substituted routine overloads as well as changes to the pinned Vault boundary', () => {
+    const fixture = activeFixture()
+    fixture.candidate.activeProof!.routineArguments.at(-1)![3] = ['text']
+    fixture.candidate.objects.find((row) => row[1] === 'coach_secrets')![7] = []
+    const differences = fixture.inspect()
+    expect(differences).toContain('Active manifest routine missing')
+    expect(differences).toContain('Active pinned B2 Vault object changed')
+  })
+
+  it.each([
+    { state: 'before enrollment', schemas: documentedSchemas },
+    { state: 'after enrollment', schemas: [...documentedSchemas, 'coach_secrets'] },
+  ])('accepts reviewed PostgREST schemas $state', ({ schemas }) => {
+      const { pinned, candidate, manifest } = activeFixture()
+      expect(compareActiveCatalogs(parseCatalog(pinned), parseCatalog(candidate), schemas, manifest).differences).toEqual([])
+    },
+  )
+
+  it('rejects exposed raw or private Vault schemas', () => {
+    const { pinned, candidate, manifest } = activeFixture()
+    const result = compareActiveCatalogs(parseCatalog(pinned), parseCatalog(candidate),
+      [...documentedSchemas, 'vault', 'coach_vault_private'], manifest)
+    expect(result.differences).toContain('PostgREST exposes a private Vault schema: vault')
+    expect(result.differences).toContain('PostgREST exposes a private Vault schema: coach_vault_private')
+  })
+
+  it('rejects membership inheritance, role settings and an incomplete active receipt', () => {
+    const fixture = activeFixture()
+    fixture.candidate.memberships.find(([parent, member]) => parent === activeRole && member === 'authenticator')![4] = true
+    fixture.candidate.activeProof!.scopedRoleSettings.push([activeRole, 'current'])
+    expect(fixture.inspect()).toContain('Active exact SET-only authenticator membership is missing')
+    expect(fixture.inspect()).toContain('Active workload role has unexpected configuration')
+    delete fixture.candidate.activeProof
+    fixture.candidate.effectiveRoles = fixture.candidate.effectiveRoles.filter((role) => role !== 'coach_ingress')
+    for (const row of fixture.candidate.objects) row[7] = row[7].filter(([role]) => role !== 'coach_ingress')
+    expect(fixture.inspect()).toContain('Active mode requires a complete B2 and candidate catalog receipt')
+  })
+})
+
+it('accepts historical mode with an old pre-proof B2 snapshot and a new B2 capture', () => {
+  const { pinned } = activeFixture()
+  const old = structuredClone(pinned)
+  delete old.activeProof
+  old.effectiveRoles = old.effectiveRoles.filter((role) => role !== 'coach_ingress')
+  for (const row of old.objects) row[7] = row[7].filter(([role]) => role !== 'coach_ingress')
+  expect(compareCatalogs(parseCatalog(old), parseCatalog(pinned), 'unchanged',
+    [...documentedSchemas, 'coach_secrets']).differences).toEqual([])
+})
+
+it('loads the checked-in manifest for --mode active and fails without an independent pin', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'active-catalog-test-'))
+  const previous = join(directory, 'review.json')
+  const observed = join(directory, 'candidate.json')
+  const { pinned, candidate } = activeFixture()
+  const reviewedBytes = JSON.stringify(pinned)
+  const digest = createHash('sha256').update(reviewedBytes).digest('hex')
+  writeFileSync(previous, reviewedBytes)
+  writeFileSync(observed, JSON.stringify(candidate))
+  const args = ['--catalog', observed, '--expected', previous, '--exposed-schemas',
+    documentedSchemas.join(','), '--mode', 'active', '--expected-sha256', digest]
+  try {
+    expect(runCatalogDrift(args).differences).toEqual([])
+    expect(() => runCatalogDrift([...args.slice(0, -1), 'a'.repeat(64)])).toThrow(/pinned SHA-256/)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
 })

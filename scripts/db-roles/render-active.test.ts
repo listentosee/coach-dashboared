@@ -1,0 +1,57 @@
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { checkActiveGrantArtifacts, parseActiveGrantManifest, renderActiveGrantsSql } from './render-active'
+
+const raw: unknown = JSON.parse(readFileSync('deploy/db-roles/coach-role-grants.json', 'utf8'))
+
+describe('B3a queue and worker grants renderer', () => {
+  it('renders byte-stable exact column policies and the reviewed routine signatures', () => {
+    const contract = parseActiveGrantManifest(raw)
+    const { sql, sha256 } = renderActiveGrantsSql(raw)
+    const reordered = {
+      ...contract,
+      activeObjectGrants: [...contract.activeObjectGrants].reverse(),
+      legacyPolicyRoleNarrowing: [...contract.legacyPolicyRoleNarrowing].reverse(),
+    }
+    expect(renderActiveGrantsSql(reordered)).toEqual({ sql, sha256 })
+    expect(sha256).toBe(createHash('sha256').update(sql.split('\n').slice(2).join('\n')).digest('hex'))
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.job_worker_claim(integer) TO coach_app;')
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.job_worker_fail(uuid, integer, text, integer) TO coach_app;')
+    expect(sql).toContain('GRANT SELECT (id) ON TABLE public.job_worker_runs TO coach_admin;')
+    expect(sql).toMatch(/FOR INSERT TO coach_app WITH CHECK \(source = 'vercel_cron_secret'\)/)
+    expect(sql).toMatch(/FOR UPDATE TO coach_admin USING \(source = 'admin_manual'\) WITH CHECK \(source = 'admin_manual'\)/)
+    expect(sql).toContain('ALTER POLICY job_queue_settings_admin ON public.job_queue_settings TO authenticated;')
+    expect(sql).toContain('ALTER POLICY job_worker_runs_service_role_full ON public.job_worker_runs TO service_role;')
+    expect(sql).not.toMatch(/GRANT (ALL|DELETE)|GRANT EXECUTE ON FUNCTION public\.job_queue_/)
+  })
+
+  it('keeps default leases, the pause gate, and guarded settlement in fixed wrappers', () => {
+    const { sql } = renderActiveGrantsSql(raw)
+    expect(sql).toContain("public.job_queue_claim(p_limit, interval '30 minutes')")
+    expect(sql).toMatch(/FROM public\.job_queue_settings WHERE id = 1 FOR SHARE/)
+    expect(sql).toMatch(/WHERE id = p_job_id AND status = 'running' AND attempts = p_attempts\s+FOR UPDATE/)
+    expect(sql).toContain("status = 'succeeded' AND is_recurring = false")
+    expect(sql).not.toContain('CREATE OR REPLACE FUNCTION public.job_queue_mark_failed')
+  })
+
+  it('rejects unreviewed routine signatures and malformed column grants', () => {
+    const contract = parseActiveGrantManifest(raw)
+    for (const invalid of [
+      { ...contract, activeObjectGrants: [...contract.activeObjectGrants, contract.activeObjectGrants[0]] },
+      { ...contract, activeObjectGrants: contract.activeObjectGrants.map((row) => row.object === 'job_worker_claim'
+        ? { ...row, arguments: ['integer', 'interval'] }
+        : row) },
+      { ...contract, activeObjectGrants: contract.activeObjectGrants.map((row) => row.object === 'job_queue_settings'
+        ? { ...row, columns: ['id,updated_at'] }
+        : row) },
+    ]) expect(() => renderActiveGrantsSql(invalid)).toThrow()
+  })
+
+  it('checks the versioned generated artifact and migration independently', () => {
+    const { sql } = renderActiveGrantsSql(raw)
+    expect(checkActiveGrantArtifacts(raw, sql, sql)).toEqual([])
+    expect(checkActiveGrantArtifacts(raw, sql + ' ', sql)).toHaveLength(1)
+    expect(checkActiveGrantArtifacts(raw, sql, sql + ' ')).toHaveLength(1)
+  })
+})

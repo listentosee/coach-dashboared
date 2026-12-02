@@ -174,7 +174,17 @@ The B2 renderer validates the public issuer pins, fixed secret names and allowed
 
 Register the verification-only issuer with Supabase Third-Party Auth under the reviewed Production project grant. Add `coach_secrets` to the Data API's exposed schemas. Keep `coach_vault_private` and `vault` unexposed. The managed `postgres` migration executor owns the definer functions. No application role gets direct access to the managed Vault view.
 
-Before entering production values, confirm that app hosts and eligible rollback deployments have no direct database credential or SQL proxy that can reach the decrypted view. Keep actual secret values out of migrations, runbooks and receipts. [Supabase managed Vault privileges](https://supabase.com/kb/troubleshooting/revoking-privileges-on-storage-pg_cron-vault-and-extension-objects-has-no-effect-916576#limit-access-to-vault-secrets)
+B2, B3, and B4 merge with the production slots vacant. After B4, disconnect the Supabase store from the Vercel project while keeping the Marketplace integration installed, then restore the public URL and publishable key. Before entering freshly rotated values, confirm that app hosts and eligible rollback deployments have no direct database credential or SQL proxy that can reach the decrypted view. Keep actual secret values out of migrations, runbooks and receipts. [Supabase managed Vault privileges](https://supabase.com/kb/troubleshooting/revoking-privileges-on-storage-pg_cron-vault-and-extension-objects-has-no-effect-916576#limit-access-to-vault-secrets)
+
+## Active application grants
+
+The B3 renderer uses the versioned entries in `activeObjectGrants` to produce one SQL artifact and one immutable migration per slice. Capture an independently reviewed B2 catalog with the current read-only collector before applying B3 grants. Pin its digest and the independently verified Data API schema list. Capture the candidate with the same collector after replaying the migrations.
+
+```sh
+pnpm db:roles:drift -- --mode active --catalog candidate-after.json --expected reviewed-b2.json --expected-sha256 "$REVIEWED_B2_CATALOG_SHA256" --exposed-schemas "$REVIEWED_DATA_API_SCHEMAS"
+```
+
+Active mode compares the declared scoped ACL and policy changes against the effective catalog, with the reviewed B2 Vault grants and role membership as the baseline. The B3a assertion exercises worker claims, attempt-bound settlement, pruning, and run telemetry with synthetic rows in a disposable database.
 
 ---
 

@@ -43,14 +43,15 @@ const roleEvidence = {
 const fetchMock = vi.fn<typeof fetch>()
 const rpcResponse = vi.fn<() => Response>()
 
-function request({ authorization = `Bearer ${fixtureBearer}`, query = '', body }: {
+function request({ authorization = `Bearer ${fixtureBearer}`, query = '', body, headers }: {
   authorization?: string
   query?: string
   body?: string
+  headers?: Record<string, string>
 } = {}) {
   return new Request(`https://dashboard.example.invalid/api/internal/phase2/scoped-role-probe${query}`, {
     method: 'POST',
-    headers: authorization ? { authorization } : {},
+    headers: { ...headers, ...(authorization ? { authorization } : {}) },
     body,
   })
 }
@@ -231,6 +232,72 @@ describe('production workload identity evidence route', () => {
     const results = await Promise.all(signJWT.mock.results.map(({ value }) => value)) as Awaited<ReturnType<typeof signedFixture>>[]
     const authorizations = rpcCalls().map(([, options]) => new Headers(options?.headers).get('authorization'))
     expect(new Set(authorizations)).toEqual(new Set(results.map(({ token }) => `Bearer ${token}`)))
+  })
+
+  it('confirms both expected public key IDs after signature verification', async () => {
+    const response = await POST(request({ headers: {
+      'x-phase2-app-expected-kid': keys.get('coach_app')!.kid,
+      'x-phase2-admin-expected-kid': keys.get('coach_admin')!.kid,
+    } }))
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      ok: true,
+      coach_app: { ...roleEvidence, expectedSigningKeyMatches: true },
+      coach_admin: { ...roleEvidence, expectedSigningKeyMatches: true },
+    })
+    expect(rpcCalls()).toHaveLength(2)
+  })
+
+  it.each(['coach_app', 'coach_admin'] as const)('skips the fixture read for an unexpected %s key', async (mismatch) => {
+    const sibling = mismatch === 'coach_app' ? 'coach_admin' : 'coach_app'
+    const response = await POST(request({ headers: {
+      'x-phase2-app-expected-kid': mismatch === 'coach_app' ? 'fixture-previous-key' : keys.get('coach_app')!.kid,
+      'x-phase2-admin-expected-kid': mismatch === 'coach_admin' ? 'fixture-previous-key' : keys.get('coach_admin')!.kid,
+    } }))
+
+    expect(response.status).toBe(502)
+    expect(await response.json()).toMatchObject({
+      ok: false,
+      [mismatch]: { jwtVerified: true, expectedSigningKeyMatches: false, rpcStatus: 0, rpcChecksValid: false },
+      [sibling]: { ...roleEvidence, expectedSigningKeyMatches: true },
+    })
+    expect(rpcCalls()).toHaveLength(1)
+  })
+
+  it('does not count an expected SDK key as matched when the signature is invalid', async () => {
+    mockSignedApp(signedFixture('coach_app', {}, { signingRole: 'coach_admin' }))
+    const response = await POST(request({ headers: {
+      'x-phase2-app-expected-kid': keys.get('coach_app')!.kid,
+      'x-phase2-admin-expected-kid': keys.get('coach_admin')!.kid,
+    } }))
+
+    expect(response.status).toBe(502)
+    expect(await response.json()).toMatchObject({
+      ok: false,
+      coach_app: { jwtVerified: false, expectedSigningKeyMatches: false, rpcStatus: 0 },
+      coach_admin: { ...roleEvidence, expectedSigningKeyMatches: true },
+    })
+    expect(rpcCalls()).toHaveLength(1)
+  })
+
+  it.each([
+    [undefined, 'fixture-admin-key'],
+    ['fixture-app-key', undefined],
+    ['', 'fixture-admin-key'],
+    ['fixture app key', 'fixture-admin-key'],
+    ['fixture-app-key', 'x'.repeat(129)],
+  ])('rejects incomplete or malformed key expectations before signing (%#)', async (appKey, adminKey) => {
+    const headers: Record<string, string> = {}
+    if (appKey !== undefined) headers['x-phase2-app-expected-kid'] = appKey
+    if (adminKey !== undefined) headers['x-phase2-admin-expected-kid'] = adminKey
+
+    const response = await POST(request({ headers }))
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ ok: false })
+    expect(signJWT).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it.each([

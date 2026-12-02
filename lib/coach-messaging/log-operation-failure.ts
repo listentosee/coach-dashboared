@@ -1,3 +1,4 @@
+import { isAuthSessionMissingError } from '@supabase/supabase-js'
 import { logger } from '@/lib/logging/safe-logger'
 
 type MessagingStep =
@@ -9,7 +10,7 @@ type MessagingStep =
 const safeNames = new Set([
   'Error', 'TypeError', 'RangeError', 'SyntaxError', 'AbortError', 'TimeoutError',
   'PostgrestError', 'StorageError', 'StorageApiError', 'StorageUnknownError',
-  'AuthApiError', 'AuthRetryableFetchError', 'AuthUnknownError',
+  'AuthApiError', 'AuthRetryableFetchError', 'AuthSessionMissingError', 'AuthUnknownError',
 ])
 
 const safeCodes = new Set([
@@ -21,6 +22,8 @@ const safeCodes = new Set([
 ])
 
 export function logMessagingFailure(step: MessagingStep, error: unknown): void {
+  if (step.endsWith(' authentication') && isAuthSessionMissingError(error)) return
+
   const { name, code } = typeof error === 'object' && error !== null
     ? error as { name?: unknown; code?: unknown }
     : {}

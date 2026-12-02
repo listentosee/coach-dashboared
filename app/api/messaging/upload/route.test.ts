@@ -1,3 +1,4 @@
+import { AuthApiError, AuthSessionMissingError } from '@supabase/supabase-js'
 import { NextRequest } from 'next/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { POST } from './route'
@@ -29,10 +30,27 @@ describe('POST /api/messaging/upload', () => {
     createServerClient.mockReturnValue({ auth: { getUser }, rpc, storage: { from } })
   })
 
-  it('refuses anonymous uploads before reserving or writing a key', async () => {
-    getUser.mockResolvedValue({ data: { user: null }, error: null })
+  it.each([null, new AuthSessionMissingError()])('quietly refuses anonymous uploads before reserving or writing a key (%s)', async (error) => {
+    getUser.mockResolvedValue({ data: { user: null }, error })
 
-    expect((await POST(request())).status).toBe(401)
+    const response = await POST(request())
+
+    expect(response.status).toBe(401)
+    expect(await response.json()).toEqual({ error: 'Unauthorized' })
+    expect(logError).not.toHaveBeenCalled()
+    expect(rpc).not.toHaveBeenCalled()
+    expect(upload).not.toHaveBeenCalled()
+  })
+
+  it('logs an unexpected authentication error with only safe diagnostics', async () => {
+    const error = new AuthApiError('Synthetic private auth error', 503, 'fixture-private-code')
+    getUser.mockResolvedValue({ data: { user: null }, error })
+
+    const response = await POST(request())
+
+    expect(response.status).toBe(401)
+    expect(await response.json()).toEqual({ error: 'Unauthorized' })
+    expect(logError).toHaveBeenCalledExactlyOnceWith('Messaging upload authentication failed', { errorName: 'AuthApiError' })
     expect(rpc).not.toHaveBeenCalled()
     expect(upload).not.toHaveBeenCalled()
   })

@@ -448,5 +448,59 @@
     "owner": "Messaging and notifications maintainer",
     "disposition": "pending",
     "proof": "Confirm the deployed Deno function revision, gateway JWT settings and incoming unread-route service credential. Prove unsupported callers stop before reaching the SMS provider."
+  },
+  {
+    "path": "app/api/internal/phase2/a3/product-policy-probe/[probe]/route.ts",
+    "line": 147,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Review the armed Production/main/DB gate and the exact verified synthetic subject, dual fixture markers and cookie admission with a hosted boolean receipt. Resolve this as an operator probe rather than any production business caller."
+  },
+  {
+    "path": "app/api/internal/phase2/a3/product-policy-probe/product-probe.ts",
+    "line": 17,
+    "column": 10,
+    "issue": "factory-key",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Confirm the constructor receives only the exact production project and publishable key after human verification. Independently exercise the verified cookie, the claim-verified fixed KMS issuers and tokenless anonymous control. This fixture proof grants no persistent role capability."
+  },
+  {
+    "path": "app/api/internal/phase2/a3/product-policy-probe/product-probe.ts",
+    "line": 78,
+    "column": 24,
+    "issue": "builder-escape",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Trace the exact private A3 scratch bucket builder through the upload, read, replacement, listing, signing and deletion controls. Prove denied storage outcomes preserve bytes and object state on only the marked fixture."
+  },
+  {
+    "path": "app/api/internal/phase2/a3/product-policy-probe/product-probe.ts",
+    "line": 78,
+    "column": 24,
+    "issue": "origin",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Verify each passed human cookie, fixed workload KMS or anonymous control reaches only the A3 scratch bucket with no service-role fallback. Keep the managed ACL and hosted product authorization prerequisites pending."
+  },
+  {
+    "path": "app/api/internal/phase2/a3/product-policy-probe/product-probe.ts",
+    "line": 98,
+    "column": 39,
+    "issue": "builder-escape",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Trace the exact private A3 scratch bucket builder through the upload, read, replacement, listing, signing and deletion controls. Prove denied storage outcomes preserve bytes and object state on only the marked fixture."
+  },
+  {
+    "path": "app/api/internal/phase2/a3/product-policy-probe/product-probe.ts",
+    "line": 98,
+    "column": 39,
+    "issue": "origin",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Verify each passed human cookie, fixed workload KMS or anonymous control reaches only the A3 scratch bucket with no service-role fallback. Keep the managed ACL and hosted product authorization prerequisites pending."
   }
 ]

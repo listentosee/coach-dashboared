@@ -25,7 +25,7 @@ The legacy fallbacks in both chains are no-ops as of the 2026-05-03 rotation rev
 - Authenticate each handler before reading or modifying protected data, invoking a paid integration, or starting expensive work. For user routes, call `supabase.auth.getUser()` first and enforce record ownership or the required role. Use 401 when authentication is missing, 403 when the verified caller lacks permission, and error bodies that contain no personal data.
 - Use `supabase.auth.getUser()` for authenticated user data.
   - Do not use `supabase.auth.getSession()` to drive authorization decisions. It reads from storage (cookies) and is not authenticated by the Auth server.
-  - Lint enforcement: a rule is configured for `app/api/**/*.{ts,tsx}`, `app/**/route.ts`, and `middleware.ts` to disallow `auth.getSession()`.
+  - The ESLint override rejects both `auth.getSession()` and `supabase.auth.getSession()` in `app/api/**/*.{ts,tsx}`, `app/**/route.ts`, and `middleware.ts`.
 - Use the `user.id` returned by `getUser()` for queries and functions that act on an established session.
 - Keep RLS enabled and write queries to respect RLS. RLS remains the last line of defense.
 - Service-role usage:
@@ -130,8 +130,8 @@ Never log a service-role key value. Direct reads of `DB_SUPABASE_SERVICE_ROLE_KE
 
 ## Lint enforcement
 
-- `.eslintrc.json` contains an override that forbids `supabase.auth.getSession()` in server routes and middleware (use `getUser()` instead).
-- If a special case arises, justify in PR and annotate the code, but prefer conforming to the standard.
+- `.eslintrc.json` uses `no-restricted-properties` for `auth.getSession()` and `no-restricted-syntax` for calls such as `supabase.auth.getSession()`. Use `getUser()` to verify the user in server routes and middleware.
+- A route that needs a cookie access token must verify it with `getUser(token)` before using it. Record the approved exception in its PR and annotate the exact lint suppression. The A3 product probe uses this pattern.
 
 ## Testing checklist (canary)
 
@@ -145,4 +145,4 @@ Never log a service-role key value. Direct reads of `DB_SUPABASE_SERVICE_ROLE_KE
 
 ---
 
-**Last verified** on 2026-12-01 against the secret-only game-platform sync gate, the team-image admin metadata session boundary, the profile deletion boundary on `fix/profiles-no-api-delete`, the caller checks on `fix/unauthenticated-routes`, and the registration and recovery flows on `feat/coach-self-registration`. Wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`. Authentication environment names and factory behavior verified on 2026-12-01 with local tests.
+**Last verified** on 2026-12-01 against the secret-only game-platform sync gate, the team-image admin metadata session boundary, the profile deletion boundary on `fix/profiles-no-api-delete`, the caller checks on `fix/unauthenticated-routes`, and the registration and recovery flows on `feat/coach-self-registration`. Wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`. Authentication environment names and factory behavior verified on 2026-12-01 with local tests. The route and middleware lint tests verified both session call forms and the browser scope on 2026-12-01.

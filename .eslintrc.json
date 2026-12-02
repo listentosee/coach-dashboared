@@ -13,6 +13,13 @@
         "no-restricted-properties": [
           "error",
           { "object": "auth", "property": "getSession", "message": "Use supabase.auth.getUser() in server routes/middleware for authenticated user data." }
+        ],
+        "no-restricted-syntax": [
+          "error",
+          {
+            "selector": "CallExpression[callee.property.name='getSession'][callee.object.property.name='auth']",
+            "message": "Use supabase.auth.getUser() in server routes/middleware for authenticated user data."
+          }
         ]
       }
     }

@@ -4,7 +4,8 @@ import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from 'jose'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { POST as kmsDenial } from './kms-denial/route'
 import { POST as previewTrust } from './preview-trust/route'
-import { GET as humanSession, POST as humanWorkloads } from './human-ownership/route'
+import { GET as humanSession } from './human-ownership/route'
+import { POST as humanWorkloads } from './workload-human-visibility/route'
 
 const { signJWT, createServerClient, getUser, rpc, abortSignal } = vi.hoisted(() => ({
   signJWT: vi.fn(), createServerClient: vi.fn(), getUser: vi.fn(), rpc: vi.fn(), abortSignal: vi.fn(),
@@ -85,12 +86,12 @@ beforeEach(() => {
     NEXT_PUBLIC_DB_SUPABASE_URL: production, NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY: productionKey,
     PHASE2_A1_PROBE_SECRET: bearer, PHASE2_A1_PREVIEW_TARGET_REF: ref,
     PHASE2_A1_PREVIEW_TARGET_URL: preview, PHASE2_A1_PREVIEW_TARGET_PUBLISHABLE_KEY: previewKey,
-    PHASE2_A1_HUMAN_OWNER_ID: owner, PHASE2_A1_HUMAN_OPPOSITE_ID: opposite,
+    PHASE2_A1_HUMAN_OWNER_ID: owner, PHASE2_A1_HUMAN_OPPOSITE_ID: opposite, PHASE2_HUMAN_PROBES_ARMED: '1',
   })) vi.stubEnv(key, value)
   vi.stubEnv('VERCEL_OIDC_TOKEN', undefined)
   vi.stubEnv('VERCEL_OIDC_TOKEN_FILE', undefined)
   createServerClient.mockReturnValue({ auth: { getUser }, rpc })
-  getUser.mockResolvedValue({ data: { user: { id: owner } }, error: null })
+  getUser.mockResolvedValue({ data: { user: { id: owner, app_metadata: { phase2_probe_fixture: true } } }, error: null })
   rpc.mockReturnValue({ abortSignal })
   abortSignal.mockResolvedValue({ data: { roleMatches: true, uidMatches: true, ownedSentinelVisible: true }, error: null, status: 200 })
   signJWT.mockImplementation(({ issuerId }) => signed(issuerId))
@@ -275,46 +276,98 @@ describe('fresh preview JWT rejection', () => {
 })
 
 describe('verified human and workload ownership controls', () => {
-  it.each([[owner, true], [opposite, false]])('checks the signed-in disposable account using its own session', async (id, visible) => {
-    getUser.mockResolvedValue({ data: { user: { id } }, error: null })
-    abortSignal.mockResolvedValue({ data: { roleMatches: true, uidMatches: true, ownedSentinelVisible: visible }, error: null, status: 200 })
-    const result = await humanSession(request('GET'))
-    expect(result.status).toBe(200)
-    expect(await result.json()).toEqual({ ok: true, verifiedHuman: true, ownerControl: visible, rpcStatus: 200, roleMatches: true, uidMatches: true, ownedSentinelVisible: visible })
-    expect(getUser).toHaveBeenCalledOnce()
-    expect(rpc).toHaveBeenCalledExactlyOnceWith('phase2_a1_human_ownership')
-    expect(abortSignal).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal))
-    expect(signJWT).not.toHaveBeenCalled()
-  })
+  it.each([[owner, true], [opposite, false]] as const)(
+    'allows the marked disposable cookie session by navigation without a bearer',
+    async (id, visible) => {
+      vi.stubEnv('PHASE2_A1_PROBE_SECRET', undefined)
+      getUser.mockResolvedValue({ data: { user: { id, app_metadata: { phase2_probe_fixture: true } } }, error: null })
+      abortSignal.mockResolvedValue({
+        data: { roleMatches: true, uidMatches: true, ownedSentinelVisible: visible },
+        error: null,
+        status: 200,
+      })
 
-  it.each([null, '00000000-0000-4000-8000-000000000053'])('refuses an anonymous or unapproved session before the RPC', async (id) => {
-    getUser.mockResolvedValue({ data: { user: id ? { id } : null }, error: null })
-    expect((await humanSession(request('GET'))).status).toBe(id ? 403 : 401)
+      const result = await humanSession(request('GET', '', false))
+
+      expect(result.status).toBe(200)
+      expect(result.headers.get('cache-control')).toBe('no-store')
+      expect(await result.json()).toEqual({ ok: true, verifiedHuman: true, ownerControl: visible, roleMatches: true, uidMatches: true, ownedSentinelVisible: visible })
+      expect(getUser).toHaveBeenCalledOnce()
+      expect(rpc).toHaveBeenCalledExactlyOnceWith('phase2_a1_human_ownership')
+      expect(abortSignal).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal))
+      expect(signJWT).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    null,
+    { id: '00000000-0000-4000-8000-000000000053', app_metadata: { phase2_probe_fixture: true } },
+    { id: owner, user_metadata: { phase2_probe_fixture: true } },
+    { id: owner, app_metadata: { phase2_a1_fixture: true } },
+    { id: owner, app_metadata: { phase2_probe_fixture: 'true' } },
+  ])('refuses anonymous, unapproved or improperly marked sessions before the RPC', async (user) => {
+    getUser.mockResolvedValue({ data: { user }, error: null })
+    const result = await humanSession(request('GET', '', false))
+    expect(result.status).toBe(404)
+    expect(result.headers.get('cache-control')).toBe('no-store')
+    expect(await result.json()).toEqual({ ok: false })
     expect(rpc).not.toHaveBeenCalled()
     expect(signJWT).not.toHaveBeenCalled()
   })
 
   it.each([
-    [new AuthSessionMissingError(), 401],
-    [new AuthApiError('fixture-private-service-error', 503, 'fixture_error'), 502],
-  ])('keeps the missing-login result distinct from Auth service failure', async (error, status) => {
+    new AuthSessionMissingError(),
+    new AuthApiError('fixture-private-service-error', 503, 'fixture_error'),
+  ])('keeps auth rejection details private', async (error) => {
     getUser.mockResolvedValue({ data: { user: null }, error })
-    const result = await humanSession(request('GET'))
-    expect(result.status).toBe(status)
+    const result = await humanSession(request('GET', '', false))
+    expect(result.status).toBe(404)
     expect(await result.json()).toEqual({ ok: false })
     expect(rpc).not.toHaveBeenCalled()
   })
 
-  it('requires the operator and human credentials independently', async () => {
+  it.each([
+    ['PHASE2_HUMAN_PROBES_ARMED', undefined],
+    ['PHASE2_HUMAN_PROBES_ARMED', 'true'],
+    ['PHASE2_A1_HUMAN_OWNER_ID', opposite],
+    ['PHASE2_A1_HUMAN_OPPOSITE_ID', '74b32e89-13ca-4b8e-9bc4-b2642739e742'],
+    ['VERCEL_ENV', 'preview'],
+    ['VERCEL_GIT_COMMIT_REF', 'ordinary-branch'],
+    ['VERCEL_PROJECT_ID', 'prj_unreviewed'],
+    ['NEXT_PUBLIC_DB_SUPABASE_URL', 'https://unreviewed.example.invalid'],
+  ])('refuses when the human probe gate is absent or wrong (%s=%s)', async (name, value) => {
+    vi.stubEnv(name!, value)
     const result = await humanSession(request('GET', '', false))
-    expect(result.status).toBe(401)
+    expect(result.status).toBe(404)
+    expect(await result.json()).toEqual({ ok: false })
     expect(getUser).not.toHaveBeenCalled()
     expect(rpc).not.toHaveBeenCalled()
   })
 
-  it('fails an authenticated owner result without positive ownership', async () => {
+  it('refuses HEAD, query strings and body headers before session lookup', async () => {
+    const unexpectedBody = request('GET', '', false)
+    unexpectedBody.headers.set('content-length', '1')
+    for (const probe of [request('HEAD', '', false), request('GET', '?fixture=1', false), unexpectedBody]) {
+      expect((await humanSession(probe)).status).toBe(404)
+    }
+    expect(getUser).not.toHaveBeenCalled()
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
+  it('refuses an RPC result containing extra fields without reflecting them', async () => {
+    abortSignal.mockResolvedValue({
+      data: { roleMatches: true, uidMatches: true, ownedSentinelVisible: true, extra: 'fixture-private-field' },
+      error: null,
+      status: 200,
+    })
+    const result = await humanSession(request('GET', '', false))
+    expect(result.status).toBe(502)
+    expect(await result.json()).toEqual({ ok: false })
+  })
+
+  it('fails an admitted owner result without positive ownership', async () => {
     abortSignal.mockResolvedValue({ data: { roleMatches: true, uidMatches: true, ownedSentinelVisible: false }, error: null, status: 200 })
-    const result = await humanSession(request('GET'))
+    const result = await humanSession(request('GET', '', false))
     expect(result.status).toBe(502)
     expect(await result.json()).toMatchObject({ ok: false, verifiedHuman: true, ownerControl: true, ownedSentinelVisible: false })
   })

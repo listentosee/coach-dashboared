@@ -36,6 +36,22 @@ export function productionPublishableKey() {
     ? key : null
 }
 
+export const humanOwnershipRpc = 'phase2_a1_human_ownership'
+export const humanOwnershipChecks = ['roleMatches', 'uidMatches', 'ownedSentinelVisible'] as const
+
+export function humanSubjects() {
+  const { PHASE2_A1_HUMAN_OWNER_ID: owner, PHASE2_A1_HUMAN_OPPOSITE_ID: opposite } = process.env
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+  const reserved = new Set([
+    issuers.coach_app.subject, issuers.coach_admin.subject,
+    '8f71b867-4fad-44a8-b223-faf58f60a113', '00000000-0000-0000-0000-000000000000',
+    '74b32e89-13ca-4b8e-9bc4-b2642739e742',
+  ])
+  if (!owner || !opposite || owner === opposite || !uuid.test(owner) || !uuid.test(opposite)
+    || reserved.has(owner) || reserved.has(opposite)) return null
+  return { owner, opposite }
+}
+
 export function probeBearerIsValid(request: Request) {
   const expected = process.env.PHASE2_A1_PROBE_SECRET ?? ''
   if (!/^[A-Za-z0-9_-]{43}$/.test(expected)

@@ -189,7 +189,7 @@ File: `app/dashboard/settings/page.tsx`
 | `SENDGRID_FROM_EMAIL` | Environment | From address for alerts (e.g., `coach-notifications@example.edu`). |
 | `SENDGRID_TEMPLATE_ID` (optional) | Environment | If using a stored template, pass the ID; otherwise omit. |
 | `SMS_PROVIDER` | Supabase secrets | Existing; keep as `twilio` until AWS is ready. |
-| `SUPABASE_SECRET_KEY` | Server env | Phase A typed-config replacement for `SUPABASE_SERVICE_ROLE_KEY`. The legacy var is still honored as a fallback by `lib/config`. |
+| `DB_SUPABASE_SECRET_KEY` | Server env | Phase A typed-config replacement for `DB_SUPABASE_SERVICE_ROLE_KEY`. The legacy var is still honored as a fallback by `lib/config`. |
 
 ## 6. Testing Plan
 
@@ -220,5 +220,5 @@ integration for the email-first rollout.
 
 ---
 
-**Last verified:** 2026-05-03 against commit `e5b937b9`.
+**Last verified:** 2026-05-03 against commit `e5b937b9`. The server environment names were verified against the config source on 2026-12-01.
 **Notes:** Spec amended (2026-05-03) — original `sms_alerts_enabled` column rename and `unreadAlertProcessor` handler rename are **dropped** and no longer planned. Spec now describes the as-built names (`sms_notifications_enabled`, `smsDigestProcessor` / `sms_digest_processor`). Data model + RPCs + Edge Functions + handler are all live. `sms-coach-notification-spec.md` and `sms-admin-notification-spec.md` remain the canonical operational descriptions; this file is the implementation spec it grew out of.

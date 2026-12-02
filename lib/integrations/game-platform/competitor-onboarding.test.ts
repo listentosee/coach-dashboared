@@ -64,9 +64,9 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.resetModules();
   vi.stubEnv('GAME_PLATFORM_INTEGRATION_ENABLED', 'true');
-  vi.stubEnv('SUPABASE_URL', undefined);
-  vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', undefined);
-  vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', undefined);
+  vi.stubEnv('DB_SUPABASE_URL', undefined);
+  vi.stubEnv('DB_SUPABASE_SERVICE_ROLE_KEY', undefined);
+  vi.stubEnv('NEXT_PUBLIC_DB_SUPABASE_URL', undefined);
   repository.getGamePlatformProfile.mockImplementation(async (_client, lookup) => lookup.coachId
     ? { synced_user_id: coachId, status: 'approved' }
     : { synced_user_id: alternateId, status: 'approved' });

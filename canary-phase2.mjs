@@ -1,8 +1,8 @@
 // Phase 2 Canary Test Runner (admin coach context write enforcement)
 // Usage:
 //   BASE_URL="https://your-app.vercel.app" \
-//   SUPABASE_URL="https://xxxx.supabase.co" \
-//   SUPABASE_ANON_KEY="..." \
+//   DB_SUPABASE_URL="https://xxxx.supabase.co" \
+//   DB_SUPABASE_ANON_KEY="..." \
 //   ADMIN_EMAIL="admin@example.com" \
 //   ADMIN_PASSWORD="..." \
 //   COACH_A_ID="uuid-of-coach-a" \
@@ -34,19 +34,19 @@ try {
 } catch {}
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL
-const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+const DB_SUPABASE_URL = process.env.NEXT_PUBLIC_DB_SUPABASE_URL
+const DB_SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_DB_SUPABASE_ANON_KEY
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD
 const COACH_A_ID = process.env.COACH_A_ID
 const COACH_B_ID = process.env.COACH_B_ID
 
-if (!BASE_URL || !SUPABASE_URL || !SUPABASE_ANON_KEY || !ADMIN_EMAIL || !ADMIN_PASSWORD || !COACH_A_ID || !COACH_B_ID) {
+if (!BASE_URL || !DB_SUPABASE_URL || !DB_SUPABASE_ANON_KEY || !ADMIN_EMAIL || !ADMIN_PASSWORD || !COACH_A_ID || !COACH_B_ID) {
   console.error('Missing required env. See header usage block.')
   process.exit(1)
 }
 
-const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+const supabase = createClient(DB_SUPABASE_URL, DB_SUPABASE_ANON_KEY)
 
 // Simple cookie jar for one origin
 let cookieJar = {}

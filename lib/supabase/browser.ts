@@ -11,7 +11,7 @@ import { createBrowserClient as createSSRBrowserClient } from '@supabase/ssr'
 
 export function createBrowserClient() {
   return createSSRBrowserClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    process.env.NEXT_PUBLIC_DB_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_DB_SUPABASE_ANON_KEY!,
   )
 }

@@ -14,8 +14,8 @@ import { createClient } from '@supabase/supabase-js';
 import { getZohoAccessToken } from '../app/api/zoho/_lib/token';
 import { calculateCompetitorStatus } from '../lib/utils/competitor-status';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '';
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const supabaseUrl = process.env.NEXT_PUBLIC_DB_SUPABASE_URL || process.env.DB_SUPABASE_URL || '';
+const supabaseKey = process.env.DB_SUPABASE_SERVICE_ROLE_KEY || '';
 const zohoBaseUrl = process.env.ZOHO_SIGN_BASE_URL || 'https://sign.zoho.com';
 
 if (!supabaseUrl || !supabaseKey) { console.error('Missing Supabase env vars'); process.exit(1); }

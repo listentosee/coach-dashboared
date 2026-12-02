@@ -7,8 +7,8 @@ import { zodResponseFormat } from 'openai/helpers/zod';
 import { createClient } from '@supabase/supabase-js';
 import { normalizeSchoolGeo } from '@/lib/analytics/school-geo';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '';
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const supabaseUrl = process.env.NEXT_PUBLIC_DB_SUPABASE_URL || process.env.DB_SUPABASE_URL || '';
+const supabaseKey = process.env.DB_SUPABASE_SERVICE_ROLE_KEY || '';
 const openaiApiKey = process.env.OPENAI_API_KEY || '';
 const openaiModel = process.env.OPENAI_GEO_MODEL || 'gpt-4o-mini';
 const dryRun = process.argv.includes('--dry-run');
@@ -17,7 +17,7 @@ const limitArg = process.argv.find((arg) => arg.startsWith('--limit='));
 const limit = limitArg ? Number.parseInt(limitArg.split('=')[1] || '0', 10) : 0;
 
 if (!supabaseUrl || !supabaseKey) {
-  console.error('Missing NEXT_PUBLIC_SUPABASE_URL/SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY');
+  console.error('Missing NEXT_PUBLIC_DB_SUPABASE_URL/DB_SUPABASE_URL or DB_SUPABASE_SERVICE_ROLE_KEY');
   process.exit(1);
 }
 

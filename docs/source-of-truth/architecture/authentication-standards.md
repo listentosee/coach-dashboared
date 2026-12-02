@@ -15,8 +15,8 @@ All Supabase clients are built via these factories. Do not call `@supabase/ssr` 
 | `getServiceRoleSupabaseClient()` | `@/lib/supabase/server` | Service-role admin client. Cached singleton. **Bypasses RLS — use only after auth verification in trusted server flows.** |
 
 **Key resolution (handled inside the wrappers, not at call sites):**
-- Browser-side / session-context: `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` preferred, `NEXT_PUBLIC_SUPABASE_ANON_KEY` legacy fallback.
-- Service-role: `SUPABASE_SECRET_KEY` preferred, `SUPABASE_SERVICE_ROLE_KEY` and `SERVICE_ROLE_KEY` legacy fallbacks. Read via `lib/jobs/env::readEnv` so the helper works in both Node (Next.js) and Deno (Edge functions).
+- Browser-side / session-context: `NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY` preferred, `NEXT_PUBLIC_DB_SUPABASE_ANON_KEY` legacy fallback.
+- Service-role: `DB_SUPABASE_SECRET_KEY` preferred, `DB_SUPABASE_SERVICE_ROLE_KEY` and `SERVICE_ROLE_KEY` legacy fallbacks. Read via `lib/jobs/env::readEnv` so the helper works in both Node (Next.js) and Deno (Edge functions).
 
 The legacy fallbacks in both chains are no-ops as of the 2026-05-03 rotation revoke; they remain only as safety nets in case the modern key isn't yet present in some environment.
 
@@ -110,14 +110,16 @@ The policy adopted on **2026-12-01** enables self-service coach registration and
 
 | Var | Where read | Notes |
 |---|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | Wrappers (client + server) | Public URL — required everywhere. |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `createServerClient`, `createBrowserClient`, `createMiddlewareSupabase` | **Modern, preferred.** Inline literal access — Next.js inlines at build. |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Same as above (legacy fallback) | Revoked in Supabase 2026-05-03; fallback is no-op safety net. |
-| `SUPABASE_URL` | `getServiceRoleSupabaseClient` | Server-only URL, read via `readEnv`. |
-| `SUPABASE_SECRET_KEY` | `getServiceRoleSupabaseClient` | **Modern, preferred.** Server-only — never expose to the client. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Same as above (legacy fallback) | Revoked in Supabase 2026-05-03; fallback is no-op safety net. |
+| `NEXT_PUBLIC_DB_SUPABASE_URL` | Wrappers (client + server) | Public URL — required everywhere. |
+| `NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY` | `createServerClient`, `createBrowserClient`, `createMiddlewareSupabase` | **Modern, preferred.** Inline literal access — Next.js inlines at build. |
+| `NEXT_PUBLIC_DB_SUPABASE_ANON_KEY` | Same as above (legacy fallback) | Revoked in Supabase 2026-05-03; fallback is no-op safety net. |
+| `DB_SUPABASE_URL` | `getServiceRoleSupabaseClient` | Server-only URL, read via `readEnv`. |
+| `DB_SUPABASE_SECRET_KEY` | `getServiceRoleSupabaseClient` | **Modern, preferred.** Server-only — never expose to the client. |
+| `DB_SUPABASE_SERVICE_ROLE_KEY` | Same as above (legacy fallback) | Revoked in Supabase 2026-05-03; fallback is no-op safety net. |
 
-Never log a service-role key value. Direct reads of `SUPABASE_SERVICE_ROLE_KEY` from `process.env` outside the wrapper layer are anti-pattern — the legacy revoke broke any code that did this.
+The Vercel integration uses the `DB_` prefix. See the [deployment target matrix](../operations/db-migration-runbook.md#2-configure-vercel). Supabase Edge Functions receive their built-in variable names from Supabase.
+
+Never log a service-role key value. Direct reads of `DB_SUPABASE_SERVICE_ROLE_KEY` from `process.env` outside the wrapper layer are anti-pattern — the legacy revoke broke any code that did this.
 
 ## Cookies and sessions
 
@@ -139,8 +141,8 @@ Never log a service-role key value. Direct reads of `SUPABASE_SERVICE_ROLE_KEY` 
 - Request a self-service recovery email, follow its callback, and verify that password setup succeeds without invoking registration finalization.
 - Sign in with an admin-issued temporary password, verify middleware redirects the flagged account to `/auth/set-password`, and confirm that a saved password clears the gate. Check the `/auth/force-reset` fallback uses the same endpoint.
 - API routes return 401 when unauthenticated and behave as expected when authenticated.
-- Service-role-backed admin endpoints (certificates, team-images, jobs queue, cron-jobs) succeed without `Legacy API keys are disabled` errors — proves `SUPABASE_SECRET_KEY` is in play.
+- Service-role-backed admin endpoints (certificates, team-images, jobs queue, cron-jobs) succeed without `Legacy API keys are disabled` errors — proves `DB_SUPABASE_SECRET_KEY` is in play.
 
 ---
 
-**Last verified** on 2026-12-01 against the secret-only game-platform sync gate, the team-image admin metadata session boundary, the profile deletion boundary on `fix/profiles-no-api-delete`, the caller checks on `fix/unauthenticated-routes`, and the registration and recovery flows on `feat/coach-self-registration`. Wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`.
+**Last verified** on 2026-12-01 against the secret-only game-platform sync gate, the team-image admin metadata session boundary, the profile deletion boundary on `fix/profiles-no-api-delete`, the caller checks on `fix/unauthenticated-routes`, and the registration and recovery flows on `feat/coach-self-registration`. Wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`. Authentication environment names and factory behavior verified on 2026-12-01 with local tests.

@@ -41,7 +41,7 @@
 ## Deployment/Config
 - Ensure migration `20251120180000_admin_alert_queue.sql` applied (table, index, RLS).
 - Admin alert job must be scheduled in the job queue.
-- Service-role env vars required for enqueue (message route) and job handler: `SUPABASE_SECRET_KEY` (preferred, Phase A) with legacy `SUPABASE_SERVICE_ROLE_KEY` still honored as fallback via `lib/config`, plus `NEXT_PUBLIC_SUPABASE_URL`.
+- Service-role env vars required for enqueue (message route) and job handler: `DB_SUPABASE_SECRET_KEY` (preferred, Phase A) with legacy `DB_SUPABASE_SERVICE_ROLE_KEY` still honored as fallback via `lib/config`, plus `NEXT_PUBLIC_DB_SUPABASE_URL`.
 - Edge function `send-email-alert` must be deployed and reachable by service-role.
 
 ## Flow Diagram (Messaging + Job Queue)
@@ -68,5 +68,5 @@ job_queue (admin_alert_dispatch)
 
 ---
 
-**Last verified:** 2026-05-03 against commit `e5b937b9`.
+**Last verified:** 2026-05-03 against commit `e5b937b9`. The Vercel worker environment names were verified against the handler and config source on 2026-12-01.
 **Notes:** Verified `admin_alert_queue` table + RLS, `admin_alert_dispatch` handler, send-email-alert Edge Function, and the `highPriority` immediate-enqueue path in the messages route. Refreshed env-var guidance to mention the new `SUPABASE_SECRET_KEY` (Phase A) with legacy fallback. Note: doc says "name is admin alert job — recommend every 5 minutes" — actual cadence is admin-configured and not enforced in code.

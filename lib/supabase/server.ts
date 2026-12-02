@@ -22,8 +22,8 @@ import { readEnv } from '@/lib/jobs/env'
  */
 export function createServerClient() {
   return createSSRServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    process.env.NEXT_PUBLIC_DB_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_DB_SUPABASE_ANON_KEY!,
     {
       cookies: {
         getAll: async () => {
@@ -56,7 +56,7 @@ let cachedServiceClient: AnySupabaseClient | null = null
  *
  * Key resolution chain (modern preferred; legacy fallbacks become no-op safety
  * nets after the 2026-05-03 legacy-JWT revoke):
- *   SUPABASE_SECRET_KEY → SUPABASE_SERVICE_ROLE_KEY → SERVICE_ROLE_KEY
+ *   DB_SUPABASE_SECRET_KEY → DB_SUPABASE_SERVICE_ROLE_KEY → SERVICE_ROLE_KEY
  *
  * Reads env via lib/jobs/env::readEnv so the helper is usable from both Node
  * (Next.js routes / RSC) and Deno (Edge functions / job workers).
@@ -65,11 +65,11 @@ export function getServiceRoleSupabaseClient(): AnySupabaseClient {
   if (cachedServiceClient) return cachedServiceClient
 
   const url =
-    readEnv('SUPABASE_URL') ??
-    readEnv('NEXT_PUBLIC_SUPABASE_URL')
+    readEnv('DB_SUPABASE_URL') ??
+    readEnv('NEXT_PUBLIC_DB_SUPABASE_URL')
   const key =
-    readEnv('SUPABASE_SECRET_KEY') ??
-    readEnv('SUPABASE_SERVICE_ROLE_KEY') ??
+    readEnv('DB_SUPABASE_SECRET_KEY') ??
+    readEnv('DB_SUPABASE_SERVICE_ROLE_KEY') ??
     readEnv('SERVICE_ROLE_KEY')
 
   if (!url || !key) {

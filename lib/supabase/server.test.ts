@@ -18,11 +18,11 @@ describe('lib/supabase/server', () => {
   beforeEach(() => {
     vi.resetModules()
     process.env = { ...originalEnv }
-    delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-    delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-    delete process.env.SUPABASE_SECRET_KEY
-    delete process.env.SUPABASE_SERVICE_ROLE_KEY
-    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://test.supabase.co'
+    delete process.env.NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY
+    delete process.env.NEXT_PUBLIC_DB_SUPABASE_ANON_KEY
+    delete process.env.DB_SUPABASE_SECRET_KEY
+    delete process.env.DB_SUPABASE_SERVICE_ROLE_KEY
+    process.env.NEXT_PUBLIC_DB_SUPABASE_URL = 'https://test.supabase.co'
   })
 
   afterAll(() => {
@@ -30,7 +30,7 @@ describe('lib/supabase/server', () => {
   })
 
   it('createServerClient returns a usable Supabase client', async () => {
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_test'
+    process.env.NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_test'
     const { createServerClient } = await import('./server')
     const client = createServerClient()
     expect(client).toBeDefined()
@@ -39,25 +39,37 @@ describe('lib/supabase/server', () => {
   })
 
   it('createServerClient works with anon-key fallback when publishable is unset', async () => {
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'eyJlegacyanon'
+    process.env.NEXT_PUBLIC_DB_SUPABASE_ANON_KEY = 'eyJlegacyanon'
     const { createServerClient } = await import('./server')
     const client = createServerClient()
     expect(client).toBeDefined()
   })
 
   it('getServiceRoleSupabaseClient returns a service-role client', async () => {
-    process.env.SUPABASE_SECRET_KEY = 'sb_secret_test'
+    process.env.DB_SUPABASE_SECRET_KEY = 'sb_secret_test'
     const { getServiceRoleSupabaseClient } = await import('./server')
     const client = getServiceRoleSupabaseClient()
     expect(client).toBeDefined()
     expect(client.auth.admin).toBeDefined()
   })
 
-  it('getServiceRoleSupabaseClient falls back to legacy SUPABASE_SERVICE_ROLE_KEY', async () => {
-    process.env.SUPABASE_SERVICE_ROLE_KEY = 'eyJlegacysvc'
+  it('getServiceRoleSupabaseClient falls back to legacy DB_SUPABASE_SERVICE_ROLE_KEY', async () => {
+    process.env.DB_SUPABASE_SERVICE_ROLE_KEY = 'eyJlegacysvc'
     const { getServiceRoleSupabaseClient } = await import('./server')
     const client = getServiceRoleSupabaseClient()
     expect(client).toBeDefined()
+  })
+
+  it('ignores the former server URL and elevated key names', async () => {
+    delete process.env.DB_SUPABASE_URL
+    delete process.env.DB_SUPABASE_SECRET_KEY
+    delete process.env.DB_SUPABASE_SERVICE_ROLE_KEY
+    process.env.SUPABASE_URL = 'https://test.supabase.co'
+    process.env.SUPABASE_SECRET_KEY = 'sb_secret_test'
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'eyJlegacysvc'
+
+    const { getServiceRoleSupabaseClient } = await import('./server')
+    expect(() => getServiceRoleSupabaseClient()).toThrow(/Missing Supabase service role/)
   })
 
   it('getServiceRoleSupabaseClient throws when no secret key is set', async () => {

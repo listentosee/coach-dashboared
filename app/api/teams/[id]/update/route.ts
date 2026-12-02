@@ -34,11 +34,13 @@ export async function PUT(
     // Get request body
     const body = await request.json();
     const { name, image_url, division, status } = body;
+    if (image_url !== undefined) {
+      return NextResponse.json({ error: 'Use the team image route to change an image' }, { status: 400 });
+    }
 
     // Build update object with only provided fields
     const updateData: any = {};
     if (name !== undefined) updateData.name = name;
-    if (image_url !== undefined) updateData.image_url = image_url;
     if (division !== undefined) updateData.division = division;
     if (status !== undefined) updateData.status = status;
 

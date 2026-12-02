@@ -110,8 +110,8 @@ export async function GET(req: NextRequest) {
       const latest = latestByTeam.get(t.id) ?? null;
 
       const imageUrl: string | null = t.image_url ?? null;
-      const aiAcceptedPathPrefix = `${t.coach_id}/${t.id}.`;
-      const isAiAcceptedImage = !!imageUrl && imageUrl.startsWith(aiAcceptedPathPrefix);
+      const publishedPrefix = `_team_published/${t.coach_id}/${t.id}`;
+      const isAiAcceptedImage = imageUrl === publishedPrefix + '.png' || imageUrl === publishedPrefix + '.jpg';
       const isCoachUploadedImage = !!imageUrl && !isAiAcceptedImage;
 
       let status: TeamDerived['status'];

@@ -190,4 +190,29 @@ describe('list team image candidates', () => {
       'Team image candidates: sign image paths failed', { errorName: 'Error' },
     );
   });
+
+  it('distinguishes a published admin image from an upload while review is pending', async () => {
+    mocks.orderTeams.mockResolvedValue({
+      data: [{
+        id: teamId, coach_id: ownerId, name: 'Fixture Team',
+        image_url: '_team_published/' + ownerId + '/' + teamId + '.png',
+        profiles: { full_name: 'Fixture Coach', school_name: 'Fixture School' },
+      }],
+      error: null,
+    });
+    mocks.sign.mockResolvedValue({
+      data: [{ path: stage, signedUrl: 'https://fixture.invalid/staged' }], error: null,
+    });
+
+    const response = await invoke();
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ teams: [expect.objectContaining({
+      status: 'pending',
+      coach_uploaded_while_pending: false,
+      coach_image_signed_url: null,
+      signed_url: 'https://fixture.invalid/staged',
+    })] });
+    expect(mocks.sign).toHaveBeenCalledExactlyOnceWith([stage], 28_800);
+  });
 });

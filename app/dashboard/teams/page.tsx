@@ -99,26 +99,24 @@ function TeamImage({ teamId, teamName, hasImage, imageKey }: { teamId: string; t
           .single();
 
         if (teamError || !teamData?.image_url) {
-          console.error('No image path found for team:', teamId);
+          if (teamError) console.error('Failed to load the team image reference');
           setIsLoading(false);
           return;
         }
 
         // Generate signed URL for private bucket with RLS
-        console.log('Generating signed URL for path:', teamData.image_url);
         const { data: signedData, error: signedUrlError } = await supabase.storage
           .from('team-images')
-          .createSignedUrl(teamData.image_url, 60 * 60 * 24 * 7); // 7 days
+          .createSignedUrl(teamData.image_url, 60 * 60 * 8);
 
         if (signedUrlError) {
-          console.error('Error generating signed URL:', signedUrlError);
+          console.error('Failed to sign the team image');
         } else {
           const url = signedData?.signedUrl
-          console.log('Generated signed URL:', url);
           if (url) setImageUrl(url);
         }
-      } catch (error) {
-        console.error('Error fetching image URL:', error);
+      } catch {
+        console.error('Failed to fetch the team image');
       } finally {
         setIsLoading(false);
       }
@@ -824,9 +822,6 @@ export default function TeamsPage() {
       alert('Failed to remove image');
     }
   };
-
-  // Note: Team images are served via Supabase Storage with RLS.
-  // We no longer refresh signed URLs; the stored `image_url` is used directly.
 
   if (isLoading) {
     return (

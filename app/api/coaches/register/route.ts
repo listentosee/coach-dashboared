@@ -3,7 +3,7 @@ import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase
 import { GamePlatformClient } from '@/lib/integrations/game-platform/client';
 import { logger } from '@/lib/logging/safe-logger';
 import { MondayClient, type MondayCoachUpsertProfile } from '@/lib/integrations/monday';
-import { MondayError, mondayFailureReason } from '@/lib/integrations/monday/errors';
+import { MondayError, mondayFailureDetail, mondayFailureReason } from '@/lib/integrations/monday/errors';
 import {
   upsertGamePlatformProfile,
   type GamePlatformSyncStatus,
@@ -37,8 +37,10 @@ async function syncMonday(supabase: ServiceClient, userId: string, coach: Monday
     if (error) throw new MondayError('Could not save the Monday coach ID', 'profile_update_failed');
     return true;
   } catch (error) {
-    // A fixed reason code only: provider messages can echo the coach's details.
-    logger.warn('Could not sync coach registration to Monday', { reason: mondayFailureReason(error) });
+    // Reason code and identifiers only: provider messages can echo the coach's details.
+    logger.warn('Could not sync coach registration to Monday', {
+      reason: mondayFailureReason(error), ...mondayFailureDetail(error),
+    });
     return false;
   }
 }

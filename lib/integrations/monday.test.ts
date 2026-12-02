@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MondayClient } from './monday'
-import { MondayError, mondayFailureReason } from './monday/errors'
+import { MondayError, mondayFailureDetail, mondayFailureReason } from './monday/errors'
 
 const getColumnIds = vi.hoisted(() => vi.fn())
 
@@ -178,6 +178,67 @@ describe('MondayClient.upsertCoach', () => {
 
     vi.stubEnv('MONDAY_API_TOKEN', '')
     expect(() => new MondayClient()).toThrow(expect.objectContaining({ reason: 'missing_config' }))
+  })
+})
+
+describe('Monday column errors', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    vi.stubEnv('MONDAY_API_TOKEN', 'fixture-token')
+    vi.stubEnv('MONDAY_BOARD_ID', '100')
+    vi.stubGlobal('fetch', fetchMock)
+    getColumnIds.mockResolvedValue(columns)
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('reports the operation and the rejected column by identifier, never by value', async () => {
+    fetchMock
+      .mockResolvedValueOnce(emailPage([]))
+      .mockResolvedValueOnce(Response.json({
+        errors: [{
+          message: `invalid value ${profile.mobileNumber} for ${profile.email}`,
+          extensions: {
+            code: 'ColumnValueException',
+            error_data: {
+              column_id: 'phone_mk1',
+              column_type: 'phone',
+              column_validation_error_code: 'invalidPhone',
+              column_value: profile.mobileNumber,
+              column_name: profile.email,
+            },
+          },
+        }],
+      }))
+
+    const error = await new MondayClient().upsertCoach(profile).catch((caught: unknown) => caught)
+    expect(mondayFailureReason(error)).toBe('graphql_ColumnValueException')
+    expect(mondayFailureDetail(error)).toEqual({
+      operation: 'CreateCoach', columnId: 'phone_mk1', columnType: 'phone', validationCode: 'invalidPhone',
+    })
+    const logged = JSON.stringify([mondayFailureReason(error), mondayFailureDetail(error)])
+    expect(logged).not.toContain(profile.mobileNumber)
+    expect(logged).not.toContain(profile.email)
+  })
+
+  it('drops identifier fields that are not identifier-shaped', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({
+      errors: [{ extensions: { code: 'ColumnValueException', error_data: { column_id: profile.email, column_type: 7 } } }],
+    }))
+
+    const error = await new MondayClient().upsertCoach(profile).catch((caught: unknown) => caught)
+    expect(mondayFailureDetail(error)).toEqual({ operation: 'FindCoachByEmail' })
+  })
+
+  it('names the operation on an HTTP failure and gives nothing for foreign errors', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }))
+
+    const error = await new MondayClient().upsertCoach(profile).catch((caught: unknown) => caught)
+    expect(mondayFailureDetail(error)).toEqual({ operation: 'FindCoachByEmail' })
+    expect(mondayFailureDetail(new Error(profile.email))).toEqual({})
   })
 })
 

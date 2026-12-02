@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { MondayBoardMapper } from './monday/board-mapper';
-import { MondayError, mondayGraphqlReason } from './monday/errors';
+import { MondayError, mondayGraphqlDetail, mondayGraphqlReason } from './monday/errors';
 
 export interface MondayCoachUpsertProfile {
   email: string;
@@ -161,14 +161,19 @@ export class MondayClient {
       },
       body: JSON.stringify({ query, variables }),
     });
+    // The operation name is written in this file; it is never caller data.
+    const operation = /^\s*(?:query|mutation)\s+([A-Za-z]+)/.exec(query)?.[1];
+    const detail = operation ? { operation } : {};
     if (!response.ok) {
-      throw new MondayError(`Monday API returned HTTP ${response.status}`, `http_${response.status}`);
+      throw new MondayError(`Monday API returned HTTP ${response.status}`, `http_${response.status}`, detail);
     }
 
     const result: { data?: T; errors?: unknown[] } | null = await response.json().catch(() => null);
-    if (!result) throw new MondayError('Monday GraphQL request failed', 'invalid_response');
+    if (!result) throw new MondayError('Monday GraphQL request failed', 'invalid_response', detail);
     if (!result.data || result.errors?.length) {
-      throw new MondayError('Monday GraphQL request failed', mondayGraphqlReason(result.errors));
+      throw new MondayError('Monday GraphQL request failed', mondayGraphqlReason(result.errors), {
+        ...detail, ...mondayGraphqlDetail(result.errors),
+      });
     }
     return result.data;
   }

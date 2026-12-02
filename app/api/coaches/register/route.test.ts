@@ -156,6 +156,18 @@ describe('POST /api/coaches/register', () => {
     expect(mocks.updateUserById).not.toHaveBeenCalled();
   });
 
+  it('adds the Monday operation and column identifiers to the warning', async () => {
+    mocks.upsertCoach.mockRejectedValueOnce(new MondayError(`rejected ${user.email}`, 'graphql_ColumnValueException', {
+      operation: 'CreateCoach', columnId: 'phone_mk1', columnType: 'phone',
+    }));
+
+    expect((await POST()).status).toBe(200);
+    expect(mocks.warn).toHaveBeenCalledExactlyOnceWith('Could not sync coach registration to Monday', {
+      reason: 'graphql_ColumnValueException', operation: 'CreateCoach', columnId: 'phone_mk1', columnType: 'phone',
+    });
+    expect(JSON.stringify(mocks.warn.mock.calls)).not.toContain(user.email);
+  });
+
   it('reports a failed save of the Monday ID with its own reason', async () => {
     mocks.updateById
       .mockResolvedValueOnce({ error: null })

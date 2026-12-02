@@ -221,3 +221,144 @@ describe('production-based anonymous lockout drift', () => {
     }
   })
 })
+
+const retirementSchemas = { exposedSchemas: ['public', 'graphql_public'] }
+const legacyRoutineSignatures = [
+  ['job_queue_health', '', []],
+  ['create_cron_job', 'job_name text, job_schedule text, task_type text, task_payload jsonb, max_attempts integer',
+    ['text', 'text', 'text', 'jsonb', 'integer']],
+  ['get_cron_job_runs', 'limit_count integer', ['integer']],
+  ['get_cron_jobs', '', []],
+  ['toggle_cron_job', 'job_name text, new_active boolean', ['text', 'boolean']],
+  ['update_cron_schedule', 'job_name text, new_schedule text', ['text', 'text']],
+] as const
+
+function retirementFixture() {
+  const { candidate, production, policyTargets } = fixture()
+  const retained = structuredClone(candidate)
+  const routine = retained.objects.find(([kind, , name]) => kind === 'routine' && name === 'approved_helper')!
+  routine[6] = routine[6].filter(([, role]) => role === 'authenticated' || role === 'service_role')
+  routine[7] = routine[7].filter(([role]) => role === 'authenticated' || role === 'service_role')
+  retained.defaults.push(['postgres', null, 'f', [['postgres', 'postgres', privilege.EXECUTE, 0]]])
+  for (const [name, argumentsText, types] of legacyRoutineSignatures) {
+    production.catalog.routine_acl.push({
+      routine: name, arguments: argumentsText, owner: 'postgres', definer: true,
+      kind: 'f', grantor: 'postgres', grantee: 'service_role',
+      privilege: 'EXECUTE', grantable: false, has_explicit_acl: true,
+    })
+    candidate.objects.push(['routine', 'public', name, argumentsText, 'postgres',
+      ['f', true, 'boolean', false, 'plpgsql', 'v', false],
+      [['postgres', 'service_role', privilege.EXECUTE, 0]], [['service_role', privilege.EXECUTE, 0]]])
+    candidate.routineSources.push(['public', name, argumentsText, 'b'.repeat(64), false, false, false])
+    candidate.activeProof!.routineArguments.push(['public', name, argumentsText, [...types]])
+  }
+  candidate.objects.push(['schema', null, 'net', null, 'postgres', [], [], []])
+  retained.objects.push(['schema', null, 'cron', null, 'postgres', [], [], []])
+  return { before: candidate, retired: retained, production, policyTargets }
+}
+
+describe('pg_net retirement drift', () => {
+  it('accepts only the reviewed routine removals, workload revokes and global default after retirement', () => {
+    const { before, retired, production, policyTargets } = retirementFixture()
+    expect(compareAnonLockout(parseCatalog(before), production, policyTargets).differences).toEqual([])
+    expect(compareAnonLockout(parseCatalog(retired), production, policyTargets).differences
+      .filter((finding) => finding.startsWith('Missing reviewed public object'))).toHaveLength(6)
+    expect(compareAnonLockout(parseCatalog(retired), production, policyTargets, undefined, retirementSchemas).differences)
+      .toEqual([])
+
+    const premature = compareAnonLockout(parseCatalog(before), production, policyTargets, undefined, retirementSchemas)
+    expect(premature.differences.filter((finding) => finding.startsWith('Retired public routine remains'))).toHaveLength(6)
+    expect(premature.differences.join('\n')).toContain('Retired net schema or object remains')
+  })
+
+  it('requires the owner global default and rejects a lingering workload transfer', () => {
+    const { retired, production, policyTargets } = retirementFixture()
+    const globalDefault = retired.defaults.pop()!
+    const routine = retired.objects.find(([kind, , name]) => kind === 'routine' && name === 'approved_helper')!
+    routine[6].push(['postgres', 'coach_admin', privilege.EXECUTE, 0])
+    routine[7].push(['coach_admin', privilege.EXECUTE, 0])
+    const findings = () => compareAnonLockout(
+      parseCatalog(retired), production, policyTargets, undefined, retirementSchemas,
+    ).differences.join('\n')
+    expect(findings()).toContain('Missing reviewed creator defaults ["postgres",null,"f"]')
+    expect(findings()).toContain('["routine","approved_helper",""]')
+    globalDefault[3].push(['postgres', null, privilege.EXECUTE, 0])
+    retired.defaults.push(globalDefault)
+    expect(findings()).toContain('Forbidden anon/PUBLIC creator default ["postgres",null,"f"]')
+    expect(findings()).toContain('Creator default ACL drift on ["postgres",null,"f"]')
+  })
+
+  it('rejects a same-named overload and any remaining net object', () => {
+    const { retired, production, policyTargets } = retirementFixture()
+    retired.objects.push(
+      ['schema', null, 'net', null, 'postgres', [], [], []],
+      ['relation', 'net', 'synthetic_queue', null, 'postgres', ['r', false, false, false, false], [], []],
+      ['routine', 'public', 'job_queue_health', 'details jsonb', 'postgres', ['f', false, 'boolean', false, 'sql', 's', false],
+        [], []],
+    )
+    retired.routineSources.push(['public', 'job_queue_health', 'details jsonb', 'b'.repeat(64), false, false, false])
+    retired.activeProof!.routineArguments.push(['public', 'job_queue_health', 'details jsonb', ['jsonb']])
+    const findings = compareAnonLockout(parseCatalog(retired), production, policyTargets, undefined, retirementSchemas)
+      .differences.join('\n')
+    expect(findings).toContain('Retired public routine remains ["routine","job_queue_health","details jsonb"]')
+    expect(findings).toContain('Retired net schema or object remains ["relation","synthetic_queue",null]')
+  })
+
+  it('rejects an altered retirement baseline and preserves the remaining ACL and policy checks', () => {
+    const { retired, production, policyTargets } = retirementFixture()
+    production.catalog.routine_acl.find((entry) => entry.routine === 'toggle_cron_job')!.arguments = 'other_name text, new_active boolean'
+    retired.policies[0][5] = [null]
+    retired.objects.find(([kind, , name]) => kind === 'relation' && name === 'synthetic_rows')![6] = []
+    const findings = compareAnonLockout(parseCatalog(retired), production, policyTargets, undefined, retirementSchemas)
+      .differences.join('\n')
+    expect(findings).toContain('Reviewed retirement signature missing ["routine","toggle_cron_job"')
+    expect(findings).toContain('Missing reviewed public object or explicitly granted column ["routine","toggle_cron_job","other_name text')
+    expect(findings).toContain('Forbidden anon/PUBLIC policy target')
+    expect(findings).toContain('Direct privilege drift for authenticated')
+  })
+
+  it('rejects net or cron in operator evidence or captured PostgREST settings', () => {
+    const { retired, production, policyTargets } = retirementFixture()
+    retired.postgrestSettings.push(['current', 'authenticator', ['public', 'cron']])
+    const findings = compareAnonLockout(parseCatalog(retired), production, policyTargets, undefined,
+      { exposedSchemas: ['public', 'net'] }).differences.join('\n')
+    expect(findings).toContain('Retired PostgREST schema appears in operator evidence: net')
+    expect(findings).toContain('Retired PostgREST schema appears in captured settings: cron')
+    expect(findings).toContain('Captured PostgREST schemas disagree with operator evidence')
+  })
+
+  it('checks the supplied order against captured PostgREST settings', () => {
+    const { retired, production, policyTargets } = retirementFixture()
+    retired.postgrestSettings.push(['current', 'authenticator', ['graphql_public', 'public']])
+    expect(compareAnonLockout(parseCatalog(retired), production, policyTargets, undefined, retirementSchemas).differences)
+      .toContain('Captured PostgREST schemas disagree with operator evidence at ["current","authenticator"]')
+    retired.postgrestSettings[0][2].reverse()
+    expect(compareAnonLockout(parseCatalog(retired), production, policyTargets, undefined, retirementSchemas).differences)
+      .toEqual([])
+  })
+
+  it('requires explicit schema evidence for the retirement CLI mode only', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'anon-lockout-retirement-drift-'))
+    try {
+      const { retired, production, policyTargets } = retirementFixture()
+      for (const grant of parseActiveGrantManifest(activeManifest).activeObjectGrants) {
+        if (grant.migrationVersion > production.ledger_head) production.ledger_head = grant.migrationVersion
+      }
+      const [catalog, baseline, policies] = ['candidate.json', 'baseline.json', 'review.json'].map((file) => join(directory, file))
+      const baselineBytes = JSON.stringify(production)
+      const policyBytes = JSON.stringify(policyTargets)
+      writeFileSync(catalog, JSON.stringify(retired))
+      writeFileSync(baseline, baselineBytes)
+      writeFileSync(policies, policyBytes)
+      const flags = ['--catalog', catalog, '--production', baseline, '--production-sha256', digest(baselineBytes),
+        '--policies', policies, '--policies-sha256', digest(policyBytes)]
+      expect(() => runAnonLockoutDrift([...flags, '--pg-net-retired'])).toThrow(/--exposed-schemas/)
+      expect(() => runAnonLockoutDrift([...flags, '--exposed-schemas', 'public'])).toThrow(/--pg-net-retired/)
+      expect(() => runAnonLockoutDrift([...flags, '--pg-net-retired', '--exposed-schemas', 'public,public'])).toThrow(/--exposed-schemas/)
+      expect(runAnonLockoutDrift([...flags, '--pg-net-retired', '--exposed-schemas', 'public,graphql_public']).differences)
+        .toEqual([])
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+})

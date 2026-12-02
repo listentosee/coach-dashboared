@@ -5,7 +5,8 @@ import { z } from 'zod'
 import { parseCatalog, privilege, type CatalogSnapshot } from './drift'
 import { parseActiveGrantManifest } from './render-active'
 
-const preservedRoles = ['authenticated', 'service_role', 'coach_app', 'coach_admin', 'coach_ingress'] as const
+const preservedSessionRoles = ['authenticated', 'service_role'] as const
+const preservedRoles = [...preservedSessionRoles, 'coach_app', 'coach_admin', 'coach_ingress'] as const
 const preserved = new Set<string>(preservedRoles)
 const defaultCreators = new Set(['postgres', 'supabase_admin'])
 const publicObjectKinds = new Set(['relation', 'column', 'sequence', 'routine'])
@@ -17,6 +18,17 @@ const defaultKinds = new Set(['r', 'S', 'f'])
 const columnPrivilegeMask = privilege.SELECT | privilege.INSERT | privilege.UPDATE | privilege.REFERENCES
 const sha256 = /^[a-f0-9]{64}$/
 const maxFileSize = 32 * 1024 * 1024
+const schemaIdentifier = /^[a-zA-Z_][a-zA-Z_0-9]{0,62}$/
+const retiredPublicRoutines = new Map([
+  ['job_queue_health', ''],
+  ['create_cron_job', 'job_name text, job_schedule text, task_type text, task_payload jsonb, max_attempts integer'],
+  ['get_cron_job_runs', 'limit_count integer'],
+  ['get_cron_jobs', ''],
+  ['toggle_cron_job', 'job_name text, new_active boolean'],
+  ['update_cron_schedule', 'job_name text, new_schedule text'],
+])
+const retiredExposedSchemas = new Set(['net', 'cron'])
+type PgNetRetirement = { exposedSchemas: readonly string[] }
 
 type CatalogObject = CatalogSnapshot['objects'][number]
 type Acl = CatalogObject[6][number]
@@ -91,7 +103,8 @@ function effective(acl: Acl[], role: string): Mask {
 
 type ExpectedObject = { grantRows: Acl[]; metadata: readonly unknown[] | null }
 
-function compileObjects(production: Production) {
+function compileObjects(production: Production, pgNetRetired: boolean) {
+  const transferRoles = pgNetRetired ? preservedSessionRoles : preservedRoles
   const objects = new Map<string, ExpectedObject>()
   function add(id: string, raw: RawGrant, metadata: readonly unknown[] | null) {
     const expected = objects.get(id) ?? { grantRows: [], metadata }
@@ -121,7 +134,7 @@ function compileObjects(production: Production) {
       || publicGrant[0] !== record.metadata[0]) {
       throw new Error('Production PUBLIC EXECUTE requires exact owner review on ' + id)
     }
-    for (const role of preservedRoles) {
+    for (const role of transferRoles) {
       if (!(effective(record.grantRows, role)[0] & privilege.EXECUTE)) {
         record.grantRows.push([publicGrant[0], role, privilege.EXECUTE, 0])
       }
@@ -213,7 +226,9 @@ function canAlterManagedDefaults(snapshot: CatalogSnapshot) {
   return reachable.has('supabase_admin')
 }
 
-function inspectDefaults(snapshot: CatalogSnapshot, production: Production, differences: string[]) {
+function inspectDefaults(
+  snapshot: CatalogSnapshot, production: Production, differences: string[], pgNetRetired: boolean,
+) {
   const canAlter = canAlterManagedDefaults(snapshot)
   const defaults = new Map<string, Acl[]>()
   for (const row of production.catalog.default_acl) {
@@ -226,6 +241,12 @@ function inspectDefaults(snapshot: CatalogSnapshot, production: Production, diff
     const acl = defaults.get(id) ?? []
     groupGrant(acl, row)
     defaults.set(id, acl)
+  }
+
+  if (pgNetRetired) {
+    const postgresFunctionDefault = key(['postgres', null, 'f'])
+    if (defaults.has(postgresFunctionDefault)) throw new Error('Expected no reviewed postgres global function default')
+    defaults.set(postgresFunctionDefault, [['postgres', 'postgres', privilege.EXECUTE, 0]])
   }
 
   const exceptions: string[] = []
@@ -289,8 +310,51 @@ function inspectPolicies(
   for (const id of expected.keys()) differences.push('Missing reviewed policy ' + id)
 }
 
+function validExposedSchemas(schemas: readonly string[]) {
+  return schemas.length > 0 && new Set(schemas).size === schemas.length
+    && schemas.every((schema) => schemaIdentifier.test(schema))
+}
+
+function inspectPgNetRetirement(
+  snapshot: CatalogSnapshot, objects: Map<string, ExpectedObject>, { exposedSchemas }: PgNetRetirement,
+  differences: string[],
+) {
+  if (!validExposedSchemas(exposedSchemas)) throw new Error('--pg-net-retired requires valid --exposed-schemas evidence')
+  for (const [routine, argumentsText] of retiredPublicRoutines) {
+    const id = key(['routine', routine, argumentsText])
+    if (!objects.delete(id)) differences.push('Reviewed retirement signature missing ' + id)
+  }
+
+  for (const row of snapshot.objects) {
+    const [kind, schema, name] = row
+    if (schema === 'net' || (kind === 'schema' && name === 'net')) {
+      differences.push('Retired net schema or object remains ' + objectKey(row))
+    }
+    if (kind === 'routine' && schema === 'public' && retiredPublicRoutines.has(name)) {
+      differences.push('Retired public routine remains ' + objectKey(row))
+    }
+  }
+
+  for (const schema of exposedSchemas) {
+    if (retiredExposedSchemas.has(schema)) {
+      differences.push('Retired PostgREST schema appears in operator evidence: ' + schema)
+    }
+  }
+  for (const [database, role, schemas] of snapshot.postgrestSettings) {
+    for (const schema of schemas) {
+      if (retiredExposedSchemas.has(schema)) {
+        differences.push('Retired PostgREST schema appears in captured settings: ' + schema)
+      }
+    }
+    if (key(schemas) !== key(exposedSchemas)) {
+      differences.push('Captured PostgREST schemas disagree with operator evidence at ' + key([database, role]))
+    }
+  }
+}
+
 export function compareAnonLockout(
   candidate: CatalogSnapshot, productionInput: unknown, policyReviewInput: unknown, active?: ActiveManifest,
+  retirement?: PgNetRetirement,
 ): { differences: string[]; managedDefaultExceptions: string[] } {
   const production = productionSchema.parse(productionInput)
   const policies = policyReviewSchema.parse(policyReviewInput)
@@ -298,17 +362,19 @@ export function compareAnonLockout(
   for (const role of ['anon', ...preservedRoles]) {
     if (!candidate.effectiveRoles.includes(role)) differences.push('Missing effective privilege observation for ' + role)
   }
-  const objects = compileObjects(production)
+  const objects = compileObjects(production, Boolean(retirement))
+  if (retirement) inspectPgNetRetirement(candidate, objects, retirement, differences)
   addApprovedActiveRoutines(candidate, objects, production.ledger_head, active, differences)
   inspectObjects(candidate, objects, differences)
   inspectPolicies(candidate, production, policies, differences)
-  const managedDefaultExceptions = inspectDefaults(candidate, production, differences)
+  const managedDefaultExceptions = inspectDefaults(candidate, production, differences, Boolean(retirement))
   return { differences, managedDefaultExceptions }
 }
 
 const usage = 'Usage: tsx scripts/db-roles/anon-lockout-drift.ts --catalog <candidate.json>'
   + ' --production <reviewed-catalog.json> --production-sha256 <digest>'
   + ' --policies <reviewed-policy-targets.json> --policies-sha256 <digest>'
+  + ' [--pg-net-retired --exposed-schemas <operator-verified,csv>]'
 
 function readJson(path: string, kind: string, expectedDigest?: string): unknown {
   const stats = statSync(path)
@@ -328,14 +394,27 @@ function readJson(path: string, kind: string, expectedDigest?: string): unknown 
 export function runAnonLockoutDrift(args: string[]) {
   const input = args[0] === '--' ? args.slice(1) : args
   const required = ['--catalog', '--production', '--production-sha256', '--policies', '--policies-sha256']
+  const allowedValues = new Set([...required, '--exposed-schemas'])
   const flags = new Map<string, string>()
-  for (let i = 0; i < input.length; i += 2) {
-    const [flag, value] = input.slice(i, i + 2)
-    if (!required.includes(flag) || flags.has(flag) || !value || value.startsWith('--')) throw new Error(usage)
+  let pgNetRetired = false
+  for (let i = 0; i < input.length; i++) {
+    const flag = input[i]
+    if (flag === '--pg-net-retired') {
+      if (pgNetRetired) throw new Error(usage)
+      pgNetRetired = true
+      continue
+    }
+    const value = input[++i]
+    if (!allowedValues.has(flag) || flags.has(flag) || !value || value.startsWith('--')) throw new Error(usage)
     flags.set(flag, value)
   }
-  if (flags.size !== required.length || !sha256.test(flags.get('--production-sha256')!)
+  if (!required.every((flag) => flags.has(flag)) || !sha256.test(flags.get('--production-sha256')!)
     || !sha256.test(flags.get('--policies-sha256')!)) throw new Error(usage)
+  const exposedSchemas = flags.get('--exposed-schemas')?.split(',').map((schema) => schema.trim())
+  if (pgNetRetired && (!exposedSchemas || !validExposedSchemas(exposedSchemas))) {
+    throw new Error('--pg-net-retired requires valid --exposed-schemas evidence')
+  }
+  if (!pgNetRetired && exposedSchemas) throw new Error('--exposed-schemas is only accepted with --pg-net-retired')
   const files = ['--catalog', '--production', '--policies'].map((flag) => realpathSync(flags.get(flag)!))
   const identities = files.map((file) => {
     const { dev, ino } = statSync(file)
@@ -348,7 +427,10 @@ export function runAnonLockoutDrift(args: string[]) {
   const active = parseActiveGrantManifest(JSON.parse(
     readFileSync(new URL('../../deploy/db-roles/coach-role-grants.json', import.meta.url), 'utf8'),
   ))
-  return compareAnonLockout(parseCatalog(readJson(catalog, 'Candidate catalog')), productionInput, policyInput, active)
+  return compareAnonLockout(
+    parseCatalog(readJson(catalog, 'Candidate catalog')), productionInput, policyInput, active,
+    exposedSchemas ? { exposedSchemas } : undefined,
+  )
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

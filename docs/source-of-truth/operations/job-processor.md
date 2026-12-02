@@ -144,7 +144,7 @@ A row in `job_queue` represents one unit of work. Key columns:
 - `job_worker_prune_succeeded(p_job_id)` removes only the matching nonrecurring success. A repeated prune call is safe.
 - `job_queue_cleanup(interval)` — legacy bulk cleanup of old `succeeded`/`cancelled` rows; mostly superseded by per-job auto-delete
 
-Recurring-job scheduling, legacy queue-health RPCs and cron control use service-role RPCs. Admin endpoints verify the caller’s role before calling those RPCs.
+The remaining recurring-job scheduling RPCs use the existing verified admin or trusted worker paths. The retired SQL cron management routes, their five public routines, and the historical `job_queue_health()` RPC are gone. Cron Health uses the existing Vercel worker-run and Game Platform telemetry.
 
 A small `job_queue_settings` table (single row, `id = 1`) holds the global kill switch:
 
@@ -210,7 +210,7 @@ Live as of 2026-05-03 (verified by inspecting `job_queue` rows where `is_recurri
 | `sms_digest_processor` | 60 min | Batch SMS+email notifications to coaches |
 | `release_parent_email_verification` | 60 min | Verify parent emails on release forms |
 
-There is no `pg_cron` scheduling layer in production — these intervals are stored on the `job_queue` rows themselves and applied by the runner when it re-pends a recurring success.
+Recurring intervals live on `job_queue` and the worker uses them when it re-pends a recurring success. Native Vercel Cron invokes the worker. The unused `pg_net` extension and its database networking schema were retired after the queue, webhook, and dependency checks.
 
 ## On-demand triggers
 
@@ -318,5 +318,5 @@ If a worker dies mid-handler, the next enabled claim after the stale window can 
 
 The `game_platform_onboard_competitors` job processes the approved coach scope and explicit competitor IDs. Pruning all IDs leaves an empty job rather than starting a scope-wide backfill. Successful onboarding records a disclosure with the initiating actor, when available, or the coach from the queued scope. The worker resynchronizes team memberships through the established onboarding service after the provider state is ready.
 
-**Last verified:** 2026-12-01 for the strict runner pause tests, queue pause readiness on local replay and for admin queue session access and the two settings columns on `phase1/p5-admin-jobs-session` using local migration replay, synthetic role assertions, and route/page tests. Scheduler authorization was verified on 2026-12-01. The broader job processor review was recorded on 2026-05-03 at `84d367e8`. The P9 scoped competitor job and disclosure were verified on 2026-12-01 by synthetic worker and route tests. The Vercel worker environment names were verified against the config source on 2026-12-01. On 2026-12-01 the role-only migration was replayed in disposable PostgreSQL 17 and verified to deny scoped queue access.
+**Last verified:** 2026-12-01 for the strict runner pause tests, queue pause readiness on local replay and for admin queue session access and the two settings columns on `phase1/p5-admin-jobs-session` using local migration replay, synthetic role assertions, and route/page tests. Scheduler authorization was verified on 2026-12-01. The broader job processor review was recorded on 2026-05-03 at `84d367e8`. The P9 scoped competitor job and disclosure were verified on 2026-12-01 by synthetic worker and route tests. The Vercel worker environment names were verified against the config source on 2026-12-01. On 2026-12-01 the role-only migration was replayed in disposable PostgreSQL 17 and verified to deny scoped queue access. On 2026-12-02, the retirement replay verified removal of the dormant SQL cron controls and pg_net while preserving the job queue, settings and worker-run relations.
 **Notes:** Comprehensive rewrite consolidating the previous `vercel-job-processing-setup.md` and `supabase-cron-spec.md`. Captures the 3-era evolution (Vercel Cron direct → Supabase pg_cron + Edge Function → current Vercel-Cron-triggered Postgres queue). The pg_cron design is preserved at `docs/operations/historical-supabase-cron-spec.md` as historical record.

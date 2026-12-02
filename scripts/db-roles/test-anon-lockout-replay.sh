@@ -66,7 +66,7 @@ GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
 CREATE UNIQUE INDEX ON storage.objects(bucket_id,name);
 SQL
       ;;
-    20261202183000_lock_out_anon_in_public.sql)
+    20261202183000_lock_out_anon_in_public.sql|20261202184000_retire_pg_net_and_dormant_cron.sql)
       run_sql postgres < "$migration"
       ;;
   esac
@@ -74,3 +74,7 @@ done
 
 # Run the invariant after the final migration so a later grant also fails CI.
 run_sql postgres < supabase/migrations/__tests__/20261202183000_lock_out_anon_in_public.assert.sql
+run_sql postgres < supabase/migrations/__tests__/20261202184000_retire_pg_net_and_dormant_cron.assert.sql
+
+# Exercise the same catalog-only query used for the hosted post-merge check.
+test "$(run_sql postgres < deploy/db-roles/anon-lockout-production-probe.sql)" = 1

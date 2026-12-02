@@ -1,3 +1,4 @@
+import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import type { JobHandler, JobPayloadMap } from '../types';
 import { readEnv } from '../env';
 
@@ -94,14 +95,7 @@ export const handleCompetitorAnnouncementDispatch: JobHandler<'competitor_announ
     });
 
     // ---- 3. Read SendGrid config ----
-    const sendgridApiKey = readEnv('SENDGRID_API_KEY');
-    if (!sendgridApiKey) {
-      log.error('[competitor-announcement-dispatch] Missing SENDGRID_API_KEY');
-
-      await markCampaignFailed(supabase, campaignId, recipients, 'Missing SENDGRID_API_KEY environment variable');
-
-      return { status: 'failed', error: 'Missing SENDGRID_API_KEY environment variable' };
-    }
+    const sendgridApiKey = await readCredential('sendgridMail', 'coach_app');
 
     const fromEmail = readEnv('SENDGRID_FROM_EMAIL') || 'noreply@example.com';
     const fromName = readEnv('SENDGRID_FROM_NAME') || 'Coach Dashboard';
@@ -152,6 +146,7 @@ export const handleCompetitorAnnouncementDispatch: JobHandler<'competitor_announ
       try {
         const response = await fetch('https://api.sendgrid.com/v3/mail/send', {
           method: 'POST',
+          redirect: 'error',
           headers: {
             Authorization: `Bearer ${sendgridApiKey}`,
             'Content-Type': 'application/json',
@@ -167,12 +162,11 @@ export const handleCompetitorAnnouncementDispatch: JobHandler<'competitor_announ
             batchSize: batch.length,
           });
         } else {
-          const errorText = await response.text().catch(() => '');
+          await response.body?.cancel().catch(() => {});
           log.error('[competitor-announcement-dispatch] SendGrid API error', {
             campaignId,
             batchIndex,
             status: response.status,
-            errorText,
           });
 
           // Mark all recipients in this batch and remaining batches as failed
@@ -185,7 +179,7 @@ export const handleCompetitorAnnouncementDispatch: JobHandler<'competitor_announ
             .from('competitor_announcement_recipients')
             .update({
               status: 'failed' as string,
-              error: `SendGrid API error: ${response.status} - ${errorText.substring(0, 500)}`,
+              error: `SendGrid API error: ${response.status}`,
               updated_at: new Date().toISOString(),
             })
             .in('id', failedRecipientIds);
@@ -198,12 +192,10 @@ export const handleCompetitorAnnouncementDispatch: JobHandler<'competitor_announ
           batchFailure = true;
           break;
         }
-      } catch (fetchError) {
-        const errorMessage = fetchError instanceof Error ? fetchError.message : 'Unknown fetch error';
+      } catch {
         log.error('[competitor-announcement-dispatch] Network error calling SendGrid', {
           campaignId,
           batchIndex,
-          error: errorMessage,
         });
 
         // Mark remaining recipients as failed
@@ -216,7 +208,7 @@ export const handleCompetitorAnnouncementDispatch: JobHandler<'competitor_announ
           .from('competitor_announcement_recipients')
           .update({
             status: 'failed' as string,
-            error: `Network error: ${errorMessage}`,
+            error: 'SendGrid network request failed',
             updated_at: new Date().toISOString(),
           })
           .in('id', failedRecipientIds);
@@ -276,41 +268,10 @@ export const handleCompetitorAnnouncementDispatch: JobHandler<'competitor_announ
       output: { campaignId, sent: totalSent },
     };
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-    log.error('[competitor-announcement-dispatch] Job failed with unexpected error', {
-      campaignId,
-      error: errorMessage,
-    });
-    return {
-      status: 'failed',
-      error: `Unexpected error dispatching campaign ${campaignId}: ${errorMessage}`,
-    };
+    if (error instanceof CredentialUnavailableError) {
+      return { status: 'failed', error: 'SendGrid credential unavailable', retryInMs: 60_000 };
+    }
+    log.error('[competitor-announcement-dispatch] Job failed with unexpected error', { campaignId });
+    return { status: 'failed', error: 'Unexpected error dispatching campaign' };
   }
 };
-
-/**
- * Helper: mark campaign and all its queued recipients as failed.
- * Logs only campaign ID and counts — never email addresses (FERPA).
- */
-async function markCampaignFailed(
-  supabase: Parameters<JobHandler>[1]['supabase'],
-  campaignId: string,
-  recipients: RecipientRow[],
-  errorText: string,
-): Promise<void> {
-  const recipientIds = recipients.map((r) => r.id);
-
-  await supabase
-    .from('competitor_announcement_recipients')
-    .update({
-      status: 'failed' as string,
-      error: errorText,
-      updated_at: new Date().toISOString(),
-    })
-    .in('id', recipientIds);
-
-  await supabase
-    .from('competitor_announcement_campaigns')
-    .update({ status: 'failed' })
-    .eq('id', campaignId);
-}

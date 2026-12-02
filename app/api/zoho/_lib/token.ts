@@ -1,18 +1,14 @@
+import { refreshZohoAccessToken } from '@/lib/integrations/zoho/oauth';
+import { readCredential } from '@/lib/secrets';
+
 export async function getZohoAccessToken() {
-  const params = new URLSearchParams({
-    refresh_token: process.env.ZOHO_REFRESH_TOKEN!,
-    client_id: process.env.ZOHO_CLIENT_ID!,
-    client_secret: process.env.ZOHO_CLIENT_SECRET!,
-    grant_type: 'refresh_token',
-  });
+  const [clientId, clientSecret, refreshToken] = await Promise.all([
+    readCredential('zohoClientId', 'coach_app'),
+    readCredential('zohoClientSecret', 'coach_app'),
+    readCredential('zohoRefreshToken', 'coach_app'),
+  ]);
 
-  const res = await fetch(`${process.env.ZOHO_ACCOUNTS_URL}/oauth/v2/token`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: params.toString(),
+  return refreshZohoAccessToken(process.env.ZOHO_ACCOUNTS_URL ?? '', {
+    clientId, clientSecret, refreshToken,
   });
-  if (!res.ok) throw new Error(`Zoho OAuth refresh failed: ${res.status} ${await res.text()}`);
-
-  const json = await res.json();
-  return json.access_token;
 }

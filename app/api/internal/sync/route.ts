@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
+import { isBoundedProof, matchesProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { logger } from '@/lib/logging/safe-logger';
 import { syncAllCompetitorGameStats, syncAllTeamsWithGamePlatform } from '@/lib/integrations/game-platform/service';
 
-function isAuthorized(request: NextRequest): boolean {
-  const secret = process.env.INTERNAL_SYNC_SECRET;
+async function isAuthorized(request: NextRequest): Promise<boolean> {
   const bearer = request.headers.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1];
   const presented = request.headers.get('x-internal-sync-secret') || bearer;
-  return Boolean(secret && presented === secret);
+  if (!isBoundedProof(presented)) return false;
+  const expected = await readCredential('internalSync', 'coach_ingress');
+  return matchesProof(presented, expected);
 }
 
 async function handleSync({
@@ -42,27 +45,31 @@ async function handleSync({
   });
 }
 
-export async function POST(request: NextRequest) {
-  if (!isAuthorized(request)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+async function handleRequest(request: NextRequest) {
+  const invalid = rejectInvalidJsonRequest(request);
+  if (invalid) return invalid;
 
   try {
-    const params = await request.json().catch(() => ({}));
-    return await handleSync({ coachId: params.coachId ?? null, dryRun: Boolean(params.dryRun) });
-  } catch {
+    if (!await isAuthorized(request)) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    if (request.method === 'POST') {
+      const params = await request.json().catch(() => ({}));
+      return await handleSync({ coachId: params.coachId ?? null, dryRun: Boolean(params.dryRun) });
+    }
+    return await handleSync({
+      coachId: request.nextUrl.searchParams.get('coachId'),
+      dryRun: request.nextUrl.searchParams.get('dryRun') === 'true',
+    });
+  } catch (error) {
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
+    }
     logger.error('Internal game platform sync failed');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
-export async function GET(request: NextRequest) {
-  if (!isAuthorized(request)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  return handleSync({
-    coachId: request.nextUrl.searchParams.get('coachId'),
-    dryRun: request.nextUrl.searchParams.get('dryRun') === 'true',
-  });
-}
+export const GET = handleRequest;
+export const POST = handleRequest;

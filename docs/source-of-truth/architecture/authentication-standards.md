@@ -32,7 +32,7 @@ The legacy fallbacks in both chains are no-ops as of the 2026-05-03 rotation rev
 - Use the cookie-bound `createServerClient()` for human requests covered by existing RLS. Use `createScopedServerClient(role)` for scoped workload operations. Resolve the role in trusted server code after the operation's admission check.
   - The scoped client is bound to the production Supabase project. The `coach_app` and `coach_admin` roles have separate Vercel KMS issuers and pinned subjects. The runtime verifies ES256, issuer, subject, role, audience, and an active lifetime of at most five minutes before sending a bearer. It refreshes during the last minute and shares concurrent mints only within the same role.
   - Unavailable identity returns a typed error with a fixed message. Callers map it to a fixed 503 or a retryable job outcome. Development and preview fail closed. The scoped client has no credential fallback.
-  - The first cutover batch adds the factory. Later batches add grants and move existing callers. The legacy client bypasses RLS and its uses may only decrease under the credential allowlist.
+  - `coach_ingress` has its own Production issuer and no application data grants. It reads only the exact verifiers assigned to it. The two application workload identities use readers after the operation's admission check. Later batches move application data callers. The legacy client bypasses RLS and its uses may only decrease under the credential allowlist.
 - Middleware gating:
   - Gate `/dashboard/*` with verified `getUser()`.
   - Enforce administrative access by checking `profiles.role` for `admin`.
@@ -149,6 +149,14 @@ The app Siteverify helper requires a configured secret, successful validation, t
 The Vercel integration uses the `DB_` prefix. See the [deployment target matrix](../operations/db-migration-runbook.md#2-configure-vercel). Supabase Edge Functions receive their built-in variable names from Supabase.
 
 Keep credential values, signed tokens, and raw SDK errors out of logs and responses. `pnpm db:roles:check` enforces the [legacy credential allowlist](../../../deploy/db-roles/legacy-credential-allowlist.json) for factory references, direct service-key client construction, and reads of the service-role and JWT-secret variables. Reduce the corresponding counts as callers migrate.
+
+## Vault credentials
+
+The server-only `lib/secrets` adapter reads a fixed operation through the matching workload role. Its source is the [named reader manifest](../../../deploy/db-roles/vault-readers.json). Request input cannot select a role, RPC, or secret name. The adapter uses one five-second budget for identity and Vault. Plaintext is kept in server memory for the admitted operation. Identical in-flight calls can share a lookup within one invocation.
+
+The Data API exposes `coach_secrets`. Its zero-argument readers check the gateway-selected role and the exact verified issuer, subject, audience and active lifetime before a private definer reads one Vault entry. Anonymous, ordinary authenticated, legacy service-key, and unrelated scoped role callers cannot invoke a reader. Keep `coach_vault_private` and `vault` out of the exposed schema list.
+
+An unavailable reader gives a fixed service error or a retryable job result. Public inputs and existing proof checks still gate business operations. Keep plaintext, token-bearing URLs and provider response details out of logs. This change does not modify Supabase Auth's CAPTCHA configuration.
 
 ## Cookies and sessions
 

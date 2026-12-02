@@ -1,3 +1,4 @@
+import { CredentialUnavailableError } from '@/lib/secrets';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { findActiveProfileUpdateToken } from '@/lib/competitors/profile-update-token';
@@ -181,6 +182,9 @@ export async function PUT(
     });
 
   } catch (error) {
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ error: 'Profile verification is temporarily unavailable.' }, { status: 503 });
+    }
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Invalid profile details' }, { status: 400 });
     }

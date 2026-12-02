@@ -11,6 +11,7 @@ const repository = vi.hoisted(() => ({
   upsertGamePlatformTeam: vi.fn(),
 }));
 const enqueueJob = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/secrets', () => ({ readCredential: vi.fn() }));
 vi.mock('./repository', () => repository);
 vi.mock('@/lib/jobs/queue', () => ({ enqueueJob }));
 

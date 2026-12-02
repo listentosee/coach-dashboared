@@ -1,3 +1,4 @@
+import { CredentialUnavailableError } from '@/lib/secrets/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
@@ -91,6 +92,9 @@ export async function POST(
       dryRun,
     });
   } catch (error: any) {
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
+    }
     logger.error('Team sync to Game Platform failed', { error: error?.message, teamId: id });
     const message = error?.message ?? 'Internal server error';
     const status = error?.status ?? 500;

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { POST } from './route'
+import { CredentialUnavailableError } from '@/lib/secrets/errors'
 
 const mocks = vi.hoisted(() => ({
   createServerClient: vi.fn(),
@@ -15,6 +16,7 @@ vi.mock('@/lib/supabase/server', () => ({
   createServerClient: mocks.createServerClient,
   getServiceRoleSupabaseClient: mocks.getServiceRoleSupabaseClient,
 }))
+vi.mock('@/lib/secrets', () => ({ readCredential: vi.fn() }))
 vi.mock('@/lib/validation/email-uniqueness', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/validation/email-uniqueness')>()),
   findEmailConflicts: mocks.findEmailConflicts,
@@ -155,6 +157,17 @@ describe('POST /api/auth/register', () => {
     expect(await conflict.json()).toEqual(await noConflict.json())
     expect(mocks.verifyTurnstile).toHaveBeenCalledOnce()
     expect(mocks.signInWithOtp).toHaveBeenCalledOnce()
+  })
+
+  it('returns a fixed 503 when the conflict challenge credential is unavailable', async () => {
+    mocks.findEmailConflicts.mockResolvedValue({ conflicts: [{ source: 'competitor_school', email, recordId }] })
+    mocks.verifyTurnstile.mockRejectedValueOnce(new CredentialUnavailableError())
+
+    const result = await register()
+
+    expect(result.status).toBe(503)
+    expect(await result.json()).toEqual({ error: 'Service temporarily unavailable' })
+    expect(mocks.signInWithOtp).not.toHaveBeenCalled()
   })
 
   it('returns a fixed error when Auth fails for another reason', async () => {

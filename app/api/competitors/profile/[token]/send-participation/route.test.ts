@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CredentialUnavailableError } from '@/lib/secrets'
 import { POST } from './route'
 
 const mocks = vi.hoisted(() => ({
@@ -9,6 +10,10 @@ const mocks = vi.hoisted(() => ({
   requestHostnames: vi.fn(),
   fetch: vi.fn(),
 }))
+
+vi.mock('@/lib/secrets', () => ({
+  CredentialUnavailableError: class CredentialUnavailableError extends Error {},
+}));
 
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: vi.fn() } }))
 vi.mock('@/lib/supabase/server', () => ({ getServiceRoleSupabaseClient: mocks.serviceClient }))
@@ -56,6 +61,16 @@ describe('POST send-participation', () => {
       expect(mocks.verifyTurnstile).not.toHaveBeenCalled()
     }
   })
+
+  it('returns 503 on credential unavailability', async () => {
+
+    mocks.verifyTurnstile.mockRejectedValue(new CredentialUnavailableError());
+
+    const response = await sendParticipation('fixture-participation-captcha');
+
+    expect(response.status).toBe(503);
+    expect(mocks.serviceClient).not.toHaveBeenCalled();
+  });
 
   it('looks up the existing profile link after a valid participation challenge', async () => {
     mocks.verifyTurnstile.mockResolvedValue(true)

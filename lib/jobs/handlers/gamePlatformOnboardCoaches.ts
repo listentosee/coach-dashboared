@@ -1,4 +1,5 @@
 import { onboardCoachToGamePlatform } from '@/lib/integrations/game-platform/service';
+import { CredentialUnavailableError } from '@/lib/secrets/errors';
 import type { JobHandler, JobPayloadMap } from '../types';
 
 export const handleGamePlatformOnboardCoaches: JobHandler<'game_platform_onboard_coaches'> = async (
@@ -64,6 +65,7 @@ export const handleGamePlatformOnboardCoaches: JobHandler<'game_platform_onboard
         results.skipped += 1;
       }
     } catch (error) {
+      if (error instanceof CredentialUnavailableError) throw error;
       results.failed += 1;
       results.errors.push({
         coachId: id,

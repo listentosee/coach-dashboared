@@ -1,3 +1,4 @@
+import { CredentialUnavailableError } from '@/lib/secrets';
 import { NextRequest, NextResponse } from 'next/server';
 import { findActiveProfileUpdateToken } from '@/lib/competitors/profile-update-token';
 import { checkEmailDeliverability } from '@/lib/validation/email-deliverability';
@@ -34,7 +35,10 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ valid: true });
-  } catch {
+  } catch (error) {
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ valid: false, message: 'Email verification is temporarily unavailable.' }, { status: 503 });
+    }
     // Graceful degradation — don't block the form if this endpoint errors
     return NextResponse.json({ valid: true });
   }

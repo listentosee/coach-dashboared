@@ -1,3 +1,4 @@
+import { CredentialUnavailableError } from '@/lib/secrets'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server'
 import { getZohoAccessToken } from '@/app/api/zoho/_lib/token'
@@ -69,6 +70,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ to
 
     // Fetch template to get action
     const tRes = await fetch(`${process.env.ZOHO_SIGN_BASE_URL}/api/v1/templates/${templateId}`, {
+      redirect: 'error',
       headers: { Authorization: `Zoho-oauthtoken ${accessToken}` },
     })
     if (!tRes.ok) {
@@ -104,6 +106,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ to
     const formBody = new URLSearchParams({ data: JSON.stringify(dataParam), is_quicksend: 'true' })
 
     const createRes = await fetch(`${process.env.ZOHO_SIGN_BASE_URL}/api/v1/templates/${templateId}/createdocument`, {
+      redirect: 'error',
       method: 'POST',
       headers: { Authorization: `Zoho-oauthtoken ${accessToken}`, 'Content-Type': 'application/x-www-form-urlencoded' },
       body: formBody.toString(),
@@ -128,7 +131,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ to
     if (agreementError) return NextResponse.json({ error: 'Failed to create agreement record' }, { status: 500 })
 
     return NextResponse.json({ ok: true, requestId })
-  } catch {
+  } catch (error) {
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ error: 'Participation agreement service is temporarily unavailable.' }, { status: 503 })
+    }
     logger.error('Participation agreement send failed')
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }

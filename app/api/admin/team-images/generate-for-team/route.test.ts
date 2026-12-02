@@ -19,6 +19,10 @@ const mocks = vi.hoisted(() => ({
   generateForTeam: vi.fn(),
 }));
 
+vi.mock('@/lib/secrets', () => ({
+  CredentialUnavailableError: class CredentialUnavailableError extends Error {},
+}));
+
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: mocks.createServerClient }));
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: mocks.logError } }));
 vi.mock('@/lib/jobs/supabase', () => ({
@@ -113,7 +117,7 @@ describe('generate image for team', () => {
       teamId,
       regenInstructions: 'Fixture revision',
       referenceLogo: { mimeType: 'image/png', data: 'AQID' },
-    }, supabase);
+    }, supabase, 'coach_admin');
     expect(mocks.legacyFactory).not.toHaveBeenCalled();
   });
 

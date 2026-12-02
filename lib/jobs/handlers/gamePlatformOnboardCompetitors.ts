@@ -1,3 +1,4 @@
+import { CredentialUnavailableError } from '@/lib/secrets/errors';
 import { recordCompetitorOnboardingDisclosure } from '@/lib/integrations/game-platform/auto-onboard';
 import { onboardCompetitorToGamePlatform } from '@/lib/integrations/game-platform/service';
 import { calculateCompetitorStatus } from '@/lib/utils/competitor-status';
@@ -100,6 +101,7 @@ export const handleGamePlatformOnboardCompetitors: JobHandler<'game_platform_onb
         results.skipped += 1;
       }
     } catch (error) {
+      if (error instanceof CredentialUnavailableError) throw error;
       results.failed += 1;
       results.errors.push({
         competitorId,

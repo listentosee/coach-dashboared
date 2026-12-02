@@ -1,10 +1,16 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CredentialUnavailableError } from '@/lib/secrets';
 import { GET, POST } from './route';
 
 const mocks = vi.hoisted(() => ({
-  runJobs: vi.fn(), serviceClient: vi.fn(), update: vi.fn(), logError: vi.fn(), captureMessage: vi.fn(),
+  readCredential: vi.fn(), runJobs: vi.fn(), serviceClient: vi.fn(), update: vi.fn(), logError: vi.fn(), captureMessage: vi.fn(),
+}));
+
+vi.mock('@/lib/secrets', () => ({
+  readCredential: mocks.readCredential,
+  CredentialUnavailableError: class CredentialUnavailableError extends Error {},
 }));
 
 vi.mock('@sentry/nextjs', () => ({ captureMessage: mocks.captureMessage }));
@@ -23,7 +29,7 @@ function request(headers: HeadersInit = {}, body?: object) {
 describe('scheduled job runner authorization', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.stubEnv('CRON_SECRET', 'test-secret');
+    mocks.readCredential.mockResolvedValue('test-secret');
     mocks.serviceClient.mockReturnValue({
       from: () => ({
         insert: () => ({ select: () => ({ single: async () => ({ data: { id: 'fixture-run' } }) }) }),
@@ -37,6 +43,7 @@ describe('scheduled job runner authorization', () => {
 
   it('rejects scheduler metadata without the scheduler credential', async () => {
     expect((await GET(request({ 'user-agent': 'vercel-cron/1.0' }))).status).toBe(401);
+    expect(mocks.readCredential).not.toHaveBeenCalled();
     expect(mocks.serviceClient).not.toHaveBeenCalled();
     expect(mocks.runJobs).not.toHaveBeenCalled();
   });
@@ -46,15 +53,21 @@ describe('scheduled job runner authorization', () => {
     expect(mocks.runJobs).not.toHaveBeenCalled();
   });
 
-  it('fails closed when the scheduler credential is unconfigured', async () => {
-    vi.stubEnv('CRON_SECRET', undefined);
+  it('fails closed when the Vault scheduler verifier is unavailable', async () => {
+    vi.stubEnv('CRON_SECRET', 'test-secret');
+    mocks.readCredential.mockRejectedValueOnce(new CredentialUnavailableError());
 
-    expect((await GET(request({ authorization: 'Bearer test-secret' }))).status).toBe(401);
+    const response = await GET(request({ authorization: 'Bearer test-secret' }));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'Service temporarily unavailable' });
+    expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('jobCronVerify', 'coach_ingress');
+    expect(mocks.serviceClient).not.toHaveBeenCalled();
     expect(mocks.runJobs).not.toHaveBeenCalled();
   });
 
   it('runs with the configured scheduler credential', async () => {
     expect((await GET(request({ authorization: 'Bearer test-secret' }))).status).toBe(200);
+    expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('jobCronVerify', 'coach_ingress');
     expect(mocks.runJobs).toHaveBeenCalledOnce();
   });
 

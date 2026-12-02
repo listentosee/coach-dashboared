@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { logger } from '@/lib/logging/safe-logger';
+import { readCredential } from '@/lib/secrets';
 import type { TurnstileAction } from './turnstile-actions';
 
 const SITEVERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
@@ -45,14 +46,16 @@ function verificationFailed(outcome?: SiteverifyOutcome): false {
 }
 
 export async function verifyTurnstile(token: string, { hostnames, action }: VerifyTurnstileOptions): Promise<boolean> {
-  const secret = process.env.TURNSTILE_SECRET_KEY;
   if (!token.trim() || token.length > 2048) return false;
-  if (!secret) return verificationFailed();
+  const secret = await readCredential('turnstileVerify', 'coach_ingress');
+  if (secret === TEST_SECRET && process.env.VERCEL_ENV === 'production') return verificationFailed();
 
   let outcome: SiteverifyOutcome;
   try {
     const response = await fetch(SITEVERIFY_URL, {
       method: 'POST',
+      cache: 'no-store',
+      redirect: 'error',
       signal: AbortSignal.timeout(10_000),
       body: new URLSearchParams({ secret, response: token }),
     });
@@ -63,10 +66,7 @@ export async function verifyTurnstile(token: string, { hostnames, action }: Veri
   }
 
   if (outcome?.success !== true) return verificationFailed(outcome);
-  if (secret === TEST_SECRET) {
-    if (process.env.VERCEL_ENV === 'production') return verificationFailed(outcome);
-    return true;
-  }
+  if (secret === TEST_SECRET) return true;
 
   const served = typeof outcome.hostname === 'string' ? normalizeHost(outcome.hostname) : '';
   if (!served || !hostnames.map(normalizeHost).includes(served) || outcome.action !== action) {

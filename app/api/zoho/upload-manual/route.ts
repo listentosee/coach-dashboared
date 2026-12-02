@@ -1,7 +1,9 @@
+import { CredentialUnavailableError } from '@/lib/secrets';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
 import { cookies } from 'next/headers'
 import { logger } from '@/lib/logging/safe-logger';
+import { getZohoAccessToken } from '../_lib/token';
 import { maybeAutoOnboardCompetitor } from '@/lib/integrations/game-platform/auto-onboard';
 
 export async function POST(req: NextRequest) {
@@ -59,13 +61,16 @@ export async function POST(req: NextRequest) {
 
     // Ownership check: ensure caller has rights to the agreement's competitor
     const { data: comp } = await supabase.from('competitors').select('coach_id').eq('id', agreement.competitor_id).single()
-    if (!isAdmin && comp && comp.coach_id !== user.id) {
+    if (!comp) {
+      return NextResponse.json({ error: 'Competitor not found', error_code: 'competitor_not_found' }, { status: 404 });
+    }
+    if (!isAdmin && comp.coach_id !== user.id) {
       return NextResponse.json(
         { error: 'Access denied', error_code: 'coach_mismatch' },
         { status: 403 }
       )
     }
-    if (isAdmin && actingCoachId && comp && comp.coach_id !== actingCoachId) {
+    if (isAdmin && actingCoachId && comp.coach_id !== actingCoachId) {
       return NextResponse.json(
         {
           error: 'Target not owned by selected coach',
@@ -81,6 +86,16 @@ export async function POST(req: NextRequest) {
         { error: 'Agreement already completed', error_code: 'already_completed' },
         { status: 400 }
       );
+    }
+
+    // Read the credentials before modifying storage. Ordinary upstream failures
+    // still leave the manual completion available with cleanup pending.
+    let accessToken: string | undefined;
+    try {
+      accessToken = await getZohoAccessToken();
+    } catch (error) {
+      if (error instanceof CredentialUnavailableError) throw error;
+      logger.warn('Zoho authentication failed during manual completion');
     }
 
     // Step 0: Clean up previous upload files if they exist
@@ -133,50 +148,50 @@ export async function POST(req: NextRequest) {
     let recallSuccess = false;
     let deleteSuccess = false;
 
-    try {
-      const { getZohoAccessToken } = await import('../_lib/token');
-      const accessToken = await getZohoAccessToken();
-
-      // Recall the document (cancel signing process)
-      const recallResponse = await fetch(`${process.env.ZOHO_SIGN_BASE_URL}/api/v1/requests/${agreement.request_id}/recall`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Zoho-oauthtoken ${accessToken}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ reason: 'Manual completion' })
-      });
-
-      if (recallResponse.ok) {
-        recallSuccess = true;
-      } else {
-        logger.warn('Zoho recall failed', { status: recallResponse.status });
-      }
-
-      // Step 3: Delete Zoho request (move to trash)
-      if (recallSuccess) {
-        const deleteResponse = await fetch(`${process.env.ZOHO_SIGN_BASE_URL}/api/v1/requests/${agreement.request_id}/delete`, {
-          method: 'PUT',
-          headers: { 
+    if (accessToken) {
+      try {
+        // Recall the document (cancel signing process)
+        const recallResponse = await fetch(`${process.env.ZOHO_SIGN_BASE_URL}/api/v1/requests/${agreement.request_id}/recall`, {
+          redirect: 'error',
+          method: 'POST',
+          headers: {
             'Authorization': `Zoho-oauthtoken ${accessToken}`,
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({ 
-            recall_inprogress: true, 
-            reason: 'Manual completion' 
-          })
+          body: JSON.stringify({ reason: 'Manual completion' })
         });
 
-        if (deleteResponse.ok) {
-          deleteSuccess = true;
+        if (recallResponse.ok) {
+          recallSuccess = true;
         } else {
-          logger.warn('Zoho deletion failed', { status: deleteResponse.status });
+          logger.warn('Zoho recall failed', { status: recallResponse.status });
         }
-      }
 
-    } catch (zohoError) {
-      logger.warn('Zoho API error', { error: zohoError instanceof Error ? zohoError.message : 'Unknown error' });
-      // Continue with local updates even if Zoho operations fail
+        // Step 3: Delete Zoho request (move to trash)
+        if (recallSuccess) {
+          const deleteResponse = await fetch(`${process.env.ZOHO_SIGN_BASE_URL}/api/v1/requests/${agreement.request_id}/delete`, {
+            redirect: 'error',
+            method: 'PUT',
+            headers: {
+              'Authorization': `Zoho-oauthtoken ${accessToken}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              recall_inprogress: true,
+              reason: 'Manual completion'
+            })
+          });
+
+          if (deleteResponse.ok) {
+            deleteSuccess = true;
+          } else {
+            logger.warn('Zoho deletion failed', { status: deleteResponse.status });
+          }
+        }
+
+      } catch {
+        logger.warn('Zoho API error during manual completion');
+      }
     }
 
     // Step 4: Update local database
@@ -269,6 +284,9 @@ export async function POST(req: NextRequest) {
     });
 
   } catch (error) {
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ error: 'Agreement service is temporarily unavailable.' }, { status: 503 });
+    }
     const detail = error instanceof Error ? error.message : 'Unknown error';
     logger.error('Manual upload failed', { error: detail });
     return NextResponse.json(

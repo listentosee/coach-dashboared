@@ -2,11 +2,9 @@ import 'server-only'
 
 import { signJWT } from '@vercel/kms'
 import { createRemoteJWKSet, jwtVerify } from 'jose'
+import manifest from '@/deploy/db-roles/vault-readers.json'
 
-const issuers = {
-  coach_app: { id: 'cee292e6-a611-4282-8b6d-04ae1c3f71f3', subject: 'e5b33835-4f37-46e6-96f2-397fe15c92b9' },
-  coach_admin: { id: '4f54d39d-a664-4401-9440-cb3ccfb7e5c3', subject: '5dbdf99b-90f8-457e-bbc6-a02bee8700de' },
-} as const
+const { issuers, audience } = manifest
 
 export type ScopedDatabaseRole = keyof typeof issuers
 
@@ -21,7 +19,6 @@ const tokenLifetimeSeconds = 300
 const refreshBeforeSeconds = 60
 const signingTimeoutMs = 4_000
 const jwksTimeoutMs = 2_000
-const audience = 'authenticated'
 
 type VerifiedToken = { token: string; expiresAt: number }
 const cachedTokens = new Map<ScopedDatabaseRole, VerifiedToken>()

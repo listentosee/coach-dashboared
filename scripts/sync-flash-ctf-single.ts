@@ -17,7 +17,7 @@ const key = process.env.DB_SUPABASE_SERVICE_ROLE_KEY;
 if (!url || !key) { console.error('Missing SUPABASE env vars'); process.exit(1); }
 
 const supabase = createClient(url, key, { auth: { persistSession: false } });
-const client = new GamePlatformClient();
+const client = new GamePlatformClient({ token: process.env.GAME_PLATFORM_API_TOKEN });
 
 async function main() {
   const syncedUserId = process.argv[2];

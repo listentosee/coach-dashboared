@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requestHostnames, verifyTurnstile } from '@/lib/auth/turnstile'
+import { CredentialUnavailableError } from '@/lib/secrets/errors'
 import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions'
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
 import { coachRegistrationSchema } from '@/lib/validation/coach-registration'
@@ -49,7 +50,10 @@ export async function POST(request: NextRequest) {
         ? NextResponse.json({ error: 'Email already in use' }, { status: 409 })
         : verificationFailed()
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 })
+    }
     return NextResponse.json({ error: 'Failed to validate email uniqueness' }, { status: 500 })
   }
 

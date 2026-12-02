@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CredentialUnavailableError } from '@/lib/secrets'
 import { PUT } from './route';
 
 const mocks = vi.hoisted(() => ({
@@ -14,6 +15,10 @@ const mocks = vi.hoisted(() => ({
   assertEmailsUnique: vi.fn(),
   maybeAutoOnboardCompetitor: vi.fn(),
   checkEmailDeliverability: vi.fn(),
+}));
+
+vi.mock('@/lib/secrets', () => ({
+  CredentialUnavailableError: class CredentialUnavailableError extends Error {},
 }));
 
 vi.mock('@/lib/auth/turnstile', () => ({ verifyTurnstile: mocks.verifyTurnstile, requestHostnames: mocks.requestHostnames }));
@@ -78,6 +83,16 @@ describe('competitor profile token update', () => {
     } else {
       expect(mocks.verifyTurnstile).not.toHaveBeenCalled();
     }
+  });
+
+  it('returns 503 on credential unavailability', async () => {
+
+    mocks.verifyTurnstile.mockRejectedValue(new CredentialUnavailableError());
+
+    const response = await updateProfile();
+
+    expect(response.status).toBe(503);
+    expect(mocks.findActiveProfileUpdateToken).not.toHaveBeenCalled();
   });
 
   it('refuses an invalid token before reading or updating the competitor record', async () => {

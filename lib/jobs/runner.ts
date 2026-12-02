@@ -4,6 +4,7 @@ import { claimJobs, markJobFailed, markJobSucceeded } from '@/lib/jobs/queue';
 import type { JobRecord, JobResult } from '@/lib/jobs/types';
 import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
 import { logger } from '@/lib/logging/safe-logger';
+import { CredentialUnavailableError } from '@/lib/secrets/errors';
 
 interface RunJobsOptions {
   limit?: number;
@@ -66,6 +67,9 @@ async function processJob(job: JobRecord) {
 
     return updatedJob;
   } catch (error) {
+    if (error instanceof CredentialUnavailableError) {
+      return markJobFailed({ jobId: job.id, error: 'Credential unavailable', retryInMs: 60_000, client: supabase });
+    }
     console.error('[job-runner] job failed unexpectedly', {
       jobId: job.id,
       error,

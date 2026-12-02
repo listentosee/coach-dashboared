@@ -1,3 +1,4 @@
+import { readCredential, CredentialUnavailableError } from '@/lib/secrets'
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { createHmac } from 'crypto'
@@ -74,14 +75,8 @@ export async function GET() {
       (typeof user.user_metadata?.last_name === 'string' ? user.user_metadata.last_name.trim() : '') ||
       fallback.lastName
 
-    const secret = process.env.GAME_PLATFORM_SSO_KEY
     const source = process.env.METACTF_SSO_SOURCE || DEFAULT_SOURCE
     const connectUrl = process.env.METACTF_SSO_URL || DEFAULT_CONNECT_URL
-
-    if (!secret) {
-      console.error('MetaCTF SSO missing secret')
-      return NextResponse.json({ error: 'MetaCTF SSO not configured' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
-    }
 
     let target: URL
     try {
@@ -91,6 +86,7 @@ export async function GET() {
       return NextResponse.json({ error: 'MetaCTF SSO misconfigured' }, { status: 500, headers: { 'Cache-Control': 'no-store' } })
     }
 
+    const secret = await readCredential('gamePlatformSso', 'coach_app')
     const jwt = signJwt(
       {
         email,
@@ -107,7 +103,10 @@ export async function GET() {
     response.headers.set('Cache-Control', 'no-store')
     return response
   } catch (error) {
-    console.error('MetaCTF SSO error', error)
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
+    }
+    console.error('MetaCTF SSO error')
     return NextResponse.json({ error: 'Failed to start MetaCTF session' }, { status: 500, headers: { 'Cache-Control': 'no-store' } })
   }
 }

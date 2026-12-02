@@ -1,3 +1,4 @@
+import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
@@ -78,7 +79,6 @@ function deriveAppBaseUrl(req: NextRequest): string {
 
   return 'https://coach.cyber-guild.org';
 }
-const SENDGRID_API_KEY = process.env.SENDGRID_API_KEY || '';
 const SENDGRID_FROM_EMAIL = process.env.SENDGRID_FROM_EMAIL || 'noreply@coach.cyber-guild.org';
 const SENDGRID_FROM_NAME = process.env.SENDGRID_FROM_NAME || 'Coach Dashboard';
 
@@ -323,16 +323,15 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      if (!SENDGRID_API_KEY) {
-        return NextResponse.json({ error: 'SENDGRID_API_KEY is not configured' }, { status: 500 });
-      }
+      const sendgridApiKey = await readCredential('sendgridMail', 'coach_admin');
 
       const htmlBody = bodyToHtml(rawBody);
 
       const response = await fetch('https://api.sendgrid.com/v3/mail/send', {
+        redirect: 'error',
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${SENDGRID_API_KEY}`,
+          Authorization: `Bearer ${sendgridApiKey}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -354,8 +353,8 @@ export async function POST(req: NextRequest) {
       });
 
       if (response.status !== 202) {
-        const detail = await response.text().catch(() => '');
-        return NextResponse.json({ error: 'SendGrid send failed', detail }, { status: 502 });
+        await response.body?.cancel().catch(() => {});
+        return NextResponse.json({ error: 'SendGrid send failed' }, { status: 502 });
       }
 
       for (const recipient of recipients) {
@@ -416,6 +415,7 @@ export async function POST(req: NextRequest) {
     if (error) throw error;
 
     const prepared = [];
+    let sendgridApiKey: string | undefined;
     for (const certificate of certificates || []) {
       const competitor = Array.isArray((certificate as any).competitors)
         ? (certificate as any).competitors[0]
@@ -430,6 +430,8 @@ export async function POST(req: NextRequest) {
       if (!email) {
         continue;
       }
+
+      if (!dryRun) sendgridApiKey ??= await readCredential('sendgridMail', 'coach_admin');
 
       let claimToken = certificate.claim_token;
       if (!claimToken) {
@@ -454,12 +456,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, dryRun: true, audience, deliveryMethod: 'email', onlyIncomplete, recipients: prepared });
     }
 
-    if (prepared.length === 0) {
+    if (!sendgridApiKey) {
       return NextResponse.json({ ok: true, sent: 0, audience, deliveryMethod: 'email', onlyIncomplete });
-    }
-
-    if (!SENDGRID_API_KEY) {
-      return NextResponse.json({ error: 'SENDGRID_API_KEY is not configured' }, { status: 500 });
     }
 
     const rawBody =
@@ -468,9 +466,10 @@ export async function POST(req: NextRequest) {
     const htmlBody = bodyToHtml(rawBody);
 
     const response = await fetch('https://api.sendgrid.com/v3/mail/send', {
+      redirect: 'error',
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${SENDGRID_API_KEY}`,
+        Authorization: `Bearer ${sendgridApiKey}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -494,8 +493,8 @@ export async function POST(req: NextRequest) {
     });
 
     if (response.status !== 202) {
-      const detail = await response.text().catch(() => '');
-      return NextResponse.json({ error: 'SendGrid send failed', detail }, { status: 502 });
+      await response.body?.cancel().catch(() => {});
+      return NextResponse.json({ error: 'SendGrid send failed' }, { status: 502 });
     }
 
     await serviceClient
@@ -519,9 +518,10 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ ok: true, sent: prepared.length, audience, deliveryMethod: 'email', onlyIncomplete });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const stack = error instanceof Error ? error.stack : undefined;
-    console.error('[certificates/send] 500', { message, stack });
-    return NextResponse.json({ error: message }, { status: 500 });
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ error: 'Certificate email is temporarily unavailable.' }, { status: 503 });
+    }
+    console.error('[certificates/send] Send failed');
+    return NextResponse.json({ error: 'Failed to send certificates' }, { status: 500 });
   }
 }

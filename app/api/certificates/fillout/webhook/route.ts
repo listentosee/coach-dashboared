@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
+import { isBoundedProof, matchesProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { logger } from '@/lib/logging/safe-logger';
 import { AuditLogger } from '@/lib/audit/audit-logger';
@@ -28,30 +30,25 @@ const FILLOUT_API_BASE = process.env.FILLOUT_API_BASE || 'https://api.fillout.co
  * with an empty body because only URL Parameters are mapped — this lets us
  * enrich the record with the actual Q&A data.
  *
- * Fails gracefully: returns null if the API key isn't set or the fetch
- * errors, so the certificate-unlock flow isn't blocked by enrichment.
+ * Fillout transport errors do not block certificate unlock. The handler
+ * acquires the scoped credential before calling this provider.
  */
-async function fetchFilloutSubmission(formId: string, submissionId: string): Promise<FilloutSubmission | null> {
-  const apiKey = process.env.FILLOUT_API_KEY;
-  if (!apiKey) {
-    logger.warn('FILLOUT_API_KEY not set — submission details will not be enriched', { formId, submissionId });
-    return null;
-  }
+async function fetchFilloutSubmission(formId: string, submissionId: string, apiKey: string): Promise<FilloutSubmission | null> {
   const url = `${FILLOUT_API_BASE}/forms/${encodeURIComponent(formId)}/submissions/${encodeURIComponent(submissionId)}`;
   try {
     const res = await fetch(url, {
       method: 'GET',
+      redirect: 'error',
       headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
     });
     if (!res.ok) {
-      const txt = await res.text().catch(() => '');
-      logger.warn('Fillout API returned non-OK', { formId, submissionId, status: res.status, body: txt.slice(0, 400) });
+      logger.warn('Fillout API returned non-OK', { status: res.status });
       return null;
     }
     const json = (await res.json()) as { submission?: FilloutSubmission };
     return json?.submission ?? null;
-  } catch (err) {
-    logger.warn('Fillout API fetch failed', { formId, submissionId, error: err instanceof Error ? err.message : String(err) });
+  } catch {
+    logger.warn('Fillout API fetch failed');
     return null;
   }
 }
@@ -190,12 +187,11 @@ function getSubmittedAt(submission: FilloutSubmission, rootPayload: unknown) {
   return direct?.trim() || new Date().toISOString();
 }
 
-async function handleSubmission(
-  supabase: any,
+function prepareSubmission(
   submission: FilloutSubmission,
   rootPayload: unknown,
-  queryParams: Record<string, string> = {},
-): Promise<WebhookHandleResult> {
+  queryParams: Record<string, string>,
+) {
   const notes: string[] = [];
   const paramMap = readUrlParameterMap(submission, rootPayload);
 
@@ -217,10 +213,13 @@ async function handleSubmission(
 
   if (!submissionId) {
     return {
-      stored: false,
-      type: null,
-      submissionId: null,
-      notes: ['Missing submissionId — neither body nor query string carried it'],
+      ok: false as const,
+      result: {
+        stored: false,
+        type: null,
+        submissionId: null,
+        notes: ['Missing submissionId — neither body nor query string carried it'],
+      },
     };
   }
 
@@ -232,24 +231,47 @@ async function handleSubmission(
 
   if (!type) {
     return {
-      stored: false,
-      type: null,
-      submissionId,
-      notes: [
-        `Could not determine audience type. type param=${paramMap.get('type') || '(missing)'}, form_id=${formId || '(missing)'}`,
-      ],
+      ok: false as const,
+      result: {
+        stored: false,
+        type: null,
+        submissionId,
+        notes: [
+          `Could not determine audience type. type param=${paramMap.get('type') || '(missing)'}, form_id=${formId || '(missing)'}`,
+        ],
+      },
     };
   }
   if (!typeFromParam && typeFromForm) {
     notes.push(`type inferred from form_id=${formId}`);
   }
 
-  // Enrich with the full submission via Fillout's REST API. Fillout's
-  // configurable webhook doesn't forward form_id as a URL param, so we
-  // derive it from the resolved audience type.
-  const effectiveFormId = formId || formIdForType(type);
-  let enrichedSubmission: FilloutSubmission | null = null;
-  enrichedSubmission = await fetchFilloutSubmission(effectiveFormId, submissionId);
+  const hasQuestions = Array.isArray(submission.questions) && submission.questions.length > 0;
+  const canResolveClaim = type === 'coach' || Boolean(
+    paramMap.get('claim_token')?.trim() || extractClaimTokenFromQuestions(submission)
+  );
+
+  return {
+    ok: true as const,
+    submission, paramMap, submissionId, formId, submittedAt, type, notes,
+    needsEnrichment: !hasQuestions || !canResolveClaim,
+  };
+}
+
+type PreparedSubmission = Extract<ReturnType<typeof prepareSubmission>, { ok: true }>;
+
+async function handleSubmission(
+  supabase: any,
+  prepared: PreparedSubmission,
+  rootPayload: unknown,
+  apiKey: string | null,
+): Promise<WebhookHandleResult> {
+  const { submission, paramMap, submissionId, formId, submittedAt, type, notes, needsEnrichment } = prepared;
+  // Fillout's configurable webhook may omit form_id. Derive it from the
+  // resolved audience when fetching the full provider submission.
+  const enrichedSubmission = needsEnrichment && apiKey
+    ? await fetchFilloutSubmission(formId || formIdForType(type), submissionId, apiKey)
+    : null;
   if (enrichedSubmission) notes.push('submission enriched from Fillout API');
   const effectiveSubmission: FilloutSubmission = enrichedSubmission ?? submission;
 
@@ -366,58 +388,31 @@ export async function GET() {
   });
 }
 
-/**
- * Validates the shared secret Fillout sends as a custom webhook header.
- *
- * Fillout's webhook config supports a "Custom Header" — we configure one
- * there (e.g. name=`x-fillout-webhook-secret`, value=<random-string>) and
- * match it here against FILLOUT_WEBHOOK_SECRET.
- *
- * We accept either a dedicated header or a bearer token in Authorization,
- * whichever is easier to configure in Fillout. Constant-time comparison
- * to resist timing attacks.
- *
- * Fail-closed: if FILLOUT_WEBHOOK_SECRET is not set we reject all requests.
- * This tool marks certificates as "survey completed" and unlocks downloads,
- * so anonymous writes are unacceptable.
- */
-function verifyWebhookSecret(req: NextRequest): { ok: true } | { ok: false; reason: string; status: number } {
-  const expected = process.env.FILLOUT_WEBHOOK_SECRET;
-  if (!expected) {
-    return { ok: false, reason: 'FILLOUT_WEBHOOK_SECRET is not configured on the server', status: 503 };
-  }
+export async function POST(req: NextRequest) {
+  const invalid = rejectInvalidJsonRequest(req);
+  if (invalid) return invalid;
 
-  const headerValue = (
+  // Fillout supports a dedicated webhook header or Authorization.
+  const presented = (
     req.headers.get('x-fillout-webhook-secret') ||
     req.headers.get('x-webhook-secret') ||
-    (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '') ||
+    req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ||
     ''
   ).trim();
-
-  if (!headerValue) {
-    return { ok: false, reason: 'Missing webhook secret header', status: 401 };
+  if (!isBoundedProof(presented)) {
+    return NextResponse.json({ error: 'Missing or malformed webhook secret header' }, { status: 401 });
   }
 
-  // Constant-time compare
-  const a = Buffer.from(expected);
-  const b = Buffer.from(headerValue);
-  if (a.length !== b.length) {
-    return { ok: false, reason: 'Webhook secret did not match', status: 401 };
-  }
-  let mismatch = 0;
-  for (let i = 0; i < a.length; i++) mismatch |= a[i] ^ b[i];
-  if (mismatch !== 0) {
-    return { ok: false, reason: 'Webhook secret did not match', status: 401 };
-  }
-
-  return { ok: true };
-}
-
-export async function POST(req: NextRequest) {
-  const auth = verifyWebhookSecret(req);
-  if (!auth.ok) {
-    logger.warn('Fillout webhook rejected', { reason: auth.reason, status: auth.status });
-    return NextResponse.json({ error: auth.reason }, { status: auth.status });
+  try {
+    const expected = await readCredential('filloutVerify', 'coach_ingress');
+    if (!matchesProof(presented, expected)) {
+      return NextResponse.json({ error: 'Webhook secret did not match' }, { status: 401 });
+    }
+  } catch (error) {
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
+    }
+    throw error;
   }
 
   const raw = await req.text();
@@ -434,10 +429,8 @@ export async function POST(req: NextRequest) {
 
   try {
     payload = JSON.parse(raw);
-  } catch (error) {
-    logger.warn('Fillout webhook payload was not valid JSON', {
-      error: error instanceof Error ? error.message : String(error),
-    });
+  } catch {
+    logger.warn('Fillout webhook payload was not valid JSON');
     return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
   }
 
@@ -470,11 +463,26 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const supabase = getServiceRoleSupabaseClient();
+  const prepared = effectiveSubmissions.map(submission => prepareSubmission(submission, payload, queryParams));
+  let apiKey: string | null = null;
+  if (prepared.some(submission => submission.ok && submission.needsEnrichment)) {
+    try {
+      apiKey = await readCredential('filloutEnrichment', 'coach_app');
+    } catch (error) {
+      if (error instanceof CredentialUnavailableError) {
+        return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
+      }
+      throw error;
+    }
+  }
+
+  const supabase = prepared.some(submission => submission.ok) ? getServiceRoleSupabaseClient() : null;
   const results: WebhookHandleResult[] = [];
 
-  for (const submission of effectiveSubmissions) {
-    results.push(await handleSubmission(supabase, submission, payload, queryParams));
+  for (const submission of prepared) {
+    results.push(submission.ok
+      ? await handleSubmission(supabase, submission, payload, apiKey)
+      : submission.result);
   }
 
   const stored = results.filter((result) => result.stored).length;

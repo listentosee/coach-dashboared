@@ -62,7 +62,7 @@ Vercel Cron  ──*/5 * * * *──▶  /api/jobs/run  ──runJobs()──▶
 
 **File:** [`app/api/jobs/run/route.ts`](../../../../app/api/jobs/run/route.ts)
 
-**Authentication.** Both GET and POST require `Authorization: Bearer ${CRON_SECRET}`. An unset secret or a missing or mismatched bearer credential returns 401 before the route records a worker run or touches the queue. The user-agent is recorded for diagnostics after authentication.
+**Authentication.** Both GET and POST require `Authorization: Bearer ${CRON_SECRET}`. The route validates the bearer shape before reading the fixed Vault verifier as `coach_ingress`. A missing or mismatched proof returns 401. An unavailable verifier returns a fixed 503. Either failure occurs before the route records a worker run or touches the queue. The user-agent is recorded for diagnostics after authentication.
 
 There is no `x-job-runner-secret` / `JOB_QUEUE_RUNNER_SECRET` header check. (`JOB_QUEUE_RUNNER_SECRET` still appears in `.env.example` as a leftover from Era 2 but is not consulted by current code.)
 
@@ -238,7 +238,7 @@ Enqueues a `game_platform_totals_sweep` job. Honors the existing `needs_totals_r
 
 Required in production (Vercel):
 
-- `CRON_SECRET` authenticates Vercel Cron's calls to `/api/jobs/run`. Set it in Vercel before deploying the scheduler.
+- Native Vercel Cron supplies the bearer from its Production `CRON_SECRET` variable. The receiver obtains the matching value from its named Vault reader. The scheduling indicator reports tracked configuration and never retrieves the plaintext.
 - `NEXT_PUBLIC_DB_SUPABASE_URL`
 - `NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY`
 - `DB_SUPABASE_SECRET_KEY` — read by `getServiceRoleSupabaseClient()` (with `DB_SUPABASE_SERVICE_ROLE_KEY` retained as a legacy fallback during the 2026-05-02 rotation transition; the legacy JWT key was revoked 2026-05-03 so the fallback is now a no-op)
@@ -272,7 +272,7 @@ A failed diagnostics query returns the fixed partial-data indicator alongside av
 
 1. Check Vercel function logs for `/api/jobs/run` invocations on the production deployment
 2. Confirm `vercel.json` is in the latest deployment (`vercel inspect <deployment-url>` shows the source files)
-3. Verify `CRON_SECRET` is configured for the active production deployment and the scheduler is sending the matching bearer header
+3. Check the Production scheduler configuration and the receiver's named Vault slot. Compare configuration through the owner controls without displaying the bearer.
 4. Vercel Cron only fires on the production deployment, not previews — confirm the production URL in Vercel matches what you expect
 
 ### Jobs not processing

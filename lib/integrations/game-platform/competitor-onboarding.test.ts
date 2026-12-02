@@ -7,6 +7,7 @@ const repository = vi.hoisted(() => ({
   updateGamePlatformProfile: vi.fn(),
   upsertGamePlatformProfile: vi.fn(),
 }));
+vi.mock('@/lib/secrets', () => ({ readCredential: vi.fn() }));
 vi.mock('./repository', () => repository);
 
 const competitorId = '00000000-0000-4000-8000-000000000001';

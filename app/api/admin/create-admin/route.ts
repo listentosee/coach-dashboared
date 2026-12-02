@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
+import { isBoundedProof, matchesProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { createHash } from 'crypto';
 import { assertEmailsUnique, EmailConflictError } from '@/lib/validation/email-uniqueness';
@@ -7,6 +9,9 @@ import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions';
 import { logger } from '@/lib/logging/safe-logger';
 
 export async function POST(request: NextRequest) {
+  const invalid = rejectInvalidJsonRequest(request);
+  if (invalid) return invalid;
+
   try {
     const body = await request.json().catch(() => null);
     const captchaToken = body?.captchaToken;
@@ -20,18 +25,16 @@ export async function POST(request: NextRequest) {
     const { email, password, fullName, firstName, lastName, schoolName, adminKey } = body;
     
     // Validate required fields
-    if (!email || !password || !fullName || !firstName || !lastName || !schoolName || !adminKey) {
+    if (!email || !password || !fullName || !firstName || !lastName || !schoolName || !isBoundedProof(adminKey)) {
       return NextResponse.json({ error: 'All fields are required' }, { status: 400 });
     }
 
     // Check admin key - hash the provided key and compare with stored hash
-    const expectedHash = process.env.ADMIN_CREATION_KEY_HASH;
-    if (!expectedHash) {
-      return NextResponse.json({ error: 'Admin creation not configured' }, { status: 500 });
-    }
+    const expectedHash = await readCredential('adminCreationHash', 'coach_ingress');
+    if (!/^[a-f0-9]{64}$/i.test(expectedHash)) throw new CredentialUnavailableError();
 
     const providedKeyHash = createHash('sha256').update(adminKey).digest('hex');
-    if (providedKeyHash !== expectedHash) {
+    if (!matchesProof(providedKeyHash, expectedHash)) {
       return NextResponse.json({ error: 'Invalid admin key' }, { status: 401 });
     }
 
@@ -111,7 +114,10 @@ export async function POST(request: NextRequest) {
       }
     });
 
-  } catch {
+  } catch (error) {
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
+    }
     logger.error('Admin setup failed');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }

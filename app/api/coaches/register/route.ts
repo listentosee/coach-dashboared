@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { readCredential, CredentialUnavailableError } from '@/lib/secrets';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { GamePlatformClient } from '@/lib/integrations/game-platform/client';
 import { logger } from '@/lib/logging/safe-logger';
@@ -26,10 +27,10 @@ function normalizeStatus(status?: string | null): GamePlatformSyncStatus {
   }
 }
 
-async function syncMonday(supabase: ServiceClient, userId: string, coach: MondayCoachUpsertProfile) {
+async function syncMonday(supabase: ServiceClient, userId: string, coach: MondayCoachUpsertProfile, apiToken: string) {
   try {
     // Profile fields are coach-editable. Match provider items by verified Auth email.
-    const mondayCoachId = await new MondayClient().upsertCoach(coach);
+    const mondayCoachId = await new MondayClient(apiToken).upsertCoach(coach);
     const { error } = await supabase
       .from('profiles')
       .update({ monday_coach_id: mondayCoachId })
@@ -43,9 +44,9 @@ async function syncMonday(supabase: ServiceClient, userId: string, coach: Monday
   }
 }
 
-async function syncMetaCTF(supabase: ServiceClient, userId: string, coach: MondayCoachUpsertProfile) {
+async function syncMetaCTF(supabase: ServiceClient, userId: string, coach: MondayCoachUpsertProfile, apiToken: string) {
   try {
-    const client = new GamePlatformClient();
+    const client = new GamePlatformClient({ token: apiToken });
     const lookup = { syned_user_id: userId };
     let response: Awaited<ReturnType<GamePlatformClient['getUser'] | GamePlatformClient['createUser']>>;
     try {
@@ -129,6 +130,12 @@ export async function POST() {
     const lastName = profile.last_name ?? '';
     const fullName = profile.full_name?.trim() || [firstName, lastName].join(' ').trim();
     const region = 'IE';
+    const [mondayToken, gamePlatformToken] = await Promise.all([
+      readCredential('mondayApi', 'coach_app'),
+      process.env.GAME_PLATFORM_INTEGRATION_ENABLED === 'true'
+        ? readCredential('gamePlatformApi', 'coach_app')
+        : null,
+    ]);
     const { error: updateError } = await service.from('profiles')
       .update({ full_name: fullName, region })
       .eq('id', user.id);
@@ -145,8 +152,8 @@ export async function POST() {
       region,
     };
     const [mondaySynced, metaCTFSynced] = await Promise.all([
-      syncMonday(service, user.id, coach),
-      process.env.GAME_PLATFORM_INTEGRATION_ENABLED !== 'true' || syncMetaCTF(service, user.id, coach),
+      syncMonday(service, user.id, coach, mondayToken),
+      gamePlatformToken === null || syncMetaCTF(service, user.id, coach, gamePlatformToken),
     ]);
 
     const { error: activityError } = await service.from('activity_logs').insert({
@@ -166,6 +173,9 @@ export async function POST() {
 
     return NextResponse.json({ success: true });
   } catch (error) {
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
+    }
     if (error instanceof EmailConflictError) {
       return NextResponse.json({ error: 'Email already in use' }, { status: 409 });
     }

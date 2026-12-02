@@ -34,13 +34,13 @@ export class MondayBoardMapper {
     return MondayBoardMapper.instance;
   }
 
-  async getColumnId(boardId: string, columnName: string): Promise<string | null> {
-    const structure = await this.getBoardStructure(boardId);
+  async getColumnId(boardId: string, columnName: string, apiToken: string): Promise<string | null> {
+    const structure = await this.getBoardStructure(boardId, apiToken);
     return structure.columns.get(columnName) || null;
   }
 
-  async getColumnIds(boardId: string, columnNames: string[]): Promise<Map<string, string>> {
-    const structure = await this.getBoardStructure(boardId);
+  async getColumnIds(boardId: string, columnNames: string[], apiToken: string): Promise<Map<string, string>> {
+    const structure = await this.getBoardStructure(boardId, apiToken);
     const result = new Map<string, string>();
 
     for (const name of columnNames) {
@@ -53,7 +53,7 @@ export class MondayBoardMapper {
     return result;
   }
 
-  private async getBoardStructure(boardId: string): Promise<BoardStructure> {
+  private async getBoardStructure(boardId: string, apiToken: string): Promise<BoardStructure> {
     const existing = this.boardStructures.get(boardId);
     const now = Date.now();
     
@@ -69,7 +69,7 @@ export class MondayBoardMapper {
     }
 
     // Fetch fresh from Monday.com API
-    const structure = await this.fetchBoardStructure(boardId);
+    const structure = await this.fetchBoardStructure(boardId, apiToken);
     await this.saveToSupabase(boardId, structure);
     this.boardStructures.set(boardId, structure);
     return structure;
@@ -130,11 +130,7 @@ export class MondayBoardMapper {
     }
   }
 
-  private async fetchBoardStructure(boardId: string): Promise<BoardStructure> {
-    const apiToken = process.env.MONDAY_API_TOKEN;
-    if (!apiToken) {
-      throw new MondayError('MONDAY_API_TOKEN environment variable is required', 'missing_config');
-    }
+  private async fetchBoardStructure(boardId: string, apiToken: string): Promise<BoardStructure> {
 
     const query = `
       query {
@@ -150,6 +146,8 @@ export class MondayBoardMapper {
 
     const response = await fetch('https://api.monday.com/v2', {
       method: 'POST',
+      cache: 'no-store',
+      redirect: 'error',
       headers: {
         'Authorization': apiToken,
         'Content-Type': 'application/json',

@@ -1,20 +1,39 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
+import { isBoundedProof, matchesProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { config } from '@/lib/config';
 
-const INTERNAL_AUTOMATION_SECRET = process.env.INTERNAL_AUTOMATION_SECRET || process.env.INTERNAL_SYNC_SECRET;
 const DB_SUPABASE_URL = process.env.NEXT_PUBLIC_DB_SUPABASE_URL;
 const DB_SUPABASE_SERVICE_ROLE_KEY = config.supabase.secretKey;
 const SUPABASE_FUNCTION_BASE = DB_SUPABASE_URL ? `${DB_SUPABASE_URL}/functions/v1` : null;
 const VALID_ALERT_ROLES = new Set(['coach', 'admin']);
 
-function getHeaderSecret(request: NextRequest) {
-  return (
+async function rejectUnauthorizedRequest(request: NextRequest) {
+  const invalid = rejectInvalidJsonRequest(request);
+  if (invalid) return invalid;
+
+  const presented = (
     request.headers.get('x-internal-automation-secret') ||
     request.headers.get('x-internal-sync-secret') ||
     request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ||
     null
   );
+  if (!isBoundedProof(presented)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  try {
+    const expected = await readCredential('internalAutomation', 'coach_ingress');
+    return matchesProof(presented, expected)
+      ? null
+      : NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  } catch (error) {
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
+    }
+    throw error;
+  }
 }
 
 function normalizeRoles(roles: unknown): Array<'coach' | 'admin'> | null {
@@ -165,7 +184,7 @@ async function processNotifications({
   coachId: string | null;
   windowMinutes: number;
   force: boolean;
-  roles: Array<'coach' | 'admin'>;
+  roles: Array<'coach' | 'admin'> | null;
   allowSms: boolean;
 }) {
   ensureSupabaseConfig();
@@ -319,10 +338,8 @@ async function processNotifications({
 }
 
 export async function POST(request: NextRequest) {
-  const headerSecret = getHeaderSecret(request);
-  if (!INTERNAL_AUTOMATION_SECRET || headerSecret !== INTERNAL_AUTOMATION_SECRET) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const rejected = await rejectUnauthorizedRequest(request);
+  if (rejected) return rejected;
 
   try {
     const body = await request.json().catch(() => ({}));
@@ -331,7 +348,7 @@ export async function POST(request: NextRequest) {
     const windowMinutes = Number(body.windowMinutes ?? 1440) || 1440;
     const force = !!body.force;
     const roles = normalizeRoles(body.roles ?? body.audience);
-    const allowSms = typeof body.allowSms === 'boolean' ? body.allowSms : roles.includes('coach');
+    const allowSms = typeof body.allowSms === 'boolean' ? body.allowSms : (roles?.includes('coach') ?? false);
 
     const summary = await processNotifications({ dryRun, coachId, windowMinutes, force, roles, allowSms });
 
@@ -346,10 +363,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  const headerSecret = getHeaderSecret(request);
-  if (!INTERNAL_AUTOMATION_SECRET || headerSecret !== INTERNAL_AUTOMATION_SECRET) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const rejected = await rejectUnauthorizedRequest(request);
+  if (rejected) return rejected;
 
   const dryRun = request.nextUrl.searchParams.get('dryRun') === 'true';
   const coachId = request.nextUrl.searchParams.get('coachId');
@@ -359,7 +374,7 @@ export async function GET(request: NextRequest) {
   const audienceParam = request.nextUrl.searchParams.get('audience');
   const roles = normalizeRoles(roleParams.length > 0 ? roleParams : audienceParam ? [audienceParam] : undefined);
   const allowSmsParam = request.nextUrl.searchParams.get('allowSms');
-  const allowSms = allowSmsParam ? allowSmsParam === 'true' : roles.includes('coach');
+  const allowSms = allowSmsParam ? allowSmsParam === 'true' : (roles?.includes('coach') ?? false);
 
   try {
     const summary = await processNotifications({

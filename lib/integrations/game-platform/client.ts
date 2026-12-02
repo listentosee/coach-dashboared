@@ -171,10 +171,9 @@ export class GamePlatformClient {
   private readonly logger?: Pick<Console, 'error' | 'warn' | 'info'>;
 
   constructor(options: GamePlatformClientOptions = {}) {
-    const envToken = process.env.GAME_PLATFORM_API_TOKEN;
     const envBaseUrl = process.env.GAME_PLATFORM_API_BASE_URL ?? process.env.META_CTF_BASE_URL;
 
-    this.token = options.token ?? envToken ?? '';
+    this.token = options.token ?? '';
     this.baseUrl = options.baseUrl ?? envBaseUrl ?? 'https://api.metactf.com/integrations/syned/v1';
     const resolvedFetch = options.fetchImpl ?? (typeof fetch !== 'undefined' ? fetch.bind(globalThis) : undefined);
     if (!resolvedFetch) {
@@ -271,7 +270,7 @@ export class GamePlatformClient {
     }
 
     if (!this.token) {
-      throw new GamePlatformError('Missing GAME_PLATFORM_API_TOKEN configuration', 401, { path });
+      throw new GamePlatformError('Missing Game Platform API credential', 401, { path });
     }
 
     const headers: Record<string, string> = {
@@ -282,6 +281,8 @@ export class GamePlatformClient {
       method,
       headers,
       signal,
+      cache: 'no-store',
+      redirect: 'error',
     };
 
     if (body !== undefined && method !== 'GET') {
@@ -292,33 +293,22 @@ export class GamePlatformClient {
     }
 
     let attempt = 0;
-    let lastError: unknown;
 
     while (attempt < this.retry.attempts) {
       try {
         const response = await this.fetchImpl(url, init);
         if (!response.ok) {
-          const errorPayload = await this.safeParseJson(response);
-          const message = typeof errorPayload?.detail === 'string'
-            ? errorPayload.detail
-            : `GamePlatform request failed with status ${response.status}`;
           if (response.status >= 500 && attempt < this.retry.attempts - 1) {
             await this.delay(attempt);
             attempt += 1;
             continue;
           }
-          throw new GamePlatformError(message, response.status, {
-            path,
-            method,
-            body,
-            errorPayload,
-          });
+          throw new GamePlatformError(`GamePlatform request failed with status ${response.status}`, response.status, { path, method });
         }
 
         const data = await this.safeParseJson(response);
         return schema.parse(data);
       } catch (error) {
-        lastError = error;
         if (error instanceof GamePlatformError) {
           throw error;
         }
@@ -327,12 +317,11 @@ export class GamePlatformClient {
           attempt += 1;
           continue;
         }
-        const err = error instanceof Error ? error : new Error('Unknown error during Game Platform request');
-        throw new GamePlatformError(err.message, 500, { path, method, body, error });
+        throw new GamePlatformError('Game Platform request failed', 500, { path, method });
       }
     }
 
-    throw new GamePlatformError('Exhausted retry attempts', 500, { path, method, body, lastError });
+    throw new GamePlatformError('Exhausted retry attempts', 500, { path, method });
   }
 
   private async safeParseJson(response: Response): Promise<any> {
@@ -340,9 +329,9 @@ export class GamePlatformClient {
     if (!text) return {};
     try {
       return JSON.parse(text);
-    } catch (error) {
-      this.logger?.warn?.(`Failed to parse JSON response from ${response.url}`);
-      return { raw: text };
+    } catch {
+      this.logger?.warn?.('Failed to parse Game Platform response');
+      return {};
     }
   }
 

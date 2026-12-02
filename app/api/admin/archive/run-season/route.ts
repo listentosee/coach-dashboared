@@ -1,6 +1,8 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
+import { CredentialUnavailableError, readCredential } from '@/lib/secrets'
+import { isBoundedProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof'
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
 
 export const runtime = 'nodejs'
@@ -27,10 +29,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
-    const expectedHash = process.env.ARCHIVE_EXECUTION_KEY_HASH
-    if (!expectedHash || !/^[0-9a-f]{64}$/i.test(expectedHash)) {
-      return NextResponse.json({ error: 'Archive execution not configured' }, { status: 500 })
-    }
+    const invalid = rejectInvalidJsonRequest(request)
+    if (invalid) return invalid
 
     const body: unknown = await request.json().catch(() => null)
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -38,11 +38,13 @@ export async function POST(request: NextRequest) {
     }
 
     const { archiveKey } = body as { archiveKey?: unknown }
-    if (
-      typeof archiveKey !== 'string' ||
-      !archiveKey ||
-      !timingSafeEqual(createHash('sha256').update(archiveKey).digest(), Buffer.from(expectedHash, 'hex'))
-    ) {
+    if (!isBoundedProof(archiveKey)) {
+      return NextResponse.json({ error: 'Invalid archive key' }, { status: 401 })
+    }
+
+    const expectedHash = await readCredential('archiveExecutionHash', 'coach_admin')
+    if (!/^[0-9a-f]{64}$/i.test(expectedHash)) throw new CredentialUnavailableError()
+    if (!timingSafeEqual(createHash('sha256').update(archiveKey).digest(), Buffer.from(expectedHash, 'hex'))) {
       return NextResponse.json({ error: 'Invalid archive key' }, { status: 401 })
     }
 
@@ -75,7 +77,10 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json(data)
-  } catch {
+  } catch (error) {
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 })
+    }
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

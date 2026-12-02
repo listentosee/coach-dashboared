@@ -1,3 +1,4 @@
+import { CredentialUnavailableError } from '@/lib/secrets';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { z } from 'zod';
@@ -70,10 +71,14 @@ export async function POST(
         referenceLogo,
       },
       supabase,
+      'coach_admin',
     );
 
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ error: 'Team image generation is temporarily unavailable.' }, { status: 503 });
+    }
     if (step !== 'validate reference logo') logTeamImageFailure('regen', step, error);
     return NextResponse.json({ error: 'Failed to regenerate team image' }, { status: 500 });
   }

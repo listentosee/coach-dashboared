@@ -1,3 +1,4 @@
+import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import type { JobHandler, JobPayloadMap } from '../types';
 
 export function getInternalBaseUrl() {
@@ -34,30 +35,27 @@ export function buildInternalHeaders(): Record<string, string> {
   return headers;
 }
 
+const unavailableResult = {
+  status: 'failed',
+  error: 'Service temporarily unavailable',
+  retryInMs: 60_000,
+} as const;
+
 export const handleSmsDigestProcessor: JobHandler<'sms_digest_processor'> = async (job, { logger }) => {
   const payload: JobPayloadMap['sms_digest_processor'] = job.payload ?? {};
   const log = logger ?? console;
 
   try {
-    const internalSecret = process.env.INTERNAL_AUTOMATION_SECRET || process.env.INTERNAL_SYNC_SECRET;
-    if (!internalSecret) {
-      throw new Error('Missing INTERNAL_AUTOMATION_SECRET (or INTERNAL_SYNC_SECRET) environment variable');
-    }
+    const internalSecret = await readCredential('internalAutomation', 'coach_app');
 
     const baseUrl = getInternalBaseUrl();
     const url = `${baseUrl}/api/internal/notifications/unread`;
 
-    log.info('[notifications] calling internal route', {
-      url,
-      dryRun: payload.dryRun ?? false,
-      coachId: payload.coachId ?? null,
-      force: payload.force ?? false,
-      roles: payload.roles ?? ['coach'],
-      allowSms: payload.allowSms ?? true,
-    });
+    log.info('[notifications] calling internal route');
 
     const response = await fetch(url, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         ...buildInternalHeaders(),
         'x-internal-automation-secret': internalSecret,
@@ -72,25 +70,24 @@ export const handleSmsDigestProcessor: JobHandler<'sms_digest_processor'> = asyn
       }),
     });
 
+    if (response.status === 503) return unavailableResult;
     if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`Internal notification route failed: ${response.status} ${errorText}`);
+      log.error('[notifications] internal route failed', { status: response.status });
+      return { status: 'failed', error: 'Internal notification route failed' };
     }
 
     const result = await response.json();
 
-    log.info('[notifications] completed', result);
+    log.info('[notifications] completed');
 
     return {
       status: 'succeeded',
       output: result,
     };
   } catch (error) {
-    log.error('[notifications] job failed', error);
+    if (error instanceof CredentialUnavailableError) return unavailableResult;
 
-    return {
-      status: 'failed',
-      error: error instanceof Error ? error.message : 'Unknown error processing notifications',
-    };
+    log.error('[notifications] job failed');
+    return { status: 'failed', error: 'Internal notification request failed' };
   }
 };

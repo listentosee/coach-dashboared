@@ -2,6 +2,7 @@ import type { CookieMethodsServer } from '@supabase/ssr'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { POST } from './route'
+import { CredentialUnavailableError } from '@/lib/secrets/errors'
 
 const mocks = vi.hoisted(() => ({
   createServerClient: vi.fn(),
@@ -69,6 +70,18 @@ describe('POST /auth/confirm/verify', () => {
   })
 
   afterEach(() => vi.unstubAllEnvs())
+
+  it('leaves the email token untouched when the challenge credential is unavailable', async () => {
+    mocks.verifyTurnstile.mockRejectedValueOnce(new CredentialUnavailableError())
+    const response = await POST(makeRequest({ token_hash: 'fixture-secret', type: 'recovery' }))
+
+    expect(response.status).toBe(503)
+    expect(response.headers.get('cache-control')).toContain('no-store')
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer')
+    expect(response.headers.has('set-cookie')).toBe(false)
+    expect(mocks.createServerClient).not.toHaveBeenCalled()
+    expect(mocks.verifyOtp).not.toHaveBeenCalled()
+  })
 
   it('sets the recovery flag first and carries all session cookies from the verified request', async () => {
     const request = makeRequest(

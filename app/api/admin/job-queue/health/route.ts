@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import vercelConfig from '@/vercel.json';
+
+const workerEndpoint = '/api/jobs/run';
+const workerSchedule = vercelConfig.crons.find(({ path }) => path === workerEndpoint);
 
 export async function GET() {
   const supabase = createServerClient();
@@ -148,9 +152,9 @@ export async function GET() {
     queueCounts,
     recentJobs: recentJobs ?? [],
     vercelCron: {
-      configured: !!process.env.CRON_SECRET,
-      schedule: '*/5 * * * *', // Every 5 minutes
-      endpoint: '/api/jobs/run',
+      configured: Boolean(workerSchedule),
+      schedule: workerSchedule?.schedule ?? 'Unconfigured',
+      endpoint: workerEndpoint,
       expectedWorkerEveryMinutes,
       lastWorkerRunAt,
       workerStale,

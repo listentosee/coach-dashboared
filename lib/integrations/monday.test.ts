@@ -51,7 +51,6 @@ function requestAt(index: number) {
 describe('MondayClient.upsertCoach', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    vi.stubEnv('MONDAY_API_TOKEN', 'fixture-token')
     vi.stubEnv('MONDAY_BOARD_ID', '100')
     vi.stubGlobal('fetch', fetchMock)
     vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -69,7 +68,7 @@ describe('MondayClient.upsertCoach', () => {
       .mockResolvedValueOnce(emailPage([]))
       .mockResolvedValueOnce(response({ create_item: { id: '200' } }))
 
-    await expect(new MondayClient().upsertCoach(profile)).resolves.toBe('200')
+    await expect(new MondayClient('fixture-token').upsertCoach(profile)).resolves.toBe('200')
 
     expect(fetchMock).toHaveBeenCalledTimes(2)
     const lookup = requestAt(0)
@@ -99,7 +98,7 @@ describe('MondayClient.upsertCoach', () => {
       { id: '301', column_values: [{ email: 'FIXTURE@example.invalid' }] },
     ])).mockResolvedValueOnce(response({ change_multiple_column_values: { id: '301' } }))
 
-    await expect(new MondayClient().upsertCoach(profile)).resolves.toBe('301')
+    await expect(new MondayClient('fixture-token').upsertCoach(profile)).resolves.toBe('301')
 
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(requestAt(0).query).not.toMatch(/status/i)
@@ -113,7 +112,7 @@ describe('MondayClient.upsertCoach', () => {
     getColumnIds.mockResolvedValueOnce(new Map([...columns].filter(([name]) => name !== 'School Name')))
     fetchMock.mockResolvedValueOnce(response({ change_multiple_column_values: { id: '400' } }))
 
-    await expect(new MondayClient().upsertCoach({ ...profile, mondayCoachId: '400' })).resolves.toBe('400')
+    await expect(new MondayClient('fixture-token').upsertCoach({ ...profile, mondayCoachId: '400' })).resolves.toBe('400')
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const update = requestAt(0)
@@ -130,7 +129,7 @@ describe('MondayClient.upsertCoach', () => {
       }))
       .mockResolvedValueOnce(response({ change_multiple_column_values: { id: '500' } }))
 
-    await expect(new MondayClient().upsertCoach(profile)).resolves.toBe('500')
+    await expect(new MondayClient('fixture-token').upsertCoach(profile)).resolves.toBe('500')
 
     expect(requestAt(1).query).toContain('next_items_page')
     expect(requestAt(1).variables.cursor).toBe('fixture-cursor')
@@ -140,7 +139,7 @@ describe('MondayClient.upsertCoach', () => {
   it('throws on an HTTP failure without proceeding to a mutation', async () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }))
 
-    const failure = new MondayClient().upsertCoach(profile)
+    const failure = new MondayClient('fixture-token').upsertCoach(profile)
     await expect(failure).rejects.toThrow('Monday API returned HTTP 503')
     await expect(failure).rejects.toMatchObject({ reason: 'http_503' })
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -149,7 +148,7 @@ describe('MondayClient.upsertCoach', () => {
   it('throws a sanitized error for GraphQL errors returned on HTTP 200', async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ errors: [{ message: 'fixture internal detail' }] }))
 
-    const failure = new MondayClient().upsertCoach(profile)
+    const failure = new MondayClient('fixture-token').upsertCoach(profile)
     await expect(failure).rejects.toThrow('Monday GraphQL request failed')
     await expect(failure).rejects.toMatchObject({ reason: 'graphql_error' })
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -163,7 +162,7 @@ describe('MondayClient.upsertCoach', () => {
   ])('carries only an identifier-shaped provider code as the reason', async (body, reason) => {
     fetchMock.mockResolvedValueOnce(Response.json(body))
 
-    const error = await new MondayClient().upsertCoach(profile).catch((caught: unknown) => caught)
+    const error = await new MondayClient('fixture-token').upsertCoach(profile).catch((caught: unknown) => caught)
     expect(error).toBeInstanceOf(MondayError)
     expect(mondayFailureReason(error)).toBe(reason)
     expect(mondayFailureReason(error)).not.toContain(profile.email)
@@ -171,13 +170,12 @@ describe('MondayClient.upsertCoach', () => {
 
   it('names a non-JSON reply, a missing Email column and missing configuration', async () => {
     fetchMock.mockResolvedValueOnce(new Response('<html>', { status: 200 }))
-    await expect(new MondayClient().upsertCoach(profile)).rejects.toMatchObject({ reason: 'invalid_response' })
+    await expect(new MondayClient('fixture-token').upsertCoach(profile)).rejects.toMatchObject({ reason: 'invalid_response' })
 
     getColumnIds.mockResolvedValueOnce(new Map())
-    await expect(new MondayClient().upsertCoach(profile)).rejects.toMatchObject({ reason: 'missing_email_column' })
+    await expect(new MondayClient('fixture-token').upsertCoach(profile)).rejects.toMatchObject({ reason: 'missing_email_column' })
 
-    vi.stubEnv('MONDAY_API_TOKEN', '')
-    expect(() => new MondayClient()).toThrow(expect.objectContaining({ reason: 'missing_config' }))
+    expect(() => new MondayClient('')).toThrow(expect.objectContaining({ reason: 'missing_config' }))
   })
 })
 

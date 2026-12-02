@@ -165,7 +165,7 @@ function buildMarkdown(data: HealthResponse) {
   return [
     '### Vercel Cron Worker',
     '',
-    `- **Configured**: ${data.vercelCron.configured ? '✅ CRON_SECRET set' : '⚠️ CRON_SECRET missing'}`,
+    `- **Configured**: ${data.vercelCron.configured ? '✅ Schedule wiring present' : '⚠️ Schedule wiring missing'}`,
     `- **Schedule**: \`${data.vercelCron.schedule}\` (expected every ${data.vercelCron.expectedWorkerEveryMinutes}m)`,
     `- **Endpoint**: \`${data.vercelCron.endpoint}\``,
     `- **Last Worker Run**: ${

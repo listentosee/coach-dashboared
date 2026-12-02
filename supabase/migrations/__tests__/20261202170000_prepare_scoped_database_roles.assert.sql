@@ -34,8 +34,8 @@ BEGIN
     FROM pg_roles
     WHERE rolname = workload
       AND NOT (rolcanlogin OR rolinherit OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
-      AND rolconfig IS NULL;
-    IF workload_id IS NULL THEN
+      AND rolconnlimit = -1 AND rolvaliduntil IS NULL;
+    IF workload_id IS NULL OR EXISTS (SELECT FROM pg_db_role_setting WHERE setrole = workload_id) THEN
       RAISE EXCEPTION 'Missing or overprivileged workload role: %', workload;
     END IF;
 
@@ -46,13 +46,12 @@ BEGIN
 
     IF EXISTS (
       SELECT FROM pg_auth_members AS membership
-      JOIN pg_roles AS grantor ON grantor.oid = membership.grantor
       WHERE membership.member = workload_id OR (
         membership.roleid = workload_id
         AND NOT (
           (membership.member = gateway_id AND membership.grantor = gateway_grantor
             AND NOT membership.admin_option AND NOT membership.inherit_option AND membership.set_option)
-          OR (membership.member = gateway_grantor AND grantor.rolsuper
+          OR (membership.member = gateway_grantor AND membership.grantor = 10
             AND membership.admin_option AND NOT membership.inherit_option AND NOT membership.set_option)
         )
       )

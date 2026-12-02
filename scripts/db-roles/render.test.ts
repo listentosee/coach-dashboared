@@ -10,10 +10,22 @@ describe('scoped database role renderer', () => {
     const { sql, sha256 } = renderSql(manifest)
     expect(renderSql({ ...manifest, roles: [...manifest.roles].reverse() })).toEqual({ sql, sha256 })
     expect(sha256).toBe(createHash('sha256').update(sql.split('\n').slice(2).join('\n')).digest('hex'))
-    expect(sql).toContain('CREATE ROLE coach_admin NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;')
-    expect(sql).toContain('CREATE ROLE coach_app NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;')
-    expect(sql).toContain('GRANT coach_admin, coach_app TO authenticator WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;')
+    expect(sql).toContain("FOREACH workload IN ARRAY ARRAY['coach_admin', 'coach_app']")
+    expect(sql).toContain('CREATE ROLE %I NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS')
+    expect(sql).toContain('GRANT %I TO authenticator WITH ADMIN FALSE, INHERIT FALSE, SET TRUE')
     expect(sql).not.toMatch(/GRANT (USAGE|SELECT|EXECUTE)|ALTER DEFAULT PRIVILEGES/)
+  })
+
+  it('only assigns memberships on creation and checks existing roles for an exact rerun', () => {
+    const { sql } = renderSql(manifest)
+    expect(sql).toMatch(/IF workload_id IS NULL THEN[\s\S]+CREATE ROLE[\s\S]+GRANT[\s\S]+CONTINUE;/)
+    for (const requirement of [
+      'rolconnlimit = -1 AND rolvaliduntil IS NULL',
+      'pg_db_role_setting WHERE setrole = workload_id',
+      'member = gateway_id AND grantor = executor_id',
+      'member = executor_id AND grantor = bootstrap_grantor',
+      'Existing scoped role has an object dependency',
+    ]) expect(sql).toContain(requirement)
   })
 
   it.each([

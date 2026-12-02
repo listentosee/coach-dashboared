@@ -1,0 +1,1277 @@
+[
+  {
+    "table": "activity_logs",
+    "name": "admins_can_insert_activity_logs",
+    "command": "INSERT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": null,
+    "withCheck": "is_admin_user()",
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "activity_logs",
+    "name": "admins_can_view_all_activity_logs",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin_user()",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "admin_alert_queue",
+    "name": "admin_alert_queue_service_rw",
+    "command": "ALL",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "service_role"
+    ],
+    "using": "(auth.role() = 'service_role'::text)",
+    "withCheck": "(auth.role() = 'service_role'::text)",
+    "reason": "Every explicit policy expression requires the service_role Auth role. Preserve the existing service operation under an explicit role target."
+  },
+  {
+    "table": "agreements",
+    "name": "admins_can_update_agreements",
+    "command": "UPDATE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin_user()",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "agreements",
+    "name": "admins_can_view_all_agreements",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin_user()",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "agreements",
+    "name": "coaches_can_update_agreements",
+    "command": "UPDATE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(EXISTS ( SELECT 1\n   FROM competitors c\n  WHERE ((c.id = agreements.competitor_id) AND (c.coach_id = auth.uid()))))",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "agreements",
+    "name": "coaches_can_view_agreements",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(EXISTS ( SELECT 1\n   FROM competitors c\n  WHERE ((c.id = agreements.competitor_id) AND (c.coach_id = auth.uid()))))",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "agreements",
+    "name": "service_role_full_access",
+    "command": "ALL",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "service_role"
+    ],
+    "using": "(auth.role() = 'service_role'::text)",
+    "withCheck": null,
+    "reason": "Every explicit policy expression requires the service_role Auth role. Preserve the existing service operation under an explicit role target."
+  },
+  {
+    "table": "alert_log",
+    "name": "alert_log_insert_service",
+    "command": "INSERT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "service_role"
+    ],
+    "using": null,
+    "withCheck": "(auth.role() = 'service_role'::text)",
+    "reason": "Every explicit policy expression requires the service_role Auth role. Preserve the existing service operation under an explicit role target."
+  },
+  {
+    "table": "alert_log",
+    "name": "alert_log_select_self",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(coach_id = auth.uid())",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "archived_messages",
+    "name": "Users can delete their own archived items",
+    "command": "DELETE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(auth.uid() = user_id)",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "archived_messages",
+    "name": "Users can insert their own archived items",
+    "command": "INSERT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": null,
+    "withCheck": "(auth.uid() = user_id)",
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "archived_messages",
+    "name": "Users can view their own archived items",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(auth.uid() = user_id)",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "competitor_announcement_campaigns",
+    "name": "announcement_campaigns_admin_read",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "((auth.role() = 'authenticated'::text) AND is_admin_user())",
+    "withCheck": null,
+    "reason": "The policy explicitly requires the authenticated Auth role plus its existing profile admin predicate."
+  },
+  {
+    "table": "competitor_announcement_campaigns",
+    "name": "announcement_campaigns_service_role_full",
+    "command": "ALL",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "service_role"
+    ],
+    "using": "(auth.role() = 'service_role'::text)",
+    "withCheck": "(auth.role() = 'service_role'::text)",
+    "reason": "Every explicit policy expression requires the service_role Auth role. Preserve the existing service operation under an explicit role target."
+  },
+  {
+    "table": "competitor_announcement_recipients",
+    "name": "announcement_recipients_admin_read",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "((auth.role() = 'authenticated'::text) AND is_admin_user())",
+    "withCheck": null,
+    "reason": "The policy explicitly requires the authenticated Auth role plus its existing profile admin predicate."
+  },
+  {
+    "table": "competitor_announcement_recipients",
+    "name": "announcement_recipients_service_role_full",
+    "command": "ALL",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "service_role"
+    ],
+    "using": "(auth.role() = 'service_role'::text)",
+    "withCheck": "(auth.role() = 'service_role'::text)",
+    "reason": "Every explicit policy expression requires the service_role Auth role. Preserve the existing service operation under an explicit role target."
+  },
+  {
+    "table": "competitor_certificates",
+    "name": "admins_select_competitor_certificates",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(EXISTS ( SELECT 1\n   FROM profiles p\n  WHERE ((p.id = auth.uid()) AND (p.role = 'admin'::user_role))))",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "competitor_certificates",
+    "name": "coaches_select_own_competitor_certificates",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(EXISTS ( SELECT 1\n   FROM competitors c\n  WHERE ((c.id = competitor_certificates.competitor_id) AND (c.coach_id = auth.uid()))))",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "competitors",
+    "name": "admins_can_delete_competitors",
+    "command": "DELETE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin_user()",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "competitors",
+    "name": "admins_can_insert_competitors",
+    "command": "INSERT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": null,
+    "withCheck": "is_admin_user()",
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "competitors",
+    "name": "admins_can_update_all_competitors",
+    "command": "UPDATE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin_user()",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "competitors",
+    "name": "admins_can_view_all_competitors",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin_user()",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "competitors",
+    "name": "coaches_can_update_own_competitors",
+    "command": "UPDATE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(coach_id = auth.uid())",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "competitors",
+    "name": "coaches_can_view_own_competitors",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(coach_id = auth.uid())",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "conversation_members",
+    "name": "convo_members_delete_admin",
+    "command": "DELETE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin(auth.uid())",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "conversation_members",
+    "name": "convo_members_insert_admin",
+    "command": "INSERT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": null,
+    "withCheck": "is_admin(auth.uid())",
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "conversation_members",
+    "name": "convo_members_select_admin",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin(auth.uid())",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "conversation_members",
+    "name": "convo_members_select_self",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(user_id = auth.uid())",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "conversation_members",
+    "name": "convo_members_update_admin",
+    "command": "UPDATE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin(auth.uid())",
+    "withCheck": "is_admin(auth.uid())",
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "conversation_members",
+    "name": "convo_members_update_self_read",
+    "command": "UPDATE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(user_id = auth.uid())",
+    "withCheck": "((user_id = auth.uid()) AND (role = ( SELECT conversation_members_1.role\n   FROM conversation_members conversation_members_1\n  WHERE ((conversation_members_1.conversation_id = conversation_members_1.conversation_id) AND (conversation_members_1.user_id = conversation_members_1.user_id)))) AND (NOT (muted_until IS DISTINCT FROM ( SELECT conversation_members_1.muted_until\n   FROM conversation_members conversation_members_1\n  WHERE ((conversation_members_1.conversation_id = conversation_members_1.conversation_id) AND (conversation_members_1.user_id = conversation_members_1.user_id))))))",
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership. The existing WITH CHECK includes self-correlated/subquery expressions. Preserve it verbatim in this role-only slice and inspect its semantics in B6."
+  },
+  {
+    "table": "conversations",
+    "name": "conversations_delete_admin",
+    "command": "DELETE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin(auth.uid())",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "conversations",
+    "name": "conversations_delete_allowed",
+    "command": "DELETE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(is_admin(auth.uid()) OR (created_by = auth.uid()))",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "conversations",
+    "name": "conversations_insert_admin",
+    "command": "INSERT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": null,
+    "withCheck": "is_admin(auth.uid())",
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "conversations",
+    "name": "conversations_insert_allowed",
+    "command": "INSERT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": null,
+    "withCheck": "((auth.uid() IS NOT NULL) AND (created_by = auth.uid()))",
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "conversations",
+    "name": "conversations_select_admin",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin(auth.uid())",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "conversations",
+    "name": "conversations_select_allowed",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "((EXISTS ( SELECT 1\n   FROM conversation_members cm\n  WHERE ((cm.conversation_id = conversations.id) AND (cm.user_id = auth.uid())))) OR is_admin(auth.uid()))",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "conversations",
+    "name": "conversations_select_member",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(EXISTS ( SELECT 1\n   FROM conversation_members m\n  WHERE ((m.conversation_id = conversations.id) AND (m.user_id = auth.uid()))))",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "conversations",
+    "name": "conversations_update_admin",
+    "command": "UPDATE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin(auth.uid())",
+    "withCheck": "is_admin(auth.uid())",
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "conversations",
+    "name": "conversations_update_allowed",
+    "command": "UPDATE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(is_admin(auth.uid()) OR (created_by = auth.uid()))",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "game_platform_profiles",
+    "name": "gp_profiles_coach_read",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(((coach_id IS NOT NULL) AND (coach_id = auth.uid())) OR ((competitor_id IS NOT NULL) AND (competitor_id IN ( SELECT competitors.id\n   FROM competitors\n  WHERE (competitors.coach_id = auth.uid())))))",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "game_platform_sync_events",
+    "name": "gp_sync_events_profile_link",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(profile_id IN ( SELECT game_platform_profiles.id\n   FROM game_platform_profiles\n  WHERE ((game_platform_profiles.coach_id = auth.uid()) OR (game_platform_profiles.competitor_id IN ( SELECT competitors.id\n           FROM competitors\n          WHERE (competitors.coach_id = auth.uid()))))))",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "game_platform_teams",
+    "name": "gp_teams_coach_insert",
+    "command": "INSERT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": null,
+    "withCheck": "(is_admin_user() OR (team_id IN ( SELECT teams.id\n   FROM teams\n  WHERE (teams.coach_id = auth.uid()))))",
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "game_platform_teams",
+    "name": "gp_teams_coach_read",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(is_admin_user() OR (team_id IN ( SELECT teams.id\n   FROM teams\n  WHERE (teams.coach_id = auth.uid()))))",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "game_platform_teams",
+    "name": "gp_teams_coach_update",
+    "command": "UPDATE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(is_admin_user() OR (team_id IN ( SELECT teams.id\n   FROM teams\n  WHERE (teams.coach_id = auth.uid()))))",
+    "withCheck": "(is_admin_user() OR (team_id IN ( SELECT teams.id\n   FROM teams\n  WHERE (teams.coach_id = auth.uid()))))",
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "job_queue",
+    "name": "job_queue_admin_modify",
+    "command": "ALL",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "((auth.role() = 'authenticated'::text) AND is_admin_user())",
+    "withCheck": "((auth.role() = 'authenticated'::text) AND is_admin_user())",
+    "reason": "The policy explicitly requires the authenticated Auth role plus its existing profile admin predicate."
+  },
+  {
+    "table": "job_queue",
+    "name": "job_queue_admin_read",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "((auth.role() = 'authenticated'::text) AND is_admin_user())",
+    "withCheck": null,
+    "reason": "The policy explicitly requires the authenticated Auth role plus its existing profile admin predicate."
+  },
+  {
+    "table": "job_queue",
+    "name": "job_queue_service_role_full",
+    "command": "ALL",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "service_role"
+    ],
+    "using": "(auth.role() = 'service_role'::text)",
+    "withCheck": "(auth.role() = 'service_role'::text)",
+    "reason": "Every explicit policy expression requires the service_role Auth role. Preserve the existing service operation under an explicit role target."
+  },
+  {
+    "table": "message_drafts",
+    "name": "Users can delete their own drafts",
+    "command": "DELETE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(auth.uid() = user_id)",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "message_drafts",
+    "name": "Users can insert their own drafts",
+    "command": "INSERT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": null,
+    "withCheck": "(auth.uid() = user_id)",
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "message_drafts",
+    "name": "Users can update their own drafts",
+    "command": "UPDATE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(auth.uid() = user_id)",
+    "withCheck": "(auth.uid() = user_id)",
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "message_drafts",
+    "name": "Users can view their own drafts",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(auth.uid() = user_id)",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "message_read_receipts",
+    "name": "Users can create their own read receipts",
+    "command": "INSERT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": null,
+    "withCheck": "((user_id = auth.uid()) AND (EXISTS ( SELECT 1\n   FROM (messages m\n     JOIN conversation_members cm ON ((cm.conversation_id = m.conversation_id)))\n  WHERE ((m.id = message_read_receipts.message_id) AND (cm.user_id = auth.uid())))))",
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "message_read_receipts",
+    "name": "Users can view read receipts in their conversations",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(EXISTS ( SELECT 1\n   FROM (messages m\n     JOIN conversation_members cm ON ((cm.conversation_id = m.conversation_id)))\n  WHERE ((m.id = message_read_receipts.message_id) AND (cm.user_id = auth.uid()))))",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "message_user_state",
+    "name": "Users can delete their own message state",
+    "command": "DELETE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(auth.uid() = user_id)",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "message_user_state",
+    "name": "Users can insert their own message state",
+    "command": "INSERT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": null,
+    "withCheck": "(auth.uid() = user_id)",
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "message_user_state",
+    "name": "Users can update their own message state",
+    "command": "UPDATE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(auth.uid() = user_id)",
+    "withCheck": "(auth.uid() = user_id)",
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "message_user_state",
+    "name": "Users can view their own message state",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(auth.uid() = user_id)",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "messages",
+    "name": "messages_delete_admin",
+    "command": "DELETE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin(auth.uid())",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "messages",
+    "name": "messages_insert_allowed",
+    "command": "INSERT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": null,
+    "withCheck": "(is_admin(auth.uid()) OR ((EXISTS ( SELECT 1\n   FROM conversation_members m\n  WHERE ((m.conversation_id = messages.conversation_id) AND (m.user_id = auth.uid()) AND ((m.muted_until IS NULL) OR (m.muted_until < now()))))) AND (( SELECT c.type\n   FROM conversations c\n  WHERE (c.id = messages.conversation_id)) = ANY (ARRAY['dm'::text, 'group'::text]))))",
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "messages",
+    "name": "messages_select_admin",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin(auth.uid())",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "messages",
+    "name": "messages_select_member",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(EXISTS ( SELECT 1\n   FROM conversation_members m\n  WHERE ((m.conversation_id = messages.conversation_id) AND (m.user_id = auth.uid()))))",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "messages",
+    "name": "messages_update_admin",
+    "command": "UPDATE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin(auth.uid())",
+    "withCheck": "is_admin(auth.uid())",
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "nice_framework_work_roles",
+    "name": "allow_read",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "true",
+    "withCheck": null,
+    "reason": "Unconditional reference-table SELECT now targets authenticated as ruled. Both existing reference policies keep their true expression."
+  },
+  {
+    "table": "nice_framework_work_roles",
+    "name": "allow_read_nice_work_roles",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "true",
+    "withCheck": null,
+    "reason": "Unconditional reference-table SELECT now targets authenticated as ruled. Both existing reference policies keep their true expression."
+  },
+  {
+    "table": "pinned_items",
+    "name": "Users can delete their own pinned items",
+    "command": "DELETE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(auth.uid() = user_id)",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "pinned_items",
+    "name": "Users can insert their own pinned items",
+    "command": "INSERT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": null,
+    "withCheck": "(auth.uid() = user_id)",
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "pinned_items",
+    "name": "Users can view their own pinned items",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(auth.uid() = user_id)",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "profiles",
+    "name": "Users can update own profile",
+    "command": "UPDATE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(auth.uid() = id)",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "profiles",
+    "name": "Users can view own profile",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(auth.uid() = id)",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "profiles",
+    "name": "admins_can_view_all_profiles",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin_user()",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "survey_results",
+    "name": "admins_select_survey_results",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(EXISTS ( SELECT 1\n   FROM profiles p\n  WHERE ((p.id = auth.uid()) AND (p.role = 'admin'::user_role))))",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "survey_results",
+    "name": "coaches_select_own_coach_survey_results",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "((type = 'coach'::text) AND (coach_profile_id = auth.uid()))",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "survey_results",
+    "name": "coaches_select_own_competitor_survey_results",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "((type = 'competitor'::text) AND (competitor_id IS NOT NULL) AND (EXISTS ( SELECT 1\n   FROM competitors c\n  WHERE ((c.id = survey_results.competitor_id) AND (c.coach_id = auth.uid())))))",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "team_image_candidates",
+    "name": "admins_can_manage_team_image_candidates",
+    "command": "ALL",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(EXISTS ( SELECT 1\n   FROM profiles p\n  WHERE ((p.id = auth.uid()) AND (p.role = 'admin'::user_role))))",
+    "withCheck": "(EXISTS ( SELECT 1\n   FROM profiles p\n  WHERE ((p.id = auth.uid()) AND (p.role = 'admin'::user_role))))",
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "team_members",
+    "name": "admins_can_delete_team_members",
+    "command": "DELETE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin_user()",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "team_members",
+    "name": "admins_can_insert_team_members",
+    "command": "INSERT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": null,
+    "withCheck": "is_admin_user()",
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "team_members",
+    "name": "admins_can_update_all_team_members",
+    "command": "UPDATE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin_user()",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "team_members",
+    "name": "admins_can_view_all_team_members",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin_user()",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "teams",
+    "name": "admins_can_delete_teams",
+    "command": "DELETE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin_user()",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "teams",
+    "name": "admins_can_insert_teams",
+    "command": "INSERT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": null,
+    "withCheck": "is_admin_user()",
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "teams",
+    "name": "admins_can_update_all_teams",
+    "command": "UPDATE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin_user()",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "teams",
+    "name": "admins_can_view_all_teams",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "is_admin_user()",
+    "withCheck": null,
+    "reason": "The policy uses the existing Auth subject for its profile admin check or signed-in owner/member check."
+  },
+  {
+    "table": "teams",
+    "name": "coaches_can_update_own_teams",
+    "command": "UPDATE",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(coach_id = auth.uid())",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  },
+  {
+    "table": "teams",
+    "name": "coaches_can_view_own_teams",
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "oldRoles": [
+      "public"
+    ],
+    "newRoles": [
+      "authenticated"
+    ],
+    "using": "(coach_id = auth.uid())",
+    "withCheck": null,
+    "reason": "The policy compares the Auth subject to the existing owner or conversation membership."
+  }
+]

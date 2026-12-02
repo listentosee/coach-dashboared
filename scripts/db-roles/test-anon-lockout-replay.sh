@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repository="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$repository"
+
+# This database is created for the test with no host port or network access.
+image='public.ecr.aws/supabase/postgres:17.6.1.143'
+container="$(docker run --detach --rm --network none --pull never \
+  --env POSTGRES_PASSWORD=anon-lockout-fixture-only "$image")"
+trap 'docker rm --force "$container" >/dev/null 2>&1 || true' EXIT
+
+ready=false
+for attempt in {1..120}; do
+  if [[ "$(docker inspect --format '{{.State.Health.Status}}' "$container")" == healthy ]]; then
+    ready=true
+    break
+  fi
+  sleep 1
+done
+if [[ "$ready" != true ]]; then
+  docker logs --tail 40 "$container" >&2
+  exit 1
+fi
+
+run_sql() {
+  local role="$1"
+  shift
+  docker exec -i "$container" psql -XqAt -U "$role" -d postgres -v ON_ERROR_STOP=1 "$@"
+}
+
+# Build only the managed-schema fixture shape required by the tracked migrations.
+run_sql supabase_admin <<'SQL'
+CREATE SCHEMA IF NOT EXISTS storage;
+GRANT CREATE ON SCHEMA storage TO postgres;
+CREATE TABLE IF NOT EXISTS storage.buckets (
+  id text PRIMARY KEY, name text NOT NULL, public boolean NOT NULL DEFAULT false,
+  file_size_limit bigint, allowed_mime_types text[]
+);
+CREATE TABLE IF NOT EXISTS storage.objects (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bucket_id text NOT NULL, name text
+);
+ALTER TABLE storage.buckets OWNER TO postgres;
+ALTER TABLE storage.objects OWNER TO postgres;
+ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz;
+CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
+  SELECT COALESCE(NULLIF(current_setting('request.jwt.claim.sub', true), ''),
+    NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid
+$$;
+CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT COALESCE(NULLIF(current_setting('request.jwt.claim.role', true), ''),
+    NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role')
+$$;
+SQL
+
+for migration in supabase/migrations/*.sql; do
+  printf 'Replaying %s\n' "${migration##*/}"
+  run_sql postgres < "$migration"
+
+  case "${migration##*/}" in
+    20261201201400_*)
+      run_sql postgres <<'SQL'
+ALTER TABLE storage.objects ADD COLUMN IF NOT EXISTS owner uuid, ADD COLUMN IF NOT EXISTS owner_id text;
+GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
+CREATE UNIQUE INDEX ON storage.objects(bucket_id,name);
+SQL
+      ;;
+    20261202183000_lock_out_anon_in_public.sql)
+      run_sql postgres < "$migration"
+      ;;
+  esac
+done
+
+# Run the invariant after the final migration so a later grant also fails CI.
+run_sql postgres < supabase/migrations/__tests__/20261202183000_lock_out_anon_in_public.assert.sql

@@ -1,0 +1,372 @@
+import { createHash } from 'node:crypto'
+import { readFileSync, realpathSync, statSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+import { z } from 'zod'
+import { parseCatalog, privilege, type CatalogSnapshot } from './drift'
+import { parseActiveGrantManifest } from './render-active'
+
+const preservedRoles = ['authenticated', 'service_role', 'coach_app', 'coach_admin', 'coach_ingress'] as const
+const preserved = new Set<string>(preservedRoles)
+const defaultCreators = new Set(['postgres', 'supabase_admin'])
+const publicObjectKinds = new Set(['relation', 'column', 'sequence', 'routine'])
+const securityInvokerViews = new Set([
+  'coach_competitor_counts', 'comp_team_view', 'release_eligible_competitors',
+  'v_conversation_members_with_profile', 'v_messages_with_sender',
+])
+const defaultKinds = new Set(['r', 'S', 'f'])
+const columnPrivilegeMask = privilege.SELECT | privilege.INSERT | privilege.UPDATE | privilege.REFERENCES
+const sha256 = /^[a-f0-9]{64}$/
+const maxFileSize = 32 * 1024 * 1024
+
+type CatalogObject = CatalogSnapshot['objects'][number]
+type Acl = CatalogObject[6][number]
+type Mask = [privileges: number, grantOptions: number]
+type ActiveManifest = ReturnType<typeof parseActiveGrantManifest>
+
+const name = z.string().min(1).max(256).regex(/^[^\x00-\x1f\x7f]+$/)
+const argumentsText = z.string().max(4096).regex(/^[^\x00-\x1f\x7f]*$/)
+const verb = z.string().refine((value): value is keyof typeof privilege => Object.hasOwn(privilege, value))
+const grant = z.object({ grantor: name, grantee: name, privilege: verb, grantable: z.boolean() })
+const commands = { ALL: '*', SELECT: 'r', INSERT: 'a', UPDATE: 'w', DELETE: 'd' } as const
+const command = z.enum(['ALL', 'SELECT', 'INSERT', 'UPDATE', 'DELETE'])
+const permissive = z.enum(['PERMISSIVE', 'RESTRICTIVE'])
+const roles = z.array(name).min(1).refine((values) => new Set(values).size === values.length)
+
+const productionSchema = z.object({
+  ledger_head: z.string().regex(/^\d{14}$/),
+  catalog: z.object({
+    default_acl: z.array(grant.extend({
+      creator: name, schema: z.enum(['public', '(global)']), object_type: z.enum(['r', 'S', 'f', 'T', 'n']),
+    }).strict()),
+    relation_acl: z.array(grant.extend({
+      relation: name, kind: z.enum(['r', 'p', 'v', 'm', 'f', 'S']), owner: name,
+      rls: z.boolean(), force_rls: z.boolean(), has_explicit_acl: z.boolean(),
+    }).strict()),
+    column_acl: z.array(grant.extend({ relation: name, column_name: name }).strict()),
+    routine_acl: z.array(grant.extend({
+      routine: name, arguments: argumentsText, owner: name, definer: z.boolean(),
+      kind: z.enum(['f', 'p', 'a', 'w']), has_explicit_acl: z.boolean(),
+    }).strict()),
+    policies: z.array(z.object({
+      tablename: name, policyname: name, cmd: command, permissive, roles,
+    }).strict()),
+  }).strict(),
+}).strict()
+const policyReviewSchema = z.array(z.object({
+  table: name, name, command, permissive, oldRoles: roles, newRoles: roles,
+  using: z.string().nullable(), withCheck: z.string().nullable(), reason: z.string().min(1),
+}).strict())
+
+type Production = z.infer<typeof productionSchema>
+type ReviewedPolicy = z.infer<typeof policyReviewSchema>[number]
+type RawGrant = z.infer<typeof grant>
+
+const key = (parts: readonly unknown[]) => JSON.stringify(parts)
+const canonicalSet = (values: readonly unknown[]) => key(values.map((value) => JSON.stringify(value)).sort())
+const equals = (left: readonly unknown[], right: readonly unknown[]) => canonicalSet(left) === canonicalSet(right)
+const objectKey = (row: CatalogObject) => key([row[0], row[2], row[3]])
+const policyKey = (table: string, policy: string) => key([table, policy])
+const forbidden = (role: string | null) => role === null || role === 'anon' || role.toLowerCase() === 'public'
+const normalizedRole = (role: string) => role.toLowerCase() === 'public' ? null : role
+const privilegeNames = (mask: number) => Object.entries(privilege)
+  .filter(([, bit]) => Boolean(bit & mask)).map(([verb]) => verb).join(', ') || 'none'
+
+function groupGrant(acl: Acl[], raw: RawGrant) {
+  const grantee = normalizedRole(raw.grantee)
+  const bit = privilege[raw.privilege]
+  const row = acl.find(([grantor, role]) => grantor === raw.grantor && role === grantee)
+  if (!row) {
+    acl.push([raw.grantor, grantee, bit, raw.grantable ? bit : 0])
+    return
+  }
+  if (row[2] & bit) throw new Error('Duplicate production ACL entry')
+  row[2] |= bit
+  if (raw.grantable) row[3] |= bit
+}
+
+function effective(acl: Acl[], role: string): Mask {
+  return acl.reduce<Mask>(([allow, options], [, grantee, allowed, grantable]) =>
+    grantee === role || grantee === null ? [allow | allowed, options | grantable] : [allow, options], [0, 0])
+}
+
+type ExpectedObject = { grantRows: Acl[]; metadata: readonly unknown[] | null }
+
+function compileObjects(production: Production) {
+  const objects = new Map<string, ExpectedObject>()
+  function add(id: string, raw: RawGrant, metadata: readonly unknown[] | null) {
+    const expected = objects.get(id) ?? { grantRows: [], metadata }
+    if (key(expected.metadata ?? []) !== key(metadata ?? [])) throw new Error('Inconsistent production metadata for ' + id)
+    groupGrant(expected.grantRows, raw)
+    objects.set(id, expected)
+  }
+  for (const row of production.catalog.relation_acl) {
+    if (normalizedRole(row.grantee) === null) throw new Error('Production PUBLIC relation ACL requires separate review')
+    add(key([row.kind === 'S' ? 'sequence' : 'relation', row.relation, null]), row,
+      [row.owner, row.kind, row.rls, row.force_rls])
+  }
+  for (const row of production.catalog.column_acl) {
+    if (normalizedRole(row.grantee) === null) throw new Error('Production PUBLIC column ACL requires separate review')
+    if (!objects.has(key(['relation', row.relation, null]))) throw new Error('Production column lacks captured relation')
+    add(key(['column', row.relation, row.column_name]), row, null)
+  }
+  for (const row of production.catalog.routine_acl) {
+    add(key(['routine', row.routine, row.arguments]), row, [row.owner, row.kind, row.definer])
+  }
+
+  for (const [id, record] of objects) {
+    const publicGrant = record.grantRows.find(([, grantee]) => grantee === null)
+    record.grantRows = record.grantRows.filter(([, role]) => !forbidden(role))
+    if (!publicGrant) continue
+    if (!record.metadata || publicGrant[2] !== privilege.EXECUTE || publicGrant[3] !== 0
+      || publicGrant[0] !== record.metadata[0]) {
+      throw new Error('Production PUBLIC EXECUTE requires exact owner review on ' + id)
+    }
+    for (const role of preservedRoles) {
+      if (!(effective(record.grantRows, role)[0] & privilege.EXECUTE)) {
+        record.grantRows.push([publicGrant[0], role, privilege.EXECUTE, 0])
+      }
+    }
+  }
+  return objects
+}
+
+function addApprovedActiveRoutines(
+  snapshot: CatalogSnapshot, objects: Map<string, ExpectedObject>, baseline: string,
+  active: ActiveManifest | undefined, differences: string[],
+) {
+  for (const grant of active?.activeObjectGrants ?? []) {
+    if (grant.migrationVersion <= baseline) continue
+    if (grant.kind !== 'routine') {
+      differences.push('Post-capture active grant requires a new reviewed ACL baseline for ' + grant.object)
+      continue
+    }
+    const typeMatch = snapshot.activeProof?.routineArguments.find(([schema, name, , types]) =>
+      schema === grant.schema && name === grant.object && key(types) === key(grant.arguments))
+    if (!typeMatch) {
+      differences.push('Missing post-capture active routine ' + key([grant.schema, grant.object, grant.arguments]))
+      continue
+    }
+    const id = key(['routine', grant.object, typeMatch[2]])
+    const expected = objects.get(id) ?? { grantRows: [], metadata: ['postgres', 'f', true] }
+    if (!expected.grantRows.some(([, role]) => role === grant.role)) {
+      expected.grantRows.push(['postgres', grant.role, privilege.EXECUTE, 0])
+    }
+    objects.set(id, expected)
+  }
+}
+
+function inspectObjects(snapshot: CatalogSnapshot, expected: Map<string, ExpectedObject>, differences: string[]) {
+  const seen = new Set<string>()
+  for (const row of snapshot.objects) {
+    const [kind, schema, name, , owner, attrs, acl, effectiveRows] = row
+    if (schema !== 'public' || !publicObjectKinds.has(kind)) continue
+    const id = objectKey(row)
+    const review = expected.get(id)
+    const required = review?.grantRows ?? []
+    seen.add(id)
+    if (owner === 'anon' || acl.some(([, role]) => forbidden(role))) {
+      differences.push('Forbidden direct anon/PUBLIC privilege on ' + id)
+    }
+    const anonymous = effectiveRows.find(([role]) => role === 'anon')
+    if (anonymous) differences.push('Forbidden effective anon privilege on ' + id + ': ' + privilegeNames(anonymous[1]))
+    if (!review && kind !== 'column') differences.push('Unexpected unreviewed public object ' + id)
+    if (kind === 'relation' && securityInvokerViews.has(name) && (attrs[0] !== 'v' || attrs[3] !== true)) {
+      differences.push('Reviewed public view must remain security_invoker: ' + name)
+    }
+    if (review?.metadata) {
+      const observed = kind === 'routine'
+        ? [owner, ...attrs.slice(0, 2)] : [owner, ...attrs.slice(0, 3)]
+      if (key(observed) !== key(review.metadata)) differences.push('Public object owner, kind, or security mode drift on ' + id)
+    }
+    const parent = kind === 'column' ? expected.get(key(['relation', name, null]))?.grantRows ?? [] : []
+    for (const role of preservedRoles) {
+      if (!equals(acl.filter(([, grantee]) => grantee === role), required.filter(([, grantee]) => grantee === role))) {
+        differences.push('Direct privilege drift for ' + role + ' on ' + id)
+      }
+      const [direct, options] = effective(required, role)
+      const [parentPrivileges, parentOptions] = effective(parent, role)
+      const expectedMask = [direct | (parentPrivileges & columnPrivilegeMask), options | (parentOptions & columnPrivilegeMask)]
+      const effectiveGrant = effectiveRows.find(([principal]) => principal === role)
+      const observed: Mask = effectiveGrant ? [effectiveGrant[1], effectiveGrant[2]] : [0, 0]
+      if (key(observed) !== key(expectedMask)) {
+        differences.push('Effective privilege drift for ' + role + ' on ' + id
+          + ': expected ' + privilegeNames(expectedMask[0]) + ', observed ' + privilegeNames(observed[0])
+          + '; grant options expected ' + privilegeNames(expectedMask[1]) + ', observed ' + privilegeNames(observed[1]))
+      }
+    }
+  }
+  for (const id of expected.keys()) {
+    if (!seen.has(id)) differences.push('Missing reviewed public object or explicitly granted column ' + id)
+  }
+}
+
+function canAlterManagedDefaults(snapshot: CatalogSnapshot) {
+  if (snapshot.roles.find(([role]) => role === 'postgres')?.[3]) return true
+  // ALTER DEFAULT PRIVILEGES FOR ROLE requires the executor to have the
+  // role's privileges via inheritance. A SET-only membership is insufficient.
+  const reachable = new Set(['postgres'])
+  for (const member of reachable) {
+    for (const [role, child, , , inherits] of snapshot.memberships) {
+      if (member === child && inherits) reachable.add(role)
+    }
+  }
+  return reachable.has('supabase_admin')
+}
+
+function inspectDefaults(snapshot: CatalogSnapshot, production: Production, differences: string[]) {
+  const canAlter = canAlterManagedDefaults(snapshot)
+  const defaults = new Map<string, Acl[]>()
+  for (const row of production.catalog.default_acl) {
+    const schema = row.schema === '(global)' ? null : row.schema
+    const id = key([row.creator, schema, row.object_type])
+    const scoped = row.schema === 'public' && defaultKinds.has(row.object_type)
+    const held = scoped && row.creator === 'supabase_admin' && !canAlter && row.grantee === 'anon'
+    const retire = scoped && defaultCreators.has(row.creator) && row.grantee === 'anon' && !held
+    if (retire) continue
+    const acl = defaults.get(id) ?? []
+    groupGrant(acl, row)
+    defaults.set(id, acl)
+  }
+
+  const exceptions: string[] = []
+  for (const [creator, schema, kind, acl] of snapshot.defaults) {
+    if (schema !== 'public' && schema !== null) continue
+    const id = key([creator, schema, kind])
+    const reviewed = defaults.get(id) ?? []
+    for (const row of acl) {
+      if (!defaultKinds.has(kind) || !forbidden(row[1])) continue
+      if (creator === 'supabase_admin' && schema === 'public' && row[1] === 'anon'
+        && !canAlter && reviewed.some((entry) => key(entry) === key(row))) {
+        exceptions.push(id + ': ' + privilegeNames(row[2]))
+      } else {
+        differences.push('Forbidden anon/PUBLIC creator default ' + id + ': ' + privilegeNames(row[2]))
+      }
+    }
+    if (defaultCreators.has(creator) && !equals(reviewed, acl)) differences.push('Creator default ACL drift on ' + id)
+    defaults.delete(id)
+  }
+  for (const [id, rows] of defaults) {
+    if (rows.length) differences.push('Missing reviewed creator defaults ' + id)
+  }
+  return exceptions
+}
+
+function inspectPolicies(
+  snapshot: CatalogSnapshot, production: Production, review: ReviewedPolicy[], differences: string[],
+) {
+  const targets = new Map<string, ReviewedPolicy>()
+  for (const row of review) {
+    const id = policyKey(row.table, row.name)
+    if (targets.has(id) || row.newRoles.some(forbidden)) throw new Error('Invalid or duplicate reviewed policy target ' + id)
+    targets.set(id, row)
+  }
+
+  const expected = new Map<string, [command: string, permissive: boolean, roles: (string | null)[]]>()
+  for (const row of production.catalog.policies) {
+    const id = policyKey(row.tablename, row.policyname)
+    if (expected.has(id)) throw new Error('Duplicate production policy ' + id)
+    const next = targets.get(id)
+    const requiresReview = row.roles.some(forbidden)
+    if (requiresReview !== Boolean(next) || (next && (!equals(next.oldRoles, row.roles)
+      || next.command !== row.cmd || next.permissive !== row.permissive))) {
+      throw new Error('Reviewed policy target disagrees with the production capture for ' + id)
+    }
+    expected.set(id, [commands[row.cmd], row.permissive === 'PERMISSIVE', (next?.newRoles ?? row.roles).map(normalizedRole)])
+    targets.delete(id)
+  }
+  if (targets.size) throw new Error('Reviewed policy target lacks a production policy ' + [...targets.keys()][0])
+
+  for (const [schema, table, name, command, permissive, roles] of snapshot.policies) {
+    if (schema !== 'public') continue
+    const id = policyKey(table, name)
+    if (roles.some(forbidden)) differences.push('Forbidden anon/PUBLIC policy target on ' + id)
+    const approved = expected.get(id)
+    if (!approved || command !== approved[0] || permissive !== approved[1] || !equals(roles, approved[2])) {
+      differences.push('Policy target drift on ' + id)
+    }
+    expected.delete(id)
+  }
+  for (const id of expected.keys()) differences.push('Missing reviewed policy ' + id)
+}
+
+export function compareAnonLockout(
+  candidate: CatalogSnapshot, productionInput: unknown, policyReviewInput: unknown, active?: ActiveManifest,
+): { differences: string[]; managedDefaultExceptions: string[] } {
+  const production = productionSchema.parse(productionInput)
+  const policies = policyReviewSchema.parse(policyReviewInput)
+  const differences: string[] = []
+  for (const role of ['anon', ...preservedRoles]) {
+    if (!candidate.effectiveRoles.includes(role)) differences.push('Missing effective privilege observation for ' + role)
+  }
+  const objects = compileObjects(production)
+  addApprovedActiveRoutines(candidate, objects, production.ledger_head, active, differences)
+  inspectObjects(candidate, objects, differences)
+  inspectPolicies(candidate, production, policies, differences)
+  const managedDefaultExceptions = inspectDefaults(candidate, production, differences)
+  return { differences, managedDefaultExceptions }
+}
+
+const usage = 'Usage: tsx scripts/db-roles/anon-lockout-drift.ts --catalog <candidate.json>'
+  + ' --production <reviewed-catalog.json> --production-sha256 <digest>'
+  + ' --policies <reviewed-policy-targets.json> --policies-sha256 <digest>'
+
+function readJson(path: string, kind: string, expectedDigest?: string): unknown {
+  const stats = statSync(path)
+  if (!stats.isFile() || stats.size > maxFileSize) throw new Error(kind + ' must be a file of at most 32 MiB')
+  const bytes = readFileSync(path)
+  if (bytes.length > maxFileSize) throw new Error(kind + ' exceeds 32 MiB')
+  if (expectedDigest && createHash('sha256').update(bytes).digest('hex') !== expectedDigest) {
+    throw new Error(kind + ' differs from its pinned SHA-256')
+  }
+  try {
+    return JSON.parse(bytes.toString('utf8'))
+  } catch {
+    throw new Error(kind + ' is not valid JSON')
+  }
+}
+
+export function runAnonLockoutDrift(args: string[]) {
+  const input = args[0] === '--' ? args.slice(1) : args
+  const required = ['--catalog', '--production', '--production-sha256', '--policies', '--policies-sha256']
+  const flags = new Map<string, string>()
+  for (let i = 0; i < input.length; i += 2) {
+    const [flag, value] = input.slice(i, i + 2)
+    if (!required.includes(flag) || flags.has(flag) || !value || value.startsWith('--')) throw new Error(usage)
+    flags.set(flag, value)
+  }
+  if (flags.size !== required.length || !sha256.test(flags.get('--production-sha256')!)
+    || !sha256.test(flags.get('--policies-sha256')!)) throw new Error(usage)
+  const files = ['--catalog', '--production', '--policies'].map((flag) => realpathSync(flags.get(flag)!))
+  const identities = files.map((file) => {
+    const { dev, ino } = statSync(file)
+    return key([dev, ino])
+  })
+  if (new Set(identities).size !== files.length) throw new Error('Candidate and pinned review inputs must be separate files')
+  const [catalog, production, policies] = files
+  const productionInput = readJson(production, 'Production-derived review', flags.get('--production-sha256'))
+  const policyInput = readJson(policies, 'Policy review', flags.get('--policies-sha256'))
+  const active = parseActiveGrantManifest(JSON.parse(
+    readFileSync(new URL('../../deploy/db-roles/coach-role-grants.json', import.meta.url), 'utf8'),
+  ))
+  return compareAnonLockout(parseCatalog(readJson(catalog, 'Candidate catalog')), productionInput, policyInput, active)
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const result = runAnonLockoutDrift(process.argv.slice(2))
+    for (const exception of result.managedDefaultExceptions) {
+      process.stderr.write('Recorded supabase_admin default outside postgres authority: ' + exception + '\n')
+    }
+    if (result.differences.length) {
+      for (const difference of result.differences.slice(0, 40)) process.stderr.write(difference + '\n')
+      process.stderr.write('Anon lockout drift failed with ' + result.differences.length + ' difference(s).\n')
+      process.exitCode = 1
+    } else {
+      process.stdout.write('Anon lockout agrees with independently pinned ACL and policy reviews.\n')
+    }
+  } catch (error) {
+    process.stderr.write((error instanceof z.ZodError ? 'Invalid production ACL or policy review input.'
+      : error instanceof Error ? error.message : 'Invalid anon lockout inputs.') + '\n')
+    process.exitCode = 1
+  }
+}

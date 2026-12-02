@@ -1,5 +1,7 @@
 -- Run after expand on a disposable Supabase database. All fixtures roll back.
 BEGIN;
+-- Let fixture DELETE statements reach the Storage policies on hosted previews.
+SELECT pg_catalog.set_config('storage.allow_delete_query', 'true', true);
 
 DO $$
 BEGIN

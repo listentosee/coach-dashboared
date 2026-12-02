@@ -414,6 +414,8 @@
     "app/api/game-platform/report-card/[competitorId]/route.ts": "4e64cbbeb037a4dd70a29b9131aa629c4898ea1fdda78cff31cc46e2de66ee1a",
     "app/api/game-platform/teams/[id]/sync/route.ts": "48a42b85c01d66493405ce83c0c106f8c6a173c440ff71d37e4be87cdd45ee24",
     "app/api/internal/notifications/unread/route.ts": "1721746ba7ec636133313720b77cbd90f736e5e2b4265d11beab098addd8c7d9",
+    "app/api/internal/phase2/a1/kms-denial/route.ts": "7b00a84526be5dc026c60e3d650c20ea4e23ab0b089bc1d78ff6390bc99a3fd6",
+    "app/api/internal/phase2/a1/probe.ts": "cf608527b9f0cb1c6283ad99259d94cc049b3ca1b5997dbb3263912538eeb491",
     "app/api/internal/sync/route.ts": "20cd5feab13ff88048580dc8621a8807ca6d4ea87e3f59ef0217e6761124cf85",
     "app/api/jobs/run/route.ts": "567de0ee014eaf0ca3c9894b84cde3016438cc829e03a1cae5f476ba66a05b3e",
     "app/api/messaging/announcements/competitors/drafts/[id]/route.ts": "08098d361400fba060f8b1e9cf45446001e3de31d5f53784e842f54b390e7807",

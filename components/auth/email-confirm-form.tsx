@@ -55,7 +55,7 @@ export function EmailConfirmForm({ tokenHash, type, next, retry }: EmailConfirmF
         <input type="hidden" name="type" value={type} />
         <input type="hidden" name="next" value={next} />
         <input type="hidden" name="captchaToken" value={captchaToken} />
-        <Button type="submit" className="w-full" disabled={!captchaToken || submitting}>
+        <Button type="submit" className="w-full bg-blue-500 text-white hover:bg-blue-600" disabled={!captchaToken || submitting}>
           {type === 'recovery' ? 'Continue' : 'Confirm email'}
         </Button>
       </form>

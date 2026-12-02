@@ -1,0 +1,452 @@
+[
+  {
+    "path": "app/api/admin/certificates/send/route.ts",
+    "line": 381,
+    "column": 28,
+    "issue": "embedded-relation",
+    "owner": "Certificates and surveys maintainer",
+    "disposition": "pending",
+    "proof": "Resolve competitors from public.competitor_certificates using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
+  },
+  {
+    "path": "app/api/admin/create-admin/route.ts",
+    "line": 6,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Dashboard administration maintainer",
+    "disposition": "pending",
+    "proof": "The admin bootstrap reads the configured execution hash before Auth Admin calls. Verify the deployment carries only the approved bootstrap gate and prove unauthorized and exhausted bootstrap outcomes."
+  },
+  {
+    "path": "app/api/certificates/claim/[token]/status/route.ts",
+    "line": 11,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Certificates and surveys maintainer",
+    "disposition": "pending",
+    "proof": "The path uses the certificate claim-token lookup. Prove invalid, expired if applicable, and unrelated token denials and the minimal status projection before moving the client."
+  },
+  {
+    "path": "app/api/certificates/download/[token]/route.ts",
+    "line": 20,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Certificates and surveys maintainer",
+    "disposition": "pending",
+    "proof": "Prove the claim-token and survey-completion decisions dominate the Storage download and counter update. Include valid, missing and wrong-subject controls."
+  },
+  {
+    "path": "app/api/certificates/download/[token]/route.ts",
+    "line": 41,
+    "column": 60,
+    "issue": "dynamic-object",
+    "owner": "Certificates and surveys maintainer",
+    "disposition": "pending",
+    "proof": "CERTIFICATE_STORAGE_BUCKET is environment-selectable in lib/certificates/public.ts. Verify the exact Vercel bucket setting and make the claim-token download prefix and storage_path provenance explicit."
+  },
+  {
+    "path": "app/api/coach-reports/work-based-learning-hours/export/route.ts",
+    "line": 33,
+    "column": 26,
+    "issue": "dynamic-dispatch",
+    "owner": "Work-based learning reporting maintainer",
+    "disposition": "pending",
+    "proof": "The verified WBL route forwards a cookie client and a distinct legacy stats client to loadWblReport. The downstream reports directory is outside this scanner scope. Trace the effective stats origin, relations and exact projections independently before selecting a scoped replacement."
+  },
+  {
+    "path": "app/api/coach-reports/work-based-learning-hours/route.ts",
+    "line": 25,
+    "column": 26,
+    "issue": "dynamic-dispatch",
+    "owner": "Work-based learning reporting maintainer",
+    "disposition": "pending",
+    "proof": "The verified WBL route forwards a cookie client and a distinct legacy stats client to loadWblReport. The downstream reports directory is outside this scanner scope. Trace the effective stats origin, relations and exact projections independently before selecting a scoped replacement."
+  },
+  {
+    "path": "app/api/competitors/profile/[token]/send-participation/route.ts",
+    "line": 5,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Roster and identity maintainer",
+    "disposition": "pending",
+    "proof": "Verify the competitor profile-link lookup, expiry decision and adult counterpart condition before issuing the intended agreement. Cover a wrong token and a denied minor path."
+  },
+  {
+    "path": "app/api/internal/notifications/unread/route.ts",
+    "line": 84,
+    "column": 26,
+    "issue": "credential-forwarding",
+    "owner": "Messaging and notifications maintainer",
+    "disposition": "pending",
+    "proof": "Confirm the deployed recipient functions/v1/send-email-alert and its admission contract, the sender runtime identity and the active credential alias. Verify scope and failure behavior before replacing this legacy hop."
+  },
+  {
+    "path": "app/api/internal/notifications/unread/route.ts",
+    "line": 129,
+    "column": 26,
+    "issue": "credential-forwarding",
+    "owner": "Messaging and notifications maintainer",
+    "disposition": "pending",
+    "proof": "Confirm the deployed recipient functions/v1/send-sms-notification and its admission contract, the sender runtime identity and the active credential alias. Verify scope and failure behavior before replacing this legacy hop."
+  },
+  {
+    "path": "app/api/internal/notifications/unread/route.ts",
+    "line": 321,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Messaging and notifications maintainer",
+    "disposition": "pending",
+    "proof": "The route compares the configured internal automation credential or legacy sync alias in each method. Verify the active sender and alias binding and separate its authorization from the Edge transport credential."
+  },
+  {
+    "path": "app/api/internal/notifications/unread/route.ts",
+    "line": 348,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Messaging and notifications maintainer",
+    "disposition": "pending",
+    "proof": "The route compares the configured internal automation credential or legacy sync alias in each method. Verify the active sender and alias binding and separate its authorization from the Edge transport credential."
+  },
+  {
+    "path": "app/api/jobs/run/route.ts",
+    "line": 101,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Job processing maintainer",
+    "disposition": "pending",
+    "proof": "The exported method delegates to handleRequest, which checks the configured scheduler credential before recording or claiming work. Verify the live scheduler sender and the unset/mismatch denial, with the P8 pause contract preserved."
+  },
+  {
+    "path": "app/api/jobs/run/route.ts",
+    "line": 105,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Job processing maintainer",
+    "disposition": "pending",
+    "proof": "The exported method delegates to handleRequest, which checks the configured scheduler credential before recording or claiming work. Verify the live scheduler sender and the unset/mismatch denial, with the P8 pause contract preserved."
+  },
+  {
+    "path": "app/api/sendgrid/events/route.ts",
+    "line": 35,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "The trusted event path verifies the configured SendGrid webhook credential before choosing event updates. Confirm sender configuration and event/object binding and preserve provider admission before business writes."
+  },
+  {
+    "path": "app/api/teams/[id]/upload-image/route.ts",
+    "line": 62,
+    "column": 18,
+    "issue": "origin",
+    "owner": "Teams and Storage maintainer",
+    "disposition": "pending",
+    "proof": "loadOwnedTeam creates the cookie session client and returns it only on a verified ownership path. Trace the success/error union narrowing and the Storage helper client through POST and DELETE before concluding the route remains session-only."
+  },
+  {
+    "path": "app/api/teams/[id]/upload-image/route.ts",
+    "line": 79,
+    "column": 29,
+    "issue": "origin",
+    "owner": "Teams and Storage maintainer",
+    "disposition": "pending",
+    "proof": "loadOwnedTeam creates the cookie session client and returns it only on a verified ownership path. Trace the success/error union narrowing and the Storage helper client through POST and DELETE before concluding the route remains session-only."
+  },
+  {
+    "path": "app/api/teams/[id]/upload-image/route.ts",
+    "line": 86,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Teams and Storage maintainer",
+    "disposition": "pending",
+    "proof": "The exported route delegates to loadOwnedTeam. Prove the session check and verified coach/team context dominate this method, including negative object owner and pointer controls."
+  },
+  {
+    "path": "app/api/teams/[id]/upload-image/route.ts",
+    "line": 109,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Teams and Storage maintainer",
+    "disposition": "pending",
+    "proof": "The exported route delegates to loadOwnedTeam. Prove the session check and verified coach/team context dominate this method, including negative object owner and pointer controls."
+  },
+  {
+    "path": "app/api/teams/[id]/upload-image/route.ts",
+    "line": 127,
+    "column": 42,
+    "issue": "origin",
+    "owner": "Teams and Storage maintainer",
+    "disposition": "pending",
+    "proof": "loadOwnedTeam creates the cookie session client and returns it only on a verified ownership path. Trace the success/error union narrowing and the Storage helper client through POST and DELETE before concluding the route remains session-only."
+  },
+  {
+    "path": "app/api/zoho/download/route.ts",
+    "line": 42,
+    "column": 62,
+    "issue": "embedded-relation",
+    "owner": "Release agreements maintainer",
+    "disposition": "pending",
+    "proof": "Resolve competitors from public.agreements using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
+  },
+  {
+    "path": "app/api/zoho/send/route.ts",
+    "line": 29,
+    "column": 36,
+    "issue": "embedded-relation",
+    "owner": "Release agreements maintainer",
+    "disposition": "pending",
+    "proof": "Resolve profiles from public.competitors using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
+  },
+  {
+    "path": "app/auth/callback/route.ts",
+    "line": 25,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "The callback supports multiple flows. Prove that the verified recovery outcome and allowed redirect are the only authority for the password-reset flag Auth Admin call."
+  },
+  {
+    "path": "app/certificate/claim/[token]/page.tsx",
+    "line": 36,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Certificates and surveys maintainer",
+    "disposition": "pending",
+    "proof": "Confirm the claim-token resolver and page projection, including proof no wrong-token response can read certificate or competitor data."
+  },
+  {
+    "path": "app/coach-survey/[id]/page.tsx",
+    "line": 36,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Review the public survey link admission and projected subject fields with the certificate owner. Confirm ordinary coach UUIDs alone cannot grant an expanded read, and keep the cohort pending."
+  },
+  {
+    "path": "app/dashboard/admin-tools/analytics/page.tsx",
+    "line": 70,
+    "column": 37,
+    "issue": "dynamic-object",
+    "owner": "Dashboard administration maintainer",
+    "disposition": "pending",
+    "proof": "Enumerate the concrete table and projection combinations passed to fetchAllRowsByIds through both analytics entry points. Verify all embedded resources, requested IDs and caller scope against the deployed catalog."
+  },
+  {
+    "path": "app/dashboard/admin-tools/analytics/page.tsx",
+    "line": 70,
+    "column": 37,
+    "issue": "dynamic-projection",
+    "owner": "Dashboard administration maintainer",
+    "disposition": "pending",
+    "proof": "Enumerate the concrete table and projection combinations passed to fetchAllRowsByIds through both analytics entry points. Verify all embedded resources, requested IDs and caller scope against the deployed catalog."
+  },
+  {
+    "path": "app/dashboard/admin-tools/analytics/page.tsx",
+    "line": 500,
+    "column": 36,
+    "issue": "embedded-relation",
+    "owner": "Dashboard administration maintainer",
+    "disposition": "pending",
+    "proof": "Resolve team_members, teams from public.competitors using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
+  },
+  {
+    "path": "app/shared/analytics/[token]/page.tsx",
+    "line": 66,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Confirm the deployed shared analytics token validation and access disposition. Verify that the scoped replacement cannot expose the provider-wide shared report without the same admitted link."
+  },
+  {
+    "path": "lib/analytics/shared-report.ts",
+    "line": 198,
+    "column": 37,
+    "issue": "dynamic-object",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Enumerate the concrete table and projection combinations passed to fetchAllRowsByIds through both analytics entry points. Verify all embedded resources, requested IDs and caller scope against the deployed catalog."
+  },
+  {
+    "path": "lib/analytics/shared-report.ts",
+    "line": 198,
+    "column": 37,
+    "issue": "dynamic-projection",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Enumerate the concrete table and projection combinations passed to fetchAllRowsByIds through both analytics entry points. Verify all embedded resources, requested IDs and caller scope against the deployed catalog."
+  },
+  {
+    "path": "lib/analytics/shared-report.ts",
+    "line": 406,
+    "column": 46,
+    "issue": "embedded-relation",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Resolve team_members, teams from public.competitors using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
+  },
+  {
+    "path": "lib/certificates/generate.ts",
+    "line": 102,
+    "column": 27,
+    "issue": "dynamic-object",
+    "owner": "Certificates and surveys maintainer",
+    "disposition": "pending",
+    "proof": "CERTIFICATE_STORAGE_BUCKET is environment-selectable in lib/certificates/public.ts. Confirm the deployed private bucket, exact certificate prefix and upload/upsert policies before granting."
+  },
+  {
+    "path": "lib/certificates/generate.ts",
+    "line": 126,
+    "column": 15,
+    "issue": "embedded-relation",
+    "owner": "Certificates and surveys maintainer",
+    "disposition": "pending",
+    "proof": "Resolve game_platform_stats from public.competitors using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
+  },
+  {
+    "path": "lib/certificates/public.ts",
+    "line": 31,
+    "column": 33,
+    "issue": "embedded-relation",
+    "owner": "Certificates and surveys maintainer",
+    "disposition": "pending",
+    "proof": "Resolve competitors from public.competitor_certificates using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
+  },
+  {
+    "path": "lib/integrations/game-platform/service.ts",
+    "line": 1128,
+    "column": 45,
+    "issue": "embedded-relation",
+    "owner": "Game Platform integration maintainer",
+    "disposition": "pending",
+    "proof": "Resolve team_members, teams from public.competitors using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
+  },
+  {
+    "path": "lib/jobs/handlers/adminAlertDispatch.ts",
+    "line": 60,
+    "column": 35,
+    "issue": "credential-forwarding",
+    "owner": "Job processing maintainer",
+    "disposition": "pending",
+    "proof": "Confirm the deployed recipient functions/v1/send-email-alert and its admission contract, the sender runtime identity and the active credential alias. Verify scope and failure behavior before replacing this legacy hop."
+  },
+  {
+    "path": "lib/jobs/handlers/releaseParentEmailVerification.ts",
+    "line": 133,
+    "column": 37,
+    "issue": "credential-forwarding",
+    "owner": "Job processing maintainer",
+    "disposition": "pending",
+    "proof": "Confirm the deployed recipient functions/v1/send-email-alert and its admission contract, the sender runtime identity and the active credential alias. Verify scope and failure behavior before replacing this legacy hop."
+  },
+  {
+    "path": "lib/jobs/queue.ts",
+    "line": 67,
+    "column": 33,
+    "issue": "origin",
+    "owner": "Job processing maintainer",
+    "disposition": "pending",
+    "proof": "The optional injected client and fallback canonical service factory meet here. Enumerate all job runner and enqueue call modes with tests for explicit injection and omitted client before narrowing either."
+  },
+  {
+    "path": "lib/jobs/queue.ts",
+    "line": 103,
+    "column": 33,
+    "issue": "origin",
+    "owner": "Job processing maintainer",
+    "disposition": "pending",
+    "proof": "The optional injected client and fallback canonical service factory meet here. Enumerate all job runner and enqueue call modes with tests for explicit injection and omitted client before narrowing either."
+  },
+  {
+    "path": "lib/jobs/queue.ts",
+    "line": 119,
+    "column": 33,
+    "issue": "origin",
+    "owner": "Job processing maintainer",
+    "disposition": "pending",
+    "proof": "The optional injected client and fallback canonical service factory meet here. Enumerate all job runner and enqueue call modes with tests for explicit injection and omitted client before narrowing either."
+  },
+  {
+    "path": "lib/jobs/queue.ts",
+    "line": 119,
+    "column": 33,
+    "issue": "routine-overload",
+    "owner": "Job processing maintainer",
+    "disposition": "pending",
+    "proof": "Check the job_queue_mark_failed function overloads against the target catalog and the exact named arguments recorded here. Do not grant the unrelated overload or infer ownership from the TypeScript return type."
+  },
+  {
+    "path": "lib/team-images/generate.ts",
+    "line": 40,
+    "column": 48,
+    "issue": "embedded-relation",
+    "owner": "Teams and Storage maintainer",
+    "disposition": "pending",
+    "proof": "Resolve profiles from public.teams using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
+  },
+  {
+    "path": "lib/team-images/generate.ts",
+    "line": 61,
+    "column": 57,
+    "issue": "embedded-relation",
+    "owner": "Teams and Storage maintainer",
+    "disposition": "pending",
+    "proof": "Resolve competitors from public.team_members using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
+  },
+  {
+    "path": "lib/validation/email-uniqueness.ts",
+    "line": 89,
+    "column": 19,
+    "issue": "dynamic-projection",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "The selection interpolates selector.column from the local competitorSelectors loop. Confirm the closed list for every caller and the exact owner-bound email check columns in the deployed schema."
+  },
+  {
+    "path": "scripts/certificate-flow-smoke-check.ts",
+    "line": 91,
+    "column": 36,
+    "issue": "dynamic-object",
+    "owner": "Certificates and surveys maintainer",
+    "disposition": "pending",
+    "proof": "This operator smoke path obtains its bucket from the environment or certificate configuration. Tie the exact bucket and operation to a disposable test environment before retaining any operator grant."
+  },
+  {
+    "path": "scripts/certificate-flow-smoke-check.ts",
+    "line": 206,
+    "column": 13,
+    "issue": "dynamic-object",
+    "owner": "Certificates and surveys maintainer",
+    "disposition": "pending",
+    "proof": "This operator smoke path obtains its bucket from the environment or certificate configuration. Tie the exact bucket and operation to a disposable test environment before retaining any operator grant."
+  },
+  {
+    "path": "scripts/export-team-images.ts",
+    "line": 64,
+    "column": 40,
+    "issue": "embedded-relation",
+    "owner": "Teams and Storage maintainer",
+    "disposition": "pending",
+    "proof": "Resolve profiles from public.teams using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
+  },
+  {
+    "path": "supabase/functions/send-email-alert/index.ts",
+    "line": 45,
+    "column": 28,
+    "issue": "credential-admission",
+    "owner": "Messaging and notifications maintainer",
+    "disposition": "pending",
+    "proof": "Confirm the deployed Deno function revision, gateway JWT settings and authorization secret variant against all three Node email forwards. Do not infer an Edge deployment from Vercel environment settings."
+  },
+  {
+    "path": "supabase/functions/send-sms-notification/index.ts",
+    "line": 22,
+    "column": 28,
+    "issue": "credential-admission",
+    "owner": "Messaging and notifications maintainer",
+    "disposition": "pending",
+    "proof": "Confirm the deployed Deno function revision, gateway JWT settings and incoming unread-route service credential. Prove unsupported callers stop before reaching the SMS provider."
+  }
+]

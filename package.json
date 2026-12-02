@@ -14,6 +14,9 @@
     "test:e2e": "playwright test",
     "test:routes": "playwright test --project=internal-routes",
     "test:metactf": "RUN_LIVE_METACTF_TESTS=true playwright test --project=metactf-live",
+    "db:roles:render": "tsx scripts/db-roles/render.ts",
+    "db:roles:check": "tsx scripts/db-roles/render.ts --check && tsx scripts/db-roles/scan.ts --check",
+    "db:roles:drift": "tsx scripts/db-roles/drift.ts",
     "jobs:cleanup": "tsx scripts/cleanup-stuck-jobs.ts",
     "sync": "./scripts/sync-and-refresh.sh"
   },

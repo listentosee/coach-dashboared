@@ -145,3 +145,37 @@ describe('B3d dashboard stats correction', () => {
     }
   })
 })
+
+describe('B3e scoped game stats sync renderer', () => {
+  const version = '20261202182000'
+
+  it('renders only the exact workload RPC grants and preserves historical SQL', () => {
+    const { sql } = renderActiveGrantsSql(raw, version)
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.game_stats_begin(uuid, boolean, boolean) TO coach_app;')
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.game_stats_finish(uuid, uuid, boolean, integer, integer) TO coach_app;')
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.game_stats_flash_plan(uuid, uuid, text[], uuid[]) TO coach_app;')
+    expect(sql).not.toMatch(/^\s*(GRANT (SELECT|UPDATE|INSERT|ALL|DELETE)|ALTER TABLE|CREATE TABLE)\b/m)
+    expect(sql).toContain('pg_catalog.sha256')
+    expect(sql).toContain("WHEN p_completed THEN NULL ELSE 'Game Platform sync failed' END")
+    for (const [previous, name] of [
+      ['20261202174000', 'scope_job_worker_operations'],
+      ['20261202175000', 'scope_game_dashboard_private_rows'],
+      ['20261202180000', 'scope_job_enqueue'],
+      ['20261202181000', 'scope_game_dashboard_coach_stats'],
+    ] as const) {
+      expect(renderActiveGrantsSql(raw, previous).sql).toBe(readFileSync(
+        'supabase/migrations/' + previous + '_' + name + '.sql', 'utf8',
+      ))
+    }
+  })
+
+  it('refuses incomplete, differently typed or cross-role sync capabilities', () => {
+    const contract = parseActiveGrantManifest(raw)
+    const row = contract.activeObjectGrants.find((grant) => grant.migrationVersion === version)!
+    for (const activeObjectGrants of [
+      contract.activeObjectGrants.filter((grant) => grant !== row),
+      contract.activeObjectGrants.map((grant) => grant === row ? { ...grant, role: 'coach_admin' } : grant),
+      contract.activeObjectGrants.map((grant) => grant === row ? { ...grant, arguments: ['uuid'] } : grant),
+    ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
+  })
+})

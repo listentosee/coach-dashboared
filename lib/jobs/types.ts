@@ -142,6 +142,7 @@ export interface JobRecord<T extends JobTaskType = JobTaskType> {
 
 export interface JobContext {
   supabase: SupabaseClient<any, any, any>;
+  workload?: Pick<SupabaseClient<any, any, any>, 'rpc'>;
   logger?: Pick<Console, 'info' | 'warn' | 'error' | 'debug'>;
 }
 

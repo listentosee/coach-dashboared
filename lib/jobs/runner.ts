@@ -31,8 +31,10 @@ async function processJob(job: JobRecord, worker: Awaited<ReturnType<typeof crea
   const handler = getJobHandler(job.taskType);
   let result: JobResult | void;
   try {
-    // Handler data access moves in later B3 slices. Queue mutations always use the worker client.
-    result = await handler(job, { supabase: getServiceRoleSupabaseClient(), logger: console });
+    // Scoped handler RPCs use the same admitted identity as the queue.
+    result = await handler(job, {
+      supabase: getServiceRoleSupabaseClient(), workload: worker, logger: console,
+    });
   } catch (error) {
     if (error instanceof CredentialUnavailableError) {
       return markJobFailed({

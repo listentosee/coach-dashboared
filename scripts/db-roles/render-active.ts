@@ -9,11 +9,13 @@ const migrationVersion = '20261202174000'
 const dashboardVersion = '20261202175000'
 const enqueueVersion = '20261202180000'
 const dashboardCoachStatsVersion = '20261202181000'
+const gameStatsSyncVersion = '20261202182000'
 const migrationNames = {
   [migrationVersion]: 'scope_job_worker_operations',
   [dashboardVersion]: 'scope_game_dashboard_private_rows',
   [enqueueVersion]: 'scope_job_enqueue',
   [dashboardCoachStatsVersion]: 'scope_game_dashboard_coach_stats',
+  [gameStatsSyncVersion]: 'scope_game_stats_sync_runs',
 } as const
 type MigrationVersion = keyof typeof migrationNames
 
@@ -73,6 +75,15 @@ const enqueueGrant = z.object({
   privilege: z.literal('EXECUTE'),
   arguments: z.array(z.enum(['uuid', 'uuid[]', 'boolean', 'integer', 'text'])),
 }).strict()
+const gameStatsGrant = z.object({
+  ...grantCommon,
+  migrationVersion: z.literal(gameStatsSyncVersion),
+  role: z.literal('coach_app'),
+  kind: z.literal('routine'),
+  object: z.enum(['game_stats_begin', 'game_stats_finish', 'game_stats_flash_plan']),
+  privilege: z.literal('EXECUTE'),
+  arguments: z.array(z.enum(['uuid', 'uuid[]', 'text[]', 'boolean', 'integer'])),
+}).strict()
 const legacyPolicyRoleNarrowing = z.object({
   migrationVersion: z.literal(migrationVersion),
   schema: z.literal('public'),
@@ -81,7 +92,7 @@ const legacyPolicyRoleNarrowing = z.object({
   role: z.enum(['authenticated', 'service_role']),
 }).strict()
 const activeGrantManifest = z.object({
-  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant])),
+  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant])),
   legacyPolicyRoleNarrowing: z.array(legacyPolicyRoleNarrowing),
 })
 export type ActiveGrant = z.infer<typeof activeGrantManifest>['activeObjectGrants'][number]
@@ -99,6 +110,11 @@ const enqueueContracts: Record<z.infer<typeof enqueueGrant>['object'], { argumen
   job_enqueue_alert: { arguments: ['uuid', 'uuid'], roles: ['coach_app'] },
   job_enqueue_child: { arguments: ['uuid', 'integer', 'uuid'], roles: ['coach_app'] },
 }
+const gameStatsSignatures: Record<z.infer<typeof gameStatsGrant>['object'], readonly string[]> = {
+  game_stats_begin: ['uuid', 'boolean', 'boolean'],
+  game_stats_finish: ['uuid', 'uuid', 'boolean', 'integer', 'integer'],
+  game_stats_flash_plan: ['uuid', 'uuid', 'text[]', 'uuid[]'],
+}
 const oldPolicyTargets = {
   job_queue_settings_admin: ['job_queue_settings', 'authenticated'],
   job_queue_settings_service_role: ['job_queue_settings', 'service_role'],
@@ -112,7 +128,15 @@ export function parseActiveGrantManifest(input: unknown) {
   const policies = new Set<string>()
   const dashboardRoles = new Set<string>()
   const enqueueGrants = new Set<string>()
+  const gameStatsGrants = new Set<string>()
   for (const grant of contract.activeObjectGrants) {
+    if (grant.migrationVersion === gameStatsSyncVersion) {
+      if (gameStatsGrants.has(grant.object) || grant.arguments.join(',') !== gameStatsSignatures[grant.object].join(',')) {
+        throw new Error('Unexpected Game Platform stats routine grant: ' + grant.object)
+      }
+      gameStatsGrants.add(grant.object)
+      continue
+    }
     if (grant.migrationVersion === enqueueVersion) {
       const key = grant.object + ':' + grant.role
       const expected = enqueueContracts[grant.object]
@@ -152,6 +176,7 @@ export function parseActiveGrantManifest(input: unknown) {
   if (seen.size !== 11 || policies.size !== 7 || !seen.has('columns:job_queue_settings:coach_app:SELECT')) {
     throw new Error('Active queue grant set must cover four routines and seven column policies')
   }
+  if (gameStatsGrants.size !== 3) throw new Error('The active Game Platform stats grants are incomplete')
   if (enqueueGrants.size !== 5) throw new Error('The active enqueue routine grants are incomplete')
   if (dashboardRoles.size !== 2) throw new Error('Dashboard routine requires exactly the app and admin grants')
   const narrowed = new Set<string>()
@@ -902,12 +927,249 @@ COMMIT;
 `
 }
 
+function gameStatsRunKey(handle: string) {
+  return `pg_catalog.substr(pg_catalog.encode(pg_catalog.sha256(
+    pg_catalog.convert_to('coach-dashboard/game-stats-run/v1', 'UTF8')
+    || pg_catalog.uuid_send(${handle})
+    || CASE WHEN p_coach_context IS NULL THEN pg_catalog.decode('00', 'hex')
+      ELSE pg_catalog.decode('01', 'hex') || pg_catalog.uuid_send(p_coach_context) END
+  ), 'hex'), 1, 32)::uuid`
+}
+
+const gameStatsRoleCheck = `session_user IS DISTINCT FROM 'authenticator'
+    OR pg_catalog.current_setting('role', true) IS DISTINCT FROM 'coach_app'`
+const gameStatsDenied = `RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Game Platform sync scope denied';`
+
+const gameStatsSyncSql = `-- The returned handle is separate from the stored primary key. A tagged and
+-- domain-separated hash binds the derived key to the optional coach scope.
+CREATE OR REPLACE FUNCTION public.game_stats_begin(p_coach_context uuid, p_wave boolean, p_read_history boolean)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $begin_sync$
+DECLARE
+  run_handle uuid;
+  run_id uuid;
+  last_completed timestamptz;
+BEGIN
+  IF ${gameStatsRoleCheck} OR p_wave IS NULL OR p_read_history IS NULL THEN
+    ${gameStatsDenied}
+  END IF;
+  IF p_coach_context IS NOT NULL THEN
+    PERFORM FROM public.profiles coach WHERE coach.id = p_coach_context AND coach.role = 'coach' FOR SHARE;
+    IF NOT FOUND THEN ${gameStatsDenied} END IF;
+  END IF;
+
+  run_handle := pg_catalog.gen_random_uuid();
+  run_id := ${gameStatsRunKey('run_handle')};
+  INSERT INTO public.game_platform_sync_runs (id, status, sync_type)
+  VALUES (run_id, 'running', CASE WHEN p_wave THEN 'wave' ELSE 'incremental' END)
+  ON CONFLICT (id) DO NOTHING;
+  IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Game Platform sync unavailable'; END IF;
+
+  IF p_read_history AND NOT p_wave THEN
+    SELECT run.completed_at INTO last_completed FROM public.game_platform_sync_runs run
+    WHERE run.status = 'completed' AND run.sync_type <> 'wave'
+    ORDER BY run.completed_at DESC NULLS FIRST LIMIT 1;
+  END IF;
+  RETURN pg_catalog.jsonb_build_object('handle', run_handle,
+    'lastCompletedAt', pg_catalog.to_char(last_completed AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'));
+END;
+$begin_sync$;
+
+CREATE OR REPLACE FUNCTION public.game_stats_finish(
+  p_run_handle uuid, p_coach_context uuid, p_completed boolean, p_synced integer, p_failed integer
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $finish_sync$
+DECLARE
+  run_id uuid;
+BEGIN
+  IF ${gameStatsRoleCheck} OR p_run_handle IS NULL OR p_completed IS NULL
+    OR (p_completed AND (p_synced IS NULL OR p_failed IS NULL OR p_synced < 0 OR p_failed < 0
+      OR p_synced::bigint + p_failed::bigint > 1000))
+    OR (NOT p_completed AND (p_synced IS NOT NULL OR p_failed IS NOT NULL))
+  THEN
+    ${gameStatsDenied}
+  END IF;
+
+  run_id := ${gameStatsRunKey('p_run_handle')};
+  UPDATE public.game_platform_sync_runs run
+  SET status = CASE WHEN p_completed THEN 'completed' ELSE 'failed' END,
+      completed_at = CASE WHEN p_completed THEN pg_catalog.now() ELSE run.completed_at END,
+      competitors_synced = CASE WHEN p_completed THEN p_synced ELSE run.competitors_synced END,
+      competitors_failed = CASE WHEN p_completed THEN p_failed ELSE run.competitors_failed END,
+      error_message = CASE WHEN p_completed THEN NULL ELSE 'Game Platform sync failed' END
+  WHERE run.id = run_id AND run.status = 'running' AND run.sync_type IN ('incremental','wave');
+
+  IF FOUND THEN RETURN true; END IF;
+  IF EXISTS (
+    SELECT FROM public.game_platform_sync_runs run
+    WHERE run.id = run_id AND run.status IN ('completed','failed') AND run.sync_type IN ('incremental','wave')
+  ) THEN RETURN false; END IF;
+  ${gameStatsDenied}
+END;
+$finish_sync$;
+
+CREATE OR REPLACE FUNCTION public.game_stats_flash_plan(
+  p_run_handle uuid, p_coach_context uuid, p_event_names text[], p_competitor_ids uuid[]
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $flash_plan$
+DECLARE
+  run_id uuid;
+  admitted integer;
+  persisted_synced_ids text[];
+  has_new_event boolean;
+  missing_indexes jsonb;
+  event_name_count integer;
+BEGIN
+  IF ${gameStatsRoleCheck} OR p_run_handle IS NULL OR p_event_names IS NULL OR p_competitor_ids IS NULL
+    OR COALESCE(pg_catalog.array_ndims(p_event_names), 1) <> 1
+    OR COALESCE(pg_catalog.array_ndims(p_competitor_ids), 1) <> 1
+    OR pg_catalog.cardinality(p_event_names) > 1000 OR pg_catalog.cardinality(p_competitor_ids) > 1000
+    OR EXISTS (SELECT FROM pg_catalog.unnest(p_event_names) names(name)
+      WHERE names.name IS NULL OR pg_catalog.octet_length(names.name) NOT BETWEEN 1 AND 1024)
+  THEN
+    ${gameStatsDenied}
+  END IF;
+
+  run_id := ${gameStatsRunKey('p_run_handle')};
+  PERFORM FROM public.game_platform_sync_runs run
+  WHERE run.id = run_id AND run.status = 'running' AND run.sync_type IN ('incremental','wave')
+  FOR SHARE;
+  IF NOT FOUND THEN ${gameStatsDenied} END IF;
+  IF p_coach_context IS NOT NULL THEN
+    PERFORM FROM public.profiles coach WHERE coach.id = p_coach_context AND coach.role = 'coach' FOR SHARE;
+    IF NOT FOUND THEN ${gameStatsDenied} END IF;
+  END IF;
+
+  -- Resolve provider IDs from the current checked roster, in caller input
+  -- order. An unlinked competitor contributes no missing index.
+  SELECT count(competitor.id),
+    pg_catalog.array_agg(NULLIF(competitor.game_platform_id, '') ORDER BY requested.ordinality)
+  INTO admitted, persisted_synced_ids
+  FROM pg_catalog.unnest(p_competitor_ids) WITH ORDINALITY requested(id, ordinality)
+  JOIN public.competitors competitor ON competitor.id = requested.id
+    AND (p_coach_context IS NULL OR competitor.coach_id = p_coach_context);
+  IF admitted <> pg_catalog.cardinality(p_competitor_ids) THEN ${gameStatsDenied} END IF;
+
+  event_name_count := pg_catalog.cardinality(p_event_names);
+  IF event_name_count = 0 THEN
+    RETURN pg_catalog.jsonb_build_object('hasNewEvent', false, 'missingIndexes', '[]'::jsonb);
+  END IF;
+
+  SELECT EXISTS (
+    SELECT FROM pg_catalog.unnest(p_event_names) names(name) WHERE NOT EXISTS (
+      SELECT FROM public.game_platform_flash_ctf_events event WHERE event.flash_ctf_name = names.name
+    )
+  ) INTO has_new_event;
+  IF has_new_event THEN
+    RETURN pg_catalog.jsonb_build_object('hasNewEvent', true, 'missingIndexes', '[]'::jsonb);
+  END IF;
+
+  -- Count every stored event, not only the sentinel names. The comparison
+  -- uses the original name count, including duplicates.
+  WITH counts AS (
+    SELECT event.synced_user_id, count(*) AS total FROM public.game_platform_flash_ctf_events event
+    WHERE event.synced_user_id = ANY(persisted_synced_ids)
+    GROUP BY event.synced_user_id
+  )
+  SELECT COALESCE(pg_catalog.jsonb_agg(requested.ordinality - 1 ORDER BY requested.ordinality), '[]'::jsonb)
+  INTO missing_indexes
+  FROM pg_catalog.unnest(persisted_synced_ids) WITH ORDINALITY requested(synced_id, ordinality)
+  LEFT JOIN counts ON counts.synced_user_id = requested.synced_id
+  WHERE requested.synced_id IS NOT NULL AND COALESCE(counts.total, 0) < event_name_count;
+
+  RETURN pg_catalog.jsonb_build_object('hasNewEvent', false, 'missingIndexes', missing_indexes);
+END;
+$flash_plan$;`
+
+function renderGameStatsSyncGrants(grants: ActiveGrant[]) {
+  const marker = 'coach-dashboard B3e scoped game stats sync'
+  const definitions = Object.entries(gameStatsSignatures).map(([name, arguments_]) => {
+    const signature = `public.${name}(${arguments_.join(', ')})`
+    const role = grants.find((grant) => grant.object === name)!.role
+    return { name, signature, role }
+  })
+  const names = definitions.map(({ name }) => "'" + name + "'").join(', ')
+  const existing = definitions.map(({ signature }) => "to_regprocedure('" + signature + "')").join(', ')
+  const exact = definitions.map(({ signature }) => "'" + signature + "'::regprocedure").join(',\n    ')
+  const acl = definitions.map(({ signature, role }) => `REVOKE ALL ON FUNCTION ${signature}
+  FROM PUBLIC, anon, authenticated, authenticator, service_role, coach_ingress, coach_app, coach_admin;
+GRANT EXECUTE ON FUNCTION ${signature} TO ${role};
+COMMENT ON FUNCTION ${signature} IS '${marker}';`).join('\n\n')
+
+  return `BEGIN;
+
+SET LOCAL search_path = pg_catalog;
+
+DO $preflight$
+BEGIN
+  IF current_user <> 'postgres' OR EXISTS (
+    SELECT FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN (${names})
+      AND (NOT COALESCE(p.oid = ANY(ARRAY[${existing}]), false)
+        OR p.proowner <> 'postgres'::regrole
+        OR obj_description(p.oid, 'pg_proc') IS DISTINCT FROM '${marker}')
+  ) THEN
+    RAISE EXCEPTION 'Scoped Game Platform stats migration prerequisites do not match';
+  END IF;
+END;
+$preflight$;
+
+${gameStatsSyncSql}
+
+${acl}
+
+DO $acl$
+DECLARE
+  signature regprocedure;
+  subject oid;
+  owner_role oid := 'postgres'::regrole;
+  worker_role oid := 'coach_app'::regrole;
+BEGIN
+  FOREACH signature IN ARRAY ARRAY[
+    ${exact}
+  ] LOOP
+    IF EXISTS (
+      SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
+      WHERE p.oid = signature AND (acl.grantor <> owner_role OR acl.grantee NOT IN (owner_role, worker_role)
+        OR (acl.grantee = worker_role AND acl.is_grantable))
+    ) THEN
+      RAISE EXCEPTION 'Scoped Game Platform stats direct ACL does not match';
+    END IF;
+    FOREACH subject IN ARRAY ARRAY['anon'::regrole::oid, 'authenticated'::regrole::oid,
+      'authenticator'::regrole::oid, 'service_role'::regrole::oid, 'coach_ingress'::regrole::oid,
+      'coach_app'::regrole::oid, 'coach_admin'::regrole::oid] LOOP
+      IF has_function_privilege(subject, signature, 'EXECUTE') IS DISTINCT FROM (subject = worker_role)
+        OR has_function_privilege(subject, signature, 'EXECUTE WITH GRANT OPTION')
+      THEN
+        RAISE EXCEPTION 'Scoped Game Platform stats effective ACL does not match';
+      END IF;
+    END LOOP;
+  END LOOP;
+END;
+$acl$;
+
+NOTIFY pgrst, 'reload schema';
+COMMIT;
+`
+}
+
 export function renderActiveGrantsSql(input: unknown, version: MigrationVersion = migrationVersion) {
   const { activeObjectGrants, legacyPolicyRoleNarrowing } = parseActiveGrantManifest(input)
   const projected = activeObjectGrants.filter((grant) => grant.migrationVersion === version)
   if (version === dashboardVersion) return fingerprint(renderDashboardGrants(projected))
   if (version === enqueueVersion) return fingerprint(renderEnqueueGrants(projected))
   if (version === dashboardCoachStatsVersion) return fingerprint(renderDashboardCoachStatsCorrection())
+  if (version === gameStatsSyncVersion) return fingerprint(renderGameStatsSyncGrants(projected))
   const legacy = order(legacyPolicyRoleNarrowing, (policy) => policy.name).map(
     ({ schema, table, name, role }) => `ALTER POLICY ${name} ON ${schema}.${table} TO ${role};`,
   ).join('\n')
@@ -1013,7 +1275,7 @@ function main(args: string[]) {
   for (const { source } of parseActiveGrantManifest(input).activeObjectGrants) {
     if (!existsSync(resolve(repository, source))) throw new Error('Active grant source is missing: ' + source)
   }
-  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion] as const) {
+  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion] as const) {
     const { sql, sha256 } = renderActiveGrantsSql(input, version)
     const { generatedPath, migrationPath } = artifactPaths(version)
     const generated = resolve(repository, generatedPath)

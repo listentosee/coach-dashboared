@@ -339,6 +339,54 @@
       ],
       "source": "lib/jobs/queue.ts",
       "operation": "Queue an admitted worker child from the current parent attempt"
+    },
+    {
+      "migrationVersion": "20261202182000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "game_stats_begin",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "boolean",
+        "boolean"
+      ],
+      "source": "lib/integrations/game-platform/service.ts",
+      "operation": "Open a keyed stats sync run and get the optional global completion marker"
+    },
+    {
+      "migrationVersion": "20261202182000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "game_stats_finish",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "uuid",
+        "boolean",
+        "integer",
+        "integer"
+      ],
+      "source": "lib/integrations/game-platform/service.ts",
+      "operation": "Settle a keyed running stats sync exactly once"
+    },
+    {
+      "migrationVersion": "20261202182000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "game_stats_flash_plan",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "uuid",
+        "text[]",
+        "uuid[]"
+      ],
+      "source": "lib/integrations/game-platform/service.ts",
+      "operation": "Read only scoped Flash novelty and missing competitor indexes for a running stats sync"
     }
   ],
   "legacyPolicyRoleNarrowing": [

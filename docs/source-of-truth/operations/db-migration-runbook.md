@@ -174,7 +174,7 @@ The B2 renderer validates the public issuer pins, fixed secret names and allowed
 
 Register the verification-only issuer with Supabase Third-Party Auth under the reviewed Production project grant. Add `coach_secrets` to the Data API's exposed schemas. Keep `coach_vault_private` and `vault` unexposed. The managed `postgres` migration executor owns the definer functions. No application role gets direct access to the managed Vault view.
 
-Before entering production values, confirm that app hosts and eligible rollback deployments have no direct database credential or SQL proxy that can reach the decrypted view. Keep actual secret values out of migrations, runbooks and receipts. [Supabase managed Vault privileges](https://supabase.com/kb/troubleshooting/revoking-privileges-on-storage-pg_cron-vault-and-extension-objects-has-no-effect-916576#limit-access-to-vault-secrets)
+B2, B3, and B4 merge with the production slots vacant. After B4, disconnect the Supabase store from the Vercel project while keeping the Marketplace integration installed, then restore the public URL and publishable key. Before entering freshly rotated values, confirm that app hosts and eligible rollback deployments have no direct database credential or SQL proxy that can reach the decrypted view. Keep actual secret values out of migrations, runbooks and receipts. [Supabase managed Vault privileges](https://supabase.com/kb/troubleshooting/revoking-privileges-on-storage-pg_cron-vault-and-extension-objects-has-no-effect-916576#limit-access-to-vault-secrets)
 
 ---
 

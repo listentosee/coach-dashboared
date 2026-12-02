@@ -177,37 +177,23 @@ export async function GET(request: NextRequest) {
     const competitorIdSet = new Set(competitorIds);
     const syncedIdSet = new Set(gamePlatformIds);
     if (!parsed.success
-      || (!isAdminUser && parsed.data.stats.length > 0)
       || parsed.data.stats.some(({ competitor_id }) => !competitorIdSet.has(competitor_id))
       || parsed.data.flashEvents.some(({ synced_user_id }) => !syncedIdSet.has(synced_user_id))) {
       console.error('Dashboard private projection is invalid');
       return dashboardUnavailable();
     }
-    const { flashEvents } = parsed.data;
+    const { stats, flashEvents } = parsed.data;
     const lastSyncRunAt = toIsoOrNull(parsed.data.lastSyncAt);
 
     let challengeSolves: any[] = [];
     let flashCtfEvents: any[] = [];
     let syncStates: any[] = [];
-    let stats = parsed.data.stats;
     let categoryTotals: Array<{
       synced_user_id: string;
       challenge_category: string | null;
       challenges: number;
       points: number;
     }> = [];
-
-    if (!isAdminUser && competitorIds.length) {
-      const { data: statsData, error: statsError } = await supabase
-        .from('game_platform_stats')
-        .select('competitor_id, challenges_completed, monthly_ctf_challenges, last_activity')
-        .in('competitor_id', competitorIds);
-      if (statsError) {
-        console.error('Dashboard stats query failed');
-        return dashboardUnavailable();
-      }
-      stats = statsData ?? [];
-    }
 
     if (gamePlatformIds.length > 0) {
       const { data: syncStateData, error: syncStateError } = await supabase

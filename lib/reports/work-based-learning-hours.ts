@@ -20,16 +20,13 @@ export interface WblReport {
 
 export const WBL_DIVISION_FILTERS = ['all', 'middle_school', 'high_school', 'college'] as const;
 
-/**
- * Resolve a coach's roster + engagement rows into a full report.
- * - userClient: RLS-scoped (auth'd) client used to read the coach's own roster.
- * - statsClient: service-role client used ONLY to run the aggregation RPC with the
- *   resolved roster's synced_user_ids (never a broad query).
- */
+const coachProfileColumns = 'id, role, full_name, school_name';
+
+/** Resolves the verified actor's roster and activity through their cookie session. */
 export async function loadWblReport(opts: {
-  userClient: SupabaseClient;
-  statsClient: SupabaseClient;
-  coachContextId: string | null;
+  client: SupabaseClient;
+  actorId: string;
+  actingCoachId: string | null;
   periodSlug: string | null | undefined;
   division?: string;
   params?: WblParams;
@@ -45,29 +42,42 @@ export async function loadWblReport(opts: {
     period, params, coach: null, division,
     students: [], summary: summarizeWbl([]), generatedAt,
   };
-  if (!opts.coachContextId) return empty;
+  const { client } = opts;
+  const { data: actor, error: actorError } = await client.from('profiles')
+    .select(coachProfileColumns).eq('id', opts.actorId).maybeSingle();
+  if (actorError) throw actorError;
+  if (!actor || (actor.role !== 'coach' && actor.role !== 'admin')) return empty;
 
-  // Coach profile (name/school for header + Methodology).
-  const { data: coachProfile } = await opts.userClient
-    .from('profiles').select('id, full_name, school_name').eq('id', opts.coachContextId).single();
+  let coachProfile = actor;
+  if (actor.role === 'admin') {
+    if (!opts.actingCoachId) return empty;
 
-  // Roster (RLS-scoped). Division filter applied here.
-  let rosterQuery = opts.userClient
-    .from('competitors')
+    const { data: selectedCoach, error: profileError } = await client.from('profiles')
+      .select(coachProfileColumns).eq('id', opts.actingCoachId).eq('role', 'coach').maybeSingle();
+    if (profileError) throw profileError;
+    if (!selectedCoach) return empty;
+
+    coachProfile = selectedCoach;
+  }
+
+  // Division filters apply to the resolved coach's RLS-scoped roster.
+  let rosterQuery = client.from('competitors')
     .select('id, first_name, last_name, division, game_platform_id')
-    .eq('coach_id', opts.coachContextId);
+    .eq('coach_id', coachProfile.id);
   if (division !== 'all') rosterQuery = rosterQuery.eq('division', division);
   const { data: competitors, error: rosterErr } = await rosterQuery;
   if (rosterErr) throw rosterErr;
 
   const competitorIds = (competitors ?? []).map((c) => c.id);
 
-  // Scope the elevated aggregate to the same server-owned bindings as the activity policies.
+  // Use the same server-owned bindings as the invoker RPC's activity policies.
   const mappingByCompetitor = new Map<string, Pick<GamePlatformProfileRecord, 'competitor_id' | 'synced_user_id' | 'metactf_role' | 'metactf_user_id'>>();
   if (competitorIds.length) {
-    const { data: mappings } = await opts.userClient
+    const { data: mappings, error: mappingError } = await client
       .from('game_platform_profiles').select('competitor_id, synced_user_id, metactf_role, metactf_user_id')
       .in('competitor_id', competitorIds);
+    if (mappingError) throw mappingError;
+
     for (const m of mappings ?? []) {
       if (m.competitor_id) mappingByCompetitor.set(m.competitor_id, m);
     }
@@ -85,14 +95,12 @@ export async function loadWblReport(opts: {
     new Set(roster.map((r) => r.syncedUserId).filter((s): s is string => Boolean(s))),
   );
 
-  const rows = await fetchWblRows(opts.statsClient, syncedUserIds, period, params);
+  const rows = await fetchWblRows(client, syncedUserIds, period, params);
   const students = groupWblRows(rows, roster);
 
   return {
     period, params, division, generatedAt,
-    coach: coachProfile
-      ? { id: coachProfile.id, name: coachProfile.full_name ?? null, school: coachProfile.school_name ?? null }
-      : { id: opts.coachContextId, name: null, school: null },
+    coach: { id: coachProfile.id, name: coachProfile.full_name ?? null, school: coachProfile.school_name ?? null },
     students,
     summary: summarizeWbl(students),
   };

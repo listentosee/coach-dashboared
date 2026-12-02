@@ -50,7 +50,7 @@ const mappings = [{
 }];
 const privateRows = {
   lastSyncAt: date,
-  stats: [],
+  stats: [stats],
   flashEvents: [{
     ...flashEvent,
     challenge_details: [
@@ -67,7 +67,6 @@ function getDashboard() {
 function setAdmin(cookie?: string) {
   mocks.getUser.mockResolvedValue({ data: { user: { id: admin } }, error: null });
   mocks.coachCookie.mockReturnValue(cookie ? { value: cookie } : undefined);
-  mocks.privateRpc.mockResolvedValue({ data: { ...privateRows, stats: [stats] }, error: null });
 }
 
 let role: 'coach' | 'admin';
@@ -75,19 +74,20 @@ beforeEach(() => {
   vi.resetAllMocks();
   role = 'coach';
   mocks.getUser.mockResolvedValue({ data: { user: { id: coach } }, error: null });
-  mocks.read.mockImplementation(async (table: string) => ({
-    data: ({
-      profiles: { role },
-      competitors: [boundCompetitor, { ...boundCompetitor, id: unbound, game_platform_id: other }],
-      game_platform_profiles: mappings,
-      game_platform_stats: [stats],
-      game_platform_sync_state: [],
-      game_platform_challenge_solves: [],
-      game_platform_flash_ctf_events: [flashEvent],
-      teams: [],
-    })[table],
-    error: null,
-  }));
+  mocks.read.mockImplementation(async (table: string) => table === 'game_platform_stats'
+    ? { data: null, error: { code: '42501', message: 'fixture private denial' } }
+    : {
+      data: ({
+        profiles: { role },
+        competitors: [boundCompetitor, { ...boundCompetitor, id: unbound, game_platform_id: other }],
+        game_platform_profiles: mappings,
+        game_platform_sync_state: [],
+        game_platform_challenge_solves: [],
+        game_platform_flash_ctf_events: [flashEvent],
+        teams: [],
+      })[table],
+      error: null,
+    });
   mocks.sessionRpc.mockResolvedValue({ data: [], error: null });
   mocks.createScoped.mockResolvedValue({ rpc: mocks.privateRpc });
   mocks.privateRpc.mockResolvedValue({ data: privateRows, error: null });
@@ -117,7 +117,7 @@ describe('game platform dashboard scoped projection', () => {
     expect(mocks.privateRpc).not.toHaveBeenCalled();
   });
 
-  it('uses own-coach context and only verified synced IDs, with ordinary reads on the session', async () => {
+  it('shows scoped own-coach stats when the session lacks direct access and keeps ordinary reads on the session', async () => {
     mocks.coachCookie.mockReturnValue({ value: other });
 
     const response = await getDashboard();
@@ -132,9 +132,8 @@ describe('game platform dashboard scoped projection', () => {
     expect(mocks.privateRpc).toHaveBeenCalledExactlyOnceWith('game_dashboard_private_rows', {
       p_actor: coach, p_coach_context: coach, p_competitor_ids: [student, unbound], p_synced_ids: [student],
     });
-    expect(mocks.select).toHaveBeenCalledWith(
-      'game_platform_stats', 'competitor_id, challenges_completed, monthly_ctf_challenges, last_activity',
-    );
+    expect(mocks.select).not.toHaveBeenCalledWith('game_platform_stats', expect.anything());
+    expect(mocks.read).not.toHaveBeenCalledWith('game_platform_stats');
     expect(mocks.select.mock.calls).toEqual(expect.arrayContaining([
       ['game_platform_sync_state', 'synced_user_id, last_attempt_at, last_result, last_login_at, error_message'],
       ['game_platform_challenge_solves', 'synced_user_id, challenge_title, challenge_category, challenge_points, source, solved_at'],
@@ -143,6 +142,9 @@ describe('game platform dashboard scoped projection', () => {
     expect(mocks.select.mock.calls.every(([, projection]) => !projection.includes('raw_payload'))).toBe(true);
     expect(mocks.sessionRpc).toHaveBeenCalledExactlyOnceWith('get_dashboard_category_totals', { p_synced_user_ids: [student] });
     expect(body.global).toMatchObject({ syncedCompetitors: 1, monthlyCtfParticipants: 1, lastSyncedAt: date });
+    expect(body.leaderboard).toContainEqual(expect.objectContaining({
+      competitorId: student, challenges: 5, lastActivity: date,
+    }));
     expect(body.flashCtfMomentum.students).toEqual([{
       competitorId: student, name: 'Fixture Student', totalCtfs: 1, totalScore: 12,
       events: [{
@@ -194,7 +196,7 @@ describe('game platform dashboard scoped projection', () => {
     ['identity unavailable', () => mocks.createScoped.mockRejectedValueOnce(new Error('private detail'))],
     ['malformed rows', () => mocks.privateRpc.mockResolvedValueOnce({ data: { ...privateRows, flashEvents: [{...flashEvent, challenge_details: null}] }, error: null })],
     ['unexpected roster row', () => mocks.privateRpc.mockResolvedValueOnce({ data: { ...privateRows, flashEvents: [{ ...privateRows.flashEvents[0], synced_user_id: other }] }, error: null })],
-    ['unexpected private stats for coach', () => mocks.privateRpc.mockResolvedValueOnce({ data: { ...privateRows, stats: [stats] }, error: null })],
+    ['stats for a competitor outside the checked roster', () => mocks.privateRpc.mockResolvedValueOnce({ data: { ...privateRows, stats: [stats, { ...stats, competitor_id: other }] }, error: null })],
   ])('fails explicitly and safely when the private projection is %s', async (_label, arrange) => {
     arrange();
 

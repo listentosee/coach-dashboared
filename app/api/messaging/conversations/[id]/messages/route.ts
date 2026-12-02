@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { logMessagingFailure } from '@/lib/coach-messaging/log-operation-failure'
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
 import { enqueueJob } from '@/lib/jobs/queue'
 
@@ -95,8 +96,9 @@ export async function POST(
 ) {
   try {
     const supabase = createServerClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError) logMessagingFailure('message authentication', authError)
+    if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const { id } = await context.params
 
@@ -127,13 +129,17 @@ export async function POST(
       payload.parent_message_id = normalizedParentId
     }
 
+    // The message insert binds the uploader's attachments in the same database transaction.
     const { data: inserted, error } = await supabase
       .from('messages')
       .insert(payload)
       .select('id, created_at')
       .single()
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 403 })
+    if (error) {
+      logMessagingFailure('message insert', error)
+      return NextResponse.json({ error: 'Failed to send message' }, { status: 403 })
+    }
 
     // Enqueue admin alerts for this conversation (exclude sender). Use service-role client because RLS on queue is service-only.
     try {
@@ -173,13 +179,13 @@ export async function POST(
         }
       }
     } catch (queueErr) {
-      console.error('[messages] Failed to enqueue admin alerts', queueErr);
+      logMessagingFailure('message alert queue', queueErr)
       // Do not block message send on alert queue
     }
 
     return NextResponse.json({ ok: true, id: inserted.id, created_at: inserted.created_at })
-  } catch (e) {
-    console.error('Send message error', e)
+  } catch (error) {
+    logMessagingFailure('message unexpected', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

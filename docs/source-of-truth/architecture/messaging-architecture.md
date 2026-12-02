@@ -957,9 +957,17 @@ Admin is a first-class messaging user, not a shapeshifter.
 
 ---
 
+## Message attachments
+
+The composer stores the encoded /api/messaging/file attachment link in the same Markdown body used for drafts, replies and announcements. The session-bound upload route reserves a fresh key, then uploads without upsert. A pending object stays visible to the uploader under the new key policies.
+
+An after-insert trigger binds exact links to the receiving conversation before the message transaction commits. The verified sender must currently belong to that conversation and own the corresponding Storage object. The uploader can share the same attachment in additional conversations, and earlier bindings stay in effect. A link forwarded by anyone else grants no access. This covers normal conversation sends and the existing announcement broadcast transaction, which creates the membership rows before inserting the message.
+
+Storage evaluates current conversation membership for published new attachments and materialized legacy bindings. The download proxy uses the viewer's session and returns inline raster images or a safely named download. The expansion release protects the new namespace. Upload, file, message-send and announcement-send failures return fixed responses and log only a fixed operation label and an allowlisted error name and code. Full enforcement for legacy keys follows after the existing upload deployment is drained and late legacy objects and links are checked.
+
 ## Competitor announcement email drafts
 
 The draft list and detail routes verify the caller with `getUser()` and check the admin profile before reading `competitor_announcement_campaigns` with that session. `announcement_campaigns_admin_read` authorizes the admin SELECT. Both reads limit results to draft campaigns. The detail route returns 404 for a missing or non-draft ID and a generic 500 for a database failure. Draft saves and deletes use their existing admin-gated server client.
 
-**Last verified:** 2026-12-01 for verified message sender enforcement and for competitor announcement email draft access on `phase1/p2-announcement-drafts-session`. The broader messaging architecture was verified 2026-05-03 at `1c60208a`.
+**Last verified:** 2026-12-01 for verified message sender enforcement, for the message attachment expansion (local synthetic tests, then the pull request preview), and for competitor announcement email draft access on `phase1/p2-announcement-drafts-session`. The broader messaging architecture was verified 2026-05-03 at `1c60208a`.
 **Notes:** Added a top-of-doc reconciliation note covering two schema drifts: (1) archive flow is now message-level only (`message_user_state.archived_at`) — `conversation_members.archived_at` exists but is unused by current code; conversation-level archive state is derived inside `list_conversations_enriched` / `list_conversations_summary`. (2) `conversations` uses a `type` column (`dm | group | announcement`), not an `is_announcement` boolean; admin announcements go through `POST /api/messaging/announcements/send` calling the `create_announcement_and_broadcast` RPC. Use cases below remain useful as conceptual walkthroughs but the SQL examples are illustrative, not literal.

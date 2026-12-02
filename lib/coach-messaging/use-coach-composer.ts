@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import type { CoachInboxSelection } from '@/components/coach-messaging/inbox-pane'
+import { messageAttachmentLink } from '@/lib/coach-messaging/attachment-links'
 import { generateDraftId, removeDraft, upsertDraft, type CoachMessageDraft } from '@/lib/coach-messaging/drafts'
 
 export type ComposerMode = 'dm' | 'group' | 'announcement' | 'reply' | 'forward'
@@ -274,9 +275,8 @@ export function useCoachComposer({ currentUserId: _currentUserId, onSend, drafts
         const path = json.path as string
         const ct = (json.contentType as string) || file.type
         const name = json.name || file.name
-        const signedRoute = `/api/messaging/file?path=${encodeURIComponent(path)}`
-        const markdown = ct?.startsWith('image/') ? `\n![${name}](${signedRoute})\n` : `\n[${name}](${signedRoute})\n`
-        setAttachments((prev) => [...prev, { name, url: signedRoute, markdown }])
+        const { url, markdown } = messageAttachmentLink(name, path, ct)
+        setAttachments((prev) => [...prev, { name, url, markdown }])
         setBody((prev) => prev + markdown)
       } catch (err) {
         console.error('Composer upload failed', err)

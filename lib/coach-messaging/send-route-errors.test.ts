@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/supabase/server', () => mocks)
 vi.mock('@/lib/utils/admin-check', () => ({ isUserAdmin: mocks.isUserAdmin }))
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: mocks.logError } }))
-vi.mock('@/lib/jobs/queue', () => ({ enqueueJob: vi.fn() }))
+vi.mock('@/lib/jobs/queue', () => ({ enqueueMessageAlert: vi.fn() }))
 
 function request(path: string) {
   return new NextRequest('https://dashboard.invalid' + path, {
@@ -126,7 +126,9 @@ describe('messaging send failure diagnostics', () => {
     const response = await send()
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ ok: true, id: 'fixture-message', created_at: 'fixture-date' })
+    expect(await response.json()).toEqual({
+      ok: true, id: 'fixture-message', created_at: 'fixture-date', alertDispatch: 'unavailable',
+    })
     expect(mocks.logError).toHaveBeenCalledExactlyOnceWith('Messaging message alert queue failed', {
       errorName: 'PostgrestError', errorCode: '22023',
     })

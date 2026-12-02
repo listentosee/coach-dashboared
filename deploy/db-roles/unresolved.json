@@ -397,7 +397,7 @@
   },
   {
     "path": "lib/integrations/game-platform/service.ts",
-    "line": 1126,
+    "line": 1140,
     "column": 45,
     "issue": "embedded-relation",
     "owner": "Game Platform integration maintainer",
@@ -421,15 +421,6 @@
     "owner": "Job processing maintainer",
     "disposition": "pending",
     "proof": "Confirm the deployed recipient functions/v1/send-email-alert and its admission contract, the sender runtime identity and the active credential alias. Verify scope and failure behavior before replacing this legacy hop."
-  },
-  {
-    "path": "lib/jobs/queue.ts",
-    "line": 69,
-    "column": 33,
-    "issue": "origin",
-    "owner": "Job processing maintainer",
-    "disposition": "pending",
-    "proof": "The optional injected client and fallback canonical service factory meet here. Enumerate all job runner and enqueue call modes with tests for explicit injection and omitted client before narrowing either."
   },
   {
     "path": "lib/secrets/index.ts",

@@ -6,7 +6,7 @@ import { deriveDivisionFromGrade } from '@/lib/utils/competitor-division'
 import { AuditLogger } from '@/lib/audit/audit-logger';
 import { logger } from '@/lib/logging/safe-logger';
 import { assertEmailsUnique, EmailConflictError } from '@/lib/validation/email-uniqueness';
-import { enqueueJob } from '@/lib/jobs/queue';
+import { enqueueRosterJob } from '@/lib/jobs/queue';
 
 type IncomingRow = {
   competitor_id?: string
@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
 
     let inserted = 0, updated = 0, skipped = 0, errors = 0, duplicates = 0
     const errorDetails: Array<{ row: number; name: string; error: string }> = []
-    const autoOnboardIds: string[] = []
+    const autoOnboardIds = new Set<string>()
     const fieldCoverage: Record<string, number> = {}
     const statusCounts: Record<string, number> = {}
 
@@ -224,7 +224,7 @@ export async function POST(req: NextRequest) {
           const status = updatedRow.status ?? 'pending'
           statusCounts[status] = (statusCounts[status] ?? 0) + 1
           if (status === 'profile' && !updatedRow.game_platform_id) {
-            autoOnboardIds.push(updatedRow.id)
+            autoOnboardIds.add(updatedRow.id)
           }
           updated++
           continue
@@ -259,7 +259,7 @@ export async function POST(req: NextRequest) {
         const status = insertedRow.status ?? 'pending'
         statusCounts[status] = (statusCounts[status] ?? 0) + 1
         if (insertedRow?.status === 'profile' && !insertedRow.game_platform_id) {
-          autoOnboardIds.push(insertedRow.id)
+          autoOnboardIds.add(insertedRow.id)
         }
         inserted++
       } catch (e) {
@@ -280,22 +280,18 @@ export async function POST(req: NextRequest) {
       statusBreakdown: statusCounts,
     });
 
-    if (autoOnboardIds.length > 0) {
+    let competitorOnboarding: 'queued' | 'unavailable' | null = null
+    if (autoOnboardIds.size > 0) {
       try {
-        await enqueueJob({
+        await enqueueRosterJob({ id: user.id, coachId, isAdmin: false }, {
           taskType: 'game_platform_onboard_competitors',
-          payload: {
-            competitorIds: autoOnboardIds,
-            coachId,
-            onlyActive: true,
-            source: 'bulk_import',
-          },
-        });
-      } catch (enqueueError) {
-        logger.error('Failed to enqueue bulk import onboarding job', {
-          error: enqueueError instanceof Error ? enqueueError.message : String(enqueueError),
-          count: autoOnboardIds.length,
-        });
+          competitorIds: [...autoOnboardIds],
+          bulk: true,
+        })
+        competitorOnboarding = 'queued'
+      } catch {
+        logger.error('Failed to enqueue bulk import onboarding job')
+        competitorOnboarding = 'unavailable'
       }
     }
 
@@ -306,6 +302,7 @@ export async function POST(req: NextRequest) {
       duplicates,
       errors,
       total: inputRows.length,
+      ...(competitorOnboarding ? { competitorOnboarding: { status: competitorOnboarding } } : {}),
       errorDetails: errorDetails.slice(0, 10) // Limit to first 10 errors to avoid large responses
     })
   } catch (e) {

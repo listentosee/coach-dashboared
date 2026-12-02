@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { marked } from 'marked';
 import { isUserAdmin } from '@/lib/utils/admin-check';
 import { resolveRecipients } from '@/lib/messaging/competitor-announcement';
-import { enqueueJob } from '@/lib/jobs/queue';
+import { enqueueAdminJob } from '@/lib/jobs/queue';
 
 // ---------------------------------------------------------------------------
 // Request body schema
@@ -33,8 +33,8 @@ export async function POST(req: NextRequest) {
     // ----- Auth -----
     const supabase = createServerClient();
 
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+    if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -124,10 +124,19 @@ export async function POST(req: NextRequest) {
     }
 
     // ----- Enqueue dispatch job -----
-    await enqueueJob({
-      taskType: 'competitor_announcement_dispatch',
-      payload: { campaignId },
-    });
+    try {
+      await enqueueAdminJob(user.id, {
+        taskType: 'competitor_announcement_dispatch',
+        campaignId,
+      });
+    } catch {
+      console.error('Competitor announcement dispatch enqueue could not be confirmed');
+      return NextResponse.json({
+        error: 'Campaign saved. Dispatch could not be confirmed.',
+        campaignId,
+        dispatchStatus: 'unconfirmed',
+      }, { status: 503 });
+    }
 
     console.log(
       '[competitor-announcement] Campaign created',

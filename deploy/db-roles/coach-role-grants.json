@@ -257,6 +257,88 @@
       ],
       "source": "app/api/game-platform/dashboard/route.ts",
       "operation": "Read the admitted dashboard roster statistics, Flash details, and global sync timestamp"
+    },
+    {
+      "migrationVersion": "20261202180000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "job_enqueue_roster",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "uuid",
+        "uuid",
+        "uuid[]",
+        "boolean"
+      ],
+      "source": "lib/jobs/queue.ts",
+      "operation": "Queue the verified roster onboarding action"
+    },
+    {
+      "migrationVersion": "20261202180000",
+      "role": "coach_admin",
+      "schema": "public",
+      "object": "job_enqueue_roster",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "uuid",
+        "uuid",
+        "uuid[]",
+        "boolean"
+      ],
+      "source": "lib/jobs/queue.ts",
+      "operation": "Queue the verified roster onboarding action"
+    },
+    {
+      "migrationVersion": "20261202180000",
+      "role": "coach_admin",
+      "schema": "public",
+      "object": "job_enqueue_admin",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "text",
+        "uuid",
+        "boolean",
+        "integer",
+        "boolean",
+        "uuid"
+      ],
+      "source": "lib/jobs/queue.ts",
+      "operation": "Queue a fixed verified admin action"
+    },
+    {
+      "migrationVersion": "20261202180000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "job_enqueue_alert",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "uuid"
+      ],
+      "source": "app/api/messaging/conversations/[id]/messages/route.ts",
+      "operation": "Queue an alert for a persisted high-priority message"
+    },
+    {
+      "migrationVersion": "20261202180000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "job_enqueue_child",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "integer",
+        "uuid"
+      ],
+      "source": "lib/jobs/queue.ts",
+      "operation": "Queue an admitted worker child from the current parent attempt"
     }
   ],
   "legacyPolicyRoleNarrowing": [

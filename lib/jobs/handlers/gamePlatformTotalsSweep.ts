@@ -1,6 +1,7 @@
 import type { JobHandler, JobPayloadMap } from '../types';
 import { sweepPendingTotalsRefresh } from '@/lib/integrations/game-platform/service';
-import { enqueueJob } from '@/lib/jobs/queue';
+import { enqueueJobContinuation } from '@/lib/jobs/queue';
+import { CredentialUnavailableError } from '@/lib/secrets/errors';
 
 export const handleGamePlatformTotalsSweep: JobHandler<'game_platform_totals_sweep'> = async (job, { supabase, logger }) => {
   const payload: JobPayloadMap['game_platform_totals_sweep'] = job.payload ?? {};
@@ -12,28 +13,22 @@ export const handleGamePlatformTotalsSweep: JobHandler<'game_platform_totals_swe
     batchSize: payload.batchSize ?? 100,
     forceAll: payload.forceAll ?? false,
     cursor: payload.cursor ?? null,
-    logger: logger ?? console,
   });
 
   if (payload.forceAll && result?.nextCursor) {
     try {
-      await enqueueJob({
-        taskType: 'game_platform_totals_sweep',
-        payload: {
-          ...payload,
-          cursor: result.nextCursor,
-        },
-        runAt: new Date(),
-      });
+      const continuation = await enqueueJobContinuation(
+        { id: job.id, attempts: job.attempts },
+        result.nextCursor.id,
+      );
+      if (!continuation) throw new Error('Missing totals sweep continuation receipt');
     } catch (error) {
-      logger?.warn?.('Failed to enqueue next totals sweep batch', {
-        error: error instanceof Error ? error.message : String(error),
-      });
+      const { total, refreshed, failed } = result;
+      const failure = { status: 'failed', error: 'Failed to enqueue next totals sweep batch' } as const;
+      (logger ?? console).warn(failure.error, { total, refreshed, failed });
+      return error instanceof CredentialUnavailableError ? { ...failure, retryInMs: 60_000 } : failure;
     }
   }
 
-  return {
-    status: 'succeeded',
-    output: result,
-  };
+  return { status: 'succeeded', output: result };
 };

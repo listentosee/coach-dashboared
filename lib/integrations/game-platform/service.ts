@@ -2,7 +2,7 @@ import { readCredential } from '@/lib/secrets';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '@supabase/supabase-js';
 import { config } from '@/lib/config';
-import { enqueueJob } from '@/lib/jobs/queue';
+import { enqueueRosterJob, type RosterQueueActor } from '@/lib/jobs/queue';
 import { GamePlatformClient, CreateUserPayload, CreateTeamPayload } from './client';
 import { calculateCompetitorStatus } from '@/lib/utils/competitor-status';
 import {
@@ -37,6 +37,18 @@ export interface OnboardCoachParams extends ServiceOptions {
 export interface SyncTeamParams extends ServiceOptions {
   teamId: string;
   allowCoachProvisioning?: boolean;
+  queueActor?: RosterQueueActor;
+}
+
+const coachNotReady = 'Coach Game Platform connection is not ready';
+
+export class CoachOnboardingQueueUnavailableError extends Error {
+  readonly coachOnboarding = { status: 'unavailable' } as const;
+
+  constructor() {
+    super(coachNotReady);
+    this.name = 'CoachOnboardingQueueUnavailableError';
+  }
 }
 
 export interface OnboardResult {
@@ -588,6 +600,7 @@ export async function syncTeamWithGamePlatform({
   dryRun,
   logger,
   allowCoachProvisioning = false,
+  queueActor,
 }: SyncTeamParams): Promise<SyncTeamResult> {
   const effectiveDryRun = isDryRunOverride(dryRun);
 
@@ -624,7 +637,6 @@ export async function syncTeamWithGamePlatform({
 
   let coachMetaId: string | null = null;
   if (!allowCoachProvisioning || effectiveDryRun) {
-    const coachNotReady = 'Coach Game Platform connection is not ready';
     const coachMapping = await getGamePlatformProfile(supabase, { coachId: coachProfile.id }).catch(() => {
       throw new Error(coachNotReady);
     });
@@ -633,13 +645,15 @@ export async function syncTeamWithGamePlatform({
     }
 
     if (!coachMetaId && !allowCoachProvisioning) {
+      if (!queueActor || queueActor.coachId !== coachProfile.id
+        || (!queueActor.isAdmin && queueActor.id !== coachProfile.id)) {
+        throw new CoachOnboardingQueueUnavailableError();
+      }
       try {
-        await enqueueJob({
-          taskType: 'game_platform_onboard_coaches',
-          payload: { coachId: coachProfile.id, source: 'manual' },
-        });
+        await enqueueRosterJob(queueActor, { taskType: 'game_platform_onboard_coaches', teamId });
       } catch {
         logger?.warn?.('Failed to enqueue Game Platform coach onboarding');
+        throw new CoachOnboardingQueueUnavailableError();
       }
       throw new Error(coachNotReady);
     }

@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
 import { isUserAdmin } from '@/lib/utils/admin-check';
-import { syncTeamWithGamePlatform } from '@/lib/integrations/game-platform/service';
-import { enqueueJob } from '@/lib/jobs/queue';
+import { CoachOnboardingQueueUnavailableError, syncTeamWithGamePlatform } from '@/lib/integrations/game-platform/service';
+import { enqueueRosterJob } from '@/lib/jobs/queue';
 
 export async function DELETE(
   request: NextRequest,
@@ -89,6 +89,8 @@ export async function DELETE(
         });
     }
 
+    const queueActor = { id: user.id, coachId: team.coach_id, isAdmin };
+    let competitorOnboarding: 'queued' | 'unavailable' | null = null;
     if (teamMember) {
       try {
         const { data: remainingMemberships } = await supabase
@@ -107,34 +109,33 @@ export async function DELETE(
             .maybeSingle();
 
           if (competitor && !competitor.game_platform_id) {
-            await enqueueJob({
+            await enqueueRosterJob(queueActor, {
               taskType: 'game_platform_onboard_competitors',
-              payload: {
-                competitorIds: [competitor.id],
-                coachId: team.coach_id,
-                initiatedByUserId: user.id,
-                onlyActive: false,
-                source: 'manual',
-              },
+              competitorIds: [competitor.id],
             });
+            competitorOnboarding = 'queued';
           }
         }
       } catch {
         console.error('Could not queue competitor onboarding after team removal');
+        competitorOnboarding = 'unavailable';
       }
     }
 
-    let gamePlatformSync: Awaited<ReturnType<typeof syncTeamWithGamePlatform>> | { error: string };
+    let gamePlatformSync: Awaited<ReturnType<typeof syncTeamWithGamePlatform>> | { error: string; coachOnboarding?: { status: 'unavailable' } };
     try {
-      gamePlatformSync = await syncTeamWithGamePlatform({ supabase, teamId, logger: console });
-    } catch {
+      gamePlatformSync = await syncTeamWithGamePlatform({ supabase, teamId, queueActor, logger: console });
+    } catch (error) {
       console.error('Game Platform team sync failed after member removal');
-      gamePlatformSync = { error: 'Game Platform team sync failed' };
+      gamePlatformSync = error instanceof CoachOnboardingQueueUnavailableError
+        ? { error: error.message, coachOnboarding: error.coachOnboarding }
+        : { error: 'Game Platform team sync failed' };
     }
 
     return NextResponse.json({
       message: 'Member removed successfully',
       memberFound: Boolean(teamMember),
+      ...(competitorOnboarding ? { competitorOnboarding: { status: competitorOnboarding } } : {}),
       gamePlatformSync,
     });
 

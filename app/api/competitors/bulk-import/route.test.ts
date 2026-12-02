@@ -5,10 +5,10 @@ import { POST } from './route';
 const mocks = vi.hoisted(() => ({
   insert: vi.fn(),
   update: vi.fn(),
-  enqueueJob: vi.fn(),
+  enqueueRosterJob: vi.fn(),
   existing: vi.fn(),
 }));
-vi.mock('@/lib/jobs/queue', () => ({ enqueueJob: mocks.enqueueJob }));
+vi.mock('@/lib/jobs/queue', () => ({ enqueueRosterJob: mocks.enqueueRosterJob }));
 vi.mock('@/lib/audit/audit-logger', () => ({ AuditLogger: { logBulkImport: vi.fn() } }));
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: vi.fn(), info: vi.fn() } }));
 vi.mock('@/lib/validation/email-uniqueness', () => ({
@@ -50,28 +50,29 @@ beforeEach(() => {
   mocks.existing.mockResolvedValue({ data: null, error: null });
 });
 
-function importRow(row: Record<string, unknown>) {
+function importRows(...rows: Record<string, unknown>[]) {
   return POST(new NextRequest('https://dashboard.example.invalid/fixture', {
     method: 'POST',
-    body: JSON.stringify({ rows: [row], onConflict: 'update' }),
+    body: JSON.stringify({ rows, onConflict: 'update' }),
   }));
 }
 
 it('queues an inserted owner profile using the database-derived status', async () => {
-  const response = await importRow(ordinaryFields);
+  const response = await importRows(ordinaryFields);
 
   expect(response.status).toBe(200);
   expect(mocks.insert.mock.calls[0][0]).toMatchObject({ coach_id: 'fixture-coach' });
   expect(mocks.insert.mock.calls[0][0]).not.toHaveProperty('status');
-  expect(mocks.enqueueJob).toHaveBeenCalledExactlyOnceWith({
-    taskType: 'game_platform_onboard_competitors',
-    payload: { competitorIds: ['fixture-student'], coachId: 'fixture-coach', onlyActive: true, source: 'bulk_import' },
+  expect(mocks.enqueueRosterJob).toHaveBeenCalledExactlyOnceWith({
+    id: 'fixture-coach', coachId: 'fixture-coach', isAdmin: false,
+  }, {
+    taskType: 'game_platform_onboard_competitors', competitorIds: ['fixture-student'], bulk: true,
   });
 });
 
 it('changes the ordinary guardian address without writing protected validation fields', async () => {
   mocks.existing.mockResolvedValueOnce({ data: { id: 'fixture-student', coach_id: 'fixture-coach' }, error: null });
-  const response = await importRow({
+  const response = await importRows({
     ...ordinaryFields,
     competitor_id: '00000000-0000-4000-8000-000000000001',
     parent_name: 'Fixture Guardian',
@@ -86,4 +87,28 @@ it('changes the ordinary guardian address without writing protected validation f
   expect(write).not.toHaveProperty('parent_email_validated_at');
   expect(write).not.toHaveProperty('parent_email_invalid_reason');
   expect(write).not.toHaveProperty('status');
+});
+
+it('keeps the imported counts and reports a denied onboarding enqueue separately', async () => {
+  mocks.enqueueRosterJob.mockRejectedValueOnce({ code: '42501', message: 'fixture private detail' });
+
+  const response = await importRows(ordinaryFields);
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ inserted: 1, competitorOnboarding: { status: 'unavailable' } });
+  expect(mocks.insert).toHaveBeenCalledOnce();
+});
+
+it('queues each persisted competitor once even when multiple rows update it', async () => {
+  mocks.existing.mockResolvedValue({ data: { id: 'fixture-student', coach_id: 'fixture-coach' }, error: null });
+  const row = { ...ordinaryFields, competitor_id: '00000000-0000-4000-8000-000000000001' };
+
+  const response = await importRows(row, row);
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ updated: 2, competitorOnboarding: { status: 'queued' } });
+  expect(mocks.enqueueRosterJob).toHaveBeenCalledExactlyOnceWith(
+    { id: 'fixture-coach', coachId: 'fixture-coach', isAdmin: false },
+    { taskType: 'game_platform_onboard_competitors', competitorIds: ['fixture-student'], bulk: true },
+  );
 });

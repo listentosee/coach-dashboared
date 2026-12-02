@@ -88,3 +88,35 @@ describe('B3b dashboard projection renderer', () => {
     })).toThrow()
   })
 })
+
+describe('B3c scoped enqueue renderer', () => {
+  const version = '20261202180000'
+
+  it('renders only the four exact enqueue RPCs and preserves both installed artifact versions', () => {
+    const { sql } = renderActiveGrantsSql(raw, version)
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.job_enqueue_roster(uuid, uuid, uuid, uuid[], boolean) TO coach_admin, coach_app;')
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.job_enqueue_admin(uuid, text, uuid, boolean, integer, boolean, uuid) TO coach_admin;')
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.job_enqueue_alert(uuid, uuid) TO coach_app;')
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.job_enqueue_child(uuid, integer, uuid) TO coach_app;')
+    expect(sql).not.toMatch(/GRANT (INSERT|SELECT|UPDATE|DELETE|ALL)|CREATE OR REPLACE FUNCTION public\.job_queue_enqueue/)
+    for (const [oldVersion, filename] of [
+      ['20261202174000', 'scope_job_worker_operations'],
+      ['20261202175000', 'scope_game_dashboard_private_rows'],
+    ] as const) {
+      expect(renderActiveGrantsSql(raw, oldVersion).sql).toBe(readFileSync(
+        'supabase/migrations/' + oldVersion + '_' + filename + '.sql', 'utf8',
+      ))
+    }
+  })
+
+  it('rejects mismatched enqueue role, signature, and incomplete grants', () => {
+    const manifest = parseActiveGrantManifest(raw)
+    const roster = manifest.activeObjectGrants.find((row) => row.migrationVersion === version && row.object === 'job_enqueue_roster')!
+    const alert = manifest.activeObjectGrants.find((row) => row.migrationVersion === version && row.object === 'job_enqueue_alert')!
+    for (const grants of [
+      manifest.activeObjectGrants.filter((row) => row !== roster),
+      manifest.activeObjectGrants.map((row) => row === roster ? { ...row, arguments: ['uuid'] } : row),
+      manifest.activeObjectGrants.map((row) => row === alert ? { ...row, role: 'coach_admin' } : row),
+    ]) expect(() => parseActiveGrantManifest({ ...manifest, activeObjectGrants: grants })).toThrow()
+  })
+})

@@ -42,6 +42,7 @@ const approvedScopedCallers = new Map<string, readonly string[]>([
   ['app/api/game-platform/dashboard/route.ts', ['coach_app', 'coach_admin']],
   ['app/api/jobs/run/route.ts', ['coach_app']],
   ['app/api/admin/jobs/run-worker/route.ts', ['coach_admin']],
+  ['lib/jobs/queue.ts', ['coach_app', 'coach_admin']],
   ['lib/jobs/runner.ts', ['coach_app']],
 ])
 const verbs = new Set(['select', 'insert', 'update', 'upsert', 'delete'])

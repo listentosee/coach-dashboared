@@ -1,63 +1,58 @@
+import { CredentialUnavailableError } from '@/lib/secrets/errors';
 import type { JobHandler } from '../types';
-import { enqueueJob } from '../queue';
+import { enqueueJobContinuation } from '../queue';
 
 /**
- * Fans out: finds all teams that need an AI-generated image, and enqueues one
- * `team_image_generate` job per team. Skips teams that already have a real
- * image OR a pending candidate (to avoid duplicate review).
+ * Queues image generation for selected teams, or for teams without an image
+ * when no selection was supplied. Skips teams with pending candidates.
  */
 export const handleTeamImageBulkGenerate: JobHandler<'team_image_bulk_generate'> = async (
   job,
   { supabase, logger },
 ) => {
   const log = logger ?? console;
-  const { teamIds, requestedBy } = job.payload;
+  const { teamIds } = job.payload;
 
-  // Find target teams
-  let query = supabase.from('teams').select('id').is('image_url', null);
-  if (teamIds && teamIds.length > 0) {
-    query = supabase.from('teams').select('id').in('id', teamIds);
-  }
-
-  const { data: teams, error } = await query;
+  const teamQuery = supabase.from('teams').select('id');
+  const { data: teams, error } = await (teamIds?.length
+    ? teamQuery.in('id', teamIds)
+    : teamQuery.is('image_url', null));
   if (error) {
-    return { status: 'failed', error: `Failed to query teams: ${error.message}` };
+    return { status: 'failed', error: 'Failed to load teams for image generation' };
   }
 
-  if (!teams || teams.length === 0) {
+  if (!teams?.length) {
     return { status: 'succeeded', output: { enqueued: 0, message: 'no eligible teams' } };
   }
 
-  // Find teams that already have a pending candidate so we skip them
-  const teamIdList = teams.map((t: { id: string }) => t.id);
-  const { data: existingPending } = await supabase
+  const teamIdList = teams.map((team: { id: string }) => team.id);
+  const { data: existingPending, error: pendingError } = await supabase
     .from('team_image_candidates')
     .select('team_id')
     .in('team_id', teamIdList)
     .eq('status', 'pending');
+  if (pendingError) {
+    return { status: 'failed', error: 'Failed to check pending team image candidates' };
+  }
 
-  const skip = new Set((existingPending ?? []).map((r: { team_id: string }) => r.team_id));
-  const toEnqueue = teamIdList.filter((id) => !skip.has(id));
-
+  const skip = new Set((existingPending ?? []).map((candidate: { team_id: string }) => candidate.team_id));
+  const toEnqueue = teamIdList.filter(id => !skip.has(id));
+  const parent = { id: job.id, attempts: job.attempts };
+  const totalEligible = teamIdList.length;
+  let skipped = skip.size;
   let enqueued = 0;
+
   for (const teamId of toEnqueue) {
     try {
-      await enqueueJob({
-        taskType: 'team_image_generate',
-        payload: { teamId, requestedBy },
-        client: supabase,
-      });
-      enqueued++;
-    } catch (err) {
-      log.warn('[team-image-bulk-generate] failed to enqueue', {
-        teamId,
-        error: err instanceof Error ? err.message : String(err),
-      });
+      const continuation = await enqueueJobContinuation(parent, teamId);
+      if (continuation) enqueued++;
+      else skipped++;
+    } catch (error) {
+      log.warn('[team-image-bulk-generate] continuation failed', { enqueued, skipped, totalEligible });
+      const failure = { status: 'failed', error: 'Failed to enqueue team image generation' } as const;
+      return error instanceof CredentialUnavailableError ? { ...failure, retryInMs: 60_000 } : failure;
     }
   }
 
-  return {
-    status: 'succeeded',
-    output: { enqueued, skipped: skip.size, totalEligible: teamIdList.length },
-  };
+  return { status: 'succeeded', output: { enqueued, skipped, totalEligible } };
 };

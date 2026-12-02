@@ -1,10 +1,16 @@
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CredentialUnavailableError } from '@/lib/secrets';
 import { GET, POST } from './route';
 
 const mocks = vi.hoisted(() => ({
-  createServerClient: vi.fn(), serviceClient: vi.fn(), competitors: vi.fn(), teams: vi.fn(),
+  readCredential: vi.fn(), createServerClient: vi.fn(), serviceClient: vi.fn(), competitors: vi.fn(), teams: vi.fn(),
 }));
+vi.mock('@/lib/secrets', () => ({
+  readCredential: mocks.readCredential,
+  CredentialUnavailableError: class CredentialUnavailableError extends Error {},
+}));
+
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: mocks.createServerClient,
   getServiceRoleSupabaseClient: mocks.serviceClient,
@@ -28,7 +34,7 @@ function request(method: 'GET' | 'POST', headers: HeadersInit = {}) {
 describe('internal game-platform sync gate', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.stubEnv('INTERNAL_SYNC_SECRET', fixtureSecret);
+    mocks.readCredential.mockResolvedValue(fixtureSecret);
     mocks.serviceClient.mockReturnValue(service);
     mocks.createServerClient.mockReturnValue({
       auth: { getUser: async () => ({ data: { user: { id: 'fixture-admin' } } }) },
@@ -40,11 +46,15 @@ describe('internal game-platform sync gate', () => {
 
   afterEach(() => vi.unstubAllEnvs());
 
-  it.each(['GET', 'POST'] as const)('refuses %s when the internal secret is unset', async (method) => {
-    vi.stubEnv('INTERNAL_SYNC_SECRET', '');
+  it.each(['GET', 'POST'] as const)('fails closed on %s when the internal verifier is unavailable', async (method) => {
+    vi.stubEnv('INTERNAL_SYNC_SECRET', fixtureSecret);
+    mocks.readCredential.mockRejectedValueOnce(new CredentialUnavailableError());
     const handler = method === 'GET' ? GET : POST;
 
-    expect((await handler(request(method, { authorization: 'Bearer ' + fixtureSecret }))).status).toBe(401);
+    const response = await handler(request(method, { authorization: 'Bearer ' + fixtureSecret }));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'Service temporarily unavailable' });
+    expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('internalSync', 'coach_ingress');
     expect(mocks.serviceClient).not.toHaveBeenCalled();
     expect(mocks.competitors).not.toHaveBeenCalled();
     expect(mocks.teams).not.toHaveBeenCalled();
@@ -54,6 +64,7 @@ describe('internal game-platform sync gate', () => {
     for (const headers of [new Headers(), new Headers({ authorization: fixtureSecret })]) {
       expect((await POST(request('POST', headers))).status).toBe(401);
     }
+    expect(mocks.readCredential).not.toHaveBeenCalled();
     expect(mocks.createServerClient).not.toHaveBeenCalled();
     expect(mocks.serviceClient).not.toHaveBeenCalled();
     expect(mocks.competitors).not.toHaveBeenCalled();

@@ -11,7 +11,7 @@
 
 import 'dotenv/config';
 import { createClient } from '@supabase/supabase-js';
-import { getZohoAccessToken } from '../app/api/zoho/_lib/token';
+import { refreshZohoAccessToken } from '../lib/integrations/zoho/oauth';
 import { calculateCompetitorStatus } from '../lib/utils/competitor-status';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_DB_SUPABASE_URL || process.env.DB_SUPABASE_URL || '';
@@ -19,7 +19,14 @@ const supabaseKey = process.env.DB_SUPABASE_SERVICE_ROLE_KEY || '';
 const zohoBaseUrl = process.env.ZOHO_SIGN_BASE_URL || 'https://sign.zoho.com';
 
 if (!supabaseUrl || !supabaseKey) { console.error('Missing Supabase env vars'); process.exit(1); }
-if (!process.env.ZOHO_REFRESH_TOKEN) { console.error('Missing ZOHO_REFRESH_TOKEN'); process.exit(1); }
+const zohoClientId = process.env.ZOHO_CLIENT_ID ?? '';
+const zohoClientSecret = process.env.ZOHO_CLIENT_SECRET ?? '';
+const zohoRefreshToken = process.env.ZOHO_REFRESH_TOKEN ?? '';
+const zohoAccountsUrl = process.env.ZOHO_ACCOUNTS_URL ?? '';
+if (!zohoClientId || !zohoClientSecret || !zohoRefreshToken || !zohoAccountsUrl) {
+  console.error('Missing operator Zoho OAuth configuration');
+  process.exit(1);
+}
 
 const supabase = createClient(supabaseUrl, supabaseKey, { auth: { persistSession: false } });
 
@@ -108,7 +115,9 @@ async function recoverAgreement(entry: typeof AFFECTED_AGREEMENTS[number], token
 
 async function main() {
   console.log('Getting Zoho access token...');
-  const token = await getZohoAccessToken();
+  const token = await refreshZohoAccessToken(zohoAccountsUrl, {
+    clientId: zohoClientId, clientSecret: zohoClientSecret, refreshToken: zohoRefreshToken,
+  });
   console.log('Token obtained.');
 
   let successCount = 0;

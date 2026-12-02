@@ -27,13 +27,13 @@ export class MondayClient {
   private baseUrl = 'https://api.monday.com/v2';
   private boardMapper: MondayBoardMapper;
 
-  constructor() {
-    this.apiToken = process.env.MONDAY_API_TOKEN!;
+  constructor(apiToken: string) {
+    this.apiToken = apiToken;
     this.boardId = process.env.MONDAY_BOARD_ID!;
     this.boardMapper = MondayBoardMapper.getInstance();
 
     if (!this.apiToken) {
-      throw new MondayError('MONDAY_API_TOKEN environment variable is required', 'missing_config');
+      throw new MondayError('Monday API credential is required', 'missing_config');
     }
     if (!this.boardId) {
       throw new MondayError('MONDAY_BOARD_ID environment variable is required', 'missing_config');
@@ -44,7 +44,7 @@ export class MondayClient {
     const email = profile.email.trim().toLowerCase();
     const columnIds = await this.boardMapper.getColumnIds(this.boardId, [
       'Email', 'First Name', 'Last Name', 'School Name', 'Organization', 'Phone', 'Division', 'Region',
-    ]);
+    ], this.apiToken);
     const emailColumnId = columnIds.get('Email');
     if (!email || !emailColumnId) {
       throw new MondayError('Monday coach upsert requires an email and a mapped Email column', 'missing_email_column');
@@ -153,6 +153,8 @@ export class MondayClient {
   ): Promise<T> {
     const response = await fetch(this.baseUrl, {
       method: 'POST',
+      cache: 'no-store',
+      redirect: 'error',
       headers: {
         Authorization: this.apiToken,
         'Content-Type': 'application/json',

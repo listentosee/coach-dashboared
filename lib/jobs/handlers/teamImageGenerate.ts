@@ -1,3 +1,4 @@
+import { CredentialUnavailableError } from '@/lib/secrets';
 import type { JobHandler } from '../types';
 import { generateForTeam } from '@/lib/team-images/generate';
 
@@ -16,12 +17,13 @@ export const handleTeamImageGenerate: JobHandler<'team_image_generate'> = async 
     const result = await generateForTeam(
       { teamId, regenInstructions, supersedesCandidateId },
       supabase,
+      'coach_app',
     );
     return { status: 'succeeded', output: result };
-  } catch (err) {
-    return {
-      status: 'failed',
-      error: err instanceof Error ? err.message : String(err),
-    };
+  } catch (error) {
+    if (error instanceof CredentialUnavailableError) {
+      return { status: 'failed', error: 'Team image credential unavailable', retryInMs: 60_000 };
+    }
+    return { status: 'failed', error: 'Team image generation failed' };
   }
 };

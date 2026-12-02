@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MondayError } from '@/lib/integrations/monday/errors';
+import { CredentialUnavailableError } from '@/lib/secrets/errors';
 import { POST } from './route';
 
 const mocks = vi.hoisted(() => ({
@@ -17,6 +18,12 @@ const mocks = vi.hoisted(() => ({
   logAction: vi.fn(),
   updateUserById: vi.fn(),
   warn: vi.fn(),
+  readCredential: vi.fn(),
+}));
+
+vi.mock('@/lib/secrets', () => ({
+  readCredential: mocks.readCredential,
+  CredentialUnavailableError,
 }));
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -63,6 +70,7 @@ describe('POST /api/coaches/register', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.stubEnv('GAME_PLATFORM_INTEGRATION_ENABLED', 'false');
+    mocks.readCredential.mockResolvedValue('synthetic-provider-credential');
     mocks.getUser.mockResolvedValue({ data: { user }, error: null });
     mocks.readProfile.mockResolvedValue({ data: profile, error: null });
     mocks.getServiceRoleSupabaseClient.mockReturnValue({
@@ -100,6 +108,7 @@ describe('POST /api/coaches/register', () => {
 
   it('updates the trigger-created profile, matches Monday by verified email and saves the returned ID', async () => {
     expect(await (await POST()).json()).toEqual({ success: true });
+    expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('mondayApi', 'coach_app');
     expect(mocks.assertEmailsUnique).toHaveBeenCalledWith(expect.objectContaining({
       emails: [user.email], ignoreProfileIds: [user.id],
     }));
@@ -115,6 +124,18 @@ describe('POST /api/coaches/register', () => {
     expect(mocks.updateUserById).toHaveBeenCalledExactlyOnceWith(user.id, {
       app_metadata: { coach_registration_pending: false },
     });
+  });
+
+  it('returns a fixed 503 before profile writes when a required provider credential is unavailable', async () => {
+    mocks.readCredential.mockRejectedValueOnce(new CredentialUnavailableError());
+
+    const response = await POST();
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'Service temporarily unavailable' });
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.upsertCoach).not.toHaveBeenCalled();
+    expect(mocks.getGameUser).not.toHaveBeenCalled();
   });
 
   it('does not finalize a coach without a trusted pending signup', async () => {

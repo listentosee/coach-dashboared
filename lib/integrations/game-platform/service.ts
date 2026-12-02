@@ -1,3 +1,4 @@
+import { readCredential } from '@/lib/secrets';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '@supabase/supabase-js';
 import { config } from '@/lib/config';
@@ -135,13 +136,10 @@ function normalizeSyncStatus(
   return fallback;
 }
 
-function resolveClient(client?: GamePlatformClient, logger?: Pick<Console, 'error' | 'warn' | 'info'>) {
+async function resolveClient(client?: GamePlatformClient, logger?: Pick<Console, 'error' | 'warn' | 'info'>) {
   if (client) return client;
-  try {
-    return new GamePlatformClient({ logger });
-  } catch (error) {
-    throw error;
-  }
+  const token = await readCredential('gamePlatformApi', 'coach_app');
+  return new GamePlatformClient({ token, logger });
 }
 
 function normalizeChallengeCategoryLabel(raw?: string | null): string | null {
@@ -321,7 +319,7 @@ export async function onboardCoachToGamePlatform({
     };
   }
 
-  const resolvedClient = resolveClient(client, logger);
+  const resolvedClient = await resolveClient(client, logger);
   const syncedUserId = await ensureCoachGamePlatformId(supabase, resolvedClient, coachProfile, logger);
 
   const { error: updateError } = await supabase
@@ -396,7 +394,7 @@ export async function onboardCompetitorToGamePlatform({
 
   const coachMapping = await getGamePlatformProfile(supabase, { coachId: coachProfile.id }).catch(() => null);
 
-  const resolvedClient = resolveClient(client, logger);
+  const resolvedClient = await resolveClient(client, logger);
 
   let coachSyncedUserId =
     competitor.syned_coach_user_id ??
@@ -647,7 +645,7 @@ export async function syncTeamWithGamePlatform({
     }
   }
 
-  const resolvedClientInstance = effectiveDryRun ? undefined : resolveClient(client, logger);
+  const resolvedClientInstance = effectiveDryRun ? undefined : await resolveClient(client, logger);
   if (allowCoachProvisioning && resolvedClientInstance) {
     coachMetaId = await ensureCoachGamePlatformId(supabase, resolvedClientInstance, coachProfile, logger);
   }
@@ -873,7 +871,7 @@ export async function deleteTeamFromGamePlatform({
     };
   }
 
-  const resolvedClient = resolveClient(client, logger);
+  const resolvedClient = await resolveClient(client, logger);
 
   try {
     await resolvedClient.deleteTeam({ syned_team_id: remoteTeamId });
@@ -1154,7 +1152,7 @@ export async function syncCompetitorGameStats({
     };
   }
 
-  const resolvedClient = resolveClient(client, logger);
+  const resolvedClient = await resolveClient(client, logger);
 
   const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_SERVICE_ROLE_KEY)
     ? createClient(DB_SUPABASE_URL, DB_SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } })
@@ -2091,7 +2089,7 @@ export async function syncAllCompetitorGameStats({
   // are missing data for known events so they get synced too.
   let hasNewFlashCtfEvent = false;
   const competitorsNeedingFlashSync = new Set<string>(); // competitor IDs that need Flash CTF sync
-  const resolvedClient = resolveClient(client, logger);
+  const resolvedClient = await resolveClient(client, logger);
 
   if (!forceFlashCtfSync && competitors && competitors.length > 0) {
     const sentinelUser = competitors[0]; // Use first competitor as sentinel
@@ -2324,7 +2322,7 @@ export async function refreshGamePlatformProfiles({
   coachId,
 }: RefreshGamePlatformProfilesParams): Promise<RefreshGamePlatformProfilesSummary> {
   const effectiveDryRun = isDryRunOverride(dryRun);
-  const resolvedClient = resolveClient(client, logger);
+  const resolvedClient = await resolveClient(client, logger);
   const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_SERVICE_ROLE_KEY)
     ? createClient(DB_SUPABASE_URL, DB_SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } })
     : supabase;

@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CredentialUnavailableError } from '@/lib/secrets';
 import { POST } from './route'
 
 const mocks = vi.hoisted(() => ({
+  readCredential: vi.fn(),
   getServiceRoleSupabaseClient: vi.fn(),
   verifyTurnstile: vi.fn(),
   requestHostnames: vi.fn(),
@@ -15,6 +17,11 @@ const mocks = vi.hoisted(() => ({
   insertProfile: vi.fn(),
   upsertProfile: vi.fn(),
 }))
+
+vi.mock('@/lib/secrets', () => ({
+  readCredential: mocks.readCredential,
+  CredentialUnavailableError: class CredentialUnavailableError extends Error {},
+}));
 
 vi.mock('@/lib/auth/turnstile', () => ({ verifyTurnstile: mocks.verifyTurnstile, requestHostnames: mocks.requestHostnames }))
 
@@ -53,7 +60,7 @@ describe('POST /api/admin/create-admin', () => {
     vi.resetAllMocks()
     mocks.requestHostnames.mockReturnValue(['localhost'])
     mocks.verifyTurnstile.mockResolvedValue(true)
-    vi.stubEnv('ADMIN_CREATION_KEY_HASH', createHash('sha256').update(adminKey).digest('hex'))
+    mocks.readCredential.mockResolvedValue(createHash('sha256').update(adminKey).digest('hex'))
     mocks.getServiceRoleSupabaseClient.mockReturnValue({
       auth: {
         admin: {
@@ -80,7 +87,6 @@ describe('POST /api/admin/create-admin', () => {
   })
 
   it.each([undefined, 'fixture-wrong-action'])('requires the admin setup challenge before checking the admin key (%s)', async (captchaToken) => {
-    vi.stubEnv('ADMIN_CREATION_KEY_HASH', undefined)
     mocks.verifyTurnstile.mockResolvedValue(false)
     const request = makeRequest({ ...body, adminKey: 'invalid', captchaToken })
 
@@ -90,6 +96,7 @@ describe('POST /api/admin/create-admin', () => {
     expect(await response.json()).toEqual({ error: 'Verification failed. Please try again.' })
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
     expect(mocks.assertEmailsUnique).not.toHaveBeenCalled()
+    expect(mocks.readCredential).not.toHaveBeenCalled()
     if (captchaToken) {
       expect(mocks.requestHostnames).toHaveBeenCalledExactlyOnceWith(request)
       expect(mocks.verifyTurnstile).toHaveBeenCalledExactlyOnceWith(captchaToken, {
@@ -108,6 +115,7 @@ describe('POST /api/admin/create-admin', () => {
       success: true,
       user: { id: adminId, email: body.email, role: 'admin' },
     })
+    expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('adminCreationHash', 'coach_ingress')
     expect(mocks.from).toHaveBeenCalledExactlyOnceWith('profiles')
     expect(mocks.upsertProfile).toHaveBeenCalledExactlyOnceWith({
       id: adminId,
@@ -132,13 +140,25 @@ describe('POST /api/admin/create-admin', () => {
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
   })
 
-  it('reports missing key configuration before creating a client', async () => {
-    vi.stubEnv('ADMIN_CREATION_KEY_HASH', undefined)
+  it('reports unavailable key configuration before creating a client', async () => {
+    vi.stubEnv('ADMIN_CREATION_KEY_HASH', createHash('sha256').update(adminKey).digest('hex'))
+    mocks.readCredential.mockRejectedValueOnce(new CredentialUnavailableError())
 
     const response = await POST(makeRequest())
 
-    expect(response.status).toBe(500)
-    expect(await response.json()).toEqual({ error: 'Admin creation not configured' })
+    expect(response.status).toBe(503)
+    expect(await response.json()).toEqual({ error: 'Service temporarily unavailable' })
+    expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
+  })
+
+  it('returns a fixed 503 when the Turnstile verifier is unavailable', async () => {
+    mocks.verifyTurnstile.mockRejectedValueOnce(new CredentialUnavailableError())
+
+    const response = await POST(makeRequest())
+
+    expect(response.status).toBe(503)
+    expect(await response.json()).toEqual({ error: 'Service temporarily unavailable' })
+    expect(mocks.readCredential).not.toHaveBeenCalled()
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
   })
 

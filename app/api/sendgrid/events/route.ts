@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
+import { isBoundedProof, matchesProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { logger } from '@/lib/logging/safe-logger';
 
@@ -33,15 +35,24 @@ function normalizeEmail(value: unknown): string | null {
 }
 
 export async function POST(req: NextRequest) {
-  const expectedToken = process.env.SENDGRID_EVENT_WEBHOOK_TOKEN;
-  if (!expectedToken) {
-    return NextResponse.json({ error: 'SendGrid webhook token is not configured' }, { status: 500 });
+  const invalid = rejectInvalidJsonRequest(req);
+  if (invalid) return invalid;
+
+  const providedToken = req.nextUrl.searchParams.get('token') || req.headers.get('x-sendgrid-webhook-token');
+  if (!isBoundedProof(providedToken)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const url = new URL(req.url);
-  const providedToken = url.searchParams.get('token') || req.headers.get('x-sendgrid-webhook-token');
-  if (providedToken !== expectedToken) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  try {
+    const expectedToken = await readCredential('sendgridVerify', 'coach_ingress');
+    if (!matchesProof(providedToken, expectedToken)) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+  } catch (error) {
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
+    }
+    throw error;
   }
 
   const supabase = getServiceRoleSupabaseClient();
@@ -49,10 +60,8 @@ export async function POST(req: NextRequest) {
   let events: unknown;
   try {
     events = await req.json();
-  } catch (error) {
-    logger.warn('SendGrid webhook payload was not valid JSON', {
-      error: error instanceof Error ? error.message : String(error),
-    });
+  } catch {
+    logger.warn('SendGrid webhook payload was not valid JSON');
     return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
   }
 

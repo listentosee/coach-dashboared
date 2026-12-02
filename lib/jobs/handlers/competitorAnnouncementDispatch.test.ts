@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { CredentialUnavailableError } from '@/lib/secrets';
 import { handleCompetitorAnnouncementDispatch } from './competitorAnnouncementDispatch';
 import type { JobRecord } from '../types';
 
@@ -108,6 +109,7 @@ function createMockSupabase(opts: {
           updateState.calls.push({ table, payload });
           return {
             in: vi.fn().mockResolvedValue({ error: null }),
+            eq: vi.fn().mockReturnValue({ eq: vi.fn().mockResolvedValue({ error: null }) }),
           };
         }),
       };
@@ -125,7 +127,6 @@ function createMockSupabase(opts: {
 vi.mock('../env', () => ({
   readEnv: vi.fn((key: string) => {
     const env: Record<string, string> = {
-      SENDGRID_API_KEY: 'SG.test-key',
       SENDGRID_FROM_EMAIL: 'test@example.com',
       SENDGRID_FROM_NAME: 'Test Sender',
       SENDGRID_UNSUBSCRIBE_GROUP_ID: '12345',
@@ -138,11 +139,18 @@ vi.mock('../env', () => ({
 // Mock fetch
 // --------------------------------------------------------------------------
 
+const readCredential = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/secrets', () => ({
+  readCredential,
+  CredentialUnavailableError: class CredentialUnavailableError extends Error {},
+}));
+
 const mockFetch = vi.fn();
 
 beforeEach(() => {
   vi.stubGlobal('fetch', mockFetch);
   mockFetch.mockReset();
+  readCredential.mockReset().mockResolvedValue('fixture-mail-key');
 });
 
 afterEach(() => {
@@ -154,6 +162,18 @@ afterEach(() => {
 // --------------------------------------------------------------------------
 
 describe('handleCompetitorAnnouncementDispatch', () => {
+  it('retries a failed credential read without changing the pending campaign or queued recipients', async () => {
+    const supabase = createMockSupabase({ campaign: makeCampaign(), recipients: makeRecipients(1) });
+    readCredential.mockRejectedValue(new CredentialUnavailableError());
+
+    const result = await handleCompetitorAnnouncementDispatch(makeJob(), { supabase });
+
+    expect(result).toMatchObject({ status: 'failed', retryInMs: expect.any(Number) });
+    expect(readCredential).toHaveBeenCalledExactlyOnceWith('sendgridMail', 'coach_app');
+    expect(supabase._updateState.calls).toEqual([]);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   it('fails when campaignId is missing', async () => {
     const job = makeJob({ payload: { campaignId: '' } });
     const supabase = createMockSupabase({ campaign: null });
@@ -192,7 +212,7 @@ describe('handleCompetitorAnnouncementDispatch', () => {
     expect((result as any).output?.sent).toBe(0);
   });
 
-  it('sends batch to SendGrid and marks campaign as sending on 202', async () => {
+  it('sends a batch and marks the campaign as sent on 202', async () => {
     mockFetch.mockResolvedValueOnce({
       status: 202,
       text: vi.fn().mockResolvedValue(''),
@@ -215,6 +235,11 @@ describe('handleCompetitorAnnouncementDispatch', () => {
     const [url, opts] = mockFetch.mock.calls[0];
     expect(url).toBe('https://api.sendgrid.com/v3/mail/send');
     expect(opts.method).toBe('POST');
+    expect(opts.headers.Authorization).toBe('Bearer fixture-mail-key');
+    expect(supabase._updateState.calls).toContainEqual({
+      table: 'competitor_announcement_campaigns',
+      payload: expect.objectContaining({ status: 'sent' }),
+    });
 
     const body = JSON.parse(opts.body);
     expect(body.personalizations).toHaveLength(3);

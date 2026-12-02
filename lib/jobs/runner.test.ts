@@ -1,16 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { runJobs } from './runner';
+import { CredentialUnavailableError } from '@/lib/secrets/errors';
 
 const mocks = vi.hoisted(() => ({
   getClient: vi.fn(), from: vi.fn(), select: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn(),
-  claimJobs: vi.fn(), loggerError: vi.fn(),
+  claimJobs: vi.fn(), loggerError: vi.fn(), handler: vi.fn(), markJobFailed: vi.fn(),
 }));
 
 vi.mock('@sentry/nextjs', () => ({ captureMessage: vi.fn(), captureException: vi.fn() }));
-vi.mock('@/lib/jobs/handlers', () => ({ getJobHandler: vi.fn() }));
+vi.mock('@/lib/jobs/handlers', () => ({ getJobHandler: () => mocks.handler }));
 vi.mock('@/lib/jobs/queue', () => ({
   claimJobs: mocks.claimJobs,
-  markJobFailed: vi.fn(),
+  markJobFailed: mocks.markJobFailed,
   markJobSucceeded: vi.fn(),
 }));
 vi.mock('@/lib/jobs/supabase', () => ({ getServiceRoleSupabaseClient: mocks.getClient }));
@@ -108,5 +109,18 @@ describe('queue pause state', () => {
     expect(mocks.eq).toHaveBeenCalledExactlyOnceWith('id', 1);
     expect(mocks.claimJobs).toHaveBeenCalledExactlyOnceWith({ limit: 10, client: workerClient });
     expect(mocks.loggerError).not.toHaveBeenCalled();
+  });
+
+  it('records a retryable fixed failure for an unavailable Vault credential', async () => {
+    const job = { id: 'fixture-job', taskType: 'game_platform_sync', status: 'pending', attempts: 1, lastError: null };
+    mocks.claimJobs.mockResolvedValueOnce([job]);
+    mocks.handler.mockRejectedValueOnce(new CredentialUnavailableError());
+    mocks.markJobFailed.mockResolvedValueOnce(job);
+
+    await runJobs();
+
+    expect(mocks.markJobFailed).toHaveBeenCalledExactlyOnceWith({
+      jobId: job.id, error: 'Credential unavailable', retryInMs: 60_000, client: workerClient,
+    });
   });
 });

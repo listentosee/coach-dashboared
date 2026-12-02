@@ -1,3 +1,4 @@
+import { CredentialUnavailableError } from '@/lib/secrets';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
@@ -157,6 +158,7 @@ export async function POST(req: NextRequest) {
       const recallResponse = await fetch(
         `${process.env.ZOHO_SIGN_BASE_URL}/api/v1/requests/${agreement.request_id}/recall`,
         {
+          redirect: 'error',
           method: 'POST',
           headers: {
             Authorization: `Zoho-oauthtoken ${accessToken}`,
@@ -179,6 +181,7 @@ export async function POST(req: NextRequest) {
         const deleteResponse = await fetch(
           `${process.env.ZOHO_SIGN_BASE_URL}/api/v1/requests/${agreement.request_id}/delete`,
           {
+            redirect: 'error',
             method: 'PUT',
             headers: {
               Authorization: `Zoho-oauthtoken ${accessToken}`,
@@ -197,11 +200,11 @@ export async function POST(req: NextRequest) {
           });
         }
       }
-    } catch (zohoError) {
-      logger.warn('Zoho API error while cancelling agreement', {
-        agreement_id: agreement.id,
-        error: zohoError instanceof Error ? zohoError.message : 'Unknown error',
-      });
+    } catch (error) {
+      if (error instanceof CredentialUnavailableError) {
+        return NextResponse.json({ error: 'Agreement service is temporarily unavailable.' }, { status: 503 });
+      }
+      logger.warn('Zoho API error while cancelling agreement');
     }
 
     // Clean up all storage files referenced by this agreement

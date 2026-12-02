@@ -1,7 +1,7 @@
 [
   {
     "path": "app/api/admin/certificates/send/route.ts",
-    "line": 381,
+    "line": 380,
     "column": 28,
     "issue": "embedded-relation",
     "owner": "Certificates and surveys maintainer",
@@ -10,7 +10,7 @@
   },
   {
     "path": "app/api/admin/create-admin/route.ts",
-    "line": 9,
+    "line": 11,
     "column": 1,
     "issue": "ingress",
     "owner": "Dashboard administration maintainer",
@@ -18,8 +18,17 @@
     "proof": "Prove Turnstile hostname and admin-setup action before the configured bootstrap hash, then verify the deployed bootstrap gate and unauthorized and exhausted outcomes."
   },
   {
+    "path": "app/api/admin/verify-access/route.ts",
+    "line": 5,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Dashboard administration maintainer",
+    "disposition": "pending",
+    "proof": "The public precheck validates the bounded digest before calling the fixed bootstrap hash reader under coach_ingress. Verify the hosted issuer and typed unavailability before final cutover acceptance."
+  },
+  {
     "path": "app/api/auth/register/route.ts",
-    "line": 31,
+    "line": 32,
     "column": 1,
     "issue": "ingress",
     "owner": "Supabase access maintainer",
@@ -54,6 +63,42 @@
     "proof": "CERTIFICATE_STORAGE_BUCKET is environment-selectable in lib/certificates/public.ts. Verify the exact Vercel bucket setting and make the claim-token download prefix and storage_path provenance explicit."
   },
   {
+    "path": "app/api/certificates/fillout/webhook/route.ts",
+    "line": 300,
+    "column": 66,
+    "issue": "origin",
+    "owner": "Certificates and surveys maintainer",
+    "disposition": "pending",
+    "proof": "Trace the verified Fillout handler and prepared batch to the concrete supplied database client. Fix its exact grants and RLS before switching that effect to a workload role."
+  },
+  {
+    "path": "app/api/certificates/fillout/webhook/route.ts",
+    "line": 317,
+    "column": 44,
+    "issue": "origin",
+    "owner": "Certificates and surveys maintainer",
+    "disposition": "pending",
+    "proof": "Trace the verified Fillout handler and prepared batch to the concrete supplied database client. Fix its exact grants and RLS before switching that effect to a workload role."
+  },
+  {
+    "path": "app/api/certificates/fillout/webhook/route.ts",
+    "line": 334,
+    "column": 40,
+    "issue": "origin",
+    "owner": "Certificates and surveys maintainer",
+    "disposition": "pending",
+    "proof": "Trace the verified Fillout handler and prepared batch to the concrete supplied database client. Fix its exact grants and RLS before switching that effect to a workload role."
+  },
+  {
+    "path": "app/api/certificates/fillout/webhook/route.ts",
+    "line": 391,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Certificates and surveys maintainer",
+    "disposition": "pending",
+    "proof": "Review the existing Fillout header precedence and verified inbound proof before the named outbound enrichment reader or any application write. Confirm exact RLS/grants when switching the effect client."
+  },
+  {
     "path": "app/api/coach-reports/work-based-learning-hours/export/route.ts",
     "line": 33,
     "column": 26,
@@ -73,7 +118,7 @@
   },
   {
     "path": "app/api/competitors/profile/[token]/send-participation/route.ts",
-    "line": 8,
+    "line": 9,
     "column": 1,
     "issue": "ingress",
     "owner": "Roster and identity maintainer",
@@ -82,7 +127,7 @@
   },
   {
     "path": "app/api/internal/notifications/unread/route.ts",
-    "line": 84,
+    "line": 103,
     "column": 26,
     "issue": "credential-forwarding",
     "owner": "Messaging and notifications maintainer",
@@ -91,7 +136,7 @@
   },
   {
     "path": "app/api/internal/notifications/unread/route.ts",
-    "line": 129,
+    "line": 148,
     "column": 26,
     "issue": "credential-forwarding",
     "owner": "Messaging and notifications maintainer",
@@ -100,7 +145,7 @@
   },
   {
     "path": "app/api/internal/notifications/unread/route.ts",
-    "line": 321,
+    "line": 340,
     "column": 1,
     "issue": "ingress",
     "owner": "Messaging and notifications maintainer",
@@ -109,7 +154,7 @@
   },
   {
     "path": "app/api/internal/notifications/unread/route.ts",
-    "line": 348,
+    "line": 365,
     "column": 1,
     "issue": "ingress",
     "owner": "Messaging and notifications maintainer",
@@ -118,7 +163,7 @@
   },
   {
     "path": "app/api/jobs/run/route.ts",
-    "line": 101,
+    "line": 119,
     "column": 1,
     "issue": "ingress",
     "owner": "Job processing maintainer",
@@ -127,7 +172,7 @@
   },
   {
     "path": "app/api/jobs/run/route.ts",
-    "line": 105,
+    "line": 123,
     "column": 1,
     "issue": "ingress",
     "owner": "Job processing maintainer",
@@ -136,7 +181,7 @@
   },
   {
     "path": "app/api/sendgrid/events/route.ts",
-    "line": 35,
+    "line": 37,
     "column": 1,
     "issue": "ingress",
     "owner": "Supabase access maintainer",
@@ -199,12 +244,21 @@
   },
   {
     "path": "app/api/zoho/send/route.ts",
-    "line": 29,
+    "line": 30,
     "column": 36,
     "issue": "embedded-relation",
     "owner": "Release agreements maintainer",
     "disposition": "pending",
     "proof": "Resolve profiles from public.competitors using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
+  },
+  {
+    "path": "app/api/zoho/webhook/route.ts",
+    "line": 11,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Release agreements maintainer",
+    "disposition": "pending",
+    "proof": "Signed Zoho requests verify the raw body before any agreement operation. Check the separate verification and OAuth reader grants, and preserve the read-free unsigned setup response."
   },
   {
     "path": "app/auth/callback/route.ts",
@@ -217,7 +271,7 @@
   },
   {
     "path": "app/auth/confirm/verify/route.ts",
-    "line": 12,
+    "line": 13,
     "column": 1,
     "issue": "ingress",
     "owner": "Supabase access maintainer",
@@ -306,6 +360,15 @@
     "proof": "Resolve team_members, teams from public.competitors using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
   },
   {
+    "path": "lib/audit/audit-logger.ts",
+    "line": 97,
+    "column": 31,
+    "issue": "origin",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Trace each verified provider callback and existing script supplying this logger to its exact workload or session client before switching legacy application accesses."
+  },
+  {
     "path": "lib/certificates/generate.ts",
     "line": 102,
     "column": 27,
@@ -334,7 +397,7 @@
   },
   {
     "path": "lib/integrations/game-platform/service.ts",
-    "line": 1128,
+    "line": 1126,
     "column": 45,
     "issue": "embedded-relation",
     "owner": "Game Platform integration maintainer",
@@ -396,8 +459,17 @@
     "proof": "Check the job_queue_mark_failed function overloads against the target catalog and the exact named arguments recorded here. Do not grant the unrelated overload or infer ownership from the TypeScript return type."
   },
   {
+    "path": "lib/secrets/index.ts",
+    "line": 15,
+    "column": 33,
+    "issue": "dynamic-object",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Resolve reader RPCs against the fixed, generated vault-readers.json contract and independently verify the exposed signatures, schema ACLs and each role choice. Operation and role are selected by trusted server code."
+  },
+  {
     "path": "lib/team-images/generate.ts",
-    "line": 40,
+    "line": 42,
     "column": 48,
     "issue": "embedded-relation",
     "owner": "Teams and Storage maintainer",
@@ -406,7 +478,7 @@
   },
   {
     "path": "lib/team-images/generate.ts",
-    "line": 61,
+    "line": 63,
     "column": 57,
     "issue": "embedded-relation",
     "owner": "Teams and Storage maintainer",

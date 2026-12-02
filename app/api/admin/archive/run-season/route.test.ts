@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CredentialUnavailableError } from '@/lib/secrets';
 import { POST } from './route'
 
 const mocks = vi.hoisted(() => ({
+  readCredential: vi.fn(),
   createServerClient: vi.fn(),
   getServiceRoleSupabaseClient: vi.fn(),
   getUser: vi.fn(),
@@ -11,6 +13,11 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   insertActivity: vi.fn(),
 }))
+
+vi.mock('@/lib/secrets', () => ({
+  readCredential: mocks.readCredential,
+  CredentialUnavailableError: class CredentialUnavailableError extends Error {},
+}));
 
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: mocks.createServerClient,
@@ -34,7 +41,7 @@ function makeRequest(payload: unknown) {
 describe('POST /api/admin/archive/run-season', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    vi.stubEnv('ARCHIVE_EXECUTION_KEY_HASH', createHash('sha256').update(archiveKey).digest('hex'))
+    mocks.readCredential.mockResolvedValue(createHash('sha256').update(archiveKey).digest('hex'))
     mocks.createServerClient.mockReturnValue({
       auth: { getUser: mocks.getUser },
       from: () => ({ select: () => ({ eq: () => ({ single: mocks.readProfile }) }) }),
@@ -60,6 +67,7 @@ describe('POST /api/admin/archive/run-season', () => {
 
     expect(response.status).toBe(401)
     expect(mocks.readProfile).not.toHaveBeenCalled()
+    expect(mocks.readCredential).not.toHaveBeenCalled()
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
   })
 
@@ -69,16 +77,19 @@ describe('POST /api/admin/archive/run-season', () => {
     const response = await POST(makeRequest(body))
 
     expect(response.status).toBe(403)
+    expect(mocks.readCredential).not.toHaveBeenCalled()
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
   })
 
-  it('returns a configuration error when the archive hash is missing', async () => {
-    vi.stubEnv('ARCHIVE_EXECUTION_KEY_HASH', undefined)
+  it('returns a fixed 503 when the archive hash is unavailable', async () => {
+    vi.stubEnv('ARCHIVE_EXECUTION_KEY_HASH', createHash('sha256').update(archiveKey).digest('hex'))
+    mocks.readCredential.mockRejectedValueOnce(new CredentialUnavailableError())
 
     const response = await POST(makeRequest(body))
 
-    expect(response.status).toBe(500)
-    expect(await response.json()).toEqual({ error: 'Archive execution not configured' })
+    expect(response.status).toBe(503)
+    expect(await response.json()).toEqual({ error: 'Service temporarily unavailable' })
+    expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('archiveExecutionHash', 'coach_admin')
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
   })
 

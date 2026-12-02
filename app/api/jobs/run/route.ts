@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
+import { isBoundedProof, matchesProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
 import * as Sentry from '@sentry/nextjs';
 import { logger } from '@/lib/logging/safe-logger';
 import { runJobs } from '@/lib/jobs/runner';
@@ -44,9 +46,25 @@ async function tryFinalizeWorkerRun(runId: string | null, updates: Record<string
 
 async function handleRequest(req: NextRequest) {
   const startedAt = new Date();
-  const cronSecret = process.env.CRON_SECRET;
-  if (!cronSecret || req.headers.get('authorization') !== `Bearer ${cronSecret}`) {
+  const invalid = rejectInvalidJsonRequest(req);
+  if (invalid) return invalid;
+
+  const authorization = req.headers.get('authorization');
+  const presented = authorization?.startsWith('Bearer ') ? authorization.slice('Bearer '.length) : null;
+  if (!isBoundedProof(presented)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  try {
+    const expected = await readCredential('jobCronVerify', 'coach_ingress');
+    if (!matchesProof(presented, expected)) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+  } catch (error) {
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
+    }
+    throw error;
   }
 
   const workerRunId = await tryCreateWorkerRun({

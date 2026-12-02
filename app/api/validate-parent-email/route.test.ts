@@ -1,8 +1,13 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CredentialUnavailableError } from '@/lib/secrets'
 import { POST } from './route';
 
 const mocks = vi.hoisted(() => ({ findActiveProfileUpdateToken: vi.fn(), deliverability: vi.fn() }));
+
+vi.mock('@/lib/secrets', () => ({
+  CredentialUnavailableError: class CredentialUnavailableError extends Error {},
+}));
 
 vi.mock('@/lib/competitors/profile-update-token', () => ({
   findActiveProfileUpdateToken: mocks.findActiveProfileUpdateToken,
@@ -23,6 +28,15 @@ describe('parent email validation', () => {
     vi.resetAllMocks();
     mocks.findActiveProfileUpdateToken.mockResolvedValue(null);
     mocks.deliverability.mockResolvedValue({ isValid: true });
+  });
+
+  it('returns 503 on credential unavailability', async () => {
+    mocks.findActiveProfileUpdateToken.mockResolvedValue('competitor');
+    mocks.deliverability.mockRejectedValue(new CredentialUnavailableError());
+
+    const response = await check('fixture');
+
+    expect(response.status).toBe(503);
   });
 
   it('rejects a missing token before looking up a competitor or calling the provider', async () => {

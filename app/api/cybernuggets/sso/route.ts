@@ -1,3 +1,4 @@
+import { readCredential, CredentialUnavailableError } from '@/lib/secrets'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { createHmac } from 'crypto'
@@ -87,9 +88,8 @@ export async function GET(req: NextRequest) {
     }
 
     const partnerAppId = process.env.CYBERNUGGETS_PARTNER_APP_ID
-    const secret = process.env.CYBERNUGGETS_PARTNER_SECRET
 
-    if (!partnerAppId || !secret) {
+    if (!partnerAppId) {
       console.error('CyberNuggets SSO missing configuration')
       return NextResponse.json({ error: 'CyberNuggets SSO not configured' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
     }
@@ -123,6 +123,7 @@ export async function GET(req: NextRequest) {
       email
     )
 
+    const secret = await readCredential('cybernuggetsSso', 'coach_app')
     const ts = Math.floor(Date.now() / 1000)
     const canonical = [email, name, partnerAppId, ts, redirectValue].join('|')
     const sig = toBase64Url(createHmac('sha256', secret).update(canonical, 'utf8').digest())
@@ -140,7 +141,10 @@ export async function GET(req: NextRequest) {
     response.headers.set('Cache-Control', 'no-store')
     return response
   } catch (error) {
-    console.error('CyberNuggets SSO error', error)
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
+    }
+    console.error('CyberNuggets SSO error')
     return NextResponse.json({ error: 'Failed to start CyberNuggets session' }, { status: 500, headers: { 'Cache-Control': 'no-store' } })
   }
 }

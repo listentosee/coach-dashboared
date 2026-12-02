@@ -754,7 +754,9 @@ export function checkSnapshots(root: string): string[] {
     errors.push('Database operation snapshot differs. Inspect --candidate and review the affected origins and access before updating.')
   }
   for (const origin of reachability.factories) {
-    if (origin.origin === 'scoped') errors.push(`P2.1 admits no scoped factory consumers: ${locationKey(origin)}`)
+    if (origin.origin === 'scoped' && origin.path !== 'lib/secrets/index.ts') {
+      errors.push(`B2 admits scoped factory calls only from the named Vault reader: ${locationKey(origin)}`)
+    }
   }
   const approved = readJson(join(folder, 'legacy-credential-allowlist.json')) as LegacyCredentialReferences
   const direct = reachability.factories.filter(({ origin, factory }) =>

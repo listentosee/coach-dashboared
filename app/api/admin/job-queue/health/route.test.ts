@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from './route';
 import { POST as runWorker } from '../../jobs/run-worker/route';
 
@@ -110,6 +110,18 @@ describe('admin queue health session', () => {
     mocks.createServerClient.mockReturnValue({ auth: { getUser: mocks.getUser }, from: mocks.from });
     mocks.serviceClient.mockReturnValue({ from: mocks.from });
     installQueries();
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('reports tracked scheduler wiring without the platform secret', async () => {
+    vi.stubEnv('CRON_SECRET', undefined);
+
+    const response = await GET();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      vercelCron: { configured: true, endpoint: '/api/jobs/run', schedule: '*/5 * * * *' },
+    });
   });
 
   it('rejects an anonymous caller before any query', async () => {

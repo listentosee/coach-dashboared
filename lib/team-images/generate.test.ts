@@ -1,9 +1,15 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CredentialUnavailableError } from '@/lib/secrets';
 import { generateForTeam } from './generate';
 
-const mocks = vi.hoisted(() => ({ generateImage: vi.fn() }));
+const mocks = vi.hoisted(() => ({ generateImage: vi.fn(), readCredential: vi.fn() }));
 vi.mock('@/lib/integrations/gemini/image', () => ({ generateImage: mocks.generateImage }));
+
+vi.mock('@/lib/secrets', () => ({
+  readCredential: mocks.readCredential,
+  CredentialUnavailableError: class CredentialUnavailableError extends Error {},
+}));
 
 const teamId = 'fixture-other-owner-team';
 const newId = 'fixture-new-candidate';
@@ -61,8 +67,22 @@ function fixtureClient(prior: { id: string; candidate_path: string | null } | nu
 
 describe('generateForTeam with an injected client', () => {
   beforeEach(() => {
+    mocks.readCredential.mockReset().mockResolvedValue('fixture-image-key');
     mocks.generateImage.mockReset();
     mocks.generateImage.mockResolvedValue(image);
+  });
+
+  it('preserves the candidate and stored image if the scoped credential is unavailable', async () => {
+    const db = fixtureClient({ id: priorId, candidate_path: priorPath });
+    mocks.readCredential.mockRejectedValue(new CredentialUnavailableError());
+
+    await expect(generateForTeam({ teamId, supersedesCandidateId: priorId }, db.client, 'coach_admin'))
+      .rejects.toBeInstanceOf(CredentialUnavailableError);
+    expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('googleImage', 'coach_admin');
+    expect(db.update).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(db.remove).not.toHaveBeenCalled();
+    expect(mocks.generateImage).not.toHaveBeenCalled();
   });
 
   it('reads coach and competitor embeds and stages output using the injected client', async () => {
@@ -70,7 +90,7 @@ describe('generateForTeam with an injected client', () => {
     const referenceLogo = { mimeType: 'image/png', data: 'AQID' };
     const result = await generateForTeam({
       teamId, regenInstructions: 'Fixture palette request', referenceLogo,
-    }, db.client);
+    }, db.client, 'coach_admin');
 
     expect(db.from.mock.calls).toEqual([
       ['teams'], ['team_members'], ['team_image_candidates'], ['team_image_candidates'],
@@ -88,7 +108,7 @@ describe('generateForTeam with an injected client', () => {
     expect(prompt).toContain('FixtureMember');
     expect(prompt).not.toContain('FixtureExcluded');
     expect(prompt).toContain('Fixture palette request');
-    expect(mocks.generateImage).toHaveBeenCalledExactlyOnceWith({ prompt, references: [referenceLogo] });
+    expect(mocks.generateImage).toHaveBeenCalledExactlyOnceWith({ prompt, references: [referenceLogo] }, 'fixture-image-key');
     expect(db.insert).toHaveBeenCalledExactlyOnceWith({
       team_id: teamId, prompt_used: prompt, regen_instructions: 'Fixture palette request', status: 'pending',
     });
@@ -108,7 +128,7 @@ describe('generateForTeam with an injected client', () => {
   it('removes only the superseded staged object using the injected client', async () => {
     const db = fixtureClient({ id: priorId, candidate_path: priorPath });
 
-    await generateForTeam({ teamId, supersedesCandidateId: priorId }, db.client);
+    await generateForTeam({ teamId, supersedesCandidateId: priorId }, db.client, 'coach_admin');
 
     expect(db.selectPrior).toHaveBeenCalledExactlyOnceWith('id, candidate_path');
     expect(db.priorEq).toHaveBeenCalledExactlyOnceWith('id', priorId);
@@ -130,7 +150,7 @@ describe('generateForTeam with an injected client', () => {
   it('reuses a placeholder without removing an object or inserting a second candidate', async () => {
     const db = fixtureClient({ id: priorId, candidate_path: null });
 
-    const result = await generateForTeam({ teamId, supersedesCandidateId: priorId }, db.client);
+    const result = await generateForTeam({ teamId, supersedesCandidateId: priorId }, db.client, 'coach_admin');
 
     expect(result.candidateId).toBe(priorId);
     expect(result.path).toBe('_candidates/' + priorId + '.jpg');

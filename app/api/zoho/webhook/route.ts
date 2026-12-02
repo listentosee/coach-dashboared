@@ -1,3 +1,4 @@
+import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import crypto from 'crypto';
@@ -5,33 +6,45 @@ import { getZohoAccessToken } from '../_lib/token';
 import { logger } from '@/lib/logging/safe-logger';
 import { AuditLogger } from '@/lib/audit/audit-logger';
 import { maybeAutoOnboardCompetitor } from '@/lib/integrations/game-platform/auto-onboard';
-
-function verifyZohoHmac(rawBody: string, headerSig: string | null) {
-  if (!headerSig) return false;
-  const calc = crypto.createHmac('sha256', process.env.ZOHO_WEBHOOK_SECRET!).update(rawBody).digest('base64');
-  return crypto.timingSafeEqual(Buffer.from(headerSig), Buffer.from(calc));
-}
+import { rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
 
 export async function POST(req: NextRequest) {
-  const raw = await req.text(); // compute HMAC over raw body
-  const headerSig = req.headers.get('x-zs-webhook-signature');
-  
-  // Check if this is a test request from Zoho (no signature header)
-  const isTestRequest = !headerSig;
-  
-  // For production requests, verify HMAC signature
-  if (!isTestRequest && !verifyZohoHmac(raw, headerSig)) {
+  const signature = req.headers.get('x-zs-webhook-signature');
+  if (signature !== null && !/^[A-Za-z0-9+/]{43}=$/.test(signature)) {
     return new NextResponse('invalid signature', { status: 401 });
   }
 
-  const payload = JSON.parse(raw);
-  
-  // Handle test requests (just return success)
-  if (isTestRequest) {
-    return NextResponse.json({ 
-      ok: true, 
+  const invalidRequest = rejectInvalidJsonRequest(req);
+  if (invalidRequest) return invalidRequest;
+
+  const raw = Buffer.from(await req.arrayBuffer());
+  if (signature !== null) {
+    let secret: string;
+    try {
+      secret = await readCredential('zohoVerify', 'coach_ingress');
+    } catch (error) {
+      if (!(error instanceof CredentialUnavailableError)) throw error;
+      return NextResponse.json({ error: 'Webhook verification is temporarily unavailable.' }, { status: 503 });
+    }
+
+    const expected = crypto.createHmac('sha256', secret).update(raw).digest('base64');
+    if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
+      return new NextResponse('invalid signature', { status: 401 });
+    }
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(raw.toString('utf8'));
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
+  }
+
+  if (signature === null) {
+    return NextResponse.json({
+      ok: true,
       message: 'Test webhook received successfully',
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     });
   }
 
@@ -84,6 +97,7 @@ export async function POST(req: NextRequest) {
       try {
         const accessToken = await getZohoAccessToken();
         const pdfRes = await fetch(`${process.env.ZOHO_SIGN_BASE_URL}/api/v1/requests/${requestId}/pdf`, {
+          redirect: 'error',
           headers: { Authorization: `Zoho-oauthtoken ${accessToken}` },
         });
 
@@ -162,15 +176,11 @@ export async function POST(req: NextRequest) {
             system_actor: 'zoho_webhook'
           }
         });
-      } catch (e) {
-        // PDF fetch/storage failed — do NOT mark agreement as completed.
-        // Leave status as-is so the discrepancy is visible and Zoho can retry the webhook.
-        logger.error('Zoho webhook completion failed — agreement NOT marked completed', {
-          requestId,
-          agreementId: existing.id,
-          competitorId: existing.competitor_id,
-          error: e instanceof Error ? e.message : 'Unknown error',
-        });
+      } catch (error) {
+        if (error instanceof CredentialUnavailableError) {
+          return NextResponse.json({ error: 'Agreement service is temporarily unavailable.' }, { status: 503 });
+        }
+        logger.error('Zoho webhook completion failed');
       }
     }
   }

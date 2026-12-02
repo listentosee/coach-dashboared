@@ -1,3 +1,4 @@
+import { CredentialUnavailableError } from '@/lib/secrets';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
 import { cookies } from 'next/headers'
@@ -82,8 +83,6 @@ export async function POST(req: NextRequest) {
 
   logger.info('Template selected', { templateKind });
 
-  const accessToken = await getZohoAccessToken();
-
   // Prevent duplicate active agreements (non-terminal) per competitor
   const { data: existingAgreements } = await supabase
     .from('agreements')
@@ -111,27 +110,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'An active release already exists for this competitor. Please complete or cancel it before sending another.' }, { status: 409 })
     }
   }
-
-  // Get template details to read its single action_id
-  const tRes = await fetch(`${process.env.ZOHO_SIGN_BASE_URL}/api/v1/templates/${templateId}`, {
-    headers: { Authorization: `Zoho-oauthtoken ${accessToken}` },
-  });
-
-  if (!tRes.ok) {
-    const errorText = await tRes.text();
-    logger.error('Template fetch failed', { status: tRes.status, templateId });
-    return NextResponse.json({ error: 'Failed to load template', detail: errorText }, { status: 502 });
-  }
-
-  const tJson = await tRes.json();
-
-  const action = tJson.templates?.actions?.[0];
-  if (!action) {
-    logger.error('No actions in template', { templateId });
-    return NextResponse.json({ error: 'Template has no signer action' }, { status: 400 });
-  }
-
-
 
   // Build the single recipient action
   const recipient =
@@ -167,6 +145,36 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       error: 'Parent email has been marked as invalid. Have the student update the parent email on their profile before sending.',
     }, { status: 400 });
+  }
+
+  let accessToken: string;
+  try {
+    accessToken = await getZohoAccessToken();
+  } catch (error) {
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ error: 'Agreement service is temporarily unavailable.' }, { status: 503 });
+    }
+    return NextResponse.json({ error: 'Could not authenticate the agreement service' }, { status: 502 });
+  }
+
+  // Get template details to read its single action_id
+  const tRes = await fetch(`${process.env.ZOHO_SIGN_BASE_URL}/api/v1/templates/${templateId}`, {
+    redirect: 'error',
+    headers: { Authorization: `Zoho-oauthtoken ${accessToken}` },
+  });
+
+  if (!tRes.ok) {
+    await tRes.body?.cancel().catch(() => {});
+    logger.error('Template fetch failed', { status: tRes.status, templateId });
+    return NextResponse.json({ error: 'Failed to load template' }, { status: 502 });
+  }
+
+  const tJson = await tRes.json();
+
+  const action = tJson.templates?.actions?.[0];
+  if (!action) {
+    logger.error('No actions in template', { templateId });
+    return NextResponse.json({ error: 'Template has no signer action' }, { status: 400 });
   }
 
   const actionPayload: any = {
@@ -226,6 +234,7 @@ export async function POST(req: NextRequest) {
 
     // Create the Zoho request for PDF generation
     const printCreateRes = await fetch(`${process.env.ZOHO_SIGN_BASE_URL}/api/v1/templates/${templateId}/createdocument`, {
+      redirect: 'error',
       method: 'POST',
       headers: {
         Authorization: `Zoho-oauthtoken ${accessToken}`,
@@ -235,9 +244,9 @@ export async function POST(req: NextRequest) {
     });
 
     if (!printCreateRes.ok) {
-      const errorText = await printCreateRes.text();
+      await printCreateRes.body?.cancel().catch(() => {});
       logger.error('Print request failed', { status: printCreateRes.status });
-      return NextResponse.json({ error: 'Failed to create print request', detail: errorText }, { status: 502 });
+      return NextResponse.json({ error: 'Failed to create print request' }, { status: 502 });
     }
 
     const printCreateJson = await printCreateRes.json();
@@ -272,6 +281,7 @@ export async function POST(req: NextRequest) {
     // Generate pre-filled PDF from the Zoho request
     try {
       const pdfResponse = await fetch(`${process.env.ZOHO_SIGN_BASE_URL}/api/v1/requests/${printRequestId}/pdf`, {
+        redirect: 'error',
         headers: { Authorization: `Zoho-oauthtoken ${accessToken}` },
       });
 
@@ -299,8 +309,8 @@ export async function POST(req: NextRequest) {
       } else {
         logger.warn('PDF generation failed', { status: pdfResponse.status });
       }
-    } catch (pdfError) {
-      logger.warn('PDF generation error', { error: pdfError instanceof Error ? pdfError.message : 'Unknown error' });
+    } catch {
+      logger.warn('PDF generation error');
       // Continue even if PDF generation fails
     }
     
@@ -321,6 +331,7 @@ export async function POST(req: NextRequest) {
   });
 
   const createRes = await fetch(`${process.env.ZOHO_SIGN_BASE_URL}/api/v1/templates/${templateId}/createdocument`, {
+    redirect: 'error',
     method: 'POST',
     headers: {
       Authorization: `Zoho-oauthtoken ${accessToken}`,
@@ -329,14 +340,17 @@ export async function POST(req: NextRequest) {
     body: formBody.toString(),
   });
 
-  const createJson = await createRes.json().catch(() => ({}));
-
-  if (!createRes.ok || createJson.status !== 'success') {
+  if (!createRes.ok) {
+    await createRes.body?.cancel().catch(() => {});
     logger.error('Document creation failed', { status: createRes.status });
-    return NextResponse.json({ error: 'Zoho Sign create failed', detail: createJson }, { status: 502 });
+    return NextResponse.json({ error: 'Zoho Sign create failed' }, { status: 502 });
   }
 
-  const requestId = createJson.requests?.request_id as string;
+  const createJson = await createRes.json().catch(() => null);
+  const requestId = createJson?.requests?.request_id;
+  if (createJson?.status !== 'success' || typeof requestId !== 'string' || !requestId) {
+    return NextResponse.json({ error: 'Zoho Sign create failed' }, { status: 502 });
+  }
 
   // Create agreement record in database
   const { data: agreementData, error: agreementError } = await supabase.from('agreements').insert({

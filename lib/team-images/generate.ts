@@ -7,6 +7,7 @@
  * `team_image_generate` job handler (one team per job, bulk path).
  */
 
+import { readCredential } from '@/lib/secrets';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { generateImage, type ReferenceImage } from '@/lib/integrations/gemini/image';
 import { buildPrompt, type TeamMemberInfo } from '@/lib/team-images/build-prompt';
@@ -33,6 +34,7 @@ export interface GenerateForTeamResult {
 export async function generateForTeam(
   input: GenerateForTeamInput,
   supabase: SupabaseClient<any, any, any>,
+  role: 'coach_app' | 'coach_admin',
 ): Promise<GenerateForTeamResult> {
   const { teamId, regenInstructions, supersedesCandidateId, referenceLogo } = input;
 
@@ -89,6 +91,8 @@ export async function generateForTeam(
     regenInstructions: regenInstructions ?? null,
     hasReferenceLogo: !!referenceLogo,
   });
+
+  const apiKey = await readCredential('googleImage', role);
 
   // 4. Choose candidate row: reuse empty placeholder, supersede real prior, or create new
   let candidateId: string;
@@ -162,7 +166,7 @@ export async function generateForTeam(
     const result = await generateImage({
       prompt: built.prompt,
       references: referenceLogo ? [referenceLogo] : undefined,
-    });
+    }, apiKey);
     const ext = result.mimeType.includes('jpeg') ? '.jpg' : '.png';
     const candidatePath = `${CANDIDATES_FOLDER}/${candidateId}${ext}`;
 

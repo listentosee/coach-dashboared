@@ -84,9 +84,11 @@ Security: the old service key is refused; no secret remains in Vercel; scanner a
 
 | When | Step |
 |---|---|
-| With B2 | Register the `coach_ingress` issuer in Supabase Third-Party Auth (Claude creates it and supplies the URL). Add the reader schema to the Data API's exposed schemas. Enter each secret in Supabase Vault under the name the batch report lists. |
+| After the B2 migration | Register Fable's Production `coach_ingress` issuer in Supabase Third-Party Auth and expose the `coach_secrets` Data API schema. B2 ships without production Vault values. |
+| Before enrolling B2 values | Remove the seven `DB_POSTGRES_*` variables from Vercel and confirm application hosts and eligible rollback deployments have no direct SQL path to Vault. Keep the `vault` and `coach_vault_private` schemas unexposed. |
+| After the host SQL path is closed | Enter each value in Vault under the fixed name in the B2 report. Remove the corresponding application-host copy after its reader is proven. Retain the native scheduler's Production `CRON_SECRET` sender value until B5. |
 | With B4 | Enter the Auth Admin key in Vault under its fixed name. |
-| After B6 | Remove the secret variables from Vercel. Disconnect (not uninstall) the Supabase store if the integration-managed variables cannot be removed otherwise. Rotate the Supabase keys, the database password and every provider credential that ever sat in a Vercel variable. |
+| After B6 | Remove any remaining retired secret variables from Vercel. Disconnect (not uninstall) the Supabase store if the integration-managed variables cannot be removed otherwise. Rotate the Supabase keys, the database password and every provider credential that ever sat in a Vercel variable. |
 
 ## Source-of-Truth Impact
 

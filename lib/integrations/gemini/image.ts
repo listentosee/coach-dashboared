@@ -62,16 +62,11 @@ interface GeminiResponse {
   promptFeedback?: { blockReason?: string; safetyRatings?: unknown };
 }
 
-export async function generateImage(options: GenerateImageOptions): Promise<GenerateImageResult> {
-  const apiKey = process.env.GOOGLE_API_KEY;
-  if (!apiKey) {
-    throw new Error('GOOGLE_API_KEY is not set');
-  }
-
+export async function generateImage(options: GenerateImageOptions, apiKey: string): Promise<GenerateImageResult> {
   const model = options.model ?? process.env.GEMINI_IMAGE_MODEL ?? DEFAULT_MODEL;
   const timeoutMs = options.timeoutMs ?? 60_000;
 
-  const url = `${API_BASE}/${encodeURIComponent(model)}:generateContent?key=${apiKey}`;
+  const url = `${API_BASE}/${encodeURIComponent(model)}:generateContent`;
 
   const requestParts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [
     { text: options.prompt },
@@ -95,23 +90,27 @@ export async function generateImage(options: GenerateImageOptions): Promise<Gene
   try {
     response = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      redirect: 'error',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+  } catch {
+    throw new Error('Gemini image request failed');
   } finally {
     clearTimeout(timeout);
   }
 
   if (!response.ok) {
-    const errText = await response.text().catch(() => '');
-    throw new Error(`Gemini API ${response.status}: ${errText.slice(0, 500)}`);
+    await response.body?.cancel().catch(() => {});
+    throw new Error(`Gemini API returned HTTP ${response.status}`);
   }
 
-  const data = (await response.json()) as GeminiResponse;
+  const data = await response.json().catch(() => null) as GeminiResponse | null;
+  if (!data) throw new Error('Gemini returned an invalid response');
 
   if (data.promptFeedback?.blockReason) {
-    throw new Error(`Gemini blocked prompt: ${data.promptFeedback.blockReason}`);
+    throw new Error('Gemini blocked the image request');
   }
 
   const parts = data.candidates?.[0]?.content?.parts ?? [];
@@ -127,6 +126,5 @@ export async function generateImage(options: GenerateImageOptions): Promise<Gene
     }
   }
 
-  const finishReason = data.candidates?.[0]?.finishReason ?? 'unknown';
-  throw new Error(`Gemini returned no image data (finishReason: ${finishReason})`);
+  throw new Error('Gemini returned no image data');
 }

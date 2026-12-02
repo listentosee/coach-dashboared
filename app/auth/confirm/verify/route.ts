@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { authReturnResponse, isEmailOtpType, logAuthConfirm, resolveAuthReturn, type AuthReturnResult } from '@/lib/auth/auth-return'
 import { requestHostnames, verifyTurnstile } from '@/lib/auth/turnstile'
 import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions'
+import { CredentialUnavailableError } from '@/lib/secrets/errors'
 
 function formText(form: FormData | null, name: string): string | null {
   const value = form?.get(name)
@@ -22,10 +23,19 @@ export async function POST(request: NextRequest) {
   const next = formText(form, 'next')
   const captchaToken = formText(form, 'captchaToken')
   const { origin } = new URL(request.url)
-  const challengeAccepted = captchaToken && await verifyTurnstile(captchaToken, {
-    hostnames: requestHostnames(request),
-    action: TURNSTILE_ACTIONS.confirmEmail,
-  })
+  let challengeAccepted = false
+  try {
+    challengeAccepted = !!captchaToken && await verifyTurnstile(captchaToken, {
+      hostnames: requestHostnames(request),
+      action: TURNSTILE_ACTIONS.confirmEmail,
+    })
+  } catch (error) {
+    if (!(error instanceof CredentialUnavailableError)) throw error
+    return NextResponse.json({ error: 'Service temporarily unavailable' }, {
+      status: 503,
+      headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' },
+    })
+  }
 
   if (!challengeAccepted) {
     const retry = new URL('/auth/confirm', origin)

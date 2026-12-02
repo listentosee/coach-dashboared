@@ -1,0 +1,188 @@
+{
+  "formatVersion": 1,
+  "migrationVersion": "20261202173000",
+  "schema": "coach_secrets",
+  "privateSchema": "coach_vault_private",
+  "gatewayRole": "authenticator",
+  "definerOwner": "postgres",
+  "audience": "authenticated",
+  "issuers": {
+    "coach_app": {
+      "id": "cee292e6-a611-4282-8b6d-04ae1c3f71f3",
+      "subject": "e5b33835-4f37-46e6-96f2-397fe15c92b9"
+    },
+    "coach_admin": {
+      "id": "4f54d39d-a664-4401-9440-cb3ccfb7e5c3",
+      "subject": "5dbdf99b-90f8-457e-bbc6-a02bee8700de"
+    },
+    "coach_ingress": {
+      "id": "c053a77e-5841-462f-bf1d-35c63d440b3e",
+      "subject": "bd6b2755-98b8-42e3-aba8-ada6f16ac234"
+    }
+  },
+  "readers": {
+    "abstractEmail": {
+      "rpc": "read_abstract_email_key",
+      "secretName": "coach_dashboard_abstract_email_api_key",
+      "environmentVariable": "ABSTRACT_EMAIL_API_KEY",
+      "roles": [
+        "coach_app"
+      ]
+    },
+    "adminCreationHash": {
+      "rpc": "read_admin_creation_hash",
+      "secretName": "coach_dashboard_admin_creation_key_hash",
+      "environmentVariable": "ADMIN_CREATION_KEY_HASH",
+      "roles": [
+        "coach_ingress"
+      ]
+    },
+    "archiveExecutionHash": {
+      "rpc": "read_archive_execution_hash",
+      "secretName": "coach_dashboard_archive_execution_key_hash",
+      "environmentVariable": "ARCHIVE_EXECUTION_KEY_HASH",
+      "roles": [
+        "coach_admin"
+      ]
+    },
+    "cybernuggetsSso": {
+      "rpc": "read_cybernuggets_signing_key",
+      "secretName": "coach_dashboard_cybernuggets_partner_secret",
+      "environmentVariable": "CYBERNUGGETS_PARTNER_SECRET",
+      "roles": [
+        "coach_app"
+      ]
+    },
+    "filloutEnrichment": {
+      "rpc": "read_fillout_enrichment_key",
+      "secretName": "coach_dashboard_fillout_api_key",
+      "environmentVariable": "FILLOUT_API_KEY",
+      "roles": [
+        "coach_app"
+      ]
+    },
+    "filloutVerify": {
+      "rpc": "read_fillout_webhook_verifier",
+      "secretName": "coach_dashboard_fillout_webhook_secret",
+      "environmentVariable": "FILLOUT_WEBHOOK_SECRET",
+      "roles": [
+        "coach_ingress"
+      ]
+    },
+    "gamePlatformApi": {
+      "rpc": "read_game_platform_api_token",
+      "secretName": "coach_dashboard_game_platform_api_token",
+      "environmentVariable": "GAME_PLATFORM_API_TOKEN",
+      "roles": [
+        "coach_app"
+      ]
+    },
+    "gamePlatformSso": {
+      "rpc": "read_game_platform_sso_key",
+      "secretName": "coach_dashboard_game_platform_sso_key",
+      "environmentVariable": "GAME_PLATFORM_SSO_KEY",
+      "roles": [
+        "coach_app"
+      ]
+    },
+    "googleImage": {
+      "rpc": "read_team_image_generation_key",
+      "secretName": "coach_dashboard_google_api_key",
+      "environmentVariable": "GOOGLE_API_KEY",
+      "roles": [
+        "coach_app",
+        "coach_admin"
+      ]
+    },
+    "internalAutomation": {
+      "rpc": "read_internal_automation_verifier",
+      "secretName": "coach_dashboard_internal_automation_secret",
+      "environmentVariable": "INTERNAL_AUTOMATION_SECRET",
+      "roles": [
+        "coach_app",
+        "coach_ingress"
+      ]
+    },
+    "internalSync": {
+      "rpc": "read_internal_sync_verifier",
+      "secretName": "coach_dashboard_internal_sync_secret",
+      "environmentVariable": "INTERNAL_SYNC_SECRET",
+      "roles": [
+        "coach_ingress"
+      ]
+    },
+    "jobCronVerify": {
+      "rpc": "read_cron_verifier",
+      "secretName": "coach_dashboard_cron_secret",
+      "environmentVariable": "CRON_SECRET",
+      "roles": [
+        "coach_ingress"
+      ]
+    },
+    "mondayApi": {
+      "rpc": "read_monday_api_token",
+      "secretName": "coach_dashboard_monday_api_token",
+      "environmentVariable": "MONDAY_API_TOKEN",
+      "roles": [
+        "coach_app"
+      ]
+    },
+    "sendgridMail": {
+      "rpc": "read_sendgrid_mail_key",
+      "secretName": "coach_dashboard_sendgrid_api_key",
+      "environmentVariable": "SENDGRID_API_KEY",
+      "roles": [
+        "coach_app",
+        "coach_admin"
+      ]
+    },
+    "sendgridVerify": {
+      "rpc": "read_sendgrid_event_verifier",
+      "secretName": "coach_dashboard_sendgrid_event_webhook_token",
+      "environmentVariable": "SENDGRID_EVENT_WEBHOOK_TOKEN",
+      "roles": [
+        "coach_ingress"
+      ]
+    },
+    "turnstileVerify": {
+      "rpc": "read_turnstile_verifier",
+      "secretName": "coach_dashboard_turnstile_secret_key",
+      "environmentVariable": "TURNSTILE_SECRET_KEY",
+      "roles": [
+        "coach_ingress"
+      ]
+    },
+    "zohoClientId": {
+      "rpc": "read_zoho_client_id",
+      "secretName": "coach_dashboard_zoho_client_id",
+      "environmentVariable": "ZOHO_CLIENT_ID",
+      "roles": [
+        "coach_app"
+      ]
+    },
+    "zohoClientSecret": {
+      "rpc": "read_zoho_client_secret",
+      "secretName": "coach_dashboard_zoho_client_secret",
+      "environmentVariable": "ZOHO_CLIENT_SECRET",
+      "roles": [
+        "coach_app"
+      ]
+    },
+    "zohoRefreshToken": {
+      "rpc": "read_zoho_refresh_token",
+      "secretName": "coach_dashboard_zoho_refresh_token",
+      "environmentVariable": "ZOHO_REFRESH_TOKEN",
+      "roles": [
+        "coach_app"
+      ]
+    },
+    "zohoVerify": {
+      "rpc": "read_zoho_webhook_verifier",
+      "secretName": "coach_dashboard_zoho_webhook_secret",
+      "environmentVariable": "ZOHO_WEBHOOK_SECRET",
+      "roles": [
+        "coach_ingress"
+      ]
+    }
+  }
+}

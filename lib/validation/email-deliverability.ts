@@ -1,3 +1,8 @@
+import type { IncomingMessage } from 'node:http';
+import { get } from 'node:https';
+import { json } from 'node:stream/consumers';
+import { suppressTracing, withScope } from '@sentry/nextjs';
+import { readCredential } from '@/lib/secrets';
 import { logger } from '@/lib/logging/safe-logger';
 
 export interface EmailDeliverabilityResult {
@@ -5,6 +10,30 @@ export interface EmailDeliverabilityResult {
   deliverability: string;
   reason: string | null;
   wasChecked: boolean;
+}
+
+type Deliverability = {
+  status?: string;
+  is_mx_valid?: boolean;
+  is_smtp_valid?: boolean;
+  is_format_valid?: boolean;
+};
+
+function fetchDeliverability(apiKey: string, email: string) {
+  const query = new URLSearchParams({ api_key: apiKey, email });
+
+  // Both query values are private. Avoid Next's full-URL fetch spans and keep
+  // the Node HTTPS request outside Sentry traces and HTTP breadcrumbs.
+  return withScope((scope) => {
+    scope.setClient(undefined);
+    return suppressTracing(() => new Promise<IncomingMessage>((resolve, reject) => {
+      get({
+        hostname: 'emailreputation.abstractapi.com',
+        path: `/v1/?${query}`,
+        signal: AbortSignal.timeout(8_000),
+      }, resolve).once('error', reject);
+    }));
+  });
 }
 
 /**
@@ -15,28 +44,19 @@ export interface EmailDeliverabilityResult {
 export async function checkEmailDeliverability(
   email: string,
 ): Promise<EmailDeliverabilityResult> {
-  const apiKey = process.env.ABSTRACT_EMAIL_API_KEY;
-
-  if (!apiKey) {
-    logger.warn('ABSTRACT_EMAIL_API_KEY not configured, skipping email deliverability check');
-    return { isValid: true, deliverability: 'SKIPPED', reason: null, wasChecked: false };
-  }
+  const apiKey = await readCredential('abstractEmail', 'coach_app');
 
   try {
-    const url = `https://emailreputation.abstractapi.com/v1/?api_key=${encodeURIComponent(apiKey)}&email=${encodeURIComponent(email)}`;
-
-    const response = await fetch(url, {
-      method: 'GET',
-      signal: AbortSignal.timeout(8000),
-    });
-
-    if (!response.ok) {
-      logger.warn('Abstract API returned non-OK status', { status: response.status });
+    const response = await fetchDeliverability(apiKey, email);
+    const status = response.statusCode ?? 0;
+    if (status < 200 || status >= 300) {
+      response.resume();
+      logger.warn('Abstract API returned non-OK status', { status });
       return { isValid: true, deliverability: 'ERROR', reason: null, wasChecked: false };
     }
 
-    const data = await response.json();
-    const ed = data.email_deliverability ?? {};
+    const data = await json(response) as { email_deliverability?: Deliverability } | null;
+    const ed = data?.email_deliverability ?? {};
     const deliverability: string = (ed.status || 'unknown').toLowerCase();
     const isMxValid: boolean = ed.is_mx_valid ?? true;
     const isSmtpValid: boolean = ed.is_smtp_valid ?? true;
@@ -77,10 +97,8 @@ export async function checkEmailDeliverability(
     }
 
     return { isValid: true, deliverability, reason: null, wasChecked: true };
-  } catch (err) {
-    logger.warn('Email deliverability check failed', {
-      error: err instanceof Error ? err.message : String(err),
-    });
+  } catch {
+    logger.warn('Email deliverability check failed');
     return { isValid: true, deliverability: 'ERROR', reason: null, wasChecked: false };
   }
 }

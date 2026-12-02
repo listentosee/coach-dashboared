@@ -8,10 +8,12 @@ vi.mock('server-only', () => ({}))
 const issuerIds = {
   coach_app: 'cee292e6-a611-4282-8b6d-04ae1c3f71f3',
   coach_admin: '4f54d39d-a664-4401-9440-cb3ccfb7e5c3',
+  coach_ingress: 'c053a77e-5841-462f-bf1d-35c63d440b3e',
 }
 const subjects = {
   coach_app: 'e5b33835-4f37-46e6-96f2-397fe15c92b9',
   coach_admin: '5dbdf99b-90f8-457e-bbc6-a02bee8700de',
+  coach_ingress: 'bd6b2755-98b8-42e3-aba8-ada6f16ac234',
 }
 type Role = keyof typeof issuerIds
 const fixtureUrl = 'https://ejoplrkrqvddiklwsfoj.supabase.co'
@@ -130,6 +132,17 @@ describe('scoped workload identity', () => {
     await expect(getScopedRoleToken('coach_admin')).resolves.toBe(admin.token)
     await expect(getScopedRoleToken('coach_app')).resolves.toBe(app.token)
     expect(signJWT).toHaveBeenCalledTimes(2)
+  })
+
+  it('uses the separate ingress issuer and rejects an application workload token there', async () => {
+    const ingress = await signed('coach_ingress')
+    signJWT.mockResolvedValueOnce(await signed('coach_app')).mockResolvedValueOnce(ingress)
+    const { getScopedRoleToken, ScopedIdentityUnavailableError } = await import('./scoped-token')
+
+    await expect(getScopedRoleToken('coach_ingress')).rejects.toBeInstanceOf(ScopedIdentityUnavailableError)
+    await expect(getScopedRoleToken('coach_ingress')).resolves.toBe(ingress.token)
+    expect(signJWT).toHaveBeenCalledTimes(2)
+    expect(signJWT).toHaveBeenLastCalledWith({ issuerId: issuerIds.coach_ingress, claims: {}, ttl: 300 })
   })
 
   it('refreshes in the final minute, rejects a failed refresh, and retries on the next call', async () => {

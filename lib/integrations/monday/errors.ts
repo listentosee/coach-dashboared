@@ -6,26 +6,53 @@
  * echo the values that were sent (a coach's email, name or phone).
  */
 export class MondayError extends Error {
-  constructor(message: string, readonly reason: string) {
+  /**
+   * @param detail Extra loggable fields. Identifiers only: a column id, a
+   * column type, an operation name. Never a value that was sent.
+   */
+  constructor(message: string, readonly reason: string, readonly detail: MondayErrorDetail = {}) {
     super(message);
     this.name = 'MondayError';
   }
 }
 
+export type MondayErrorDetail = Partial<Record<'operation' | 'columnId' | 'columnType' | 'validationCode', string>>;
+
 const PROVIDER_CODE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+function firstExtensions(errors: unknown): Record<string, unknown> | null {
+  const first: unknown = Array.isArray(errors) ? errors[0] : null;
+  const extensions = first && typeof first === 'object' ? (first as { extensions?: unknown }).extensions : null;
+  return extensions && typeof extensions === 'object' ? extensions as Record<string, unknown> : null;
+}
+
+/**
+ * The identifier fields Monday attaches to a column error
+ * (`errors[].extensions.error_data`). The rejected value itself is never read.
+ */
+export function mondayGraphqlDetail(errors: unknown): MondayErrorDetail {
+  const data = firstExtensions(errors)?.error_data;
+  if (!data || typeof data !== 'object') return {};
+
+  const fields = data as Record<string, unknown>;
+  const detail: MondayErrorDetail = {};
+  const sources = [
+    ['columnId', fields.column_id],
+    ['columnType', fields.column_type],
+    ['validationCode', fields.column_validation_error_code],
+  ] as const;
+  for (const [key, value] of sources) {
+    if (typeof value === 'string' && PROVIDER_CODE.test(value)) detail[key] = value;
+  }
+  return detail;
+}
 
 /**
  * Reason for a GraphQL error list. Monday reports an identifier in
  * `errors[].extensions.code` (https://developer.monday.com/api-reference/docs/errors).
  */
 export function mondayGraphqlReason(errors: unknown, prefix = 'graphql'): string {
-  const first: unknown = Array.isArray(errors) ? errors[0] : null;
-  const extensions = first && typeof first === 'object'
-    ? (first as { extensions?: unknown }).extensions
-    : null;
-  const code = extensions && typeof extensions === 'object'
-    ? (extensions as { code?: unknown }).code
-    : null;
+  const code = firstExtensions(errors)?.code;
   return typeof code === 'string' && PROVIDER_CODE.test(code) ? `${prefix}_${code}` : `${prefix}_error`;
 }
 
@@ -39,4 +66,9 @@ export function mondayFailureReason(error: unknown): string {
     return `error_${error.name}`;
   }
   return 'unknown';
+}
+
+/** The loggable identifier fields carried by a Monday failure, if any. */
+export function mondayFailureDetail(error: unknown): MondayErrorDetail {
+  return error instanceof MondayError ? { ...error.detail } : {};
 }

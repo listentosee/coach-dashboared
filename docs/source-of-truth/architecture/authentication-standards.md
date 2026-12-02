@@ -1,6 +1,6 @@
 # Authentication Standards
 
-This project uses Supabase Auth with Next.js (App Router) on top of [`@supabase/ssr`](https://www.npmjs.com/package/@supabase/ssr). All Supabase-client construction goes through a thin project-internal wrapper layer at `lib/supabase/{server,browser,middleware}.ts` so future env or package changes are a one-file edit instead of a repo-wide sweep. The following rules are mandatory for security (FERPA) and consistency.
+This project uses Supabase Auth with Next.js (App Router) on top of [`@supabase/ssr`](https://www.npmjs.com/package/@supabase/ssr). All Supabase-client construction goes through a thin project-internal wrapper layer at `lib/supabase/{server,browser,middleware,scoped-server}.ts` so future env or package changes are a one-file edit instead of a repo-wide sweep. The following rules are mandatory for security (FERPA) and consistency.
 
 ## Wrapper layer (canonical entry points)
 
@@ -12,7 +12,8 @@ All Supabase clients are built via these factories. Do not call `@supabase/ssr` 
 | `createBrowserClient()` | `@/lib/supabase/browser` | Browser-side client for `'use client'` components. Reads cookies via `document.cookie`. |
 | `supabase` (singleton) | `@/lib/supabase/client` | Pre-built `createBrowserClient()` instance. Use for typical client-component reads. |
 | `createMiddlewareSupabase(request)` | `@/lib/supabase/middleware` | Middleware client. Returns `{ supabase, response(), redirect(url) }`; the `redirect` helper preserves auth cookies set during session refresh. |
-| `getServiceRoleSupabaseClient()` | `@/lib/supabase/server` | Service-role admin client. Cached singleton. **Bypasses RLS — use only after auth verification in trusted server flows.** |
+| `createScopedServerClient(role)` | `@/lib/supabase/scoped-server` | Server-only, production-bound workload client. Uses the publishable key and a verified KMS bearer. No cookies or session persistence. |
+| `getServiceRoleSupabaseClient()` | `@/lib/supabase/server` | Cached legacy service-role client. Existing allowlisted flows use it during cutover. It bypasses RLS. |
 
 **Key resolution (handled inside the wrappers, not at call sites):**
 - Browser-side / session-context: `NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY` preferred, `NEXT_PUBLIC_DB_SUPABASE_ANON_KEY` legacy fallback.
@@ -28,10 +29,10 @@ The legacy fallbacks in both chains are no-ops as of the 2026-05-03 rotation rev
   - The ESLint override rejects both `auth.getSession()` and `supabase.auth.getSession()` in `app/api/**/*.{ts,tsx}`, `app/**/route.ts`, and `middleware.ts`.
 - Use the `user.id` returned by `getUser()` for queries and functions that act on an established session.
 - Keep RLS enabled and write queries to respect RLS. RLS remains the last line of defense.
-- Service-role usage:
-  - Only in server routes / job handlers where strictly necessary (e.g., admin flows, internal sync). Never expose the service-role client or its key to client code.
-  - Always call `getServiceRoleSupabaseClient()` from `@/lib/supabase/server`. Do not build inline `createClient(url, key, ...)` instances — the helper is cached and key-resolution-correct.
-  - Prefer cookie-bound `createServerClient()` for normal auth-aware paths. Reach for the service-role client only when bypassing RLS is essential.
+- Use the cookie-bound `createServerClient()` for human requests covered by existing RLS. Use `createScopedServerClient(role)` for scoped workload operations. Resolve the role in trusted server code after the operation's admission check.
+  - The scoped client is bound to the production Supabase project. The `coach_app` and `coach_admin` roles have separate Vercel KMS issuers and pinned subjects. The runtime verifies ES256, issuer, subject, role, audience, and an active lifetime of at most five minutes before sending a bearer. It refreshes during the last minute and shares concurrent mints only within the same role.
+  - Unavailable identity returns a typed error with a fixed message. Callers map it to a fixed 503 or a retryable job outcome. Development and preview fail closed. The scoped client has no credential fallback.
+  - The first cutover batch adds the factory. Later batches add grants and move existing callers. The legacy client bypasses RLS and its uses may only decrease under the credential allowlist.
 - Middleware gating:
   - Gate `/dashboard/*` with verified `getUser()`.
   - Enforce administrative access by checking `profiles.role` for `admin`.
@@ -139,7 +140,7 @@ The app Siteverify helper requires a configured secret, successful validation, t
 | Var | Where read | Notes |
 |---|---|---|
 | `NEXT_PUBLIC_DB_SUPABASE_URL` | Wrappers (client + server), `/auth/confirm/verify` | Public URL — required everywhere. |
-| `NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY` | `createServerClient`, `createBrowserClient`, `createMiddlewareSupabase`, `/auth/confirm/verify` | **Modern, preferred.** Inline literal access — Next.js inlines at build. |
+| `NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY` | `createServerClient`, `createBrowserClient`, `createMiddlewareSupabase`, `createScopedServerClient`, `/auth/confirm/verify` | **Modern, preferred.** Inline literal access — Next.js inlines at build. |
 | `NEXT_PUBLIC_DB_SUPABASE_ANON_KEY` | Same as above (legacy fallback) | Revoked in Supabase 2026-05-03; fallback is no-op safety net. |
 | `DB_SUPABASE_URL` | `getServiceRoleSupabaseClient` | Server-only URL, read via `readEnv`. |
 | `DB_SUPABASE_SECRET_KEY` | `getServiceRoleSupabaseClient` | **Modern, preferred.** Server-only — never expose to the client. |
@@ -147,7 +148,7 @@ The app Siteverify helper requires a configured secret, successful validation, t
 
 The Vercel integration uses the `DB_` prefix. See the [deployment target matrix](../operations/db-migration-runbook.md#2-configure-vercel). Supabase Edge Functions receive their built-in variable names from Supabase.
 
-Never log a service-role key value. Direct reads of `DB_SUPABASE_SERVICE_ROLE_KEY` from `process.env` outside the wrapper layer are anti-pattern — the legacy revoke broke any code that did this.
+Keep credential values, signed tokens, and raw SDK errors out of logs and responses. `pnpm db:roles:check` enforces the [legacy credential allowlist](../../../deploy/db-roles/legacy-credential-allowlist.json) for factory references, direct service-key client construction, and reads of the service-role and JWT-secret variables. Reduce the corresponding counts as callers migrate.
 
 ## Cookies and sessions
 
@@ -159,7 +160,7 @@ Never log a service-role key value. Direct reads of `DB_SUPABASE_SERVICE_ROLE_KE
 ## Lint enforcement
 
 - `.eslintrc.json` uses `no-restricted-properties` for `auth.getSession()` and `no-restricted-syntax` for calls such as `supabase.auth.getSession()`. Use `getUser()` to verify the user in server routes and middleware.
-- A route that needs a cookie access token must verify it with `getUser(token)` before using it. Record the approved exception in its PR and annotate the exact lint suppression. The A3 product probe uses this pattern.
+- A route that needs a cookie access token must verify it with `getUser(token)` before using it. Record the approved exception in its PR and annotate the exact lint suppression.
 
 ## Testing checklist (canary)
 
@@ -173,4 +174,4 @@ Never log a service-role key value. Direct reads of `DB_SUPABASE_SERVICE_ROLE_KE
 
 ---
 
-**Last verified** on 2026-12-01 against the secret-only game-platform sync gate, the team-image admin metadata session boundary, the profile deletion boundary on `fix/profiles-no-api-delete`, the caller checks on `fix/unauthenticated-routes`, and the registration and recovery flows on `feat/coach-self-registration`. Wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`. Authentication environment names and factory behavior verified on 2026-12-01 with local tests. The route and middleware lint tests verified both session call forms and the browser scope on 2026-12-01. The email return routes, cookie handoff, and login error state were verified locally on 2026-12-02. Hosted email delivery and redemption are checked after the template cutover. The Turnstile widget, route checks, and token forwarding were verified locally on 2026-12-02. Supabase’s production CAPTCHA setting and production browser flows are verified during rollout. The confirmation page and POST handoff were verified locally on 2026-12-02. Hosted email redemption after the confirmation-button deployment is checked in the rollout.
+**Last verified** on 2026-12-01 against the secret-only game-platform sync gate, the team-image admin metadata session boundary, the profile deletion boundary on `fix/profiles-no-api-delete`, the caller checks on `fix/unauthenticated-routes`, and the registration and recovery flows on `feat/coach-self-registration`. Wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`. Authentication environment names and factory behavior verified on 2026-12-01 with local tests. The route and middleware lint tests verified both session call forms and the browser scope on 2026-12-01. The email return routes, cookie handoff, and login error state were verified locally on 2026-12-02. Hosted email delivery and redemption are checked after the template cutover. The Turnstile widget, route checks, and token forwarding were verified locally on 2026-12-02. Supabase’s production CAPTCHA setting and production browser flows are verified during rollout. The confirmation page and POST handoff were verified locally on 2026-12-02. Hosted recovery and registration authentication succeeded after the confirmation-button deployment. The scoped token validation, separate caches, and client request headers were verified locally on 2026-12-02 in B1.

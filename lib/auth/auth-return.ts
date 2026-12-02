@@ -16,15 +16,16 @@ export type AuthReturnResult =
   | { outcome: 'verified'; destination: URL }
   | { outcome: 'rejected' | 'malformed' | 'flag_failed' }
 
-function internalDestination(next: string | null, origin: string): URL {
-  const fallback = new URL('/dashboard', origin)
-  if (!next?.startsWith('/') || next.startsWith('//')) return fallback
+type AuthConfirmOutcome = AuthReturnResult['outcome'] | 'presented' | 'challenge_failed'
+
+export function safeInternalDestination(next: string | null, origin: string): URL | null {
+  if (!next?.startsWith('/') || next.startsWith('//')) return null
 
   try {
     const destination = new URL(next, origin)
-    return destination.origin === origin ? destination : fallback
+    return destination.origin === origin ? destination : null
   } catch {
-    return fallback
+    return null
   }
 }
 
@@ -68,24 +69,28 @@ export async function resolveAuthReturn(
 
   const destination = type === 'recovery'
     ? new URL('/auth/set-password', origin)
-    : internalDestination(next, origin)
+    : safeInternalDestination(next, origin) ?? new URL('/dashboard', origin)
   return { outcome: 'verified', destination }
 }
 
-export function authReturnResponse(request: NextRequest, type: AuthReturnType, result: AuthReturnResult) {
-  const country = request.headers.get('x-vercel-ip-country')
-  const region = request.headers.get('x-vercel-ip-country-region')
+export function logAuthConfirm(headers: Pick<Headers, 'get'>, type: AuthReturnType, outcome: AuthConfirmOutcome) {
+  const country = headers.get('x-vercel-ip-country')
+  const region = headers.get('x-vercel-ip-country-region')
   logger.info('auth_confirm', {
     type,
-    outcome: result.outcome,
+    outcome,
     country: country && /^[A-Z]{2}$/.test(country) ? country : null,
     region: region && /^[A-Z0-9]{1,3}$/.test(region) ? region : null,
   })
+}
 
+export function authReturnResponse(request: NextRequest, type: AuthReturnType, result: AuthReturnResult, status = 307) {
+  logAuthConfirm(request.headers, type, result.outcome)
   const destination = result.outcome === 'verified'
     ? result.destination
     : new URL('/auth/login?error=auth_callback_failed', request.url)
   return NextResponse.redirect(destination, {
+    status,
     headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' },
   })
 }

@@ -37,6 +37,12 @@ const nextConfig = {
     instrumentationHook: true, // Enable instrumentation for background services
   },
   serverExternalPackages: ['playwright-core', '@sparticuz/chromium'],
+  async headers() {
+    return [{
+      source: '/auth/confirm',
+      headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
+    }]
+  },
 }
 
 if (userConfig) {

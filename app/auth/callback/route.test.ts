@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { GET } from './route'
 
 const auth = vi.hoisted(() => ({
+  createServerClient: vi.fn(),
   exchangeCodeForSession: vi.fn(),
   verifyOtp: vi.fn(),
   setSession: vi.fn(),
@@ -12,7 +13,7 @@ const auth = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
-  createServerClient: () => ({ auth }),
+  createServerClient: auth.createServerClient,
   getServiceRoleSupabaseClient: () => ({ auth: { admin: { updateUserById: auth.updateUserById } } }),
 }))
 
@@ -39,8 +40,8 @@ describe('GET /auth/callback', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     const success = authSuccess()
+    auth.createServerClient.mockReturnValue({ auth })
     auth.exchangeCodeForSession.mockResolvedValue(success)
-    auth.verifyOtp.mockResolvedValue(success)
     auth.setSession.mockResolvedValue(success)
     auth.updateUserById.mockResolvedValue({ error: null })
   })
@@ -54,34 +55,61 @@ describe('GET /auth/callback', () => {
     const response = await GET(makeRequest({ code: 'expired', next: '/dashboard/admin' }))
 
     expect(response.headers.get('location')).toBe(loginError)
+    expect(auth.info).toHaveBeenCalledExactlyOnceWith('auth_confirm', {
+      type: 'pkce', outcome: 'rejected', country: null, region: null,
+    })
   })
 
-  it('verifies a recovery token hash and sends the session to set-password', async () => {
+  it('forwards only the email link fields before attempting other callback credentials', async () => {
     const response = await GET(makeRequest({
       token_hash: 'fixture-recovery',
       type: 'recovery',
-      next: '/dashboard',
+      next: '/dashboard?tab=team#roster',
+      code: 'fixture-code',
+      access_token: 'fixture-access',
+      refresh_token: 'fixture-refresh',
     }))
 
-    expect(auth.verifyOtp).toHaveBeenCalledExactlyOnceWith({
+    const location = new URL(response.headers.get('location')!)
+    expect(response.status).toBe(307)
+    expect(location.origin).toBe(origin)
+    expect(location.pathname).toBe('/auth/confirm')
+    expect(Object.fromEntries(location.searchParams)).toEqual({
       token_hash: 'fixture-recovery',
       type: 'recovery',
+      next: '/dashboard?tab=team#roster',
     })
-    expect(auth.updateUserById).toHaveBeenCalledExactlyOnceWith(user.id, {
-      app_metadata: { must_change_password: true },
-    })
-    expect(response.headers.get('location')).toBe(`${origin}/auth/set-password`)
-    expect(auth.info).toHaveBeenCalledExactlyOnceWith('auth_confirm', {
-      type: 'recovery', outcome: 'verified', country: null, region: null,
-    })
+    expect(response.headers.get('cache-control')).toContain('no-store')
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer')
+    expect(auth.createServerClient).not.toHaveBeenCalled()
+    expect(auth.verifyOtp).not.toHaveBeenCalled()
+    expect(auth.exchangeCodeForSession).not.toHaveBeenCalled()
+    expect(auth.setSession).not.toHaveBeenCalled()
+    expect(auth.updateUserById).not.toHaveBeenCalled()
+    expect(auth.info).not.toHaveBeenCalled()
   })
 
-  it('ends the recovered session when the trusted password requirement cannot be saved', async () => {
-    auth.updateUserById.mockResolvedValueOnce({ error: new Error('Update failed') })
-    const response = await GET(makeRequest({ token_hash: 'fixture-recovery', type: 'recovery' }))
+  it.each(['//external.test', 'https://external.test', '/\\external.test', '/\t/external.test', '/.//external.test'])(
+    'omits an unsafe next target %j from the email link redirect',
+    async next => {
+      const response = await GET(makeRequest({ token_hash: 'fixture-sign-in', type: 'magiclink', next }))
 
-    expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' })
-    expect(response.headers.get('location')).toBe(loginError)
+      const location = new URL(response.headers.get('location')!)
+      expect(location.origin).toBe(origin)
+      expect(location.pathname).toBe('/auth/confirm')
+      expect(location.searchParams.has('next')).toBe(false)
+      expect(auth.createServerClient).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(['', 'fixture-hash'])('passes %j to confirmation even with no type', async tokenHash => {
+    const response = await GET(makeRequest({ token_hash: tokenHash, code: 'fixture-code' }))
+
+    const location = new URL(response.headers.get('location')!)
+    expect(response.status).toBe(307)
+    expect(location.pathname).toBe('/auth/confirm')
+    expect(Object.fromEntries(location.searchParams)).toEqual({ token_hash: tokenHash })
+    expect(auth.createServerClient).not.toHaveBeenCalled()
   })
 
   it('opens password setup only for an Auth-marked pending registration even without next', async () => {
@@ -115,28 +143,10 @@ describe('GET /auth/callback', () => {
     expect(auth.updateUserById).not.toHaveBeenCalled()
   })
 
-  it('redirects a failed token verification to login', async () => {
-    auth.verifyOtp.mockResolvedValueOnce({ data: { session: null }, error: new Error('Invalid fixture') })
-
-    const response = await GET(makeRequest({ token_hash: 'invalid', type: 'recovery' }))
-
-    expect(auth.verifyOtp).toHaveBeenCalledExactlyOnceWith({ token_hash: 'invalid', type: 'recovery' })
-    expect(auth.updateUserById).not.toHaveBeenCalled()
-    expect(response.headers.get('location')).toBe(loginError)
-  })
-
   it('accepts a valid code and safe dashboard path', async () => {
     const response = await GET(makeRequest({ code: 'fixture-code', next: '/dashboard' }))
 
     expect(auth.exchangeCodeForSession).toHaveBeenCalledExactlyOnceWith('fixture-code')
-    expect(auth.updateUserById).not.toHaveBeenCalled()
-    expect(response.headers.get('location')).toBe(`${origin}/dashboard`)
-  })
-
-  it('leaves the password flag untouched for an ordinary OTP sign-in', async () => {
-    const response = await GET(makeRequest({ token_hash: 'fixture-sign-in', type: 'magiclink' }))
-
-    expect(auth.verifyOtp).toHaveBeenCalledExactlyOnceWith({ token_hash: 'fixture-sign-in', type: 'magiclink' })
     expect(auth.updateUserById).not.toHaveBeenCalled()
     expect(response.headers.get('location')).toBe(`${origin}/dashboard`)
   })
@@ -164,11 +174,15 @@ describe('GET /auth/callback', () => {
     expect(response.headers.get('location')).toBe(`${origin}/auth/set-password`)
   })
 
-  it('redirects to login when the OTP type is invalid', async () => {
-    const response = await GET(makeRequest({ token_hash: 'fixture', type: 'sms', next: '/dashboard' }))
+  it('redirects a failed token session restore to login', async () => {
+    auth.setSession.mockResolvedValueOnce({ data: { session: null }, error: new Error('Invalid fixture') })
 
-    expect(auth.verifyOtp).not.toHaveBeenCalled()
+    const response = await GET(makeRequest({ access_token: 'fixture-access', refresh_token: 'fixture-refresh' }))
+
     expect(response.headers.get('location')).toBe(loginError)
+    expect(auth.info).toHaveBeenCalledExactlyOnceWith('auth_confirm', {
+      type: 'session', outcome: 'rejected', country: null, region: null,
+    })
   })
 
   it('redirects to login when no callback credential is present', async () => {

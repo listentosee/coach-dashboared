@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MondayClient } from './monday'
+import { MondayError, mondayFailureReason } from './monday/errors'
 
 const getColumnIds = vi.hoisted(() => vi.fn())
 
@@ -139,14 +140,54 @@ describe('MondayClient.upsertCoach', () => {
   it('throws on an HTTP failure without proceeding to a mutation', async () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }))
 
-    await expect(new MondayClient().upsertCoach(profile)).rejects.toThrow('Monday API returned HTTP 503')
+    const failure = new MondayClient().upsertCoach(profile)
+    await expect(failure).rejects.toThrow('Monday API returned HTTP 503')
+    await expect(failure).rejects.toMatchObject({ reason: 'http_503' })
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('throws a sanitized error for GraphQL errors returned on HTTP 200', async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ errors: [{ message: 'fixture internal detail' }] }))
 
-    await expect(new MondayClient().upsertCoach(profile)).rejects.toThrow('Monday GraphQL request failed')
+    const failure = new MondayClient().upsertCoach(profile)
+    await expect(failure).rejects.toThrow('Monday GraphQL request failed')
+    await expect(failure).rejects.toMatchObject({ reason: 'graphql_error' })
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    [{ errors: [{ message: profile.email, extensions: { code: 'UserUnauthorizedException' } }] }, 'graphql_UserUnauthorizedException'],
+    [{ errors: [{ message: 'fixture', extensions: { code: profile.email } }] }, 'graphql_error'],
+    [{ errors: [{ message: 'fixture', extensions: { code: 404 } }] }, 'graphql_error'],
+    [{ data: null }, 'graphql_error'],
+  ])('carries only an identifier-shaped provider code as the reason', async (body, reason) => {
+    fetchMock.mockResolvedValueOnce(Response.json(body))
+
+    const error = await new MondayClient().upsertCoach(profile).catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(MondayError)
+    expect(mondayFailureReason(error)).toBe(reason)
+    expect(mondayFailureReason(error)).not.toContain(profile.email)
+  })
+
+  it('names a non-JSON reply, a missing Email column and missing configuration', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('<html>', { status: 200 }))
+    await expect(new MondayClient().upsertCoach(profile)).rejects.toMatchObject({ reason: 'invalid_response' })
+
+    getColumnIds.mockResolvedValueOnce(new Map())
+    await expect(new MondayClient().upsertCoach(profile)).rejects.toMatchObject({ reason: 'missing_email_column' })
+
+    vi.stubEnv('MONDAY_API_TOKEN', '')
+    expect(() => new MondayClient()).toThrow(expect.objectContaining({ reason: 'missing_config' }))
+  })
+})
+
+describe('mondayFailureReason', () => {
+  it('maps thrown values to fixed codes without reading their text', () => {
+    expect(mondayFailureReason(new MondayError(profile.email, 'http_429'))).toBe('http_429')
+    expect(mondayFailureReason(new TypeError('fetch failed'))).toBe('network_error')
+    expect(mondayFailureReason(new TypeError(profile.email))).toBe('type_error')
+    expect(mondayFailureReason(new DOMException(profile.email, 'TimeoutError'))).toBe('error_TimeoutError')
+    expect(mondayFailureReason(new Error(profile.email))).toBe('unknown')
+    expect(mondayFailureReason(profile.email)).toBe('unknown')
   })
 })

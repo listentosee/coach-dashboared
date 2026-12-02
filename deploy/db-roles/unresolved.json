@@ -208,21 +208,21 @@
   },
   {
     "path": "app/auth/callback/route.ts",
-    "line": 5,
+    "line": 7,
     "column": 1,
     "issue": "ingress",
     "owner": "Supabase access maintainer",
     "disposition": "pending",
-    "proof": "The legacy callback supports PKCE, email OTP and token pairs. Only successful recovery OTP verification with a session can reach the password flag Auth Admin call. Prove the hosted legacy path and the local sign-out on flag failure before replacing the service-role client."
+    "proof": "Token-hash requests only redirect to the confirmation page. PKCE and token-pair paths call the shared return helper with recovery flag writes disabled. Verify those paths locally and in hosted legacy compatibility checks before replacing the service-role client."
   },
   {
-    "path": "app/auth/confirm/route.ts",
-    "line": 5,
+    "path": "app/auth/confirm/verify/route.ts",
+    "line": 12,
     "column": 1,
     "issue": "ingress",
     "owner": "Supabase access maintainer",
     "disposition": "pending",
-    "proof": "The confirmation route verifies the email OTP and requires a session before using its Auth user. Only verified recovery can reach the password flag Auth Admin call. Prove hosted recovery, rejection, and the local sign-out and cookie handling before replacing the service-role client."
+    "proof": "A matching confirm-email Turnstile challenge precedes OTP verification. Only a successfully verified recovery OTP with a session can reach the password flag Auth Admin call. Verify hosted recovery and rejection plus the local cookie and sign-out failure handling before replacing the service-role client."
   },
   {
     "path": "app/certificate/claim/[token]/page.tsx",

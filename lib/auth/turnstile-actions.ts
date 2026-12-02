@@ -3,6 +3,7 @@ export const TURNSTILE_ACTIONS = Object.freeze({
   login: 'login',
   register: 'register',
   forgotPassword: 'forgot-password',
+  confirmEmail: 'confirm-email',
   setPassword: 'set-password',
   changePassword: 'change-password',
   adminSetup: 'admin-setup',

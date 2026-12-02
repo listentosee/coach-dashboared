@@ -87,21 +87,22 @@ The policy adopted on **2026-12-01** enables self-service coach registration and
 
 1. `/auth/register` validates the form and posts it to `/api/auth/register`, which checks email availability. The route calls `signInWithOtp` with `shouldCreateUser: true` and the coach’s identity and registration fields for an available address or eligible resend. A pending, unconfirmed signup can request another confirmation email.
 2. On `auth.users` insertion, `mark_coach_registration_pending()` sets `coach_registration_pending` and `must_change_password` in server-owned Auth app metadata for unconfirmed, non-invited email signups carrying registration fields. `handle_new_user()` creates the approved `coach` profile. The server controls the role and approval and assigns Monday IDs from the integration.
-3. After the coach verifies their email, both return routes send them to `/auth/set-password?new=1` when the email is confirmed and the trusted `coach_registration_pending` and `must_change_password` flags are both set. The page submits the password to `POST /api/auth/set-password`.
+3. After the coach verifies their email, the return flow sends them to `/auth/set-password?new=1` when the email is confirmed and the trusted `coach_registration_pending` and `must_change_password` flags are both set. The page submits the password to `POST /api/auth/set-password`.
 4. With an established session, the page calls `POST /api/coaches/register`. The route checks the verified email, coach role, pending marker, and cleared password flag. It updates the trigger-created profile, upserts Monday by verified email and saves the returned ID, and provisions MetaCTF when enabled. Provider work is best-effort and the pending marker clears once the enabled integrations succeed. If the password save requires a separate sign-in, the sign-in page can resume finalization for the marked registration.
 
 ### Self-service password recovery
 
 1. `/auth/forgot-password` submits to `POST /api/auth/forgot-password`. The server calls `resetPasswordForEmail` with the same-origin callback and `next=/auth/set-password`. Once the CAPTCHA check permits the request, the form gives the same confirmation regardless of account existence or mail request outcome.
-2. `/auth/confirm` verifies the emailed token hash with `verifyOtp({ type: 'recovery', token_hash })`. The legacy `/auth/callback` also accepts already-issued token-hash links. Both routes apply recovery first, set `must_change_password` through the existing service-role client, and redirect to `/auth/set-password`. If setting the flag fails, the route signs out locally and redirects to the login error.
+2. The email opens `/auth/confirm`. After completing the Turnstile challenge, the coach chooses **Continue**. `POST /auth/confirm/verify` checks the challenge and calls `verifyOtp({ type: 'recovery', token_hash })`. The shared return flow applies recovery first, sets `must_change_password` through the service-role client, and redirects to `/auth/set-password`. If setting the flag fails, the handler signs out locally and redirects to the login error.
 
 ### Email return routes
 
-- `GET /auth/confirm` handles the new email templates. Confirm signup and Magic Link use `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=email`. Reset password uses `type=recovery`. Both routes accept the existing email OTP types `signup`, `invite`, `magiclink`, `recovery`, `email_change`, and `email`.
-- `/auth/confirm` uses a request-bound Supabase SSR client. It writes Supabase cookie changes to the request and applies them with their options to the redirect response. The redirect URL omits `token_hash`, `type`, and `next`. Recovery failure can send cookie deletions and blocks the newly verified session cookies.
-- `GET /auth/callback` still exchanges a PKCE `code`, verifies legacy email token hashes, and restores a supplied access and refresh token pair. Shared landing rules handle verified recovery and pending registration, then honor a validated same-origin internal `next` or fall back to `/dashboard` for ordinary sign-in.
-- Both routes send failures to `/auth/login?error=auth_callback_failed`. The login page displays “That link expired or was already used. Request a new one.” and links to `/auth/forgot-password`.
-- Each return records one `auth_confirm` event through the safe logger. The fields are the validated type (or `pkce`, `session`, or `unknown`), the result (`verified`, `rejected`, `malformed`, or `flag_failed`), and the country and subdivision code from Vercel’s request headers when present and correctly formatted. Tokens, emails, user identifiers, IP addresses, user agents, and provider error text are excluded. [Vercel request headers](https://vercel.com/docs/headers/request-headers#x-vercel-ip-country)
+- `GET /auth/confirm` opens the confirmation page. Confirm signup and Magic Link use `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=email`. Reset password uses `type=recovery`. Opening the link leaves the one-time token available. The page is dynamic, serves without caching, sets a no-referrer policy, and asks search engines to skip indexing.
+- The button submits to `POST /auth/confirm/verify`. The handler checks Turnstile action `confirm-email` before contacting Supabase Auth. A failed challenge returns the person to the same link to retry. An accepted challenge allows verification of the existing email OTP types `signup`, `invite`, `magiclink`, `recovery`, `email_change`, and `email`.
+- The POST handler uses a request-bound Supabase SSR client. It updates the request cookie jar and applies the verified session cookies and their options to the 303 redirect. The final destination omits `token_hash`, `type`, and `next`. Recovery flag failure discards the staged session cookies and can send cookie deletions.
+- `GET /auth/callback` sends already-issued token-hash links to the confirmation page with an eligible same-origin `next`. It still exchanges a PKCE `code` or restores a supplied access and refresh token pair on the existing paths. The return rules prioritize verified recovery and pending registration, then honor a valid internal destination or fall back to `/dashboard`.
+- A malformed, rejected, or spent link returns to `/auth/login?error=auth_callback_failed`. The login page displays “That link expired or was already used. Request a new one.” and links to `/auth/forgot-password`.
+- The confirmation page and verifier record safe `auth_confirm` events. The fields are the recognized type (or `pkce`, `session`, or `unknown` on the respective paths), outcome (`presented`, `challenge_failed`, `verified`, `rejected`, `malformed`, or `flag_failed`), and the format-checked Vercel country and subdivision codes. Token, email, user ID, IP address, user agent, and provider error text are excluded. [Vercel request headers](https://vercel.com/docs/headers/request-headers#x-vercel-ip-country)
 
 ### Password authorization and admin fallback
 
@@ -116,12 +117,13 @@ The policy adopted on **2026-12-01** enables self-service coach registration and
 | Sign-in | Supabase Auth password sign-in | `login` |
 | Coach registration | Supabase Auth OTP for new registrations and eligible resends. The app verifies on the existing-account conflict path. | `register` |
 | Forgot password | Supabase Auth recovery | `forgot-password` |
+| Email confirmation | App before the one-time link is redeemed | `confirm-email` |
 | Set password and forced reset | Supabase Auth if the saved password is used to establish a session | `set-password` |
 | Settings password change | Supabase Auth when checking the current password. Assisted password changes use the existing verified session. | `change-password` |
 | Admin setup | App before checking the admin key | `admin-setup` |
 | Student profile save and participation agreement | App before profile or integration access | `profile-update` or `send-participation` |
 
-Each covered form waits for a token and clears it on expiry, error, or submission. The widget resets after the attempt. Profile agreement submission and profile save each spend a fresh token. A successful save consumes the profile link.
+Each covered form waits for a token and clears it on expiry or error. A submission consumes the challenge for that attempt, and a retry starts with a fresh challenge. Profile agreement submission and profile save each spend a fresh token. A successful save consumes the profile link.
 
 The browser submits the token directly to Supabase Auth for password sign-in. The registration and recovery routes forward their tokens from the app server to Supabase Auth. A request that reaches Supabase Auth for verification spends its token there. Registration conflicts spend their tokens in the app and return the same CAPTCHA error body as a Supabase CAPTCHA rejection. The recovery endpoint distinguishes a CAPTCHA rejection and keeps its accepted response independent of account existence.
 
@@ -136,8 +138,8 @@ The app Siteverify helper requires a configured secret, successful validation, t
 
 | Var | Where read | Notes |
 |---|---|---|
-| `NEXT_PUBLIC_DB_SUPABASE_URL` | Wrappers (client + server), `/auth/confirm` | Public URL — required everywhere. |
-| `NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY` | `createServerClient`, `createBrowserClient`, `createMiddlewareSupabase`, `/auth/confirm` | **Modern, preferred.** Inline literal access — Next.js inlines at build. |
+| `NEXT_PUBLIC_DB_SUPABASE_URL` | Wrappers (client + server), `/auth/confirm/verify` | Public URL — required everywhere. |
+| `NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY` | `createServerClient`, `createBrowserClient`, `createMiddlewareSupabase`, `/auth/confirm/verify` | **Modern, preferred.** Inline literal access — Next.js inlines at build. |
 | `NEXT_PUBLIC_DB_SUPABASE_ANON_KEY` | Same as above (legacy fallback) | Revoked in Supabase 2026-05-03; fallback is no-op safety net. |
 | `DB_SUPABASE_URL` | `getServiceRoleSupabaseClient` | Server-only URL, read via `readEnv`. |
 | `DB_SUPABASE_SECRET_KEY` | `getServiceRoleSupabaseClient` | **Modern, preferred.** Server-only — never expose to the client. |
@@ -164,11 +166,11 @@ Never log a service-role key value. Direct reads of `DB_SUPABASE_SERVICE_ROLE_KE
 - Sign-in/out as admin and coach; unauthorized routes redirect.
 - Admin Tools accessible only to admins; Analytics loads and filters by coach.
 - Confirm a new self-registered coach by email, set a password, and reach the dashboard after finalization.
-- Request a self-service recovery email, follow its confirmation link, and verify that password setup succeeds without invoking registration finalization. Reuse the link and confirm that sign-in shows the recovery action.
+- Request a self-service recovery email. Open its link, solve the challenge, and choose **Continue**. Verify password setup succeeds without invoking registration finalization. Reuse the link, submit the form, and confirm sign-in shows the recovery action.
 - Sign in with an admin-issued temporary password, verify middleware redirects the flagged account to `/auth/set-password`, and confirm that a saved password clears the gate. Check the `/auth/force-reset` fallback uses the same endpoint.
 - API routes return 401 when unauthenticated and behave as expected when authenticated.
 - Service-role-backed admin endpoints (certificates, team-images, jobs queue, cron-jobs) succeed without `Legacy API keys are disabled` errors — proves `DB_SUPABASE_SECRET_KEY` is in play.
 
 ---
 
-**Last verified** on 2026-12-01 against the secret-only game-platform sync gate, the team-image admin metadata session boundary, the profile deletion boundary on `fix/profiles-no-api-delete`, the caller checks on `fix/unauthenticated-routes`, and the registration and recovery flows on `feat/coach-self-registration`. Wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`. Authentication environment names and factory behavior verified on 2026-12-01 with local tests. The route and middleware lint tests verified both session call forms and the browser scope on 2026-12-01. The email return routes, cookie handoff, and login error state were verified locally on 2026-12-02. Hosted email delivery and redemption are checked after the template cutover. The Turnstile widget, route checks, and token forwarding were verified locally on 2026-12-02. Supabase’s production CAPTCHA setting and production browser flows are verified during rollout.
+**Last verified** on 2026-12-01 against the secret-only game-platform sync gate, the team-image admin metadata session boundary, the profile deletion boundary on `fix/profiles-no-api-delete`, the caller checks on `fix/unauthenticated-routes`, and the registration and recovery flows on `feat/coach-self-registration`. Wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`. Authentication environment names and factory behavior verified on 2026-12-01 with local tests. The route and middleware lint tests verified both session call forms and the browser scope on 2026-12-01. The email return routes, cookie handoff, and login error state were verified locally on 2026-12-02. Hosted email delivery and redemption are checked after the template cutover. The Turnstile widget, route checks, and token forwarding were verified locally on 2026-12-02. Supabase’s production CAPTCHA setting and production browser flows are verified during rollout. The confirmation page and POST handoff were verified locally on 2026-12-02. Hosted email redemption after the confirmation-button deployment is checked in the rollout.

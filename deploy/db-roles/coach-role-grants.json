@@ -447,6 +447,20 @@
       ],
       "source": "app/api/admin/school-geo/[id]/route.ts",
       "operation": "Update only school geography for one coach after authenticating an admin actor"
+    },
+    {
+      "migrationVersion": "20261202191000",
+      "role": "coach_admin",
+      "schema": "public",
+      "object": "admin_seed_nice_work_roles",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "jsonb"
+      ],
+      "source": "app/api/admin/nice-framework/seed/route.ts",
+      "operation": "Atomic administrator upsert of the four NICE work-role reference fields"
     }
   ],
   "legacyPolicyRoleNarrowing": [

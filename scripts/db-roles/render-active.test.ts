@@ -239,3 +239,23 @@ describe('B3g School Geo write grant', () => {
     ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
   })
 })
+
+describe('B3h NICE Framework seed grant', () => {
+  const version = '20261202191000'
+
+  it('renders exactly the reference upsert capability and rejects broader grants', () => {
+    const { sql } = renderActiveGrantsSql(raw, version)
+    expect(sql.match(/^GRANT .*$/gm)).toEqual([
+      'GRANT EXECUTE ON FUNCTION public.admin_seed_nice_work_roles(uuid, jsonb) TO coach_admin;',
+    ])
+    expect(sql).toContain('ON CONFLICT (work_role_id) DO UPDATE')
+    const contract = parseActiveGrantManifest(raw)
+    const row = contract.activeObjectGrants.find((grant) => grant.migrationVersion === version)!
+    for (const activeObjectGrants of [
+      contract.activeObjectGrants.filter((grant) => grant !== row),
+      [...contract.activeObjectGrants, row],
+      contract.activeObjectGrants.map((grant) => grant === row ? { ...grant, role: 'coach_app' } : grant),
+      contract.activeObjectGrants.map((grant) => grant === row ? { ...grant, arguments: ['uuid'] } : grant),
+    ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
+  })
+})

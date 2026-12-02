@@ -12,6 +12,7 @@ const dashboardCoachStatsVersion = '20261202181000'
 const gameStatsSyncVersion = '20261202182000'
 const announcementDraftsVersion = '20261202185000'
 const schoolGeoVersion = '20261202190000'
+const niceSeedVersion = '20261202191000'
 const migrationNames = {
   [migrationVersion]: 'scope_job_worker_operations',
   [dashboardVersion]: 'scope_game_dashboard_private_rows',
@@ -20,6 +21,7 @@ const migrationNames = {
   [gameStatsSyncVersion]: 'scope_game_stats_sync_runs',
   [announcementDraftsVersion]: 'scope_admin_announcement_drafts',
   [schoolGeoVersion]: 'scope_admin_school_geography',
+  [niceSeedVersion]: 'scope_admin_nice_seed',
 } as const
 type MigrationVersion = keyof typeof migrationNames
 
@@ -107,6 +109,16 @@ const schoolGeoGrant = z.object({
   arguments: z.tuple([z.literal('uuid'), z.literal('uuid'), z.literal('jsonb')]),
   source: z.literal('app/api/admin/school-geo/[id]/route.ts'),
 }).strict()
+const niceSeedGrant = z.object({
+  ...grantCommon,
+  migrationVersion: z.literal(niceSeedVersion),
+  role: z.literal('coach_admin'),
+  kind: z.literal('routine'),
+  object: z.literal('admin_seed_nice_work_roles'),
+  privilege: z.literal('EXECUTE'),
+  arguments: z.tuple([z.literal('uuid'), z.literal('jsonb')]),
+  source: z.literal('app/api/admin/nice-framework/seed/route.ts'),
+}).strict()
 const legacyPolicyRoleNarrowing = z.object({
   migrationVersion: z.literal(migrationVersion),
   schema: z.literal('public'),
@@ -115,7 +127,7 @@ const legacyPolicyRoleNarrowing = z.object({
   role: z.enum(['authenticated', 'service_role']),
 }).strict()
 const activeGrantManifest = z.object({
-  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant])),
+  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant])),
   legacyPolicyRoleNarrowing: z.array(legacyPolicyRoleNarrowing),
 })
 export type ActiveGrant = z.infer<typeof activeGrantManifest>['activeObjectGrants'][number]
@@ -159,7 +171,12 @@ export function parseActiveGrantManifest(input: unknown) {
   const gameStatsGrants = new Set<string>()
   const announcementGrants = new Set<string>()
   let schoolGeoGrantCount = 0
+  let niceSeedGrantCount = 0
   for (const grant of contract.activeObjectGrants) {
+    if (grant.migrationVersion === niceSeedVersion) {
+      niceSeedGrantCount++
+      continue
+    }
     if (grant.migrationVersion === schoolGeoVersion) {
       schoolGeoGrantCount++
       continue
@@ -219,6 +236,7 @@ export function parseActiveGrantManifest(input: unknown) {
     throw new Error('Active queue grant set must cover four routines and seven column policies')
   }
   if (gameStatsGrants.size !== 3) throw new Error('The active Game Platform stats grants are incomplete')
+  if (niceSeedGrantCount !== 1) throw new Error('NICE seed requires exactly one fixed admin routine grant')
   if (schoolGeoGrantCount !== 1) throw new Error('School geography requires exactly one fixed admin routine grant')
   if (announcementGrants.size !== 3) throw new Error('The active announcement mailer grants are incomplete')
   if (enqueueGrants.size !== 5) throw new Error('The active enqueue routine grants are incomplete')
@@ -1394,10 +1412,14 @@ COMMIT;
 `
 }
 
-function renderSchoolGeoGrant(grant: z.infer<typeof schoolGeoGrant>) {
+function renderSingleAdminGrant(
+  grant: z.infer<typeof schoolGeoGrant> | z.infer<typeof niceSeedGrant>,
+  label: string,
+  marker: string,
+  relationCheck: string,
+  definition: string,
+) {
   const signature = `public.${grant.object}(${grant.arguments.join(', ')})`
-  const marker = 'coach-dashboard B3g scoped school geography write'
-  const denied = "RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'School geography admin scope denied';"
   return `BEGIN;
 
 SET LOCAL search_path = pg_catalog;
@@ -1405,11 +1427,7 @@ SET LOCAL search_path = pg_catalog;
 DO $preflight$
 BEGIN
   IF current_user <> 'postgres' OR NOT EXISTS (
-    SELECT FROM pg_class profile JOIN pg_attribute geo ON geo.attrelid = profile.oid
-    WHERE profile.oid = to_regclass('public.profiles')
-      AND profile.relowner = 'postgres'::regrole AND profile.relrowsecurity
-      AND geo.attname = 'school_geo' AND geo.atttypid = 'jsonb'::regtype
-      AND geo.attnum > 0 AND NOT geo.attisdropped AND geo.attgenerated = ''
+${relationCheck}
   ) OR EXISTS (
     SELECT FROM pg_proc routine
     WHERE routine.pronamespace = 'public'::regnamespace AND routine.proname = '${grant.object}'
@@ -1417,12 +1435,57 @@ BEGIN
         OR routine.proowner <> 'postgres'::regrole
         OR obj_description(routine.oid, 'pg_proc') IS DISTINCT FROM '${marker}')
   ) THEN
-    RAISE EXCEPTION 'Scoped school geography migration prerequisites do not match';
+    RAISE EXCEPTION 'Scoped ${label} migration prerequisites do not match';
   END IF;
 END;
 $preflight$;
 
-CREATE OR REPLACE FUNCTION public.${grant.object}(p_actor uuid, p_coach uuid, p_school_geo jsonb)
+${definition}
+
+REVOKE ALL ON FUNCTION ${signature}
+  FROM PUBLIC, anon, authenticated, authenticator, service_role, coach_ingress, coach_app, coach_admin;
+GRANT EXECUTE ON FUNCTION ${signature} TO ${grant.role};
+COMMENT ON FUNCTION ${signature} IS '${marker}';
+
+DO $acl$
+DECLARE
+  routine regprocedure := '${signature}'::regprocedure;
+  subject oid;
+  owner_role oid := 'postgres'::regrole;
+  admin_role oid := 'coach_admin'::regrole;
+BEGIN
+  IF EXISTS (
+    SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
+    WHERE p.oid = routine AND (acl.grantor <> owner_role OR acl.grantee NOT IN (owner_role, admin_role)
+      OR (acl.grantee = admin_role AND acl.is_grantable))
+  ) THEN
+    RAISE EXCEPTION 'Scoped ${label} direct ACL does not match';
+  END IF;
+  FOREACH subject IN ARRAY ARRAY['anon'::regrole::oid, 'authenticated'::regrole::oid,
+    'authenticator'::regrole::oid, 'service_role'::regrole::oid, 'coach_ingress'::regrole::oid,
+    'coach_app'::regrole::oid, 'coach_admin'::regrole::oid] LOOP
+    IF has_function_privilege(subject, routine, 'EXECUTE') IS DISTINCT FROM (subject = admin_role)
+      OR has_function_privilege(subject, routine, 'EXECUTE WITH GRANT OPTION')
+    THEN
+      RAISE EXCEPTION 'Scoped ${label} effective ACL does not match';
+    END IF;
+  END LOOP;
+END;
+$acl$;
+
+NOTIFY pgrst, 'reload schema';
+COMMIT;
+`
+}
+
+function renderSchoolGeoGrant(grant: z.infer<typeof schoolGeoGrant>) {
+  const denied = "RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'School geography admin scope denied';"
+  const relationCheck = `    SELECT FROM pg_class profile JOIN pg_attribute geo ON geo.attrelid = profile.oid
+    WHERE profile.oid = to_regclass('public.profiles')
+      AND profile.relowner = 'postgres'::regrole AND profile.relrowsecurity
+      AND geo.attname = 'school_geo' AND geo.atttypid = 'jsonb'::regtype
+      AND geo.attnum > 0 AND NOT geo.attisdropped AND geo.attgenerated = ''`
+  const definition = `CREATE OR REPLACE FUNCTION public.${grant.object}(p_actor uuid, p_coach uuid, p_school_geo jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -1450,42 +1513,67 @@ ${renderAdminActorCheck(denied)}
   RETURNING jsonb_build_object('id', coach.id, 'school_geo', coach.school_geo) INTO result;
   RETURN result;
 END;
-$set_school_geo$;
+$set_school_geo$;`
+  return renderSingleAdminGrant(
+    grant, 'school geography', 'coach-dashboard B3g scoped school geography write', relationCheck, definition,
+  )
+}
 
-REVOKE ALL ON FUNCTION ${signature}
-  FROM PUBLIC, anon, authenticated, authenticator, service_role, coach_ingress, coach_app, coach_admin;
-GRANT EXECUTE ON FUNCTION ${signature} TO ${grant.role};
-COMMENT ON FUNCTION ${signature} IS '${marker}';
-
-DO $acl$
+function renderNiceSeedGrant(grant: z.infer<typeof niceSeedGrant>) {
+  const denied = "RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'NICE seed admin scope denied';"
+  const relationCheck = `    SELECT FROM pg_class roles
+    WHERE roles.oid = to_regclass('public.nice_framework_work_roles')
+      AND roles.relowner = 'postgres'::regrole AND roles.relrowsecurity
+      AND (SELECT count(*) FROM pg_attribute a
+        WHERE a.attrelid = roles.oid AND a.atttypid = 'text'::regtype
+          AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''
+          AND a.attname IN ('work_role_id', 'title', 'description', 'category')) = 4
+      AND EXISTS (
+        SELECT FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid
+        WHERE k.conrelid = roles.oid AND k.contype = 'p'
+          AND a.attname = 'work_role_id' AND k.conkey = ARRAY[a.attnum]
+      )`
+  const definition = `CREATE OR REPLACE FUNCTION public.${grant.object}(p_actor uuid, p_roles jsonb)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $seed_nice_roles$
 DECLARE
-  routine regprocedure := '${signature}'::regprocedure;
-  subject oid;
-  owner_role oid := 'postgres'::regrole;
-  admin_role oid := 'coach_admin'::regrole;
+  fields constant text[] := ARRAY['work_role_id', 'title', 'description', 'category'];
+  affected integer;
 BEGIN
-  IF EXISTS (
-    SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
-    WHERE p.oid = routine AND (acl.grantor <> owner_role OR acl.grantee NOT IN (owner_role, admin_role)
-      OR (acl.grantee = admin_role AND acl.is_grantable))
-  ) THEN
-    RAISE EXCEPTION 'Scoped school geography direct ACL does not match';
-  END IF;
-  FOREACH subject IN ARRAY ARRAY['anon'::regrole::oid, 'authenticated'::regrole::oid,
-    'authenticator'::regrole::oid, 'service_role'::regrole::oid, 'coach_ingress'::regrole::oid,
-    'coach_app'::regrole::oid, 'coach_admin'::regrole::oid] LOOP
-    IF has_function_privilege(subject, routine, 'EXECUTE') IS DISTINCT FROM (subject = admin_role)
-      OR has_function_privilege(subject, routine, 'EXECUTE WITH GRANT OPTION')
-    THEN
-      RAISE EXCEPTION 'Scoped school geography effective ACL does not match';
-    END IF;
-  END LOOP;
-END;
-$acl$;
+${renderAdminActorCheck(denied)}
 
-NOTIFY pgrst, 'reload schema';
-COMMIT;
-`
+  IF jsonb_typeof(p_roles) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Invalid NICE work roles';
+  END IF;
+  IF jsonb_array_length(p_roles) = 0 OR EXISTS (
+    SELECT FROM jsonb_array_elements(p_roles) AS item(value)
+    WHERE CASE WHEN jsonb_typeof(item.value) IS DISTINCT FROM 'object' THEN true ELSE
+      NOT (item.value ?& fields) OR item.value - fields <> '{}'::jsonb
+      OR jsonb_typeof(item.value -> 'work_role_id') IS DISTINCT FROM 'string'
+      OR jsonb_typeof(item.value -> 'title') IS DISTINCT FROM 'string'
+      OR jsonb_typeof(item.value -> 'description') NOT IN ('null', 'string')
+      OR jsonb_typeof(item.value -> 'category') IS DISTINCT FROM 'string'
+      OR strpos(item.value ->> 'work_role_id', '-WRL-') = 0
+      OR item.value ->> 'category' IS DISTINCT FROM split_part(item.value ->> 'work_role_id', '-', 1)
+    END
+  ) THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Invalid NICE work roles';
+  END IF;
+
+  INSERT INTO public.nice_framework_work_roles (work_role_id, title, description, category)
+  SELECT input.work_role_id, input.title, input.description, input.category
+  FROM jsonb_to_recordset(p_roles) AS input(work_role_id text, title text, description text, category text)
+  ON CONFLICT (work_role_id) DO UPDATE
+  SET title = EXCLUDED.title, description = EXCLUDED.description, category = EXCLUDED.category;
+
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  RETURN affected;
+END;
+$seed_nice_roles$;`
+  return renderSingleAdminGrant(grant, 'NICE seed', 'coach-dashboard B3h scoped NICE seed', relationCheck, definition)
 }
 
 export function renderActiveGrantsSql(input: unknown, version: MigrationVersion = migrationVersion) {
@@ -1496,6 +1584,10 @@ export function renderActiveGrantsSql(input: unknown, version: MigrationVersion 
   if (version === dashboardCoachStatsVersion) return fingerprint(renderDashboardCoachStatsCorrection())
   if (version === gameStatsSyncVersion) return fingerprint(renderGameStatsSyncGrants(projected))
   if (version === announcementDraftsVersion) return fingerprint(renderAnnouncementGrants(projected))
+  if (version === niceSeedVersion) {
+    const grant = activeObjectGrants.find((row) => row.migrationVersion === niceSeedVersion)!
+    return fingerprint(renderNiceSeedGrant(grant))
+  }
   if (version === schoolGeoVersion) {
     const grant = activeObjectGrants.find((row) => row.migrationVersion === schoolGeoVersion)!
     return fingerprint(renderSchoolGeoGrant(grant))
@@ -1605,7 +1697,7 @@ function main(args: string[]) {
   for (const { source } of parseActiveGrantManifest(input).activeObjectGrants) {
     if (!existsSync(resolve(repository, source))) throw new Error('Active grant source is missing: ' + source)
   }
-  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion] as const) {
+  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion] as const) {
     const { sql, sha256 } = renderActiveGrantsSql(input, version)
     const { generatedPath, migrationPath } = artifactPaths(version)
     const generated = resolve(repository, generatedPath)

@@ -16,8 +16,8 @@ $target$;
 
 DO $setup$
 DECLARE
+  subject_input constant text := '__A3_HUMAN_AUTH_UUID__';
   human_subject uuid;
-  marked_count bigint;
   bucket_present boolean := false;
 BEGIN
   IF NOT (current_setting('server_version_num')::integer >= 160000
@@ -33,15 +33,21 @@ BEGIN
       OR (r.rolname = 'service_role' AND pg_has_role(scoped.oid, r.oid, 'MEMBER'))))) THEN
     RAISE EXCEPTION 'A3 requires the reviewed P2.1 role characteristics and membership';
   END IF;
-  SELECT count(*), min(id::text)::uuid INTO marked_count, human_subject FROM auth.users
-  WHERE email = 'phase2-probe-3@example.com' AND role = 'authenticated'
-    AND raw_app_meta_data -> 'phase2_probe_fixture' = 'true'::jsonb;
-  IF marked_count <> 1 OR human_subject IN ('e5b33835-4f37-46e6-96f2-397fe15c92b9', '5dbdf99b-90f8-457e-bbc6-a02bee8700de')
-    OR NOT EXISTS (SELECT FROM public.profiles WHERE id = human_subject AND role = 'coach'
-      AND email = 'phase2-probe-3@example.com'
-      AND registration_meta -> 'phase2_probe_fixture' = 'true'::jsonb AND monday_coach_id IS NULL)
-    OR EXISTS (SELECT FROM public.competitors WHERE coach_id = human_subject OR id = human_subject)
-    OR EXISTS (SELECT FROM public.game_platform_profiles WHERE coach_id = human_subject)
+  IF subject_input !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    OR subject_input IN ('00000000-0000-0000-0000-000000000000',
+      'e5b33835-4f37-46e6-96f2-397fe15c92b9', '5dbdf99b-90f8-457e-bbc6-a02bee8700de')
+  THEN
+    RAISE EXCEPTION 'A3 requires the preselected disposable Auth UUID';
+  END IF;
+  human_subject := subject_input::uuid;
+  IF NOT (
+    EXISTS (SELECT FROM auth.users u JOIN public.profiles p ON p.id = u.id AND p.email = u.email
+      WHERE u.id = human_subject AND u.role = 'authenticated' AND p.role = 'coach'
+        AND u.raw_app_meta_data -> 'phase2_probe_fixture' = 'true'::jsonb
+        AND p.registration_meta -> 'phase2_probe_fixture' = 'true'::jsonb AND p.monday_coach_id IS NULL)
+    AND NOT EXISTS (SELECT FROM public.competitors WHERE coach_id = human_subject OR id = human_subject)
+    AND NOT EXISTS (SELECT FROM public.game_platform_profiles WHERE coach_id = human_subject)
+  )
   THEN
     RAISE EXCEPTION 'A3 requires the dual-marked disposable coach without a competitor or provider link';
   END IF;

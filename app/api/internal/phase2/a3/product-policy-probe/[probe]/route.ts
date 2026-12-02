@@ -92,6 +92,7 @@ async function verifiedHuman(request: NextRequest, key: string, expected: string
     cookies: { getAll: () => request.cookies.getAll(), setAll: () => {} },
     global: { fetch: (input, init) => fetch(input, { ...init, redirect: 'error', signal: AbortSignal.timeout(5_000) }) },
   })
+  // eslint-disable-next-line no-restricted-syntax -- Read the cookie token for getUser(token); only the verified user admits the probe.
   const { data: { session } } = await withDeadline(sessionClient.auth.getSession())
   if (!session?.access_token) return null
   const { data: { user }, error } = await withDeadline(sessionClient.auth.getUser(session.access_token))

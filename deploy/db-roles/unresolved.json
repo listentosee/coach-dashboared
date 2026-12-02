@@ -451,7 +451,7 @@
   },
   {
     "path": "app/api/internal/phase2/a3/product-policy-probe/[probe]/route.ts",
-    "line": 146,
+    "line": 147,
     "column": 1,
     "issue": "ingress",
     "owner": "Supabase access maintainer",

@@ -1,0 +1,97 @@
+import { NextRequest } from 'next/server'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { POST } from './route'
+
+const mocks = vi.hoisted(() => ({
+  serviceClient: vi.fn(),
+  getZohoAccessToken: vi.fn(),
+  verifyTurnstile: vi.fn(),
+  requestHostnames: vi.fn(),
+  fetch: vi.fn(),
+}))
+
+vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: vi.fn() } }))
+vi.mock('@/lib/supabase/server', () => ({ getServiceRoleSupabaseClient: mocks.serviceClient }))
+vi.mock('@/app/api/zoho/_lib/token', () => ({ getZohoAccessToken: mocks.getZohoAccessToken }))
+vi.mock('@/lib/auth/turnstile', () => ({ verifyTurnstile: mocks.verifyTurnstile, requestHostnames: mocks.requestHostnames }))
+
+function sendParticipation(captchaToken?: string) {
+  const request = new NextRequest('https://dashboard.example.invalid/api/competitors/profile/fixture-token/send-participation', {
+    method: 'POST',
+    body: JSON.stringify({ captchaToken, email_personal: 'participant@example.invalid' }),
+  })
+  return POST(request, { params: Promise.resolve({ token: 'fixture-token' }) })
+}
+
+describe('POST send-participation', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    vi.stubGlobal('fetch', mocks.fetch)
+    mocks.requestHostnames.mockReturnValue(['dashboard.example.invalid'])
+    mocks.serviceClient.mockReturnValue({
+      from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data: null, error: null }) }) }) }),
+    })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
+
+  it.each([undefined, 'fixture-wrong-action'])('requires the participation challenge before any database or provider call (%s)', async (captchaToken) => {
+    mocks.verifyTurnstile.mockResolvedValue(false)
+
+    const response = await sendParticipation(captchaToken)
+
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({ error: 'Verification failed. Please try again.' })
+    expect(mocks.serviceClient).not.toHaveBeenCalled()
+    expect(mocks.getZohoAccessToken).not.toHaveBeenCalled()
+    expect(mocks.fetch).not.toHaveBeenCalled()
+    if (captchaToken) {
+      expect(mocks.verifyTurnstile).toHaveBeenCalledExactlyOnceWith(captchaToken, {
+        hostnames: ['dashboard.example.invalid'], action: 'send-participation',
+      })
+    } else {
+      expect(mocks.verifyTurnstile).not.toHaveBeenCalled()
+    }
+  })
+
+  it('looks up the existing profile link after a valid participation challenge', async () => {
+    mocks.verifyTurnstile.mockResolvedValue(true)
+
+    const response = await sendParticipation('fixture-participation-captcha')
+
+    expect(response.status).toBe(404)
+    expect(mocks.verifyTurnstile).toHaveBeenCalledBefore(mocks.serviceClient)
+    expect(mocks.getZohoAccessToken).not.toHaveBeenCalled()
+  })
+  it('does not expose private provider details after a valid challenge', async () => {
+    mocks.verifyTurnstile.mockResolvedValue(true)
+    mocks.getZohoAccessToken.mockResolvedValue('fixture-provider-token')
+    vi.stubEnv('ZOHO_SIGN_BASE_URL', 'https://zoho.example.invalid')
+    vi.stubEnv('ZOHO_SIGN_TEMPLATE_ID_ADULT', 'fixture-template')
+    mocks.serviceClient.mockReturnValue({
+      from: (table: string) => ({
+        select: () => ({
+          eq: () => ({
+            single: async () => ({
+              data: table === 'competitors'
+                ? { id: 'fixture', coach_id: 'fixture-coach', grade: '12', is_18_or_over: true }
+                : { school_name: 'Fixture School' },
+              error: null,
+            }),
+            order: () => ({ limit: async () => ({ data: [] }) }),
+          }),
+        }),
+      }),
+    })
+    mocks.fetch.mockResolvedValueOnce(Response.json({ recipient: 'private-fixture@example.invalid' }, { status: 400 }))
+
+    const response = await sendParticipation('fixture-participation-captcha')
+
+    expect(response.status).toBe(502)
+    expect(await response.json()).toEqual({ error: 'Failed to load template' })
+  })
+
+})

@@ -1,11 +1,13 @@
 'use client';
 
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import Link from 'next/link';
+import { TurnstileWidget, type TurnstileWidgetHandle } from '@/components/auth/turnstile-widget';
+import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -19,6 +21,15 @@ const loginSchema = z.object({
 });
 
 export default function LoginPage() {
+  const [captchaReady, setCaptchaReady] = useState(false);
+  const pendingToken = useRef<string | null>(null);
+  const widgetRef = useRef<TurnstileWidgetHandle>(null);
+  const submitting = useRef(false);
+
+  function setCaptchaToken(token: string | null) {
+    pendingToken.current = token;
+    setCaptchaReady(Boolean(token));
+  }
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const router = useRouter();
@@ -32,11 +43,18 @@ export default function LoginPage() {
   });
 
   const onSubmit = async (values: z.infer<typeof loginSchema>) => {
+    const captchaToken = pendingToken.current;
+    if (!captchaToken || submitting.current) return;
+    submitting.current = true;
+    setCaptchaToken(null);
     setIsLoading(true);
     setError('');
 
     try {
-      const { data, error } = await supabase.auth.signInWithPassword(values);
+      const { data, error } = await supabase.auth.signInWithPassword({
+        ...values,
+        options: { captchaToken },
+      });
       if (error) throw error;
       const appMetadata = data.user?.app_metadata;
       if (new URLSearchParams(window.location.search).get('finishRegistration') === '1' &&
@@ -44,9 +62,16 @@ export default function LoginPage() {
         await finalizeCoachRegistration();
       }
       router.push('/dashboard');
-    } catch (error: any) {
-      setError('Invalid email or password. Please try again.');
+    } catch (error) {
+      setError(
+        error && typeof error === 'object' && 'code' in error && error.code === 'captcha_failed'
+          ? 'Verification failed. Please try again.'
+          : 'Invalid email or password. Please try again.',
+      );
     } finally {
+      setCaptchaToken(null);
+      widgetRef.current?.reset();
+      submitting.current = false;
       setIsLoading(false);
     }
   };
@@ -122,11 +147,19 @@ export default function LoginPage() {
               <div className="text-red-400 text-sm text-center">{error}</div>
             )}
 
+            <TurnstileWidget
+              ref={widgetRef}
+              siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ''}
+              action={TURNSTILE_ACTIONS.login}
+              onSuccess={setCaptchaToken}
+              onExpire={() => setCaptchaToken(null)}
+              onError={() => setCaptchaToken(null)}
+            />
             <div>
               <Button
                 type="submit"
                 className="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-meta-accent hover:bg-blue-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-meta-accent"
-                disabled={isLoading}
+                disabled={isLoading || !captchaReady}
               >
                 {isLoading ? 'Signing in...' : 'Sign in'}
               </Button>

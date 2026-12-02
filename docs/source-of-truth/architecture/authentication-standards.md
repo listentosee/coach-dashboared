@@ -85,14 +85,14 @@ The policy adopted on **2026-12-01** enables self-service coach registration and
 
 ### Self-service registration
 
-1. `/auth/register` checks email format and availability, then calls `signInWithOtp` with `shouldCreateUser: true` and the coach’s identity and registration fields. A pending, unconfirmed signup can request another confirmation email.
+1. `/auth/register` validates the form and posts it to `/api/auth/register`, which checks email availability. The route calls `signInWithOtp` with `shouldCreateUser: true` and the coach’s identity and registration fields for an available address or eligible resend. A pending, unconfirmed signup can request another confirmation email.
 2. On `auth.users` insertion, `mark_coach_registration_pending()` sets `coach_registration_pending` and `must_change_password` in server-owned Auth app metadata for unconfirmed, non-invited email signups carrying registration fields. `handle_new_user()` creates the approved `coach` profile. The server controls the role and approval and assigns Monday IDs from the integration.
 3. After the coach verifies their email, both return routes send them to `/auth/set-password?new=1` when the email is confirmed and the trusted `coach_registration_pending` and `must_change_password` flags are both set. The page submits the password to `POST /api/auth/set-password`.
 4. With an established session, the page calls `POST /api/coaches/register`. The route checks the verified email, coach role, pending marker, and cleared password flag. It updates the trigger-created profile, upserts Monday by verified email and saves the returned ID, and provisions MetaCTF when enabled. Provider work is best-effort and the pending marker clears once the enabled integrations succeed. If the password save requires a separate sign-in, the sign-in page can resume finalization for the marked registration.
 
 ### Self-service password recovery
 
-1. `/auth/forgot-password` submits to `POST /api/auth/forgot-password`. The server calls `resetPasswordForEmail` with the same-origin callback and `next=/auth/set-password`. The form gives the same confirmation for validly formatted addresses regardless of account existence or mail request outcome.
+1. `/auth/forgot-password` submits to `POST /api/auth/forgot-password`. The server calls `resetPasswordForEmail` with the same-origin callback and `next=/auth/set-password`. Once the CAPTCHA check permits the request, the form gives the same confirmation regardless of account existence or mail request outcome.
 2. `/auth/confirm` verifies the emailed token hash with `verifyOtp({ type: 'recovery', token_hash })`. The legacy `/auth/callback` also accepts already-issued token-hash links. Both routes apply recovery first, set `must_change_password` through the existing service-role client, and redirect to `/auth/set-password`. If setting the flag fails, the route signs out locally and redirects to the login error.
 
 ### Email return routes
@@ -108,6 +108,24 @@ The policy adopted on **2026-12-01** enables self-service coach registration and
 - The flag is server-owned. The supported writers are the registration trigger, the verified self-service recovery return, and the admin reset endpoint. A client-supplied callback destination or an ordinary PKCE sign-in cannot authorize a flag write.
 - `POST /api/auth/set-password` verifies the caller with `getUser()`, reads the trusted flag, and writes the new password and clears the flag in one Auth `admin.updateUserById` call. It refreshes the session or re-establishes it with the saved password. When a session must be established manually, the page redirects to sign-in.
 - `POST /api/admin/reset-coach-password` remains available to admins to set a temporary password and set the flag. `/auth/force-reset` remains available and uses the same atomic password endpoint. `/api/auth/clear-must-change` has been removed.
+
+## Bot protection
+
+| Form | Where the Turnstile token is verified | Action |
+|---|---|---|
+| Sign-in | Supabase Auth password sign-in | `login` |
+| Coach registration | Supabase Auth OTP for new registrations and eligible resends. The app verifies on the existing-account conflict path. | `register` |
+| Forgot password | Supabase Auth recovery | `forgot-password` |
+| Set password and forced reset | Supabase Auth if the saved password is used to establish a session | `set-password` |
+| Settings password change | Supabase Auth when checking the current password. Assisted password changes use the existing verified session. | `change-password` |
+| Admin setup | App before checking the admin key | `admin-setup` |
+| Student profile save and participation agreement | App before profile or integration access | `profile-update` or `send-participation` |
+
+Each covered form waits for a token and clears it on expiry, error, or submission. The widget resets after the attempt. Profile agreement submission and profile save each spend a fresh token. A successful save consumes the profile link.
+
+The browser submits the token directly to Supabase Auth for password sign-in. The registration and recovery routes forward their tokens from the app server to Supabase Auth. A request that reaches Supabase Auth for verification spends its token there. Registration conflicts spend their tokens in the app and return the same CAPTCHA error body as a Supabase CAPTCHA rejection. The recovery endpoint distinguishes a CAPTCHA rejection and keeps its accepted response independent of account existence.
+
+The app Siteverify helper requires a configured secret, successful validation, the request hostname, and the expected action. Preview and local development can use Cloudflare’s published test secret, which skips the hostname and action checks outside production. Production rejects that test secret. The helper logs only documented provider codes and the widget hostname with its fixed event. The app uses the token as a bot check alongside the existing account and link authorization. [Cloudflare token validation](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/) · [Supabase bot protection](https://supabase.com/docs/guides/auth/auth-captcha)
 
 ## Redirects and origins
 
@@ -153,4 +171,4 @@ Never log a service-role key value. Direct reads of `DB_SUPABASE_SERVICE_ROLE_KE
 
 ---
 
-**Last verified** on 2026-12-01 against the secret-only game-platform sync gate, the team-image admin metadata session boundary, the profile deletion boundary on `fix/profiles-no-api-delete`, the caller checks on `fix/unauthenticated-routes`, and the registration and recovery flows on `feat/coach-self-registration`. Wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`. Authentication environment names and factory behavior verified on 2026-12-01 with local tests. The route and middleware lint tests verified both session call forms and the browser scope on 2026-12-01. The email return routes, cookie handoff, and login error state were verified locally on 2026-12-02. Hosted email delivery and redemption are checked after the template cutover.
+**Last verified** on 2026-12-01 against the secret-only game-platform sync gate, the team-image admin metadata session boundary, the profile deletion boundary on `fix/profiles-no-api-delete`, the caller checks on `fix/unauthenticated-routes`, and the registration and recovery flows on `feat/coach-self-registration`. Wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`. Authentication environment names and factory behavior verified on 2026-12-01 with local tests. The route and middleware lint tests verified both session call forms and the browser scope on 2026-12-01. The email return routes, cookie handoff, and login error state were verified locally on 2026-12-02. Hosted email delivery and redemption are checked after the template cutover. The Turnstile widget, route checks, and token forwarding were verified locally on 2026-12-02. Supabase’s production CAPTCHA setting and production browser flows are verified during rollout.

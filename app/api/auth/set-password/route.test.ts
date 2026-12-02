@@ -21,6 +21,7 @@ const user = { id: 'fixture-user', email: 'fixture@example.invalid' }
 const metadata = { role: 'coach', must_change_password: true, providers: ['email'] }
 const password = 'fixture-password'
 const session = { access_token: 'fixture-session' }
+const captchaToken = 'set-password-fixture-token'
 
 function request(body: Record<string, unknown>) {
   return new NextRequest('https://coach.test/api/auth/set-password', {
@@ -94,7 +95,7 @@ describe('POST /api/auth/set-password', () => {
   })
 
   it('writes the password and clears the flag atomically for the verified caller', async () => {
-    const result = await POST(request({ id: 'untrusted-target', password }))
+    const result = await POST(request({ id: 'untrusted-target', password, captchaToken }))
 
     expect(mocks.getUserById).toHaveBeenCalledExactlyOnceWith(user.id)
     expect(mocks.updateUserById).toHaveBeenCalledExactlyOnceWith(user.id, {
@@ -129,18 +130,31 @@ describe('POST /api/auth/set-password', () => {
       error: new Error('Session revoked fixture'),
     })
 
-    const result = await POST(request({ password }))
+    const result = await POST(request({ password, captchaToken }))
 
-    expect(mocks.signInWithPassword).toHaveBeenCalledExactlyOnceWith({ email: user.email, password })
+    expect(mocks.signInWithPassword).toHaveBeenCalledExactlyOnceWith({
+      email: user.email, password, options: { captchaToken },
+    })
     expect(result.status).toBe(200)
     expect(await result.json()).toEqual({ success: true })
+  })
+
+  it.each([undefined, '', ' ', 123])('skips fallback sign-in without a usable token (%j)', async token => {
+    mocks.refreshSession.mockResolvedValueOnce({ data: { session: null }, error: null })
+
+    const result = await POST(request({ password, captchaToken: token }))
+
+    expect(mocks.updateUserById).toHaveBeenCalledOnce()
+    expect(mocks.signInWithPassword).not.toHaveBeenCalled()
+    expect(result.status).toBe(200)
+    expect(await result.json()).toEqual({ success: true, requiresSignIn: true })
   })
 
   it('reports that the saved password requires sign-in when neither session restore works', async () => {
     mocks.refreshSession.mockRejectedValueOnce(new Error('Refresh failed fixture'))
     mocks.signInWithPassword.mockResolvedValueOnce({ data: { session: null }, error: new Error('Sign-in failed fixture') })
 
-    const result = await POST(request({ password }))
+    const result = await POST(request({ password, captchaToken }))
 
     expect(mocks.updateUserById).toHaveBeenCalledOnce()
     expect(result.status).toBe(200)

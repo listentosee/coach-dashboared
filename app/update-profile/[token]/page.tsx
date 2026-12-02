@@ -14,6 +14,8 @@ import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, For
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { X, Loader2, CheckCircle2 } from 'lucide-react';
+import { TurnstileWidget, type TurnstileWidgetHandle } from '@/components/auth/turnstile-widget';
+import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions';
 
 // Dynamic schema based on user age
 const createProfileUpdateSchema = (is18OrOver: boolean) => {
@@ -67,6 +69,24 @@ export default function UpdateProfilePage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
   const [sending, setSending] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveCaptchaReady, setSaveCaptchaReady] = useState(false);
+  const [participationCaptchaReady, setParticipationCaptchaReady] = useState(false);
+  const saveCaptchaToken = useRef<string | null>(null);
+  const participationCaptchaToken = useRef<string | null>(null);
+  const saveWidget = useRef<TurnstileWidgetHandle>(null);
+  const participationWidget = useRef<TurnstileWidgetHandle>(null);
+  const actionPending = useRef(false);
+
+  function setSaveCaptchaToken(token: string | null) {
+    saveCaptchaToken.current = token;
+    setSaveCaptchaReady(Boolean(token));
+  }
+
+  function setParticipationCaptchaToken(token: string | null) {
+    participationCaptchaToken.current = token;
+    setParticipationCaptchaReady(Boolean(token));
+  }
 
   const [schema, setSchema] = useState<z.ZodSchema | null>(null);
   const [emailValidation, setEmailValidation] = useState<'idle' | 'validating' | 'valid' | 'invalid'>('idle');
@@ -199,6 +219,9 @@ export default function UpdateProfilePage() {
   }, [form, params.token]);
 
   const onSubmit = async (values: any) => {
+    const token = saveCaptchaToken.current;
+    if (!token || actionPending.current) return;
+
     // Only send fields that are in the current schema
     const submissionData = { ...values };
     if (profile?.is_18_or_over) {
@@ -217,11 +240,15 @@ export default function UpdateProfilePage() {
     }
     submissionData.years_competing = parsedYearsCompeting;
 
+    actionPending.current = true;
+    setSaveCaptchaToken(null);
+    setSaving(true);
+    setError('');
     try {
       const response = await fetch(`/api/competitors/profile/${params.token}/update`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(submissionData),
+        body: JSON.stringify({ ...submissionData, captchaToken: token }),
       });
 
       
@@ -245,23 +272,29 @@ export default function UpdateProfilePage() {
       }
 
       setSuccess(true);
-    } catch (error: any) {
-      setError(error.message);
+    } catch (error: unknown) {
+      setError(error instanceof Error ? error.message : 'Failed to update profile');
+    } finally {
+      setSaveCaptchaToken(null);
+      saveWidget.current?.reset();
+      actionPending.current = false;
+      setSaving(false);
     }
   };
 
   const sendParticipation = async () => {
+    const token = participationCaptchaToken.current;
+    const personal = (form.getValues('email_personal') || '').trim();
+    if (!profile?.is_18_or_over || !token || actionPending.current || !/.+@.+\..+/.test(personal)) return;
+
+    actionPending.current = true;
+    setParticipationCaptchaToken(null);
+    setSending(true);
     try {
-      if (!profile?.is_18_or_over) {
-        alert('Participation agreement is available for 18+ participants only.');
-        return;
-      }
-      setSending(true);
-      const personal = (form.getValues('email_personal') || '').trim();
       const res = await fetch(`/api/competitors/profile/${params.token}/send-participation`, { 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email_personal: personal })
+        body: JSON.stringify({ email_personal: personal, captchaToken: token })
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
@@ -271,6 +304,9 @@ export default function UpdateProfilePage() {
     } catch (e: any) {
       alert(e?.message || 'Failed to send participation agreement');
     } finally {
+      setParticipationCaptchaToken(null);
+      participationWidget.current?.reset();
+      actionPending.current = false;
       setSending(false);
     }
   }
@@ -286,7 +322,7 @@ export default function UpdateProfilePage() {
     );
   }
 
-  if (error) {
+  if (error && !profile) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <Card className="max-w-md">
@@ -481,7 +517,7 @@ export default function UpdateProfilePage() {
                                 <Button
                                   type="button"
                                   onClick={sendParticipation}
-                                  disabled={sending || !(personalWatch && /.+@.+\..+/.test(String(personalWatch).trim()))}
+                                  disabled={sending || saving || !participationCaptchaReady || !(personalWatch && /.+@.+\..+/.test(String(personalWatch).trim()))}
                                   className="bg-meta-accent hover:bg-blue-600 whitespace-nowrap"
                                   title="Send participation agreement to your personal email"
                                 >
@@ -491,7 +527,18 @@ export default function UpdateProfilePage() {
                             </div>
                           </FormControl>
                           {profile?.is_18_or_over && (
-                            <p className="text-xs text-meta-muted mt-1">We will send the participation agreement to your personal email shown here.</p>
+                            <>
+                              <p className="text-xs text-meta-muted mt-1">We will send the participation agreement to your personal email shown here.</p>
+                              <TurnstileWidget
+                                ref={participationWidget}
+                                siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ''}
+                                action={TURNSTILE_ACTIONS.sendParticipation}
+                                size="compact"
+                                onSuccess={setParticipationCaptchaToken}
+                                onExpire={() => setParticipationCaptchaToken(null)}
+                                onError={() => setParticipationCaptchaToken(null)}
+                              />
+                            </>
                           )}
                           <FormMessage />
                         </FormItem>
@@ -571,7 +618,15 @@ export default function UpdateProfilePage() {
                   </div>
                 )}
 
-                {/* 18+: Send button now sits beside Personal Email field above */}
+                {error && <p role="alert" className="text-center text-red-400">{error}</p>}
+                <TurnstileWidget
+                  ref={saveWidget}
+                  siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ''}
+                  action={TURNSTILE_ACTIONS.profileUpdate}
+                  onSuccess={setSaveCaptchaToken}
+                  onExpire={() => setSaveCaptchaToken(null)}
+                  onError={() => setSaveCaptchaToken(null)}
+                />
 
                 {/* Submit and Cancel Buttons */}
                 <div className="flex justify-center space-x-4">
@@ -582,9 +637,10 @@ export default function UpdateProfilePage() {
                     type="submit"
                     size="lg"
                     className="bg-meta-accent hover:bg-blue-600"
-                    disabled={!profile?.is_18_or_over && (emailValidation === 'validating' || emailValidation === 'invalid')}
+                    disabled={saving || sending || !saveCaptchaReady
+                      || (!profile?.is_18_or_over && (emailValidation === 'validating' || emailValidation === 'invalid'))}
                   >
-                    {emailValidation === 'validating' ? 'Verifying Email...' : 'Update Profile'}
+                    {saving ? 'Updating…' : emailValidation === 'validating' ? 'Verifying Email...' : 'Update Profile'}
                   </Button>
                 </div>
               </form>

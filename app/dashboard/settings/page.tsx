@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,8 @@ import { Label } from '@/components/ui/label';
 import { supabase } from '@/lib/supabase/client';
 import { User, Lock, MessageSquare } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
+import { TurnstileWidget, type TurnstileWidgetHandle } from '@/components/auth/turnstile-widget';
+import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions';
 
 interface Profile {
   id: string;
@@ -40,6 +42,10 @@ export default function CoachToolsPage() {
   const assisted = false;
   const [isUpdatingProfile, setIsUpdatingProfile] = useState(false);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const captchaTokenRef = useRef<string | null>(null);
+  const turnstile = useRef<TurnstileWidgetHandle>(null);
+  const passwordChangeInFlight = useRef(false);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profileForm, setProfileForm] = useState({
     first_name: '',
@@ -172,7 +178,16 @@ export default function CoachToolsPage() {
     }
   };
 
+  function updateCaptchaToken(token: string | null) {
+    captchaTokenRef.current = token;
+    setCaptchaToken(token);
+  }
+
   const handleChangePassword = async () => {
+    const token = captchaTokenRef.current;
+    if (passwordChangeInFlight.current || (!assisted && !token)) return;
+    passwordChangeInFlight.current = true;
+
     try {
       if (!assisted && !passwordForm.current_password) {
         alert('Current password is required');
@@ -196,9 +211,13 @@ export default function CoachToolsPage() {
         const { error: signInError } = await supabase.auth.signInWithPassword({
           email: profile?.email || '',
           password: passwordForm.current_password,
+          options: { captchaToken: token ?? undefined },
         });
         if (signInError) {
-          throw new Error('Current password is incorrect');
+          alert(signInError.code === 'captcha_failed'
+            ? 'Verification failed. Try again.'
+            : 'Current password is incorrect.');
+          return;
         }
       }
 
@@ -216,11 +235,14 @@ export default function CoachToolsPage() {
       if (assisted) {
         router.replace('/dashboard/settings');
       }
-    } catch (error: any) {
-      console.error('Error changing password:', error);
-      alert('Failed to change password: ' + error.message);
+    } catch {
+      console.error('Error changing password');
+      alert('Failed to change password. Try again.');
     } finally {
+      updateCaptchaToken(null);
+      passwordChangeInFlight.current = false;
       setIsChangingPassword(false);
+      turnstile.current?.reset();
     }
   };
 
@@ -337,7 +359,7 @@ export default function CoachToolsPage() {
             </CardHeader>
             <CardContent className="space-y-3">
               {!assisted && (
-                <div>
+                <div className="space-y-2">
                   <Label htmlFor="current_password" className="text-meta-light text-xs">Current Password</Label>
                   <Input
                     id="current_password"
@@ -345,6 +367,14 @@ export default function CoachToolsPage() {
                     value={passwordForm.current_password}
                     onChange={(e) => setPasswordForm(prev => ({ ...prev, current_password: e.target.value }))}
                     className="bg-meta-card border-meta-border text-meta-light h-9"
+                  />
+                  <TurnstileWidget
+                    ref={turnstile}
+                    siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ''}
+                    action={TURNSTILE_ACTIONS.changePassword}
+                    onSuccess={updateCaptchaToken}
+                    onExpire={() => updateCaptchaToken(null)}
+                    onError={() => updateCaptchaToken(null)}
                   />
                 </div>
               )}
@@ -371,7 +401,7 @@ export default function CoachToolsPage() {
               <Button
                 onClick={handleChangePassword}
                 className="bg-blue-600 hover:bg-blue-700 text-white w-full"
-                disabled={isChangingPassword}
+                disabled={isChangingPassword || (!assisted && !captchaToken)}
               >
                 {isChangingPassword ? 'Changing...' : assisted ? 'Set Password' : 'Change Password'}
               </Button>

@@ -14,11 +14,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Expected a JSON request' }, { status: 400 })
     }
 
-    const body = await request.json().catch(() => null) as { password?: unknown } | null
+    const body = await request.json().catch(() => null) as { password?: unknown, captchaToken?: unknown } | null
     if (typeof body?.password !== 'string' || body.password.length < 6) {
       return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 })
     }
-    const { password } = body
+    const { password, captchaToken } = body
 
     const { admin } = getServiceRoleSupabaseClient().auth
     const { data: existing, error: lookupError } = await admin.getUserById(user.id)
@@ -44,8 +44,12 @@ export async function POST(request: NextRequest) {
     }
 
     // The Auth admin password update can revoke the old session.
-    if (user.email) {
-      const signedIn = await authed.auth.signInWithPassword({ email: user.email, password }).catch(() => null)
+    if (user.email && typeof captchaToken === 'string' && captchaToken.trim()) {
+      const signedIn = await authed.auth.signInWithPassword({
+        email: user.email,
+        password,
+        options: { captchaToken },
+      }).catch(() => null)
       if (!signedIn?.error && signedIn?.data.session) {
         return NextResponse.json({ success: true })
       }

@@ -1,11 +1,13 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, useRef, Suspense } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useSearchParams } from 'next/navigation';
+import { TurnstileWidget, type TurnstileWidgetHandle } from '@/components/auth/turnstile-widget';
+import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions';
 
 function AdminSetupForm() {
   const searchParams = useSearchParams();
@@ -21,6 +23,15 @@ function AdminSetupForm() {
     adminKey: ''
   });
   const [isLoading, setIsLoading] = useState(false);
+  const [captchaReady, setCaptchaReady] = useState(false);
+  const captchaToken = useRef<string | null>(null);
+  const widget = useRef<TurnstileWidgetHandle>(null);
+  const submissionPending = useRef(false);
+
+  function setCaptchaToken(token: string | null) {
+    captchaToken.current = token;
+    setCaptchaReady(Boolean(token));
+  }
   const [result, setResult] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   useEffect(() => {
@@ -58,6 +69,11 @@ function AdminSetupForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const token = captchaToken.current;
+    if (!token || submissionPending.current) return;
+
+    submissionPending.current = true;
+    setCaptchaToken(null);
     setIsLoading(true);
     setResult(null);
 
@@ -67,7 +83,7 @@ function AdminSetupForm() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(formData)
+        body: JSON.stringify({ ...formData, captchaToken: token })
       });
 
       const data = await response.json();
@@ -92,12 +108,12 @@ function AdminSetupForm() {
           message: data.error
         });
       }
-    } catch (error) {
-      setResult({
-        type: 'error',
-        message: `Network error: ${error instanceof Error ? error.message : 'Unknown error'}`
-      });
+    } catch {
+      setResult({ type: 'error', message: 'Could not create the administrator. Please try again.' });
     } finally {
+      setCaptchaToken(null);
+      widget.current?.reset();
+      submissionPending.current = false;
       setIsLoading(false);
     }
   };
@@ -239,10 +255,18 @@ function AdminSetupForm() {
                 />
               </div>
 
-              <Button 
-                type="submit" 
-                className="w-full" 
-                disabled={isLoading}
+              <TurnstileWidget
+                ref={widget}
+                siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ''}
+                action={TURNSTILE_ACTIONS.adminSetup}
+                onSuccess={setCaptchaToken}
+                onExpire={() => setCaptchaToken(null)}
+                onError={() => setCaptchaToken(null)}
+              />
+              <Button
+                type="submit"
+                className="w-full"
+                disabled={isLoading || !captchaReady}
               >
                 {isLoading ? 'Creating...' : 'Create System Administrator'}
               </Button>

@@ -10,12 +10,21 @@
   },
   {
     "path": "app/api/admin/create-admin/route.ts",
-    "line": 6,
+    "line": 9,
     "column": 1,
     "issue": "ingress",
     "owner": "Dashboard administration maintainer",
     "disposition": "pending",
-    "proof": "The admin bootstrap reads the configured execution hash before Auth Admin calls. Verify the deployment carries only the approved bootstrap gate and prove unauthorized and exhausted bootstrap outcomes."
+    "proof": "Prove Turnstile hostname and admin-setup action before the configured bootstrap hash, then verify the deployed bootstrap gate and unauthorized and exhausted outcomes."
+  },
+  {
+    "path": "app/api/auth/register/route.ts",
+    "line": 31,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "The public route performs the existing email conflict lookup to choose a single CAPTCHA verifier. Verify that Auth Admin only looks up the existing pending profile for resend eligibility, that both CAPTCHA rejection paths return the same 403, and that only the publishable-key OTP caller issues links."
   },
   {
     "path": "app/api/certificates/claim/[token]/status/route.ts",
@@ -64,12 +73,12 @@
   },
   {
     "path": "app/api/competitors/profile/[token]/send-participation/route.ts",
-    "line": 5,
+    "line": 8,
     "column": 1,
     "issue": "ingress",
     "owner": "Roster and identity maintainer",
     "disposition": "pending",
-    "proof": "Verify the competitor profile-link lookup, expiry decision and adult counterpart condition before issuing the intended agreement. Cover a wrong token and a denied minor path."
+    "proof": "Prove Turnstile hostname and send-participation action before the profile-link lookup, expiry decision and adult counterpart condition. Cover a wrong challenge, wrong link, and denied minor path."
   },
   {
     "path": "app/api/internal/notifications/unread/route.ts",

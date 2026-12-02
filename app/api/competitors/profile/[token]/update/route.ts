@@ -7,6 +7,8 @@ import { logger } from '@/lib/logging/safe-logger';
 import { assertEmailsUnique, EmailConflictError } from '@/lib/validation/email-uniqueness';
 import { maybeAutoOnboardCompetitor } from '@/lib/integrations/game-platform/auto-onboard';
 import { checkEmailDeliverability, type EmailDeliverabilityResult } from '@/lib/validation/email-deliverability';
+import { requestHostnames, verifyTurnstile } from '@/lib/auth/turnstile';
+import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions';
 
 const yearsCompetingSchema = z.preprocess(
   (value) => {
@@ -49,13 +51,21 @@ export async function PUT(
   context: { params: Promise<{ token: string }> }
 ) {
   try {
+    const body = await request.json().catch(() => null);
+    const captchaToken = body?.captchaToken;
+    if (typeof captchaToken !== 'string' || !captchaToken
+      || !await verifyTurnstile(captchaToken, {
+        hostnames: requestHostnames(request), action: TURNSTILE_ACTIONS.profileUpdate,
+      })) {
+      return NextResponse.json({ error: 'Verification failed. Please try again.' }, { status: 403 });
+    }
+
     const { token } = await context.params;
     const competitorId = await findActiveProfileUpdateToken(token);
     if (!competitorId) {
       return NextResponse.json({ error: 'Profile not found or token expired' }, { status: 404 });
     }
 
-    const body = await request.json().catch(() => null);
     const validatedData = ProfileUpdateSchema.parse(body);
     const supabase = getServiceRoleSupabaseClient();
     const { data: existingCompetitor, error: fetchError } = await supabase

@@ -4,8 +4,20 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import RegisterPage from './page'
 
-const signInWithOtp = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/supabase/client', () => ({ supabase: { auth: { signInWithOtp } } }))
+const reset = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/supabase/client', () => ({ supabase: { auth: { signInWithOtp: vi.fn() } } }))
+vi.mock('@/components/auth/turnstile-widget', () => ({
+  TurnstileWidget: React.forwardRef(function MockWidget({
+    onSuccess, onExpire, onError,
+  }: { onSuccess: (token: string) => void; onExpire: () => void; onError: () => void }, ref) {
+    React.useImperativeHandle(ref, () => ({ reset }))
+    return <>
+      <button type="button" onClick={() => onSuccess('fixture-captcha')}>Solve verification</button>
+      <button type="button" onClick={onExpire}>Expire verification</button>
+      <button type="button" onClick={onError}>Fail verification</button>
+    </>
+  }),
+}))
 
 const email = 'fixture-coach@example.invalid'
 const fee = 'K-12 public school in Inland Empire (fee waived)'
@@ -23,9 +35,17 @@ function fillRegistration(shipping = 'Organization Address', experience = true) 
   fireEvent.change(screen.getByLabelText(/registration fee option/i), { target: { value: fee } })
 }
 
+function submitButton() {
+  return screen.getByRole<HTMLButtonElement>('button', { name: 'Send verification link' })
+}
+
+function solveVerification() {
+  fireEvent.click(screen.getByRole('button', { name: 'Solve verification' }))
+}
+
 async function submit() {
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Send verification link' }))
+    fireEvent.click(submitButton())
   })
 }
 
@@ -34,7 +54,6 @@ describe('coach registration form', () => {
     vi.resetAllMocks()
     vi.stubGlobal('fetch', fetchMock)
     fetchMock.mockResolvedValue(Response.json({ ok: true }))
-    signInWithOtp.mockResolvedValue({ error: null })
   })
 
   afterEach(() => {
@@ -42,47 +61,93 @@ describe('coach registration form', () => {
     vi.unstubAllGlobals()
   })
 
-  it('sends the verification link with identity and registration fields only', async () => {
+  it('disables submission until solved and after expiry or widget error', async () => {
     render(<RegisterPage />)
     fillRegistration()
 
+    expect(submitButton().disabled).toBe(true)
+    solveVerification()
+    expect(submitButton().disabled).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Expire verification' }))
+    expect(submitButton().disabled).toBe(true)
+    solveVerification()
+    fireEvent.click(screen.getByRole('button', { name: 'Fail verification' }))
+    expect(submitButton().disabled).toBe(true)
+    await submit()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('posts the registration data and one token and shows the existing success screen', async () => {
+    render(<RegisterPage />)
+    fillRegistration()
+    solveVerification()
+
     await submit()
 
-    expect(fetchMock).toHaveBeenCalledOnce()
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/validation/email')
-    expect(signInWithOtp).toHaveBeenCalledExactlyOnceWith({
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: expect.any(String),
+    })
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      firstName: 'Fixture',
+      lastName: 'Coach',
       email,
-      options: {
-        shouldCreateUser: true,
-        emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent('/auth/set-password?new=1')}`,
-        data: {
-          first_name: 'Fixture',
-          last_name: 'Coach',
-          mobile_number: '',
-          organization_type: organization,
-          live_scan_completed: false,
-          mandated_reporter_completed: false,
-          registration_meta: {
-            experience: ['Cyber Coach'],
-            participated_before: false,
-            fee_option: fee,
-            shipping_address_choice: 'Organization Address',
-            comments: '',
-            all_students_over_18: false,
-          },
-        },
-      },
+      mobileNumber: '',
+      organizationType: organization,
+      shipping: 'Organization Address',
+      alternateAddress: { address: '', city: '', state: '', zip: '' },
+      participated: 'No',
+      experience: ['Cyber Coach'],
+      feeOption: fee,
+      comments: '',
+      allStudentsOver18: false,
+      liveScanCompleted: false,
+      mandatedReporterCompleted: false,
+      captchaToken: 'fixture-captcha',
     })
     expect(screen.getByText('Check your email')).toBeTruthy()
+    expect(reset).toHaveBeenCalledOnce()
+  })
+
+  it('clears and resets a failed attempt without losing the registration data', async () => {
+    fetchMock.mockResolvedValue(Response.json({ error: 'fixture server detail' }, { status: 403 }))
+    render(<RegisterPage />)
+    fillRegistration()
+    solveVerification()
+
+    await submit()
+
+    expect(screen.getByText(/verification failed/i)).toBeTruthy()
+    expect(submitButton().disabled).toBe(true)
+    expect(screen.getByLabelText<HTMLInputElement>(/coach email/i).value).toBe(email)
+    expect(reset).toHaveBeenCalledOnce()
+  })
+
+  it('does not reuse the token on concurrent form submissions', async () => {
+    let finish!: (value: Response) => void
+    fetchMock.mockReturnValue(new Promise<Response>((resolve) => { finish = resolve }))
+    render(<RegisterPage />)
+    fillRegistration()
+    solveVerification()
+    const form = submitButton().form!
+
+    await act(async () => {
+      fireEvent.submit(form)
+      fireEvent.submit(form)
+    })
+
+    expect(fetchMock).toHaveBeenCalledOnce()
+    await act(async () => finish(Response.json({ ok: true })))
   })
 
   it('requires and includes an alternate address only for Other shipping', async () => {
     render(<RegisterPage />)
     fillRegistration('Other')
-    expect(screen.getByLabelText('Address')).toBeTruthy()
+    solveVerification()
 
     await submit()
-    expect(signInWithOtp).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
     expect(screen.getByText('Enter an address.')).toBeTruthy()
 
     fireEvent.change(screen.getByLabelText('Address'), { target: { value: 'Fixture address' } })
@@ -91,7 +156,7 @@ describe('coach registration form', () => {
     fireEvent.change(screen.getByLabelText('ZIP/Postal code'), { target: { value: '00001' } })
 
     await submit()
-    expect(signInWithOtp.mock.calls[0][0].options.data.registration_meta.alternate_address).toEqual({
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).alternateAddress).toEqual({
       address: 'Fixture address', city: 'Fixture city', state: 'CA', zip: '00001',
     })
   })
@@ -99,10 +164,11 @@ describe('coach registration form', () => {
   it('requires at least one experience option', async () => {
     render(<RegisterPage />)
     fillRegistration('Organization Address', false)
+    solveVerification()
 
     await submit()
 
-    expect(signInWithOtp).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
     expect(screen.getByText('Select at least one experience option.')).toBeTruthy()
   })
 })

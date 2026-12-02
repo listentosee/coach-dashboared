@@ -1,12 +1,14 @@
 'use client'
 
-import React, { useEffect, useState, type FormEvent } from 'react'
+import React, { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase/client'
 import { finalizeCoachRegistration } from '@/lib/coach-registration/finalize'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
+import { TurnstileWidget, type TurnstileWidgetHandle } from '@/components/auth/turnstile-widget'
+import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions'
 
 export default function SetPasswordPage() {
   const router = useRouter()
@@ -16,6 +18,15 @@ export default function SetPasswordPage() {
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [passwordUpdated, setPasswordUpdated] = useState(false)
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null)
+  const captchaTokenRef = useRef<string | null>(null)
+  const turnstile = useRef<TurnstileWidgetHandle>(null)
+  const submissionInFlight = useRef(false)
+
+  function updateCaptchaToken(token: string | null) {
+    captchaTokenRef.current = token
+    setCaptchaToken(token)
+  }
 
   useEffect(() => {
     let active = true
@@ -41,19 +52,22 @@ export default function SetPasswordPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (submitting) return
+    const token = captchaTokenRef.current
+    if (submissionInFlight.current || (!passwordUpdated && !token)) return
+    submissionInFlight.current = true
     setError(null)
-
-    if (!passwordUpdated && password.length < 6) {
-      setError('Password must be at least 6 characters.')
-      return
-    }
-    if (!passwordUpdated && password !== confirmation) {
-      setError('Passwords do not match.')
-      return
-    }
+    let savedThisAttempt = false
 
     try {
+      if (!passwordUpdated && password.length < 6) {
+        setError('Password must be at least 6 characters.')
+        return
+      }
+      if (!passwordUpdated && password !== confirmation) {
+        setError('Passwords do not match.')
+        return
+      }
+
       setSubmitting(true)
       const isRegistration = new URLSearchParams(window.location.search).get('new') === '1'
       const resumeLogin = isRegistration ? '/auth/login?finishRegistration=1' : '/auth/login'
@@ -61,7 +75,7 @@ export default function SetPasswordPage() {
         const response = await fetch('/api/auth/set-password', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ password }),
+          body: JSON.stringify({ password, captchaToken: token }),
         })
         if (response.status === 401 || response.status === 403) {
           router.replace('/auth/login')
@@ -69,7 +83,7 @@ export default function SetPasswordPage() {
         }
         if (!response.ok) throw new Error('Could not save password')
         const { requiresSignIn } = await response.json()
-        setPasswordUpdated(true)
+        savedThisAttempt = true
         setPassword('')
         setConfirmation('')
         if (requiresSignIn) {
@@ -90,7 +104,11 @@ export default function SetPasswordPage() {
     } catch {
       setError('Could not finish setting your password. Try again.')
     } finally {
+      updateCaptchaToken(null)
+      submissionInFlight.current = false
       setSubmitting(false)
+      turnstile.current?.reset()
+      if (savedThisAttempt) setPasswordUpdated(true)
     }
   }
 
@@ -129,10 +147,18 @@ export default function SetPasswordPage() {
                     disabled={submitting}
                   />
                 </div>
+                <TurnstileWidget
+                  ref={turnstile}
+                  siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ''}
+                  action={TURNSTILE_ACTIONS.setPassword}
+                  onSuccess={updateCaptchaToken}
+                  onExpire={() => updateCaptchaToken(null)}
+                  onError={() => updateCaptchaToken(null)}
+                />
               </>
             )}
             {error && <p role="alert" className="text-red-600 text-sm">{error}</p>}
-            <Button type="submit" className="w-full" disabled={submitting}>
+            <Button type="submit" className="w-full" disabled={submitting || (!passwordUpdated && !captchaToken)}>
               {submitting ? 'Saving…' : passwordUpdated ? 'Try again' : 'Set password'}
             </Button>
           </form>

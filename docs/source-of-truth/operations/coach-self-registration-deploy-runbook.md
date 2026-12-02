@@ -148,7 +148,16 @@ The current Fillout form does not ask for the organization's name. `profiles.sch
 
 After the isolated checks pass, merge the confirmation route and wait for the Vercel production deployment. Confirm the canonical Site URL and SMTP host, update the three production Auth templates, then check production with the approved synthetic canaries. Record the deployed revision, landing pages, and safe Auth event outcomes. Keep rendered links with live tokens out of receipts.
 
+## 8. Roll out Turnstile
+
+1. Configure the Managed Cloudflare widget for hostname `coach.cyber-guild.org`. Set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` on Vercel Production to the widget site key. Set its companion `TURNSTILE_SECRET_KEY` as a sensitive Production variable. Preview and Development use the published always-pass dummy site key and secret. Their Supabase Auth projects keep CAPTCHA off. [Cloudflare test keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/)
+2. Merge and deploy the forms while the Supabase CAPTCHA setting is off. Check the production widgets and verify that the app-verified admin and profile endpoints return 403 without a token. Use approved synthetic fixtures for form checks.
+3. In Supabase Authentication → Bot and Abuse Protection, select Cloudflare Turnstile, enter the Production widget’s secret, and enable CAPTCHA protection. [Supabase bot protection](https://supabase.com/docs/guides/auth/auth-captcha)
+4. Verify that Supabase rejects password sign-in, OTP, and recovery requests that lack a CAPTCHA token. In the production browser, solve and submit sign-in, registration, and forgot password with approved synthetic accounts. Verify that a wrong password lets the user solve again. Confirm the set-password flows and the signed-in settings change-password flow. Save and retry use fresh tokens. Check successful registration and recovery after enabling CAPTCHA because these requests forward the token to Auth from the app server.
+5. To roll back Supabase enforcement, turn off CAPTCHA in Bot and Abuse Protection and verify sign-in, registration, and recovery. App-verified admin and profile requests still require Turnstile. If those forms also need rollback, revert the application deployment under the normal release process.
+
+
 ---
 
 **Last verified** on 2026-12-02 for the confirmation route, login error, and template markup in local checks. The original registration rollout was checked on 2026-12-01 against pull request #116.
-Steps 1–2 record the original migrations applied through the Supabase GitHub integration. The confirmation port adds no migrations. Step 7 records the hosted delivery and redemption checks for the email template cutover. See the [database migration runbook](./db-migration-runbook.md) for the deployment workflow.
+Steps 1–2 record the original migrations applied through the Supabase GitHub integration. The confirmation port adds no migrations. Step 7 records the hosted delivery and redemption checks for the email template cutover. See the [database migration runbook](./db-migration-runbook.md) for the deployment workflow. Turnstile request handling was verified locally on 2026-12-02. Step 8 records the pending hosted rollout checks.

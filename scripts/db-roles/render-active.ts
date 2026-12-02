@@ -8,10 +8,12 @@ const manifestPath = 'deploy/db-roles/coach-role-grants.json'
 const migrationVersion = '20261202174000'
 const dashboardVersion = '20261202175000'
 const enqueueVersion = '20261202180000'
+const dashboardCoachStatsVersion = '20261202181000'
 const migrationNames = {
   [migrationVersion]: 'scope_job_worker_operations',
   [dashboardVersion]: 'scope_game_dashboard_private_rows',
   [enqueueVersion]: 'scope_job_enqueue',
+  [dashboardCoachStatsVersion]: 'scope_game_dashboard_coach_stats',
 } as const
 type MigrationVersion = keyof typeof migrationNames
 
@@ -260,28 +262,10 @@ DROP POLICY IF EXISTS ${name} ON ${target};
 CREATE POLICY ${name} ON ${target} FOR ${grant.privilege} TO ${grant.role}${using}${check};`
 }
 
-function renderDashboardGrants(grants: ActiveGrant[]) {
-  const signature = 'public.game_dashboard_private_rows(uuid, uuid, uuid[], text[])'
-  const roles = grants.map((grant) => grant.role).sort().join(', ')
-  return `BEGIN;
+const dashboardSignature = 'public.game_dashboard_private_rows(uuid, uuid, uuid[], text[])'
 
-SET LOCAL search_path = pg_catalog;
-
-DO $preflight$
-BEGIN
-  IF current_user <> 'postgres' OR EXISTS (
-    SELECT FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
-      AND p.proname = 'game_dashboard_private_rows'
-      AND (p.oid IS DISTINCT FROM to_regprocedure('${signature}')
-        OR p.proowner <> 'postgres'::regrole
-        OR obj_description(p.oid, 'pg_proc') IS DISTINCT FROM 'coach-dashboard B3b scoped dashboard projection')
-  ) THEN
-    RAISE EXCEPTION 'Scoped dashboard migration prerequisites do not match';
-  END IF;
-END;
-$preflight$;
-
-CREATE OR REPLACE FUNCTION public.game_dashboard_private_rows(
+function renderDashboardFunction(coachStats: boolean) {
+  return `CREATE OR REPLACE FUNCTION public.game_dashboard_private_rows(
   p_actor uuid,
   p_coach_context uuid,
   p_competitor_ids uuid[],
@@ -357,7 +341,7 @@ BEGIN
     )
     SELECT pg_catalog.jsonb_build_object(
       'lastSyncAt', (SELECT pg_catalog.to_char(synced_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') FROM last_sync),
-      'stats', CASE WHEN caller_role = 'coach_admin' THEN COALESCE((
+      'stats', ${coachStats ? '' : "CASE WHEN caller_role = 'coach_admin' THEN "}COALESCE((
         SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
           'competitor_id', stat.competitor_id,
           'challenges_completed', stat.challenges_completed,
@@ -370,7 +354,7 @@ BEGIN
           ORDER BY row.competitor_id
           LIMIT 1000
         ) stat
-      ), '[]'::jsonb) ELSE '[]'::jsonb END,
+      ), '[]'::jsonb)${coachStats ? '' : " ELSE '[]'::jsonb END"},
       'flashEvents', COALESCE((
         SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
           'synced_user_id', event.synced_user_id,
@@ -408,7 +392,89 @@ BEGIN
     )
   );
 END;
-$dashboard$;
+$dashboard$;`
+}
+
+function renderDashboardCoachStatsCorrection() {
+  const before = renderDashboardFunction(false)
+  const after = renderDashboardFunction(true)
+  // PostgreSQL prosrc contains exactly the contents between the dollar quotes.
+  const bodyHash = (definition: string) => createHash('sha256').update(definition.split('$dashboard$')[1]).digest('hex')
+  return `BEGIN;
+
+SET LOCAL search_path = pg_catalog;
+
+DO $preflight$
+DECLARE
+  target oid := to_regprocedure('${dashboardSignature}');
+  owner_role oid := 'postgres'::regrole;
+  admitted oid[] := ARRAY['coach_app'::regrole::oid, 'coach_admin'::regrole::oid];
+  subject oid;
+BEGIN
+  IF current_user <> 'postgres' OR target IS NULL OR NOT EXISTS (
+    SELECT FROM pg_proc p WHERE p.oid = target AND p.proowner = owner_role AND p.prokind = 'f'
+      AND p.prorettype = 'jsonb'::regtype AND NOT p.proretset AND p.provolatile = 's'
+      AND p.prosecdef AND p.proconfig = ARRAY['search_path=""']
+      AND p.proargnames = ARRAY['p_actor','p_coach_context','p_competitor_ids','p_synced_ids']
+      AND p.pronargdefaults = 0
+      AND obj_description(p.oid, 'pg_proc') = 'coach-dashboard B3b scoped dashboard projection'
+      AND encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') IN ('${bodyHash(before)}', '${bodyHash(after)}')
+  ) OR (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
+    AND p.proname = 'game_dashboard_private_rows') <> 1
+  THEN
+    RAISE EXCEPTION 'Existing scoped dashboard routine does not match its reviewed definition';
+  END IF;
+
+  IF (SELECT count(*) FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) acl
+    WHERE p.oid = target) <> 3
+    OR (SELECT count(*) FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) acl
+      WHERE p.oid = target AND acl.grantor = owner_role AND acl.privilege_type = 'EXECUTE'
+        AND NOT acl.is_grantable AND acl.grantee = ANY(array_append(admitted, owner_role))) <> 3
+  THEN
+    RAISE EXCEPTION 'Existing scoped dashboard routine direct ACL does not match';
+  END IF;
+
+  FOREACH subject IN ARRAY ARRAY['anon'::regrole::oid, 'authenticated'::regrole::oid,
+    'authenticator'::regrole::oid, 'service_role'::regrole::oid, 'coach_ingress'::regrole::oid,
+    'coach_app'::regrole::oid, 'coach_admin'::regrole::oid]
+  LOOP
+    IF has_function_privilege(subject, target, 'EXECUTE') IS DISTINCT FROM (subject = ANY(admitted))
+      OR has_function_privilege(subject, target, 'EXECUTE WITH GRANT OPTION')
+    THEN
+      RAISE EXCEPTION 'Existing scoped dashboard routine effective ACL does not match';
+    END IF;
+  END LOOP;
+END;
+$preflight$;
+
+${after}
+
+COMMIT;
+`
+}
+
+function renderDashboardGrants(grants: ActiveGrant[]) {
+  const signature = dashboardSignature
+  const roles = grants.map((grant) => grant.role).sort().join(', ')
+  return `BEGIN;
+
+SET LOCAL search_path = pg_catalog;
+
+DO $preflight$
+BEGIN
+  IF current_user <> 'postgres' OR EXISTS (
+    SELECT FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
+      AND p.proname = 'game_dashboard_private_rows'
+      AND (p.oid IS DISTINCT FROM to_regprocedure('${signature}')
+        OR p.proowner <> 'postgres'::regrole
+        OR obj_description(p.oid, 'pg_proc') IS DISTINCT FROM 'coach-dashboard B3b scoped dashboard projection')
+  ) THEN
+    RAISE EXCEPTION 'Scoped dashboard migration prerequisites do not match';
+  END IF;
+END;
+$preflight$;
+
+${renderDashboardFunction(false)}
 
 REVOKE ALL ON FUNCTION ${signature} FROM PUBLIC, anon, authenticated, authenticator, service_role, coach_ingress, coach_app, coach_admin;
 GRANT EXECUTE ON FUNCTION ${signature} TO ${roles};
@@ -841,6 +907,7 @@ export function renderActiveGrantsSql(input: unknown, version: MigrationVersion 
   const projected = activeObjectGrants.filter((grant) => grant.migrationVersion === version)
   if (version === dashboardVersion) return fingerprint(renderDashboardGrants(projected))
   if (version === enqueueVersion) return fingerprint(renderEnqueueGrants(projected))
+  if (version === dashboardCoachStatsVersion) return fingerprint(renderDashboardCoachStatsCorrection())
   const legacy = order(legacyPolicyRoleNarrowing, (policy) => policy.name).map(
     ({ schema, table, name, role }) => `ALTER POLICY ${name} ON ${schema}.${table} TO ${role};`,
   ).join('\n')
@@ -946,7 +1013,7 @@ function main(args: string[]) {
   for (const { source } of parseActiveGrantManifest(input).activeObjectGrants) {
     if (!existsSync(resolve(repository, source))) throw new Error('Active grant source is missing: ' + source)
   }
-  for (const version of [migrationVersion, dashboardVersion, enqueueVersion] as const) {
+  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion] as const) {
     const { sql, sha256 } = renderActiveGrantsSql(input, version)
     const { generatedPath, migrationPath } = artifactPaths(version)
     const generated = resolve(repository, generatedPath)

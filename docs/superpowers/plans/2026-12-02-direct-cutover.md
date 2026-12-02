@@ -75,6 +75,8 @@ Vercel Schedules private function for the job runner; webhooks verify through `c
 
 Design, "Data API guard" and "Integration disconnect and credential removal". The Data API hook rejects `service_role`. Revoke that role's application grants, policies and default privileges. Reconcile or delete the scripts. Then the owner steps below.
 
+The production catalog check during B3 found ambient default privileges for tables, routines and sequences created in `public` by `postgres` and `supabase_admin`. Before revoking those defaults for `anon`, `authenticated` and `service_role`, derive the public and verified-session operation list from a read-only production ACL receipt and tracked caller reachability. Record each required grant in the role manifest and verify the corresponding browser flow under RLS. Revoke the ambient defaults and existing table privileges in `public` outside the approved inventory, including TRUNCATE, REFERENCES and TRIGGER for both browser roles. Give `anon` access only for a named public flow. Verify the full ACL diff against an independently pinned before-catalog that reflects the production defaults.
+
 ### B7 — Final verification (the only user-facing test pass)
 **Prior-art use:** the scanner and drift checks; `supabase/tests` conventions; the existing Playwright and Vitest suites.
 

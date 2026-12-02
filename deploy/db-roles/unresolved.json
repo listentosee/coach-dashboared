@@ -99,24 +99,6 @@
     "proof": "Review the existing Fillout header precedence and verified inbound proof before the named outbound enrichment reader or any application write. Confirm exact RLS/grants when switching the effect client."
   },
   {
-    "path": "app/api/coach-reports/work-based-learning-hours/export/route.ts",
-    "line": 33,
-    "column": 26,
-    "issue": "dynamic-dispatch",
-    "owner": "Work-based learning reporting maintainer",
-    "disposition": "pending",
-    "proof": "The verified WBL route forwards a cookie client and a distinct legacy stats client to loadWblReport. The downstream reports directory is outside this scanner scope. Trace the effective stats origin, relations and exact projections independently before selecting a scoped replacement."
-  },
-  {
-    "path": "app/api/coach-reports/work-based-learning-hours/route.ts",
-    "line": 25,
-    "column": 26,
-    "issue": "dynamic-dispatch",
-    "owner": "Work-based learning reporting maintainer",
-    "disposition": "pending",
-    "proof": "The verified WBL route forwards a cookie client and a distinct legacy stats client to loadWblReport. The downstream reports directory is outside this scanner scope. Trace the effective stats origin, relations and exact projections independently before selecting a scoped replacement."
-  },
-  {
     "path": "app/api/competitors/profile/[token]/send-participation/route.ts",
     "line": 9,
     "column": 1,

@@ -120,3 +120,28 @@ describe('B3c scoped enqueue renderer', () => {
     ]) expect(() => parseActiveGrantManifest({ ...manifest, activeObjectGrants: grants })).toThrow()
   })
 })
+
+describe('B3d dashboard stats correction', () => {
+  it('changes only the versioned dashboard routine body and preserves historical artifact bytes', () => {
+    const prior = renderActiveGrantsSql(raw, '20261202175000').sql
+    const correction = renderActiveGrantsSql(raw, '20261202181000').sql
+    const definition = (sql: string) => sql.match(/CREATE OR REPLACE FUNCTION public\.game_dashboard_private_rows[\s\S]*?\$dashboard\$;/)?.[0]
+    expect(definition(prior)).toBeDefined()
+    expect(definition(correction)).toBe(definition(prior)!
+      .replace("'stats', CASE WHEN caller_role = 'coach_admin' THEN COALESCE((", "'stats', COALESCE((")
+      .replace("), '[]'::jsonb) ELSE '[]'::jsonb END,", "), '[]'::jsonb),"))
+    expect(correction).not.toMatch(/^\s*(REVOKE|GRANT|ALTER TABLE|CREATE SCHEMA|COMMENT ON)\b/m)
+    expect(correction).toContain('to_regprocedure')
+    expect(correction).toContain('aclexplode')
+    expect(correction).toContain('B3b scoped dashboard projection')
+    for (const [version, name] of [
+      ['20261202174000', 'scope_job_worker_operations'],
+      ['20261202175000', 'scope_game_dashboard_private_rows'],
+      ['20261202180000', 'scope_job_enqueue'],
+    ] as const) {
+      expect(renderActiveGrantsSql(raw, version).sql).toBe(readFileSync(
+        'supabase/migrations/' + version + '_' + name + '.sql', 'utf8',
+      ))
+    }
+  })
+})

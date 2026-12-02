@@ -146,7 +146,31 @@ To ensure the preview stack works end to end:
 3. Preview branch opened → CI copies secrets to Supabase preview; Vercel Preview env already has the matching keys.
 4. Migrations ship with the pull request: the preview branch applies them when it opens, and production applies them on merge.
 
+## Scoped workload roles and catalog drift
+
+Migration `20261202170000` prepares `coach_app` and `coach_admin` as `NOLOGIN`, `NOINHERIT`, `NOBYPASSRLS` roles with no persistent object grants. The gateway's explicit membership permits `SET ROLE` with both inheritance and administration disabled. A managed migration principal can also have the automatic creator membership with administration only. A rerun by the migration executor is a no-op when the existing roles exactly match the expected attributes, gateway membership, and absence of object dependencies. A conflicting role or membership fails the migration. Existing application grants, RLS policies, and default ACLs remain in effect. [Role manifest](../../../deploy/db-roles/coach-role-grants.json) · [PostgreSQL membership options](https://www.postgresql.org/docs/17/sql-grant.html).
+
+The checked-in SQL and versioned migration match the deterministic render. Run `pnpm db:roles:check` before submitting changes. It checks the generated artifact, migration, exact source reachability and unresolved operations. Proposed consumer records document later review requirements. Actual object grants and named Vault readers are empty at this stage.
+
+For hosted verification, the owner captures a read-only catalog snapshot on the exact disposable PR database before applying the migration. Review a baseline for that target independently, record its SHA-256, then compare the preflight and post-apply snapshots. Before enabling scoped probes, compare independently reviewed production receipts using the read-only capture and drift check. Run the rollback assertion only on the disposable preview. Supply the verified psql connection through the operator environment. Record the actual Data API schema list using the provider control plane or an equivalent read-only gateway receipt. Supply that independently verified comma-separated list as `REVIEWED_DATA_API_SCHEMAS`.
+
+```sh
+psql -X -qAt -v ON_ERROR_STOP=1 -f deploy/db-roles/capture-catalog.sql > candidate-before.json
+pnpm db:roles:drift -- --mode unchanged --catalog candidate-before.json --expected reviewed-before.json --expected-sha256 "$REVIEWED_CATALOG_SHA256" --exposed-schemas "$REVIEWED_DATA_API_SCHEMAS"
+
+# After the normal tracked migration on the disposable preview:
+psql -X -qAt -v ON_ERROR_STOP=1 -f deploy/db-roles/capture-catalog.sql > candidate-after.json
+pnpm db:roles:drift -- --catalog candidate-after.json --expected reviewed-before.json --expected-sha256 "$REVIEWED_CATALOG_SHA256" --exposed-schemas "$REVIEWED_DATA_API_SCHEMAS"
+psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/__tests__/20261202170000_prepare_scoped_database_roles.assert.sql
+```
+
+Use the migration executor identified in the receipt when checking the gateway grantor. If it differs from `postgres`, pass the reviewed principal with `--creator`. The catalog checks object and routine owners, exact signatures, policy membership, default ACLs by creator, effective privilege paths through `PUBLIC`, and membership options. The capture reads catalog metadata and approved contract names. It does not read application rows, passwords, raw policy predicates, or Vault values. A failed drift or scoped ACL check blocks scoped use until the exact difference is reviewed. The hosted baseline has existing pg_net ACLs granted through `PUBLIC`. Verify that the Data API excludes `net`, each workload role stays within authenticated privilege parity there, and no reachable public routine writes to `net` except an explicitly reviewed definer sender. The role setup approves no such sender. The role migration itself does not change legacy permissions to compensate for inherited access. [PostgreSQL privilege inquiry functions](https://www.postgresql.org/docs/17/functions-info.html#FUNCTIONS-INFO-ACCESS-TABLE).
+
+The [local rerun regression](../../../supabase/tests/phase2/p21/role-setup-replay.sh) applies the exact migration twice to a network-isolated disposable replica of the Phase 1 baseline. It confirms the role OIDs and memberships stay stable and rejects conflicting connection flags and extra membership.
+
+In a disposable rehearsal, the inverse drops only the two new roles after all probe fixtures have been cleaned up and their ownership and ACLs checked. PostgreSQL refuses to drop roles with remaining dependencies. Compare the resulting catalog to the pinned pre-migration baseline, then replay the tracked migration. A hosted inverse requires an approved tracked follow-up.
+
 ---
 
-**Last verified:** 2026-12-01 against commit `2579184a` for the migration workflow and the local P6a replay for the team-image session grants. The reconnected integration targets were recorded on 2026-12-01 and cross-checked against the cutover source.
+**Last verified:** 2026-12-01 against commit `2579184a` for the migration workflow and the local P6a replay for the team-image session grants. The reconnected integration targets were recorded on 2026-12-01 and cross-checked against the cutover source. The scoped role render, SET-only membership, application-data denials, inverse and legacy parity were verified on 2026-12-01 in disposable PostgreSQL 17. The scoped catalog controls distinguish existing managed pg_net privileges from new reachable paths. Hosted catalog verification for the new roles remains pending.
 **Notes:** Rewrote the migration workflow. The previous version told readers to apply SQL to production by hand and treated migration files as a historical record; production deployments are in fact applied by the Supabase GitHub integration on merge, confirmed from Supabase's branching documentation and from the production deployment that followed pull request #117. Added version naming and ordering rules, the manual-change recovery procedure, troubleshooting, and the 2026-12-01 reconciliation history. The Vercel environment section records the 2026-12-01 integration reconnect.

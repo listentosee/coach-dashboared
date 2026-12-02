@@ -1,0 +1,53 @@
+{
+  "formatVersion": 1,
+  "roleSetupMigration": "20261202170000",
+  "gatewayRole": "authenticator",
+  "roles": [
+    "coach_admin",
+    "coach_app"
+  ],
+  "activeObjectGrants": [],
+  "namedVaultReaders": [],
+  "proposedConsumers": [
+    {
+      "role": "coach_app",
+      "ingress": "Configured worker bearer or verified manual admin dispatch",
+      "source": "lib/jobs/runner.ts",
+      "operation": "Claim jobs and settle outcomes",
+      "resource": "public.job_queue_claim(integer, interval)",
+      "proof": "Phase 3 proves job-type admission, settlement signatures and timed reclaim under the worker role."
+    },
+    {
+      "role": "coach_app",
+      "ingress": "Verified Zoho Sign callback",
+      "source": "app/api/zoho/webhook/route.ts",
+      "operation": "Apply a verified agreement event",
+      "resource": "public.agreements",
+      "proof": "Phase 3 proves callback verification, affected columns, idempotency and rejection of unauthorized writers."
+    },
+    {
+      "role": "coach_app",
+      "ingress": "Verified coach registration",
+      "source": "app/api/coaches/register/route.ts",
+      "operation": "Complete an admitted Auth Admin metadata action",
+      "resource": "Auth Admin",
+      "proof": "The reviewed named Vault capability and a bounded Auth operation require separate acceptance."
+    },
+    {
+      "role": "coach_admin",
+      "ingress": "Verified admin with archive execution credential",
+      "source": "app/api/admin/archive/run-season/route.ts",
+      "operation": "Run the guarded season archive",
+      "resource": "public.run_season_archive(text, boolean)",
+      "proof": "Phase 3 proves execution credential, verified actor, queue pause, and control of the privileged RPC."
+    },
+    {
+      "role": "coach_app",
+      "ingress": "Verified agreement owner or admin session",
+      "source": "app/api/zoho/download/route.ts",
+      "operation": "Download agreement bytes",
+      "resource": "signatures Storage bucket",
+      "proof": "Phase 3 proves agreement ownership, exact object key and denied byte reads by an unrelated actor."
+    }
+  ]
+}

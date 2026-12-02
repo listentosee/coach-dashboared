@@ -121,3 +121,6 @@ team-images-export/
 docs/team-images-export/
 docs/Surveys/
 
+
+# Local agent worktrees
+.claude/worktrees/

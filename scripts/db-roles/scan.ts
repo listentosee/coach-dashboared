@@ -39,6 +39,7 @@ const sourceExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/
 const credential = /^(?:DB_)?SUPABASE_(?:SERVICE_ROLE_KEY|SECRET_KEY)$|^SERVICE_ROLE_KEY$/
 const publicKey = /^(?:NEXT_PUBLIC_)?(?:DB_)?SUPABASE_(?:PUBLISHABLE|ANON)_KEY$/
 const approvedScopedCallers = new Map<string, readonly string[]>([
+  ['app/api/admin/school-geo/[id]/route.ts', ['coach_admin']],
   ['app/api/game-platform/dashboard/route.ts', ['coach_app', 'coach_admin']],
   ['app/api/internal/sync/route.ts', ['coach_app']],
   ['app/api/messaging/announcements/competitors/drafts/route.ts', ['coach_admin']],

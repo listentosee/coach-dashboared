@@ -432,6 +432,21 @@
       ],
       "source": "app/dashboard/admin-tools/mailer/page.tsx",
       "operation": "Read aggregate counts for verified non-draft campaigns in the displayed history"
+    },
+    {
+      "migrationVersion": "20261202190000",
+      "role": "coach_admin",
+      "schema": "public",
+      "object": "admin_set_coach_school_geo",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "uuid",
+        "jsonb"
+      ],
+      "source": "app/api/admin/school-geo/[id]/route.ts",
+      "operation": "Update only school geography for one coach after authenticating an admin actor"
     }
   ],
   "legacyPolicyRoleNarrowing": [

@@ -220,3 +220,22 @@ describe('B3f scoped admin announcement drafts and history renderer', () => {
     ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
   })
 })
+
+describe('B3g School Geo write grant', () => {
+  const version = '20261202190000'
+
+  it('renders exactly the school geography RPC grant and rejects a broader contract', () => {
+    const { sql } = renderActiveGrantsSql(raw, version)
+    expect(sql.match(/^GRANT .*$/gm)).toEqual([
+      'GRANT EXECUTE ON FUNCTION public.admin_set_coach_school_geo(uuid, uuid, jsonb) TO coach_admin;',
+    ])
+    const contract = parseActiveGrantManifest(raw)
+    const grant = contract.activeObjectGrants.find((row) => row.migrationVersion === version)!
+    for (const activeObjectGrants of [
+      contract.activeObjectGrants.filter((row) => row !== grant),
+      [...contract.activeObjectGrants, grant],
+      contract.activeObjectGrants.map((row) => row === grant ? { ...row, role: 'coach_app' } : row),
+      contract.activeObjectGrants.map((row) => row === grant ? { ...row, arguments: ['uuid', 'jsonb'] } : row),
+    ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
+  })
+})

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { MondayBoardMapper } from './monday/board-mapper';
+import { MondayError, mondayGraphqlReason } from './monday/errors';
 
 export interface MondayCoachUpsertProfile {
   email: string;
@@ -32,10 +33,10 @@ export class MondayClient {
     this.boardMapper = MondayBoardMapper.getInstance();
 
     if (!this.apiToken) {
-      throw new Error('MONDAY_API_TOKEN environment variable is required');
+      throw new MondayError('MONDAY_API_TOKEN environment variable is required', 'missing_config');
     }
     if (!this.boardId) {
-      throw new Error('MONDAY_BOARD_ID environment variable is required');
+      throw new MondayError('MONDAY_BOARD_ID environment variable is required', 'missing_config');
     }
   }
 
@@ -46,7 +47,7 @@ export class MondayClient {
     ]);
     const emailColumnId = columnIds.get('Email');
     if (!email || !emailColumnId) {
-      throw new Error('Monday coach upsert requires an email and a mapped Email column');
+      throw new MondayError('Monday coach upsert requires an email and a mapped Email column', 'missing_email_column');
     }
 
     const itemId = profile.mondayCoachId || await this.findItemIdByEmail(email, emailColumnId);
@@ -83,7 +84,7 @@ export class MondayClient {
         { ...variables, itemId },
       );
       if (!result.change_multiple_column_values?.id) {
-        throw new Error('Monday did not return the updated coach item');
+        throw new MondayError('Monday did not return the updated coach item', 'no_item_returned');
       }
       return result.change_multiple_column_values.id;
     }
@@ -98,7 +99,7 @@ export class MondayClient {
       { ...variables, itemName: profile.fullName },
       idempotencyKey,
     );
-    if (!result.create_item?.id) throw new Error('Monday did not return the new coach item');
+    if (!result.create_item?.id) throw new MondayError('Monday did not return the new coach item', 'no_item_returned');
     return result.create_item.id;
   }
 
@@ -126,7 +127,7 @@ export class MondayClient {
     );
 
     let page = result.boards?.[0]?.items_page;
-    if (!page) throw new Error('Monday did not return the coach board');
+    if (!page) throw new MondayError('Monday did not return the coach board', 'board_not_returned');
 
     for (;;) {
       const match = page.items.find(item =>
@@ -160,10 +161,15 @@ export class MondayClient {
       },
       body: JSON.stringify({ query, variables }),
     });
-    if (!response.ok) throw new Error(`Monday API returned HTTP ${response.status}`);
+    if (!response.ok) {
+      throw new MondayError(`Monday API returned HTTP ${response.status}`, `http_${response.status}`);
+    }
 
     const result: { data?: T; errors?: unknown[] } | null = await response.json().catch(() => null);
-    if (!result?.data || result.errors?.length) throw new Error('Monday GraphQL request failed');
+    if (!result) throw new MondayError('Monday GraphQL request failed', 'invalid_response');
+    if (!result.data || result.errors?.length) {
+      throw new MondayError('Monday GraphQL request failed', mondayGraphqlReason(result.errors));
+    }
     return result.data;
   }
 }

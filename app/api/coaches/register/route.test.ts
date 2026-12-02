@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MondayError } from '@/lib/integrations/monday/errors';
 import { POST } from './route';
 
 const mocks = vi.hoisted(() => ({
@@ -135,9 +136,36 @@ describe('POST /api/coaches/register', () => {
     mocks.upsertCoach.mockRejectedValueOnce(new Error(user.email));
 
     expect((await POST()).status).toBe(200);
-    expect(mocks.warn).toHaveBeenCalledExactlyOnceWith('Could not sync coach registration to Monday');
+    expect(mocks.warn).toHaveBeenCalledExactlyOnceWith(
+      'Could not sync coach registration to Monday', { reason: 'unknown' },
+    );
+    expect(JSON.stringify(mocks.warn.mock.calls)).not.toContain(user.email);
     expect(mocks.update).toHaveBeenCalledTimes(1);
     expect(mocks.insertActivity).toHaveBeenCalledOnce();
+    expect(mocks.updateUserById).not.toHaveBeenCalled();
+  });
+
+  it('logs the Monday client reason code and nothing from its message', async () => {
+    mocks.upsertCoach.mockRejectedValueOnce(new MondayError(`rejected ${user.email}`, 'http_401'));
+
+    expect((await POST()).status).toBe(200);
+    expect(mocks.warn).toHaveBeenCalledExactlyOnceWith(
+      'Could not sync coach registration to Monday', { reason: 'http_401' },
+    );
+    expect(JSON.stringify(mocks.warn.mock.calls)).not.toContain(user.email);
+    expect(mocks.updateUserById).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed save of the Monday ID with its own reason', async () => {
+    mocks.updateById
+      .mockResolvedValueOnce({ error: null })
+      .mockResolvedValueOnce({ error: { message: user.email } });
+
+    expect((await POST()).status).toBe(200);
+    expect(mocks.warn).toHaveBeenCalledExactlyOnceWith(
+      'Could not sync coach registration to Monday', { reason: 'profile_update_failed' },
+    );
+    expect(JSON.stringify(mocks.warn.mock.calls)).not.toContain(user.email);
     expect(mocks.updateUserById).not.toHaveBeenCalled();
   });
 

@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { config } from '@/lib/config';
+import { MondayError, mondayGraphqlReason } from './errors';
 
 interface MondayColumn {
   id: string;
@@ -132,7 +133,7 @@ export class MondayBoardMapper {
   private async fetchBoardStructure(boardId: string): Promise<BoardStructure> {
     const apiToken = process.env.MONDAY_API_TOKEN;
     if (!apiToken) {
-      throw new Error('MONDAY_API_TOKEN environment variable is required');
+      throw new MondayError('MONDAY_API_TOKEN environment variable is required', 'missing_config');
     }
 
     const query = `
@@ -158,12 +159,15 @@ export class MondayBoardMapper {
     });
 
     if (!response.ok) {
-      throw new Error(`Failed to fetch board structure: ${response.status}`);
+      throw new MondayError(`Failed to fetch board structure: ${response.status}`, `board_http_${response.status}`);
     }
 
     const data = await response.json();
     if (data.errors) {
-      throw new Error(`Monday.com API error: ${data.errors[0].message}`);
+      throw new MondayError(
+        `Monday.com API error: ${data.errors[0].message}`,
+        mondayGraphqlReason(data.errors, 'board_graphql'),
+      );
     }
 
     const columns = data.data.boards[0]?.columns || [];

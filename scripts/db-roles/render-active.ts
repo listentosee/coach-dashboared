@@ -7,9 +7,11 @@ const repository = resolve(__dirname, '../..')
 const manifestPath = 'deploy/db-roles/coach-role-grants.json'
 const migrationVersion = '20261202174000'
 const dashboardVersion = '20261202175000'
+const enqueueVersion = '20261202180000'
 const migrationNames = {
   [migrationVersion]: 'scope_job_worker_operations',
   [dashboardVersion]: 'scope_game_dashboard_private_rows',
+  [enqueueVersion]: 'scope_job_enqueue',
 } as const
 type MigrationVersion = keyof typeof migrationNames
 
@@ -61,6 +63,14 @@ const dashboardGrant = z.object({
   privilege: z.literal('EXECUTE'),
   arguments: z.tuple([z.literal('uuid'), z.literal('uuid'), z.literal('uuid[]'), z.literal('text[]')]),
 }).strict()
+const enqueueGrant = z.object({
+  ...grantCommon,
+  migrationVersion: z.literal(enqueueVersion),
+  kind: z.literal('routine'),
+  object: z.enum(['job_enqueue_roster', 'job_enqueue_admin', 'job_enqueue_alert', 'job_enqueue_child']),
+  privilege: z.literal('EXECUTE'),
+  arguments: z.array(z.enum(['uuid', 'uuid[]', 'boolean', 'integer', 'text'])),
+}).strict()
 const legacyPolicyRoleNarrowing = z.object({
   migrationVersion: z.literal(migrationVersion),
   schema: z.literal('public'),
@@ -69,7 +79,7 @@ const legacyPolicyRoleNarrowing = z.object({
   role: z.enum(['authenticated', 'service_role']),
 }).strict()
 const activeGrantManifest = z.object({
-  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant])),
+  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant])),
   legacyPolicyRoleNarrowing: z.array(legacyPolicyRoleNarrowing),
 })
 export type ActiveGrant = z.infer<typeof activeGrantManifest>['activeObjectGrants'][number]
@@ -80,6 +90,12 @@ const signatures: Record<z.infer<typeof routineGrant>['object'], readonly string
   job_worker_succeed: ['uuid', 'integer', 'jsonb'],
   job_worker_fail: ['uuid', 'integer', 'text', 'integer'],
   job_worker_prune_succeeded: ['uuid'],
+}
+const enqueueContracts: Record<z.infer<typeof enqueueGrant>['object'], { arguments: string[]; roles: string[] }> = {
+  job_enqueue_roster: { arguments: ['uuid', 'uuid', 'uuid', 'uuid[]', 'boolean'], roles: ['coach_app', 'coach_admin'] },
+  job_enqueue_admin: { arguments: ['uuid', 'text', 'uuid', 'boolean', 'integer', 'boolean', 'uuid'], roles: ['coach_admin'] },
+  job_enqueue_alert: { arguments: ['uuid', 'uuid'], roles: ['coach_app'] },
+  job_enqueue_child: { arguments: ['uuid', 'integer', 'uuid'], roles: ['coach_app'] },
 }
 const oldPolicyTargets = {
   job_queue_settings_admin: ['job_queue_settings', 'authenticated'],
@@ -93,7 +109,18 @@ export function parseActiveGrantManifest(input: unknown) {
   const seen = new Set<string>()
   const policies = new Set<string>()
   const dashboardRoles = new Set<string>()
+  const enqueueGrants = new Set<string>()
   for (const grant of contract.activeObjectGrants) {
+    if (grant.migrationVersion === enqueueVersion) {
+      const key = grant.object + ':' + grant.role
+      const expected = enqueueContracts[grant.object]
+      if (enqueueGrants.has(key) || !expected.roles.includes(grant.role)
+        || expected.arguments.join(',') !== grant.arguments.join(',')) {
+        throw new Error('Unexpected enqueue routine grant: ' + key)
+      }
+      enqueueGrants.add(key)
+      continue
+    }
     if (grant.migrationVersion === dashboardVersion) {
       if (dashboardRoles.has(grant.role)) throw new Error('Duplicate dashboard grant: ' + grant.role)
       dashboardRoles.add(grant.role)
@@ -123,6 +150,7 @@ export function parseActiveGrantManifest(input: unknown) {
   if (seen.size !== 11 || policies.size !== 7 || !seen.has('columns:job_queue_settings:coach_app:SELECT')) {
     throw new Error('Active queue grant set must cover four routines and seven column policies')
   }
+  if (enqueueGrants.size !== 5) throw new Error('The active enqueue routine grants are incomplete')
   if (dashboardRoles.size !== 2) throw new Error('Dashboard routine requires exactly the app and admin grants')
   const narrowed = new Set<string>()
   for (const policy of contract.legacyPolicyRoleNarrowing) {
@@ -416,10 +444,403 @@ COMMIT;
 `
 }
 
+const enqueueSql = `-- The existing invoker enqueue routine resolves its job_queue row type by
+-- name. Keep only the trusted catalog and application schemas before pg_temp.
+CREATE OR REPLACE FUNCTION public.job_enqueue_roster(
+  p_actor uuid, p_coach_context uuid, p_team_id uuid, p_competitor_ids uuid[], p_bulk boolean
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $roster$
+DECLARE
+  caller_role text := pg_catalog.current_setting('role', true);
+  actor_role text;
+  admitted integer;
+  task_name text;
+  task_payload jsonb;
+  inserted public.job_queue;
+BEGIN
+  IF session_user IS DISTINCT FROM 'authenticator'
+    OR caller_role IS NULL OR caller_role NOT IN ('coach_app', 'coach_admin')
+  THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+  END IF;
+
+  SELECT profile.role INTO actor_role FROM public.profiles profile WHERE profile.id = p_actor FOR SHARE;
+  IF actor_role IS DISTINCT FROM (CASE WHEN caller_role = 'coach_app' THEN 'coach' ELSE 'admin' END)
+    OR (caller_role = 'coach_app' AND p_actor IS DISTINCT FROM p_coach_context)
+    OR (caller_role <> 'coach_app' AND p_bulk IS TRUE)
+    OR p_bulk IS NULL
+  THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+  END IF;
+  PERFORM FROM public.profiles profile WHERE profile.id = p_coach_context AND profile.role = 'coach' FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+  END IF;
+
+  IF p_team_id IS NOT NULL THEN
+    IF COALESCE(cardinality(p_competitor_ids), 0) <> 0 OR p_bulk THEN
+      RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+    END IF;
+    PERFORM FROM public.teams team WHERE team.id = p_team_id AND team.coach_id = p_coach_context FOR SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+    END IF;
+    task_name := 'game_platform_onboard_coaches';
+    task_payload := pg_catalog.jsonb_build_object('coachId', p_coach_context, 'source', 'manual');
+  ELSE
+    IF p_competitor_ids IS NULL OR cardinality(p_competitor_ids) = 0
+      OR array_ndims(p_competitor_ids) IS DISTINCT FROM 1
+      OR (NOT p_bulk AND cardinality(p_competitor_ids) <> 1)
+    THEN
+      RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+    END IF;
+    SELECT count(*) INTO admitted FROM (
+      SELECT competitor.id FROM public.competitors competitor
+      WHERE competitor.id = ANY(p_competitor_ids) AND competitor.coach_id = p_coach_context
+        AND NULLIF(competitor.game_platform_id, '') IS NULL
+      ORDER BY competitor.id FOR SHARE
+    ) roster;
+    IF admitted <> cardinality(p_competitor_ids) THEN
+      RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+    END IF;
+    task_name := 'game_platform_onboard_competitors';
+    task_payload := pg_catalog.jsonb_build_object('competitorIds', p_competitor_ids, 'coachId', p_coach_context,
+      'onlyActive', p_bulk, 'source', CASE WHEN p_bulk THEN 'bulk_import' ELSE 'manual' END);
+    IF NOT p_bulk THEN
+      task_payload := task_payload || pg_catalog.jsonb_build_object('initiatedByUserId', p_actor);
+    END IF;
+  END IF;
+
+  inserted := public.job_queue_enqueue(task_name, task_payload, pg_catalog.now(), 5);
+  RETURN pg_catalog.jsonb_build_object('id', inserted.id, 'status', inserted.status);
+END;
+$roster$;
+
+CREATE OR REPLACE FUNCTION public.job_enqueue_admin(
+  p_actor uuid, p_task text, p_coach_id uuid, p_dry_run boolean, p_batch_size integer,
+  p_force_all boolean, p_campaign_id uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $admin$
+DECLARE
+  task_payload jsonb;
+  inserted public.job_queue;
+BEGIN
+  IF session_user IS DISTINCT FROM 'authenticator' OR pg_catalog.current_setting('role', true) IS DISTINCT FROM 'coach_admin' THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+  END IF;
+  PERFORM FROM public.profiles profile WHERE profile.id = p_actor AND profile.role = 'admin' FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+  END IF;
+
+  CASE p_task
+    WHEN 'game_platform_sync' THEN
+      IF p_batch_size IS NOT NULL OR p_force_all IS NOT NULL OR p_campaign_id IS NOT NULL THEN
+        RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+      END IF;
+      task_payload := pg_catalog.jsonb_build_object('dryRun', COALESCE(p_dry_run, false), 'coachId', p_coach_id);
+    WHEN 'game_platform_totals_sweep' THEN
+      IF p_batch_size <= 0 OR p_campaign_id IS NOT NULL THEN
+        RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+      END IF;
+      task_payload := pg_catalog.jsonb_build_object('dryRun', COALESCE(p_dry_run, false), 'coachId', p_coach_id,
+        'batchSize', COALESCE(p_batch_size, 100), 'forceAll', COALESCE(p_force_all, false));
+    WHEN 'team_image_bulk_generate' THEN
+      IF p_coach_id IS NOT NULL OR p_dry_run IS NOT NULL OR p_batch_size IS NOT NULL
+        OR p_force_all IS NOT NULL OR p_campaign_id IS NOT NULL
+      THEN
+        RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+      END IF;
+      task_payload := pg_catalog.jsonb_build_object('requestedBy', p_actor);
+    WHEN 'competitor_announcement_dispatch' THEN
+      IF p_coach_id IS NOT NULL OR p_dry_run IS NOT NULL OR p_batch_size IS NOT NULL OR p_force_all IS NOT NULL THEN
+        RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+      END IF;
+      PERFORM FROM public.competitor_announcement_campaigns campaign
+      WHERE campaign.id = p_campaign_id AND campaign.created_by = p_actor AND campaign.status = 'pending'
+      FOR UPDATE;
+      IF NOT FOUND THEN
+        RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+      END IF;
+      task_payload := pg_catalog.jsonb_build_object('campaignId', p_campaign_id);
+    ELSE
+      RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+  END CASE;
+
+  IF p_coach_id IS NOT NULL THEN
+    PERFORM FROM public.profiles profile WHERE profile.id = p_coach_id AND profile.role = 'coach' FOR SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+    END IF;
+  END IF;
+
+  IF p_task = 'competitor_announcement_dispatch' THEN
+    SELECT job.id, job.status INTO inserted.id, inserted.status FROM public.job_queue job
+    WHERE job.task_type = p_task AND job.payload = task_payload AND job.status IN ('pending', 'running')
+    ORDER BY job.created_at, job.id LIMIT 1;
+    IF FOUND THEN RETURN pg_catalog.jsonb_build_object('id', inserted.id, 'status', inserted.status); END IF;
+  END IF;
+
+  inserted := public.job_queue_enqueue(p_task, task_payload, pg_catalog.now(), 5);
+  RETURN pg_catalog.jsonb_build_object('id', inserted.id, 'status', inserted.status);
+END;
+$admin$;
+
+CREATE OR REPLACE FUNCTION public.job_enqueue_alert(p_actor uuid, p_message_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $alert$
+DECLARE
+  inserted public.job_queue;
+BEGIN
+  IF session_user IS DISTINCT FROM 'authenticator' OR pg_catalog.current_setting('role', true) IS DISTINCT FROM 'coach_app' THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+  END IF;
+  PERFORM FROM public.messages message
+  JOIN public.admin_alert_queue pending ON pending.message_id = message.id
+  JOIN public.profiles recipient ON recipient.id = pending.recipient_id AND recipient.role = 'admin'
+  JOIN public.conversation_members member
+    ON member.conversation_id = message.conversation_id AND member.user_id = pending.recipient_id
+  WHERE message.id = p_message_id AND message.sender_id = p_actor AND message.high_priority IS TRUE
+    AND pending.recipient_id <> p_actor
+  ORDER BY pending.id LIMIT 1 FOR SHARE OF message, pending, recipient, member;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+  END IF;
+
+  inserted := public.job_queue_enqueue('admin_alert_dispatch',
+    pg_catalog.jsonb_build_object('roles', ARRAY['admin'], 'allowSms', false, 'force', true, 'windowMinutes', 5),
+    pg_catalog.now(), 5);
+  RETURN pg_catalog.jsonb_build_object('id', inserted.id, 'status', inserted.status);
+END;
+$alert$;
+
+CREATE OR REPLACE FUNCTION public.job_enqueue_child(p_parent_id uuid, p_parent_attempt integer, p_target_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $child$
+DECLARE
+  parent public.job_queue;
+  inserted public.job_queue;
+  task_name text;
+  task_payload jsonb;
+  selected_teams jsonb;
+  explicitly_selected boolean := false;
+  has_image boolean;
+  requested_by uuid;
+  parent_coach_id uuid;
+  prior_cursor uuid;
+  expected_cursor uuid;
+  batch_size integer;
+BEGIN
+  IF session_user IS DISTINCT FROM 'authenticator'
+    OR pg_catalog.current_setting('role', true) IS DISTINCT FROM 'coach_app'
+    OR p_target_id IS NULL OR p_parent_attempt IS NULL OR p_parent_attempt < 1
+  THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+  END IF;
+  SELECT * INTO parent FROM public.job_queue job
+  WHERE job.id = p_parent_id AND job.status = 'running' AND job.attempts = p_parent_attempt
+  FOR UPDATE;
+  IF NOT FOUND OR pg_catalog.jsonb_typeof(parent.payload) IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+  END IF;
+
+  CASE parent.task_type
+    WHEN 'team_image_bulk_generate' THEN
+      selected_teams := parent.payload -> 'teamIds';
+      IF selected_teams IS NOT NULL AND selected_teams <> 'null'::jsonb THEN
+        IF pg_catalog.jsonb_typeof(selected_teams) IS DISTINCT FROM 'array' OR EXISTS (
+          SELECT FROM pg_catalog.jsonb_array_elements(CASE WHEN pg_catalog.jsonb_typeof(selected_teams) = 'array'
+            THEN selected_teams ELSE '[]'::jsonb END) team_id(value)
+          WHERE pg_catalog.jsonb_typeof(team_id.value) IS DISTINCT FROM 'string'
+            OR NOT pg_catalog.pg_input_is_valid(team_id.value #>> '{}', 'uuid')
+        ) THEN
+          RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+        END IF;
+        explicitly_selected := pg_catalog.jsonb_array_length(selected_teams) > 0;
+        IF explicitly_selected AND NOT EXISTS (
+          SELECT FROM pg_catalog.jsonb_array_elements_text(selected_teams) team_id(value)
+          WHERE team_id.value::uuid = p_target_id
+        ) THEN
+          RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+        END IF;
+      END IF;
+      IF parent.payload ->> 'requestedBy' IS NOT NULL THEN
+        IF pg_catalog.jsonb_typeof(parent.payload -> 'requestedBy') IS DISTINCT FROM 'string'
+          OR NOT pg_catalog.pg_input_is_valid(parent.payload ->> 'requestedBy', 'uuid')
+        THEN
+          RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+        END IF;
+        requested_by := (parent.payload ->> 'requestedBy')::uuid;
+      END IF;
+
+      SELECT team.image_url IS NOT NULL INTO has_image FROM public.teams team
+      WHERE team.id = p_target_id FOR UPDATE;
+      IF NOT FOUND OR (has_image AND NOT explicitly_selected) OR EXISTS (
+        SELECT FROM public.team_image_candidates candidate
+        WHERE candidate.team_id = p_target_id AND candidate.status = 'pending'
+      ) THEN RETURN NULL; END IF;
+
+      task_name := 'team_image_generate';
+      task_payload := pg_catalog.jsonb_build_object('teamId', p_target_id);
+      IF parent.payload ? 'requestedBy' THEN
+        task_payload := task_payload || pg_catalog.jsonb_build_object('requestedBy', requested_by);
+      END IF;
+      SELECT job.id, job.status INTO inserted.id, inserted.status FROM public.job_queue job
+      WHERE job.task_type = task_name AND job.payload ->> 'teamId' = p_target_id::text
+        AND job.status IN ('pending', 'running')
+      ORDER BY job.created_at, job.id LIMIT 1;
+      IF FOUND THEN RETURN pg_catalog.jsonb_build_object('id', inserted.id, 'status', inserted.status); END IF;
+
+    WHEN 'game_platform_totals_sweep' THEN
+      IF parent.payload -> 'forceAll' IS DISTINCT FROM 'true'::jsonb
+        OR (parent.payload ->> 'batchSize' IS NOT NULL AND (
+          pg_catalog.jsonb_typeof(parent.payload -> 'batchSize') IS DISTINCT FROM 'number'
+          OR NOT pg_catalog.pg_input_is_valid(parent.payload ->> 'batchSize', 'integer')
+        ))
+        OR (parent.payload ->> 'dryRun' IS NOT NULL AND pg_catalog.jsonb_typeof(parent.payload -> 'dryRun') IS DISTINCT FROM 'boolean')
+        OR (parent.payload ->> 'coachId' IS NOT NULL AND (
+          pg_catalog.jsonb_typeof(parent.payload -> 'coachId') IS DISTINCT FROM 'string'
+          OR NOT pg_catalog.pg_input_is_valid(parent.payload ->> 'coachId', 'uuid')
+        ))
+        OR (parent.payload ->> 'cursor' IS NOT NULL AND (
+          pg_catalog.jsonb_typeof(parent.payload -> 'cursor') IS DISTINCT FROM 'object'
+          OR pg_catalog.jsonb_typeof(parent.payload -> 'cursor' -> 'id') IS DISTINCT FROM 'string'
+          OR NOT pg_catalog.pg_input_is_valid(parent.payload -> 'cursor' ->> 'id', 'uuid')
+        ))
+      THEN
+        RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+      END IF;
+
+      batch_size := COALESCE((parent.payload ->> 'batchSize')::integer, 100);
+      parent_coach_id := (parent.payload ->> 'coachId')::uuid;
+      prior_cursor := (parent.payload -> 'cursor' ->> 'id')::uuid;
+      -- PostgREST never returns more than 1,000 rows to the worker. A
+      -- larger legacy batch can run once but cannot produce a continuation.
+      IF batch_size < 1 OR batch_size > 1000 THEN
+        RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+      END IF;
+      SELECT competitor.id INTO expected_cursor FROM public.competitors competitor
+      WHERE competitor.game_platform_id IS NOT NULL AND (parent_coach_id IS NULL OR competitor.coach_id = parent_coach_id)
+        AND (prior_cursor IS NULL OR competitor.id > prior_cursor)
+      ORDER BY competitor.id OFFSET batch_size - 1 LIMIT 1 FOR SHARE;
+      IF p_target_id IS DISTINCT FROM expected_cursor THEN
+        RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+      END IF;
+      task_name := parent.task_type;
+      task_payload := pg_catalog.jsonb_build_object('dryRun', COALESCE((parent.payload ->> 'dryRun')::boolean, false),
+        'coachId', parent_coach_id, 'batchSize', batch_size, 'forceAll', true,
+        'cursor', pg_catalog.jsonb_build_object('id', p_target_id));
+      SELECT job.id, job.status INTO inserted.id, inserted.status FROM public.job_queue job
+      WHERE job.task_type = task_name AND job.payload = task_payload AND job.status IN ('pending', 'running')
+      ORDER BY job.created_at, job.id LIMIT 1;
+      IF FOUND THEN RETURN pg_catalog.jsonb_build_object('id', inserted.id, 'status', inserted.status); END IF;
+    ELSE
+      RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Job enqueue scope denied';
+  END CASE;
+
+  inserted := public.job_queue_enqueue(task_name, task_payload, pg_catalog.now(), 5);
+  RETURN pg_catalog.jsonb_build_object('id', inserted.id, 'status', inserted.status);
+END;
+$child$;`
+
+function renderEnqueueGrants(grants: ActiveGrant[]) {
+  const marker = 'coach-dashboard B3c scoped job enqueue'
+  const definitions = Object.entries(enqueueContracts).map(([name, contract]) => {
+    const signature = `public.${name}(${contract.arguments.join(', ')})`
+    const allowed = grants.filter((grant) => grant.object === name).map((grant) => grant.role).sort()
+    return { name, signature, allowed }
+  })
+  const clauses = definitions.map(({ signature, allowed }) => `REVOKE ALL ON FUNCTION ${signature}
+  FROM PUBLIC, anon, authenticated, authenticator, service_role, coach_ingress, coach_app, coach_admin;
+GRANT EXECUTE ON FUNCTION ${signature} TO ${allowed.join(', ')};
+COMMENT ON FUNCTION ${signature} IS '${marker}';`).join('\n\n')
+  const names = definitions.map(({ name }) => "'" + name + "'").join(', ')
+  const signatures = definitions.map(({ signature }) => "to_regprocedure('" + signature + "')").join(', ')
+  const expected = definitions.map(({ signature, allowed }) =>
+    "('" + signature + "'::regprocedure, ARRAY[" + allowed.map((role) => "'" + role + "'::regrole::oid").join(', ') + '])',
+  ).join(',\n    ')
+
+  return `BEGIN;
+
+SET LOCAL search_path = pg_catalog;
+
+DO $preflight$
+BEGIN
+  IF current_user <> 'postgres' OR NOT EXISTS (
+    SELECT FROM pg_proc p WHERE p.oid = to_regprocedure('public.job_queue_enqueue(text,jsonb,timestamp with time zone,integer)')
+      AND p.proowner = 'postgres'::regrole AND p.prokind = 'f' AND NOT p.prosecdef
+      AND p.prorettype = 'public.job_queue'::regtype AND NOT p.proretset
+      AND p.proconfig IS NULL
+  ) OR EXISTS (
+    SELECT FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN (${names})
+      AND (NOT COALESCE(p.oid = ANY(ARRAY[${signatures}]), false)
+        OR p.proowner <> 'postgres'::regrole
+        OR obj_description(p.oid, 'pg_proc') IS DISTINCT FROM '${marker}')
+  )
+  THEN
+    RAISE EXCEPTION 'Scoped enqueue migration prerequisites do not match';
+  END IF;
+END;
+$preflight$;
+
+${enqueueSql}
+
+${clauses}
+
+DO $acl$
+DECLARE
+  contract record;
+  owner_role oid := 'postgres'::regrole;
+  subject oid;
+BEGIN
+  FOR contract IN SELECT * FROM (VALUES
+    ${expected}
+  ) items(signature, allowed) LOOP
+    IF EXISTS (
+      SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
+      WHERE p.oid = contract.signature AND (acl.grantor <> owner_role OR (
+        acl.grantee <> owner_role AND (acl.is_grantable OR acl.grantee <> ALL(contract.allowed))
+      ))
+    ) THEN
+      RAISE EXCEPTION 'Scoped enqueue direct ACL does not match';
+    END IF;
+    FOREACH subject IN ARRAY ARRAY['anon'::regrole::oid, 'authenticated'::regrole::oid,
+      'authenticator'::regrole::oid, 'service_role'::regrole::oid, 'coach_ingress'::regrole::oid,
+      'coach_app'::regrole::oid, 'coach_admin'::regrole::oid] LOOP
+      IF has_function_privilege(subject, contract.signature, 'EXECUTE') IS DISTINCT FROM (subject = ANY(contract.allowed))
+        OR has_function_privilege(subject, contract.signature, 'EXECUTE WITH GRANT OPTION')
+      THEN
+        RAISE EXCEPTION 'Scoped enqueue effective ACL does not match';
+      END IF;
+    END LOOP;
+  END LOOP;
+END;
+$acl$;
+
+NOTIFY pgrst, 'reload schema';
+COMMIT;
+`
+}
+
 export function renderActiveGrantsSql(input: unknown, version: MigrationVersion = migrationVersion) {
   const { activeObjectGrants, legacyPolicyRoleNarrowing } = parseActiveGrantManifest(input)
   const projected = activeObjectGrants.filter((grant) => grant.migrationVersion === version)
   if (version === dashboardVersion) return fingerprint(renderDashboardGrants(projected))
+  if (version === enqueueVersion) return fingerprint(renderEnqueueGrants(projected))
   const legacy = order(legacyPolicyRoleNarrowing, (policy) => policy.name).map(
     ({ schema, table, name, role }) => `ALTER POLICY ${name} ON ${schema}.${table} TO ${role};`,
   ).join('\n')
@@ -525,7 +946,7 @@ function main(args: string[]) {
   for (const { source } of parseActiveGrantManifest(input).activeObjectGrants) {
     if (!existsSync(resolve(repository, source))) throw new Error('Active grant source is missing: ' + source)
   }
-  for (const version of [migrationVersion, dashboardVersion] as const) {
+  for (const version of [migrationVersion, dashboardVersion, enqueueVersion] as const) {
     const { sql, sha256 } = renderActiveGrantsSql(input, version)
     const { generatedPath, migrationPath } = artifactPaths(version)
     const generated = resolve(repository, generatedPath)

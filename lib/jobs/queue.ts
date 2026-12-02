@@ -1,14 +1,26 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { getServiceRoleSupabaseClient } from './supabase';
-import type { JobPayload, JobRecord, JobStatus, JobTaskType } from './types';
+import { z } from 'zod';
+import { createScopedServerClient } from '@/lib/supabase/scoped-server';
+import type { JobRecord, JobStatus, JobTaskType } from './types';
 
-interface EnqueueOptions<T extends JobTaskType> {
-  taskType: T;
-  payload?: JobPayload<T>;
-  runAt?: Date;
-  maxAttempts?: number;
-  client?: SupabaseClient<any, any, any>;
-}
+export type RosterQueueActor = { id: string; coachId: string; isAdmin: boolean };
+
+type RosterEnqueueRequest =
+  | { taskType: 'game_platform_onboard_competitors'; competitorIds: string[]; bulk?: boolean }
+  | { taskType: 'game_platform_onboard_coaches'; teamId: string };
+
+type AdminEnqueueRequest =
+  | { taskType: 'game_platform_sync'; coachId: string | null; dryRun: boolean }
+  | { taskType: 'game_platform_totals_sweep'; coachId: string | null; dryRun: boolean; batchSize: number; forceAll: boolean }
+  | { taskType: 'team_image_bulk_generate' }
+  | { taskType: 'competitor_announcement_dispatch'; campaignId: string };
+
+const jobEnqueueReceipt = z.object({
+  id: z.string().uuid(),
+  status: z.enum(['pending', 'running']),
+}).strict();
+
+export type JobEnqueueReceipt = z.infer<typeof jobEnqueueReceipt>;
 
 interface ClaimOptions {
   limit?: number;
@@ -62,22 +74,69 @@ function toJobRecord(row: JobRow): JobRecord {
   };
 }
 
-export async function enqueueJob<T extends JobTaskType>(options: EnqueueOptions<T>): Promise<JobRecord<T>> {
-  const { taskType, payload, runAt, maxAttempts, client } = options;
-  const supabase = client ?? getServiceRoleSupabaseClient();
-
-  const { data, error } = await supabase.rpc<JobRow>('job_queue_enqueue', {
-    p_task_type: taskType,
-    p_payload: payload ?? {},
-    p_run_at: runAt ? runAt.toISOString() : undefined,
-    p_max_attempts: maxAttempts,
-  });
-
-  if (error || !data) {
-    throw new Error(`Failed to enqueue job ${taskType}: ${error?.message ?? 'unknown error'}`);
+function requireEnqueueReceipt(data: unknown, error: { code: string } | null): JobEnqueueReceipt {
+  const receipt = jobEnqueueReceipt.safeParse(data);
+  if (error || !receipt.success) {
+    throw Object.assign(new Error('Failed to enqueue job'), { code: error?.code });
   }
+  return receipt.data;
+}
 
-  return toJobRecord(data) as JobRecord<T>;
+// Callers supply actor and scope only after the verified roster check.
+export async function enqueueRosterJob(
+  actor: RosterQueueActor,
+  request: RosterEnqueueRequest,
+): Promise<JobEnqueueReceipt> {
+  const scoped = actor.isAdmin
+    ? await createScopedServerClient('coach_admin')
+    : await createScopedServerClient('coach_app');
+  const isCompetitor = request.taskType === 'game_platform_onboard_competitors';
+  const { data, error } = await scoped.rpc('job_enqueue_roster', {
+    p_actor: actor.id,
+    p_coach_context: actor.coachId,
+    p_team_id: isCompetitor ? null : request.teamId,
+    p_competitor_ids: isCompetitor ? request.competitorIds : null,
+    p_bulk: isCompetitor ? request.bulk ?? false : false,
+  });
+  return requireEnqueueReceipt(data, error);
+}
+
+// The request task is selected by the admin entry point, using its verified actor.
+export async function enqueueAdminJob(actorId: string, request: AdminEnqueueRequest): Promise<JobEnqueueReceipt> {
+  const scoped = await createScopedServerClient('coach_admin');
+  const { data, error } = await scoped.rpc('job_enqueue_admin', {
+    p_actor: actorId,
+    p_task: request.taskType,
+    p_coach_id: 'coachId' in request ? request.coachId : null,
+    p_dry_run: 'dryRun' in request ? request.dryRun : null,
+    p_batch_size: 'batchSize' in request ? request.batchSize : null,
+    p_force_all: 'forceAll' in request ? request.forceAll : null,
+    p_campaign_id: 'campaignId' in request ? request.campaignId : null,
+  });
+  return requireEnqueueReceipt(data, error);
+}
+
+export async function enqueueMessageAlert(actorId: string, messageId: string): Promise<JobEnqueueReceipt> {
+  const scoped = await createScopedServerClient('coach_app');
+  const { data, error } = await scoped.rpc('job_enqueue_alert', {
+    p_actor: actorId,
+    p_message_id: messageId,
+  });
+  return requireEnqueueReceipt(data, error);
+}
+
+export async function enqueueJobContinuation(
+  parent: Pick<JobRecord, 'id' | 'attempts'>,
+  targetId: string,
+): Promise<JobEnqueueReceipt | null> {
+  const scoped = await createScopedServerClient('coach_app');
+  const { data, error } = await scoped.rpc('job_enqueue_child', {
+    p_parent_id: parent.id,
+    p_parent_attempt: parent.attempts,
+    p_target_id: targetId,
+  });
+  if (!error && data === null) return null;
+  return requireEnqueueReceipt(data, error);
 }
 
 export async function claimJobs(options: ClaimOptions): Promise<JobRecord[]> {

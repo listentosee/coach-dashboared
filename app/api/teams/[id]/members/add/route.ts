@@ -3,8 +3,8 @@ import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
 import { isUserAdmin } from '@/lib/utils/admin-check';
 import { z } from 'zod';
-import { syncTeamWithGamePlatform } from '@/lib/integrations/game-platform/service';
-import { enqueueJob } from '@/lib/jobs/queue';
+import { CoachOnboardingQueueUnavailableError, syncTeamWithGamePlatform } from '@/lib/integrations/game-platform/service';
+import { enqueueRosterJob } from '@/lib/jobs/queue';
 
 const AddMemberSchema = z.object({
   competitor_id: z.string().uuid('Invalid competitor ID'),
@@ -152,22 +152,19 @@ export async function POST(
       return NextResponse.json({ error: 'Failed to add member: ' + addError.message }, { status: 400 });
     }
 
+    const queueActor = { id: user.id, coachId: team.coach_id, isAdmin };
     const needsOnboarding = !competitor.game_platform_id;
+    let competitorOnboarding: 'queued' | 'unavailable' | null = null;
     if (needsOnboarding) {
       try {
-        await enqueueJob({
+        await enqueueRosterJob(queueActor, {
           taskType: 'game_platform_onboard_competitors',
-          payload: {
-            competitorIds: [competitor.id],
-            coachId: team.coach_id,
-            initiatedByUserId: user.id,
-            onlyActive: false,
-            source: 'manual',
-          },
+          competitorIds: [competitor.id],
         });
+        competitorOnboarding = 'queued';
       } catch {
         console.error('Could not queue competitor onboarding after team assignment');
-        return NextResponse.json({ error: 'Failed to queue Game Platform registration' }, { status: 503 });
+        competitorOnboarding = 'unavailable';
       }
     }
 
@@ -188,19 +185,21 @@ export async function POST(
       });
 
     // Onboarding synchronizes current team memberships after the platform link is ready.
-    let gamePlatformSync: Awaited<ReturnType<typeof syncTeamWithGamePlatform>> | { error: string } | null = null;
+    let gamePlatformSync: Awaited<ReturnType<typeof syncTeamWithGamePlatform>> | { error: string; coachOnboarding?: { status: 'unavailable' } } | null = null;
     if (!needsOnboarding) {
       try {
-        gamePlatformSync = await syncTeamWithGamePlatform({ supabase, teamId: id, logger: console });
-      } catch {
+        gamePlatformSync = await syncTeamWithGamePlatform({ supabase, teamId: id, queueActor, logger: console });
+      } catch (error) {
         console.error('Game Platform team sync failed after member add');
-        gamePlatformSync = { error: 'Game Platform team sync failed' };
+        gamePlatformSync = error instanceof CoachOnboardingQueueUnavailableError
+          ? { error: error.message, coachOnboarding: error.coachOnboarding }
+          : { error: 'Game Platform team sync failed' };
       }
     }
 
     return NextResponse.json({
       teamMember,
-      competitorOnboarding: needsOnboarding ? { status: 'queued' } : null,
+      competitorOnboarding: competitorOnboarding ? { status: competitorOnboarding } : null,
       message: 'Member added successfully',
       gamePlatformSync,
     });

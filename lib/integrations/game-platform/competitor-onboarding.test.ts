@@ -7,6 +7,7 @@ const repository = vi.hoisted(() => ({
   updateGamePlatformProfile: vi.fn(),
   upsertGamePlatformProfile: vi.fn(),
 }));
+vi.mock('@/lib/jobs/queue', () => ({ enqueueRosterJob: vi.fn() }));
 vi.mock('@/lib/secrets', () => ({ readCredential: vi.fn() }));
 vi.mock('./repository', () => repository);
 

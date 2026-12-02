@@ -2,7 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { claimJobs, markJobFailed, markJobSucceeded, pruneSucceededJob } from './queue';
 
-const { legacy, rpc } = vi.hoisted(() => ({ legacy: vi.fn(), rpc: vi.fn() }));
+const { legacy, rpc, scoped } = vi.hoisted(() => ({ legacy: vi.fn(), rpc: vi.fn(), scoped: vi.fn() }));
+vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: scoped }));
 vi.mock('./supabase', () => ({ getServiceRoleSupabaseClient: legacy }));
 
 const client = { rpc } as unknown as SupabaseClient;
@@ -32,6 +33,7 @@ describe('scoped worker queue contracts', () => {
       ['job_worker_prune_succeeded', { p_job_id: jobId }],
     ]);
     expect(legacy).not.toHaveBeenCalled();
+    expect(scoped).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -43,5 +45,6 @@ describe('scoped worker queue contracts', () => {
     rpc.mockResolvedValueOnce({ data: null, error: { code: '42501', message: 'private fixture error' } });
     await expect(call()).rejects.toMatchObject({ code: '42501', message });
     expect(legacy).not.toHaveBeenCalled();
+    expect(scoped).not.toHaveBeenCalled();
   });
 });

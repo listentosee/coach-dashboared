@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { isUserAdmin } from '@/lib/utils/admin-check';
 import { logger } from '@/lib/logging/safe-logger';
 import { assertEmailsUnique, EmailConflictError } from '@/lib/validation/email-uniqueness';
-import { enqueueJob } from '@/lib/jobs/queue';
+import { enqueueRosterJob } from '@/lib/jobs/queue';
 import { deriveDivisionFromGrade } from '@/lib/utils/competitor-division';
 export const dynamic = 'force-dynamic';
 
@@ -155,20 +155,17 @@ export async function PUT(
       return NextResponse.json({ error: 'Updated competitor not found' }, { status: 400 });
     }
 
+    let competitorOnboarding: 'queued' | 'unavailable' | null = null;
     if (existingCompetitor.status !== 'profile' && competitor.status === 'profile' && !competitor.game_platform_id) {
       try {
-        await enqueueJob({
+        await enqueueRosterJob({ id: user.id, coachId: competitor.coach_id, isAdmin }, {
           taskType: 'game_platform_onboard_competitors',
-          payload: {
-            competitorIds: [competitor.id],
-            coachId: competitor.coach_id,
-            initiatedByUserId: user.id,
-            onlyActive: false,
-            source: 'manual',
-          },
+          competitorIds: [competitor.id],
         });
+        competitorOnboarding = 'queued';
       } catch {
         logger.error('Could not queue competitor onboarding after profile update');
+        competitorOnboarding = 'unavailable';
       }
     }
 
@@ -189,6 +186,7 @@ export async function PUT(
 
     return NextResponse.json({
       competitor,
+      ...(competitorOnboarding ? { competitorOnboarding: { status: competitorOnboarding } } : {}),
       message: 'Competitor updated successfully'
     });
 

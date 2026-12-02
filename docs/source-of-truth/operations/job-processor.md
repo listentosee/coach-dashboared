@@ -134,7 +134,11 @@ A row in `job_queue` represents one unit of work. Key columns:
 
 **Database functions:**
 
-- `job_queue_enqueue(task_type, payload, run_at, max_attempts)` — insert a new pending job
+- `job_enqueue_roster` accepts the verified actor and coach context. It checks the current team or all submitted competitors and constructs the existing onboarding job payload.
+- `job_enqueue_admin` accepts the verified admin and a fixed sync, totals, image or campaign command. It constructs the payload from permitted inputs and verifies ownership of a pending campaign before dispatch.
+- `job_enqueue_alert` checks the saved sender-bound priority message and an eligible admin recipient before scheduling the existing dispatch job.
+- `job_enqueue_child` accepts the currently running parent ID and attempt. It admits only an eligible image fanout child or the next page of a forced totals sweep.
+- `job_queue_enqueue(task_type, payload, run_at, max_attempts)` inserts a new pending job. The scoped routines call this existing invoker with the current time and five attempts.
 - `job_worker_claim(p_limit)` checks the singleton pause in the database and accepts 1–10 jobs. It uses the existing stale-reclaim and lock ordering with a fixed 30-minute lease. Each returned row has its attempt count incremented.
 - `job_worker_succeed(p_job_id, p_attempts, p_output)` and `job_worker_fail(p_job_id, p_attempts, p_error, p_retry_in_ms)` settle only a running row with the same claimed attempt. Successful recurring jobs return to pending at the next scheduled time.
 - `job_worker_prune_succeeded(p_job_id)` removes only the matching nonrecurring success. A repeated prune call is safe.
@@ -151,9 +155,11 @@ A small `job_queue_settings` table (single row, `id = 1`) holds the global kill 
 
 Migration `20261201200400` provisions the singleton at `id = 1` on a fresh replay and restores the worker's SELECT grant. The seed preserves an existing enabled or paused row and its saved reason. Verify the row and worker read on production after the migration applies, then roll out the strict runner check.
 
-### Scoped role preparation
+### Scoped queue access
 
-The P2.1 role migration adds no grants to the job queue, worker run tables, or job-control RPCs. The existing runner retains its established credential and queue admission path. Proposed scoped worker operations require proof of job-type admission and exact claim and settlement signatures before any grant. [Scope verification](./db-migration-runbook.md#scoped-workload-roles-and-catalog-drift).
+The runner uses `coach_app` for pause, claim, settlement and pruning. Roster enqueue uses `coach_app` for a verified coach and `coach_admin` for a verified admin acting for a selected coach. State-changing admin commands use `coach_admin`. Message dispatch and worker continuations use `coach_app` after their originating operation succeeds. The enqueue routines return a job ID and status. A team-image continuation can return an empty receipt when the team becomes ineligible before insertion.
+
+The remaining legacy admin queue routes and handler data access follow their current authorization paths. An unavailable enqueue returns a fixed error or an explicit follow-up status with the already saved message, roster change or campaign. [Scope verification](./db-migration-runbook.md#scoped-workload-roles-and-catalog-drift).
 
 ## Job lifecycle
 

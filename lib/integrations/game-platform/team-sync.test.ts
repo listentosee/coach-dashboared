@@ -10,13 +10,14 @@ const repository = vi.hoisted(() => ({
   updateGamePlatformTeam: vi.fn(),
   upsertGamePlatformTeam: vi.fn(),
 }));
-const enqueueJob = vi.hoisted(() => vi.fn());
+const enqueueRosterJob = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/secrets', () => ({ readCredential: vi.fn() }));
 vi.mock('./repository', () => repository);
-vi.mock('@/lib/jobs/queue', () => ({ enqueueJob }));
+vi.mock('@/lib/jobs/queue', () => ({ enqueueRosterJob }));
 
 const teamId = '00000000-0000-4000-8000-000000000001';
 const coachId = '00000000-0000-4000-8000-000000000002';
+const queueActor = { id: coachId, coachId, isAdmin: false };
 const competitorId = '00000000-0000-4000-8000-000000000003';
 const staleCoachId = '00000000-0000-4000-8000-000000000004';
 const coachNotReady = 'Coach Game Platform connection is not ready';
@@ -102,13 +103,12 @@ it.each(['missing', 'pending'] as const)('queues only the checked coach and stop
     repository.getGamePlatformProfile.mockResolvedValue({ synced_user_id: staleCoachId, status });
   }
 
-  await expect(syncTeamWithGamePlatform({ ...context, teamId })).rejects.toThrow(coachNotReady);
+  await expect(syncTeamWithGamePlatform({ ...context, teamId, queueActor })).rejects.toThrow(coachNotReady);
 
   expect(context.profileLookups).toHaveBeenCalledExactlyOnceWith('id', coachId);
   expect(repository.getGamePlatformProfile).toHaveBeenCalledExactlyOnceWith(context.supabase, { coachId });
-  expect(enqueueJob).toHaveBeenCalledExactlyOnceWith({
-    taskType: 'game_platform_onboard_coaches',
-    payload: { coachId, source: 'manual' },
+  expect(enqueueRosterJob).toHaveBeenCalledExactlyOnceWith(queueActor, {
+    taskType: 'game_platform_onboard_coaches', teamId,
   });
   for (const method of Object.values(context.remote)) expect(method).not.toHaveBeenCalled();
   expect(repository.upsertGamePlatformProfile).not.toHaveBeenCalled();
@@ -119,28 +119,56 @@ it.each(['missing', 'pending'] as const)('queues only the checked coach and stop
 it('keeps the session error fixed when the existing onboarding queue is unavailable', async () => {
   const { syncTeamWithGamePlatform } = await import('./service');
   const context = fixture();
-  enqueueJob.mockRejectedValue(new Error('fixture queue detail'));
+  enqueueRosterJob.mockRejectedValue(new Error('fixture queue detail'));
 
-  await expect(syncTeamWithGamePlatform({ ...context, teamId })).rejects.toThrow(coachNotReady);
+  await expect(syncTeamWithGamePlatform({ ...context, teamId, queueActor })).rejects.toMatchObject({
+    message: coachNotReady, name: 'CoachOnboardingQueueUnavailableError',
+  });
 
-  expect(enqueueJob).toHaveBeenCalledOnce();
+  expect(enqueueRosterJob).toHaveBeenCalledOnce();
   for (const method of Object.values(context.remote)) expect(method).not.toHaveBeenCalled();
   expect(repository.upsertGamePlatformProfile).not.toHaveBeenCalled();
 });
+
+it('preserves the dry-run enqueue without attempting any provider work', async () => {
+  const { syncTeamWithGamePlatform } = await import('./service');
+  const context = fixture();
+
+  await expect(syncTeamWithGamePlatform({ ...context, teamId, queueActor, dryRun: true })).rejects.toThrow(coachNotReady);
+
+  expect(enqueueRosterJob).toHaveBeenCalledExactlyOnceWith(queueActor, {
+    taskType: 'game_platform_onboard_coaches', teamId,
+  });
+  for (const method of Object.values(context.remote)) expect(method).not.toHaveBeenCalled();
+});
+
+it.each([undefined, { id: staleCoachId, coachId: staleCoachId, isAdmin: false }])(
+  'refuses to enqueue without a matching verified owner context',
+  async (checkedActor) => {
+    const { syncTeamWithGamePlatform } = await import('./service');
+    const context = fixture();
+
+    await expect(syncTeamWithGamePlatform({ ...context, teamId, queueActor: checkedActor })).rejects.toMatchObject({
+      message: coachNotReady, name: 'CoachOnboardingQueueUnavailableError',
+    });
+    expect(enqueueRosterJob).not.toHaveBeenCalled();
+    for (const method of Object.values(context.remote)) expect(method).not.toHaveBeenCalled();
+  },
+);
 
 it('preserves session team creation and roster assignment when the coach mapping is ready', async () => {
   const { syncTeamWithGamePlatform } = await import('./service');
   const context = fixture({ cachedCoachId: staleCoachId });
   repository.getGamePlatformProfile.mockResolvedValue({ synced_user_id: coachId, status: 'user_created' });
 
-  await expect(syncTeamWithGamePlatform({ ...context, teamId })).resolves.toMatchObject({
+  await expect(syncTeamWithGamePlatform({ ...context, teamId, queueActor })).resolves.toMatchObject({
     status: 'created_team',
     assignedMembers: [{ competitorId }],
     skippedMembers: [],
     unassignedMembers: [],
   });
 
-  expect(enqueueJob).not.toHaveBeenCalled();
+  expect(enqueueRosterJob).not.toHaveBeenCalled();
   expect(context.remote.getUser).not.toHaveBeenCalled();
   expect(context.remote.createUser).not.toHaveBeenCalled();
   expect(repository.upsertGamePlatformProfile).not.toHaveBeenCalled();
@@ -161,7 +189,7 @@ it('keeps coach provisioning and roster assignment for the opted-in trusted bulk
     results: [{ teamId, status: 'synced' }],
   });
 
-  expect(enqueueJob).not.toHaveBeenCalled();
+  expect(enqueueRosterJob).not.toHaveBeenCalled();
   expect(context.remote.createUser).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ syned_user_id: coachId }));
   expect(repository.upsertGamePlatformProfile).toHaveBeenCalledExactlyOnceWith(context.supabase, expect.objectContaining({
     coachId,

@@ -57,6 +57,10 @@ This audit examined:
 
 ### 1. DATABASE SCHEMA & RLS POLICIES
 
+**Current competitor write boundary (2026-12-01).** The verified owning coach or administrator in an authorized acting-coach context can create and edit ordinary roster fields. Consent dates, derived status, the game-platform identifier, guardian verification fields, profile-link tokens and expiry, and existing ownership are controlled by the workflow. The database rejects direct changes to these values from a human session and derives status when eligible profile inputs change. An admitted guardian address change clears verification when the normalized address has changed. The scoped profile-link rotation function rechecks owner or authorized admin context and creates a seven-day link. Verified provider routes and workers keep their managed write paths.
+
+The historical grant and trigger findings below predate `20261201201400_guard_competitor_server_owned_writes.sql`. The existing agreement direct-write restriction and RLS-scoped read remain in effect. Direct competitor deletion, local active-state behavior and authorized season archive retain their existing contracts.
+
 #### Current Implementation
 
 The application uses **PostgreSQL with Supabase** and implements comprehensive Row-Level Security:
@@ -1308,5 +1312,5 @@ This snapshot reflects the codebase verified on 2026-05-03 (commit `c075303a`).
 
 ---
 
-**Last verified:** 2026-05-03 against commit `c075303a`.
+**Last verified:** 2026-05-03 against commit `c075303a`. The current competitor write-boundary note was verified on 2026-12-01 with the P9 local migration replay and synthetic tests. Older compliance observations retain their existing dates.
 **Notes:** Stale auth-helpers code snippets replaced with current `@supabase/ssr` wrapper pattern; 30-day token expiry corrected to 7 days; status updates section appended documenting PR #96 auth migration, key rotation, and remaining gaps. Body of October 2025 audit retained as historical record.

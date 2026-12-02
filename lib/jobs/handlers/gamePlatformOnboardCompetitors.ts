@@ -1,3 +1,4 @@
+import { recordCompetitorOnboardingDisclosure } from '@/lib/integrations/game-platform/auto-onboard';
 import { onboardCompetitorToGamePlatform } from '@/lib/integrations/game-platform/service';
 import { calculateCompetitorStatus } from '@/lib/utils/competitor-status';
 import type { JobHandler } from '../types';
@@ -93,6 +94,7 @@ export const handleGamePlatformOnboardCompetitors: JobHandler<'game_platform_onb
         logger: resolvedLogger,
       });
       if (result.status === 'synced') {
+        await recordCompetitorOnboardingDisclosure(supabase, competitorId, payload.initiatedByUserId ?? coachId);
         results.synced += 1;
       } else {
         results.skipped += 1;
@@ -140,7 +142,7 @@ export const handleGamePlatformOnboardCompetitors: JobHandler<'game_platform_onb
     targetIds = targetIds.filter((id) => allowedIds.has(id));
   }
 
-  if (targetIds.length > 0) {
+  if (competitorIds.length > 0) {
     for (const competitorId of targetIds) {
       await processCompetitor(competitorId);
     }

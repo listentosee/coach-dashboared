@@ -4,7 +4,6 @@ import { cookies } from 'next/headers';
 import { z } from 'zod';
 import { logger } from '@/lib/logging/safe-logger';
 import { assertEmailsUnique, EmailConflictError } from '@/lib/validation/email-uniqueness';
-import { upsertGamePlatformProfile } from '@/lib/integrations/game-platform/repository';
 import { deriveDivisionFromGrade } from '@/lib/utils/competitor-division';
 
 const CompetitorSchema = z.object({
@@ -16,8 +15,6 @@ const CompetitorSchema = z.object({
   email_personal: z.string().email().optional().or(z.literal('')).or(z.null()),
   // School email required for all participants
   email_school: z.string({ required_error: 'School email is required' }).email('Invalid school email'),
-  // Optional at creation; may be assigned later in the lifecycle
-  game_platform_id: z.string().min(1).optional(),
   division: z.enum(['middle_school','high_school','college'], { required_error: 'Division is required' }),
   program_track: z.enum(['traditional','adult_ed']).optional().or(z.literal('')).or(z.null()),
 });
@@ -46,7 +43,6 @@ export async function POST(request: NextRequest) {
     const validatedData = CompetitorSchema.parse(body);
 
     logger.info('Competitor validation successful', {
-      game_platform_id: validatedData.game_platform_id,
       division: validatedData.division
     });
 
@@ -63,21 +59,6 @@ export async function POST(request: NextRequest) {
         }, { status: 409 });
       }
       throw error;
-    }
-
-    // Check if student ID already exists for this coach (only if provided)
-    if (validatedData.game_platform_id) {
-      const { data: existingStudent } = await supabase
-        .from('competitors')
-        .select('id, first_name, last_name')
-        .eq('coach_id', isAdmin ? (actingCoachId as string) : user.id)
-        .eq('game_platform_id', validatedData.game_platform_id)
-        .maybeSingle();
-      if (existingStudent) {
-        return NextResponse.json({ 
-          error: `Student ID ${validatedData.game_platform_id} already exists for ${existingStudent.first_name} ${existingStudent.last_name}` 
-        }, { status: 400 });
-      }
     }
 
     // Create competitor record
@@ -103,15 +84,12 @@ export async function POST(request: NextRequest) {
       grade: resolvedGrade,
       email_personal: validatedData.email_personal || null,
       email_school: validatedData.email_school,
-      game_platform_id: validatedData.game_platform_id || null,
       division,
       program_track: programTrack,
-      status: 'pending'
-    } as any;
+    };
 
     logger.info('Creating competitor record', {
       coach_id: insertData.coach_id,
-      game_platform_id: insertData.game_platform_id,
       division: insertData.division
     });
 
@@ -127,24 +105,6 @@ export async function POST(request: NextRequest) {
     }
 
     logger.info('Competitor created successfully', { competitor_id: competitor.id });
-
-    if (validatedData.game_platform_id) {
-      try {
-        await upsertGamePlatformProfile(supabase, {
-          competitorId: competitor.id,
-          metactfRole: 'user',
-          syncedUserId: validatedData.game_platform_id,
-          status: 'pending',
-          syncError: null,
-          lastSyncedAt: null,
-        });
-      } catch (repoError: any) {
-        logger.warn('Failed to persist competitor MetaCTF mapping from manual ID', {
-          error: repoError?.message,
-          competitorId: competitor.id,
-        });
-      }
-    }
 
     // Generate profile update link using current request origin (production-safe)
     const forwardedProto = request.headers.get('x-forwarded-proto') || 'https'

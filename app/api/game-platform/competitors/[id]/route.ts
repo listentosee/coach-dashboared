@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
 import { isUserAdmin } from '@/lib/utils/admin-check';
-import { onboardCompetitorToGamePlatform } from '@/lib/integrations/game-platform/service';
-import { AuditLogger } from '@/lib/audit/audit-logger';
+import { enqueueJob } from '@/lib/jobs/queue';
 import { logger } from '@/lib/logging/safe-logger';
 
 const FEATURE_ENABLED = process.env.GAME_PLATFORM_INTEGRATION_ENABLED === 'true';
@@ -29,64 +28,38 @@ export async function POST(
     const isAdmin = await isUserAdmin(supabase, user.id);
     const actingCoachId = isAdmin ? cookieStore.get('admin_coach_id')?.value || null : null;
 
-    if (isAdmin && !actingCoachId) {
+    const coachId = isAdmin ? actingCoachId : user.id;
+    if (!coachId) {
       return NextResponse.json({ error: 'Select a coach context to edit' }, { status: 403 });
     }
 
-    // Ensure competitor belongs to requesting context before syncing
-    let competitorQuery = supabase
+    const { data: competitor, error: competitorError } = await supabase
       .from('competitors')
-      .select('id, coach_id, status, game_platform_id')
+      .select('id, game_platform_id')
       .eq('id', id)
+      .eq('coach_id', coachId)
       .maybeSingle();
-
-    if (!isAdmin) {
-      competitorQuery = competitorQuery.eq('coach_id', user.id);
-    } else if (actingCoachId) {
-      competitorQuery = competitorQuery.eq('coach_id', actingCoachId);
-    }
-
-    const { data: competitor, error: competitorError } = await competitorQuery;
 
     if (competitorError || !competitor) {
       return NextResponse.json({ error: 'Competitor not found or access denied' }, { status: 404 });
     }
 
-    const dryRunOverride = request.nextUrl.searchParams.get('dryRun');
-    const dryRun = typeof dryRunOverride === 'string'
-      ? dryRunOverride === 'true'
-      : !FEATURE_ENABLED;
-
-    const coachContextId = isAdmin ? actingCoachId : user.id;
-
-    const result = await onboardCompetitorToGamePlatform({
-      supabase,
-      competitorId: id,
-      coachContextId,
-      dryRun,
-      logger: console,
-    });
-
-    // Log third-party data disclosure if onboarding was successful and not a dry run
-    if (!dryRun && result.status === 'synced') {
-      await AuditLogger.logDisclosure(supabase, {
-        competitorId: id,
-        disclosedTo: 'MetaCTF Game Platform',
-        purpose: 'Competitor onboarding for cybersecurity competition participation',
-        userId: user.id,
-        dataFields: ['first_name', 'last_name', 'email_school', 'grade', 'division'],
-      });
+    if (!FEATURE_ENABLED || request.nextUrl.searchParams.get('dryRun') === 'true') {
+      return NextResponse.json({ status: 'dry_run', featureEnabled: FEATURE_ENABLED, dryRun: true });
     }
 
-    return NextResponse.json({
-      ...result,
-      featureEnabled: FEATURE_ENABLED,
-      dryRun,
+    if (competitor.game_platform_id) {
+      return NextResponse.json({ status: 'skipped_already_synced', featureEnabled: true, dryRun: false });
+    }
+
+    await enqueueJob({
+      taskType: 'game_platform_onboard_competitors',
+      payload: { competitorIds: [competitor.id], coachId, initiatedByUserId: user.id, onlyActive: false, source: 'manual' },
     });
-  } catch (error: any) {
-    logger.error('Competitor onboarding to Game Platform failed', { error: error?.message, competitorId: id });
-    const message = error?.message ?? 'Internal server error';
-    const status = error?.status ?? 500;
-    return NextResponse.json({ error: message }, { status });
+
+    return NextResponse.json({ status: 'queued', featureEnabled: true, dryRun: false }, { status: 202 });
+  } catch {
+    logger.error('Could not queue competitor onboarding');
+    return NextResponse.json({ error: 'Could not queue competitor onboarding' }, { status: 500 });
   }
 }

@@ -6,10 +6,10 @@ External system contracts — game platform (MetaCTF, NICE), Zoho Sign, SSO part
 
 | File | Purpose | Last verified |
 |---|---|---|
-| [game-platform-integration.md](./game-platform-integration.md) | Coach Dashboard ↔ MetaCTF integration | 2026-05-03 (`5b49f3ef`) |
+| [game-platform-integration.md](./game-platform-integration.md) | Coach Dashboard ↔ MetaCTF integration | 2026-05-03 (`5b49f3ef`) 2026-12-01: verified the owned-session queue handoff, team behavior and worker disclosure with synthetic tests. |
 | [game-platform-report-card-spec.md](./game-platform-report-card-spec.md) | Per-competitor report card feature spec | 2026-05-03 (`5b49f3ef`) |
 | [nice-framework-integration-lite.md](./nice-framework-integration-lite.md) | NIST NICE Framework reference lookup and admin statistics | 2026-12-01 — Verified the statistics session read locally. Broader lookup and seed behavior was verified 2026-05-03 at `5b49f3ef`. |
-| [zoho-sign-integration.md](./zoho-sign-integration.md) | Zoho Sign agreements/release-form integration | 2026-05-03 (`5b49f3ef`) |
+| [zoho-sign-integration.md](./zoho-sign-integration.md) | Zoho Sign agreements/release-form integration | 2026-05-03 (`5b49f3ef`) 2026-12-01: verified the consent-field ownership contract in local replay. |
 | [zoho-manual-completion-coding-spec.md](./zoho-manual-completion-coding-spec.md) | Print-and-sign manual completion path | 2026-05-03 (`5b49f3ef`) |
 | [sso-partner-integration.md](./sso-partner-integration.md) | Partner SSO integration notes (CyberNuggets outbound) | 2026-05-03 (`5b49f3ef`) |
 

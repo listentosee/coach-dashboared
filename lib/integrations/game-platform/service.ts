@@ -364,23 +364,23 @@ export async function onboardCompetitorToGamePlatform({
     throw new Error(`Competitor ${competitorId} not found: ${error?.message ?? 'unknown error'}`);
   }
 
+  if (coachContextId && competitor.coach_id !== coachContextId) {
+    throw new Error('Competitor is outside the onboarding coach scope');
+  }
+
+  // This value is authoritative only on the protected competitor row.
+  if (competitor.game_platform_id === competitor.id) {
+    return { status: 'skipped_already_synced', competitor };
+  }
+
   if (!['profile', 'compliance'].includes(competitor.status)) {
     return { status: 'skipped_requires_profile', competitor };
   }
 
-  const competitorMapping = await getGamePlatformProfile(supabase, { competitorId }).catch(() => null);
-
-  const existingCompetitorStatus = competitorMapping?.status ?? null;
-  if (competitorMapping?.synced_user_id && ['approved', 'user_created'].includes(existingCompetitorStatus ?? '')) {
-    return { status: 'skipped_already_synced', competitor };
-  }
-
-  const coachProfileId = coachContextId ?? competitor.coach_id;
-
   const { data: coachProfile, error: coachError } = await supabase
     .from('profiles')
     .select('id, role, is_approved, email, first_name, last_name, full_name, school_name, division')
-    .eq('id', coachProfileId ?? competitor.coach_id)
+    .eq('id', competitor.coach_id)
     .maybeSingle();
 
   if (coachError || !coachProfile || coachProfile.role !== 'coach') {
@@ -425,18 +425,8 @@ export async function onboardCompetitorToGamePlatform({
     syned_school_id: competitor.syned_school_id ?? coachProfile.school_name ?? 'Unknown School',
     syned_region_id: competitor.syned_region_id ?? coachProfile.division ?? 'high_school',
     syned_coach_user_id: coachSyncedUserId,
-    syned_user_id: String(competitorMapping?.synced_user_id ?? competitor.id),
+    syned_user_id: competitor.id,
   };
-
-  // Log the complete payload for debugging
-  logger?.info?.('📤 MetaCTF API - Creating competitor with payload:', {
-    competitorId,
-    payload: userPayload,
-    coachProfile: {
-      id: coachProfile.id,
-      syned_user_id: coachSyncedUserId,
-    }
-  });
 
   if (!userPayload.syned_coach_user_id) {
     await updateCompetitorSyncError(
@@ -452,6 +442,8 @@ export async function onboardCompetitorToGamePlatform({
     throw new Error('Competitor is missing required email for Game Platform onboarding');
   }
 
+  const identityMismatchMessage = 'Game Platform response did not confirm the competitor identity';
+
   try {
     if (effectiveDryRun) {
       return {
@@ -464,21 +456,20 @@ export async function onboardCompetitorToGamePlatform({
       };
     }
 
-    logger?.info?.('🚀 Sending createUser request to MetaCTF API...');
     const remoteResult = await resolvedClient.createUser(userPayload);
-    logger?.info?.('✅ MetaCTF API response:', remoteResult);
-    // Store the syned_user_id (UUID) for linking, not the metactf_user_id (numeric)
-    const remoteUserId = String((remoteResult as any)?.syned_user_id ?? null);
+    const {
+      syned_user_id: remoteUserId,
+      metactf_user_id: competitorRemoteId,
+      metactf_username: competitorRemoteUsername,
+      metactf_user_status: remoteStatus,
+    } = remoteResult;
 
-    const competitorRemoteStatus = normalizeSyncStatus((remoteResult as any)?.metactf_user_status);
-    const competitorRemoteUsername = (remoteResult as any)?.metactf_username ?? null;
-    const competitorRemoteId = (remoteResult as any)?.metactf_user_id ?? null;
-    const competitorSyncTime = new Date().toISOString();
-
-    if (!remoteUserId) {
-      await updateCompetitorSyncError(supabase, competitorId, 'Game Platform did not return a syned_user_id');
-      throw new Error('Game Platform did not return a syned_user_id');
+    if (remoteUserId !== competitor.id || !Number.isSafeInteger(competitorRemoteId) || competitorRemoteId <= 0) {
+      throw new Error(identityMismatchMessage);
     }
+
+    const competitorRemoteStatus = normalizeSyncStatus(remoteStatus);
+    const competitorSyncTime = new Date().toISOString();
 
     await upsertGamePlatformProfile(supabase, {
       competitorId,
@@ -579,15 +570,13 @@ export async function onboardCompetitorToGamePlatform({
       competitor: updatedCompetitor,
       remote: remoteResult,
     };
-  } catch (error: any) {
-    logger?.error?.('❌ Failed to onboard competitor to Game Platform', {
-      competitorId,
-      error: error?.message,
-      errorDetails: error,
-      payload: userPayload
-    });
-    await updateCompetitorSyncError(supabase, competitorId, error?.message ?? 'Unknown error');
-    throw error;
+  } catch (error) {
+    const message = error instanceof Error && error.message === identityMismatchMessage
+      ? identityMismatchMessage
+      : 'Game Platform competitor onboarding failed';
+    logger?.error?.(message);
+    await updateCompetitorSyncError(supabase, competitorId, message);
+    throw new Error(message);
   }
 }
 

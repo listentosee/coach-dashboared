@@ -2,11 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
 import { z } from 'zod';
-import { calculateCompetitorStatus } from '@/lib/utils/competitor-status';
 import { isUserAdmin } from '@/lib/utils/admin-check';
 import { logger } from '@/lib/logging/safe-logger';
 import { assertEmailsUnique, EmailConflictError } from '@/lib/validation/email-uniqueness';
-import { maybeAutoOnboardCompetitor } from '@/lib/integrations/game-platform/auto-onboard';
+import { enqueueJob } from '@/lib/jobs/queue';
 import { deriveDivisionFromGrade } from '@/lib/utils/competitor-division';
 export const dynamic = 'force-dynamic';
 
@@ -49,7 +48,7 @@ export async function PUT(
     }
     let verifyQuery = supabase
       .from('competitors')
-      .select('id, division, program_track, grade, is_18_or_over')
+      .select('id, coach_id, division, program_track, grade, is_18_or_over, status')
       .eq('id', id);
     if (!isAdmin) verifyQuery = verifyQuery.eq('coach_id', user.id);
     else verifyQuery = verifyQuery.eq('coach_id', actingCoachId as string);
@@ -135,18 +134,20 @@ export async function PUT(
     const { error: upErr } = await supabase
       .from('competitors')
       .update(updatePayload)
-      .eq('id', id);
+      .eq('id', id)
+      .eq('coach_id', existingCompetitor.coach_id);
 
     if (upErr) {
       logger.error('Competitor update failed', { error: upErr.message, code: upErr.code, competitor_id: id });
       return NextResponse.json({ error: 'Failed to update competitor: ' + upErr.message }, { status: 400 });
     }
 
-    // Fetch the updated competitor row for response and status calc
+    // Read the derived status after the ordinary fields are written.
     const { data: competitor, error: fetchErr } = await supabase
       .from('competitors')
       .select('*')
       .eq('id', id)
+      .eq('coach_id', existingCompetitor.coach_id)
       .maybeSingle();
 
     if (fetchErr || !competitor) {
@@ -154,27 +155,21 @@ export async function PUT(
       return NextResponse.json({ error: 'Updated competitor not found' }, { status: 400 });
     }
 
-    // Calculate and update status
-    const previousStatus = competitor.status;
-    const newStatus = calculateCompetitorStatus(competitor);
-    const { error: statusError } = await supabase
-      .from('competitors')
-      .update({ status: newStatus })
-      .eq('id', id);
-
-    if (statusError) {
-      logger.error('Status update failed', { error: statusError.message, competitor_id: id });
-      // Don't fail the entire request, just log the error
-    } else {
-      await maybeAutoOnboardCompetitor({
-        supabase,
-        competitorId: competitor.id,
-        previousStatus,
-        nextStatus: newStatus,
-        coachContextId: isAdmin ? actingCoachId : user.id,
-        userId: user.id,
-        logger,
-      });
+    if (existingCompetitor.status !== 'profile' && competitor.status === 'profile' && !competitor.game_platform_id) {
+      try {
+        await enqueueJob({
+          taskType: 'game_platform_onboard_competitors',
+          payload: {
+            competitorIds: [competitor.id],
+            coachId: competitor.coach_id,
+            initiatedByUserId: user.id,
+            onlyActive: false,
+            source: 'manual',
+          },
+        });
+      } catch {
+        logger.error('Could not queue competitor onboarding after profile update');
+      }
     }
 
     // Log activity

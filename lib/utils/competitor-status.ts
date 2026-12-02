@@ -30,56 +30,25 @@ export function calculateCompetitorStatus(competitor: any): string {
   return 'profile'
 }
 
-// Bulk status update function for maintenance
+// Recompute only the rows the caller owns, even when the RPC is called directly.
 export async function updateAllCompetitorStatuses(supabase: any) {
-  try {
-    // Get all competitors
-    const { data: competitors, error } = await supabase
-      .from('competitors')
-      .select('*');
-    
-    if (error) throw error;
-    
-    let updated = 0;
-    let errors = 0;
-    const errorDetails: any[] = [];
-    
-    // Update each competitor's status
-    for (const competitor of competitors) {
-      try {
-        const newStatus = calculateCompetitorStatus(competitor);
-        
-        const { error: updateError } = await supabase
-          .from('competitors')
-          .update({ status: newStatus })
-          .eq('id', competitor.id);
-        
-        if (updateError) {
-          errorDetails.push({
-            competitor: `${competitor.first_name} ${competitor.last_name}`,
-            error: updateError.message,
-            calculatedStatus: newStatus
-          });
-          console.error(`Error updating ${competitor.first_name} ${competitor.last_name}:`, updateError);
-          errors++;
-        } else {
-          updated++;
-        }
-      } catch (err: any) {
-        errorDetails.push({
-          competitor: `${competitor.first_name} ${competitor.last_name}`,
-          error: err.message
-        });
-        console.error(`Error processing ${competitor.first_name} ${competitor.last_name}:`, err);
-        errors++;
-      }
+  const { data: competitors, error } = await supabase.from('competitors').select('id');
+  if (error || !competitors) throw new Error('Could not load competitors for status maintenance');
+
+  let updated = 0;
+  const errorDetails: { error: string }[] = [];
+  for (const { id } of competitors) {
+    try {
+      const { data, error: updateError } = await supabase
+        .rpc('recompute_owned_competitor_status', { p_competitor_id: id });
+      if (updateError || data === null) throw new Error('Could not update competitor status');
+      updated++;
+    } catch {
+      errorDetails.push({ error: 'Could not update competitor status' });
     }
-    
-    return { updated, errors, total: competitors.length, errorDetails };
-  } catch (error) {
-    console.error('Bulk status update failed:', error);
-    throw error;
   }
+
+  return { updated, errors: errorDetails.length, total: competitors.length, errorDetails };
 }
 
 export function getStatusDescription(status: 'pending' | 'profile' | 'in_the_game_not_compliant' | 'complete' | 'compliance'): string {

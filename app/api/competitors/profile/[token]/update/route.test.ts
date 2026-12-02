@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   assertEmailsUnique: vi.fn(),
   maybeAutoOnboardCompetitor: vi.fn(),
+  checkEmailDeliverability: vi.fn(),
 }));
 
 vi.mock('@/lib/competitors/profile-update-token', () => ({
@@ -26,15 +27,17 @@ vi.mock('@/lib/validation/email-uniqueness', () => ({
 vi.mock('@/lib/integrations/game-platform/auto-onboard', () => ({
   maybeAutoOnboardCompetitor: mocks.maybeAutoOnboardCompetitor,
 }));
-vi.mock('@/lib/validation/email-deliverability', () => ({ checkEmailDeliverability: vi.fn() }));
+vi.mock('@/lib/validation/email-deliverability', () => ({
+  checkEmailDeliverability: mocks.checkEmailDeliverability,
+}));
 
-function updateProfile() {
+function updateProfile(parentEmail?: string) {
   return PUT(new NextRequest('https://dashboard.example.invalid/api/competitors/profile/fixture-token/update', {
     method: 'PUT',
     body: JSON.stringify({
       first_name: 'Fixture', last_name: 'Fixture', grade: '12', gender: 'fixture',
       race: 'fixture', ethnicity: 'fixture', years_competing: 0, level_of_technology: 'fixture',
-      competition_type: 'mayors_cup',
+      competition_type: 'mayors_cup', parent_email: parentEmail,
     }),
   }), { params: Promise.resolve({ token: 'fixture-token' }) });
 }
@@ -81,5 +84,69 @@ describe('competitor profile token update', () => {
       profile_update_token: null, profile_update_token_expires: null,
     }));
     expect(mocks.maybeAutoOnboardCompetitor).not.toHaveBeenCalled();
+  });
+
+  it('keeps an active token usable when guardian verification rejects the new address', async () => {
+    mocks.findActiveProfileUpdateToken.mockResolvedValue('fixture');
+    mocks.maybeSingle.mockResolvedValueOnce({
+      data: { parent_email: 'previous-guardian@example.invalid' },
+      error: null,
+    });
+    mocks.checkEmailDeliverability.mockResolvedValue({ isValid: false, wasChecked: true });
+
+    const response = await updateProfile('new-guardian@example.invalid');
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ error: 'parent_email_invalid', field: 'parent_email' });
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.maybeAutoOnboardCompetitor).not.toHaveBeenCalled();
+  });
+
+  it('preserves recorded guardian verification when the normalized address is unchanged', async () => {
+    mocks.findActiveProfileUpdateToken.mockResolvedValue('fixture');
+    mocks.maybeSingle
+      .mockResolvedValueOnce({ data: { parent_email: 'GUARDIAN@EXAMPLE.INVALID' }, error: null })
+      .mockResolvedValueOnce({ data: { id: 'fixture', status: 'pending' }, error: null });
+
+    const response = await updateProfile('guardian@example.invalid');
+
+    expect(response.status).toBe(200);
+    expect(mocks.checkEmailDeliverability).not.toHaveBeenCalled();
+    const [profileWrite] = mocks.update.mock.calls[0];
+    expect(profileWrite).toMatchObject({
+      parent_email: 'guardian@example.invalid',
+      profile_update_token: null,
+      profile_update_token_expires: null,
+    });
+    expect(profileWrite).not.toHaveProperty('parent_email_is_valid');
+    expect(profileWrite).not.toHaveProperty('parent_email_validated_at');
+    expect(profileWrite).not.toHaveProperty('parent_email_invalid_reason');
+  });
+
+  it.each([
+    { wasChecked: true, expectedValidation: true, expectedTimestamp: expect.any(String) },
+    { wasChecked: false, expectedValidation: null, expectedTimestamp: null },
+  ])('stores only the available guardian verification outcome ($wasChecked)', async ({
+    wasChecked,
+    expectedValidation,
+    expectedTimestamp,
+  }) => {
+    mocks.findActiveProfileUpdateToken.mockResolvedValue('fixture');
+    mocks.maybeSingle
+      .mockResolvedValueOnce({ data: { parent_email: null }, error: null })
+      .mockResolvedValueOnce({ data: { id: 'fixture', status: 'pending' }, error: null });
+    mocks.checkEmailDeliverability.mockResolvedValue({ isValid: true, wasChecked });
+
+    const response = await updateProfile('guardian@example.invalid');
+
+    expect(response.status).toBe(200);
+    expect(mocks.checkEmailDeliverability).toHaveBeenCalledExactlyOnceWith('guardian@example.invalid');
+    expect(mocks.update.mock.calls[0][0]).toMatchObject({
+      parent_email_is_valid: expectedValidation,
+      parent_email_validated_at: expectedTimestamp,
+      parent_email_invalid_reason: null,
+      profile_update_token: null,
+      profile_update_token_expires: null,
+    });
   });
 });

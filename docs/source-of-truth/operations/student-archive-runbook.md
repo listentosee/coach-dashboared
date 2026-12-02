@@ -20,6 +20,8 @@ The season-end archive moves the live student roster and related records into on
 
 ## Run the season-end archive
 
+The competitor write guard preserves the existing verified admin archive and live-row cascade after snapshot count validation. The pause requirement, dry run and deactivation behavior follow the existing procedure.
+
 1. Open **Admin Tools → Job Queue** and switch **Automatic Processing** off. Confirm `job_queue_settings.processing_enabled = false`, let any running jobs finish, and keep roster writes and manual syncs idle throughout the maintenance window. The sweep refuses to run if processing is enabled. [Job Queue Operational Playbook](job-queue-playbook.md)
 2. While signed in as an admin, send `POST /api/admin/archive/run-season` on the same site with JSON fields `seasonLabel` and `archiveKey`. Use a unique season label and leave out `dryRun` so it defaults to `true`. Review the returned `counts` against the expected live roster and related records. The dry run leaves the roster and snapshots unchanged.
 3. After confirming the dry-run counts, send the same request with `dryRun: false`. Record the returned `snapshot_id` and counts in the operator's maintenance record. Keep the request key in the password manager and out of the maintenance record.
@@ -58,3 +60,5 @@ The sweep is a single database transaction. A count mismatch aborts the transact
 The audit write follows the database transaction. If the response says the archive request completed but the audit record could not be written, or if a request times out, use the reporting RPCs to establish the snapshot status before retrying. Resolve any missing audit record before resuming processing.
 
 Archived student PII is stored in the private `student_archive` schema. App users can access it through the admin-gated reporting RPCs. The route records successful dry-run and sweep requests in `activity_logs` with the admin ID, season label, mode, and timestamp. Keep student details and the key out of logs and handoff notes.
+
+**Last verified:** 2026-12-01. The P9 migration and existing season archive assertion passed on an isolated local replay with synthetic fixtures.

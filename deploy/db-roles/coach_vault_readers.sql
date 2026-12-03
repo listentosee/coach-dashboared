@@ -1,5 +1,5 @@
 -- Generated from deploy/db-roles/vault-readers.json by scripts/db-roles/render-vault.ts.
--- SQL body SHA-256: 6a453f0c3ac7691291356a85b7cdb64f6dbe37b957ebee8da737b024754558c8
+-- SQL body SHA-256: 6f7391732506708dbb23bf9c439a68a2dbc24fe6f22ffcf172dc2d5c0fc86f45
 BEGIN;
 
 SET LOCAL search_path = pg_catalog;
@@ -141,7 +141,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_abstract_email_api_key';
+    WHERE name = 'ABSTRACT_EMAIL_API_KEY';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;
@@ -175,7 +175,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_admin_creation_key_hash';
+    WHERE name = 'ADMIN_CREATION_KEY_HASH';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;
@@ -209,7 +209,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_archive_execution_key_hash';
+    WHERE name = 'ARCHIVE_EXECUTION_KEY_HASH';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;
@@ -243,7 +243,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_cron_secret';
+    WHERE name = 'CRON_SECRET';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;
@@ -277,7 +277,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_cybernuggets_partner_secret';
+    WHERE name = 'CYBERNUGGETS_PARTNER_SECRET';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;
@@ -311,7 +311,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_fillout_api_key';
+    WHERE name = 'FILLOUT_API_KEY';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;
@@ -345,7 +345,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_fillout_webhook_secret';
+    WHERE name = 'FILLOUT_WEBHOOK_SECRET';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;
@@ -379,7 +379,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_game_platform_api_token';
+    WHERE name = 'GAME_PLATFORM_API_TOKEN';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;
@@ -413,7 +413,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_game_platform_sso_key';
+    WHERE name = 'GAME_PLATFORM_SSO_KEY';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;
@@ -447,7 +447,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_internal_automation_secret';
+    WHERE name = 'INTERNAL_AUTOMATION_SECRET';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;
@@ -481,7 +481,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_internal_sync_secret';
+    WHERE name = 'INTERNAL_SYNC_SECRET';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;
@@ -515,7 +515,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_monday_api_token';
+    WHERE name = 'MONDAY_API_TOKEN';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;
@@ -549,7 +549,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_sendgrid_event_webhook_token';
+    WHERE name = 'SENDGRID_EVENT_WEBHOOK_TOKEN';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;
@@ -583,7 +583,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_sendgrid_api_key';
+    WHERE name = 'SENDGRID_API_KEY';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;
@@ -617,7 +617,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_google_api_key';
+    WHERE name = 'GOOGLE_API_KEY';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;
@@ -651,7 +651,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_turnstile_secret_key';
+    WHERE name = 'TURNSTILE_SECRET_KEY';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;
@@ -685,7 +685,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_zoho_client_id';
+    WHERE name = 'ZOHO_CLIENT_ID';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;
@@ -719,7 +719,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_zoho_client_secret';
+    WHERE name = 'ZOHO_CLIENT_SECRET';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;
@@ -753,7 +753,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_zoho_refresh_token';
+    WHERE name = 'ZOHO_REFRESH_TOKEN';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;
@@ -787,7 +787,7 @@ BEGIN
   BEGIN
     SELECT decrypted_secret INTO STRICT value
     FROM vault.decrypted_secrets
-    WHERE name = 'coach_dashboard_zoho_webhook_secret';
+    WHERE name = 'ZOHO_WEBHOOK_SECRET';
   EXCEPTION WHEN no_data_found OR too_many_rows THEN
     RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
   END;

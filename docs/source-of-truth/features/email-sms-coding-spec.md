@@ -171,7 +171,7 @@ File: `app/dashboard/settings/page.tsx`
 
 | Name | Location | Notes |
 | --- | --- | --- |
-| `coach_dashboard_sendgrid_api_key` | Supabase Vault | Credential for the app sender through `sendgridMail`. |
+| `SENDGRID_API_KEY` | Supabase Vault | Fixed Vault entry for the app sender through `sendgridMail`. |
 | `SENDGRID_FROM_EMAIL` | Environment | From address for alerts (e.g., `coach-notifications@example.edu`). |
 | `SENDGRID_TEMPLATE_ID` | Vercel runtime | Default for a template send when the caller supplies no template ID. |
 | `SENDGRID_FROM_NAME` | Vercel runtime | Defaults to `Coach Dashboard` when unset. |
@@ -208,5 +208,5 @@ integration for the email-first rollout.
 
 ---
 
-**Last verified:** 2026-05-03 against commit `e5b937b9`. The server environment names were verified against the config source on 2026-12-01. The app’s direct SendGrid email transport was verified locally on 2026-12-03. Hosted delivery remains a release check.
+**Last verified:** 2026-05-03 against commit `e5b937b9`. The server environment names were verified against the config source on 2026-12-01. The app’s direct SendGrid email transport was verified locally on 2026-12-03. Local database replays verified the `SENDGRID_API_KEY` Vault lookup. Hosted delivery remains a release check.
 **Notes:** Spec amended (2026-05-03) — original `sms_alerts_enabled` column rename and `unreadAlertProcessor` handler rename are **dropped** and no longer planned. Spec now describes the as-built names (`sms_notifications_enabled`, `smsDigestProcessor` / `sms_digest_processor`). The original rollout shipped the data model, RPCs, Edge Functions and handler. `sms-coach-notification-spec.md` and `sms-admin-notification-spec.md` remain the canonical operational descriptions; this file is the implementation spec it grew out of.

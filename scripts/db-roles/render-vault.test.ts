@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { checkVaultArtifacts, renderVaultSql, writeVaultArtifacts } from './render-vault'
+import { checkVaultArtifacts, renderVaultRenames, renderVaultSql, writeVaultArtifacts } from './render-vault'
 
 const draft = JSON.parse(readFileSync('deploy/db-roles/vault-readers.json', 'utf8'))
 const manifest = structuredClone(draft)
@@ -31,7 +31,27 @@ describe('B2 Vault reader renderer', () => {
     expect(sql).toContain("pg_catalog.current_setting('request.jwt.claims', true)")
     expect(sql).toMatch(/PERFORM coach_vault_private[.]assert_reader_identity.*;\n[\s\S]*SELECT decrypted_secret INTO STRICT value/)
     expect(sql).toContain('FROM vault.decrypted_secrets')
-    expect(sql).toContain("WHERE name = 'coach_dashboard_zoho_refresh_token';")
+    expect(sql).toContain("WHERE name = 'ZOHO_REFRESH_TOKEN';")
+  })
+
+  it('uses the exact environment name for providers and one manifest-defined Auth Admin name', () => {
+    const mismatch = structuredClone(manifest)
+    mismatch.readers.zohoRefreshToken.secretName = 'OTHER_ZOHO_REFRESH_TOKEN'
+    expect(() => renderVaultSql(mismatch)).toThrow(/environment variable/)
+
+    const renamed = structuredClone(manifest)
+    renamed.readers.authAdminKey.secretName = 'DB_SUPABASE_AUTH_ADMIN_FIXTURE'
+    expect(renderVaultSql(renamed, 'auth-admin').sql).toContain("WHERE name = 'DB_SUPABASE_AUTH_ADMIN_FIXTURE';")
+  })
+
+  it('generates only the 21 private replacements with the reviewed names', () => {
+    const { sql } = renderVaultRenames(manifest)
+    expect(sql.match(/^CREATE OR REPLACE FUNCTION .*$/gm)).toHaveLength(21)
+    expect(sql).not.toMatch(/^CREATE OR REPLACE FUNCTION coach_secrets[.]/m)
+    expect(sql).not.toMatch(/^(?:GRANT|REVOKE|ALTER ROLE|CREATE ROLE) /m)
+    expect(sql).toContain(`WHERE name = '${manifest.readers.authAdminKey.secretName}';`)
+    expect(sql).toContain("WHERE name = 'ZOHO_REFRESH_TOKEN';")
+    expect(sql).toContain('Vault reader source or ACL has changed outside the approved name replacement')
   })
 
   it('refuses an unconfigured ingress issuer and aliased issuer identities', () => {
@@ -78,8 +98,9 @@ describe('B2 Vault reader renderer', () => {
 
   it('flags stale generated and timestamped SQL independently', () => {
     const { sql } = renderVaultSql(manifest)
-    expect(checkVaultArtifacts(manifest, sql, sql)).toEqual([])
-    expect(checkVaultArtifacts(manifest, sql + ' ', sql)).toHaveLength(1)
-    expect(checkVaultArtifacts(manifest, sql, sql + ' ')).toHaveLength(1)
+    const rename = renderVaultRenames(manifest).sql
+    expect(checkVaultArtifacts(manifest, sql, rename)).toEqual([])
+    expect(checkVaultArtifacts(manifest, sql + ' ', rename)).toHaveLength(1)
+    expect(checkVaultArtifacts(manifest, sql, rename + ' ')).toHaveLength(1)
   })
 })

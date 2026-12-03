@@ -8,14 +8,19 @@ const manifestPath = 'deploy/db-roles/vault-readers.json'
 const generatedPath = 'deploy/db-roles/coach_vault_readers.sql'
 const migrationVersion = '20261202173000'
 const migrationPath = 'supabase/migrations/20261202173000_prepare_named_vault_readers.sql'
-const authAdminMigrationPath = 'supabase/migrations/20261203145911_auth_admin_workload.sql'
+const renameMigrationPath = 'supabase/migrations/20261203160824_vault_env_secret_names.sql'
+const capturePath = 'deploy/db-roles/capture-catalog.sql'
+const historicalMigrations = [
+  [migrationPath, 'd47606b63f8ac983624159d740e76a1f44640539ab905111bbf35065b855f2ca'],
+  ['supabase/migrations/20261203145911_auth_admin_workload.sql', 'a55eb5c06059e23cf6247c13fb1e1a652fc3075ddfd8359f99a269772b7249f6'],
+] as const
 const baselineRoles = ['coach_admin', 'coach_app', 'coach_ingress'] as const
 const authRole = 'coach_auth'
 const roleSchema = z.enum([...baselineRoles, authRole])
 const issuerIdentity = z.object({ id: z.string().uuid(), subject: z.string().uuid() }).strict()
 const readerSchema = z.object({
   rpc: z.string().regex(/^read_[a-z0-9_]{1,58}$/),
-  secretName: z.string().regex(/^coach_dashboard_[a-z0-9_]+$/),
+  secretName: z.string().regex(/^[A-Z][A-Z0-9_]*$/),
   environmentVariable: z.string().regex(/^[A-Z][A-Z0-9_]*$/).optional(),
   roles: z.array(roleSchema).min(1).refine((allowed) => new Set(allowed).size === allowed.length),
 }).strict()
@@ -35,11 +40,17 @@ const manifestSchema = z.object({
   const readers = Object.values(manifest.readers)
   const issuers = Object.values(manifest.issuers)
   const authAdmin = manifest.readers.authAdminKey
-  if (!authAdmin || authAdmin.rpc !== 'read_auth_admin_key' || authAdmin.secretName !== 'coach_dashboard_auth_admin_key'
+  if (!authAdmin || authAdmin.rpc !== 'read_auth_admin_key'
     || authAdmin.environmentVariable !== undefined || authAdmin.roles.length !== 1 || authAdmin.roles[0] !== authRole
     || Object.entries(manifest.readers).some(([operation, reader]) => operation !== 'authAdminKey'
       && (reader.roles.includes(authRole) || reader.environmentVariable === undefined))) {
     context.addIssue({ code: 'custom', path: ['readers'], message: 'Invalid Auth Admin reader boundary' })
+  }
+  for (const [operation, reader] of Object.entries(manifest.readers)) {
+    if (reader.environmentVariable !== undefined && reader.secretName !== reader.environmentVariable) {
+      context.addIssue({ code: 'custom', path: ['readers', operation, 'secretName'],
+        message: 'Vault secret name must equal its environment variable' })
+    }
   }
   for (const field of ['rpc', 'secretName', 'environmentVariable'] as const) {
     const values = readers.flatMap((reader) => reader[field] ?? [])
@@ -77,6 +88,36 @@ function renderWorkloadRole(role: string, roleOid: string, gatewayRole: string, 
   ) THEN
     RAISE EXCEPTION 'Vault ${label} role attributes or membership do not match';
   END IF;`
+}
+
+function renderPrivateReader(privateSchema: string, reader: z.infer<typeof readerSchema>) {
+  const { rpc, secretName, roles } = reader
+  const roleArguments = [...roles].sort().map((role) => "'" + role + "'").join(', ')
+  return `
+CREATE OR REPLACE FUNCTION ${privateSchema}.${rpc}()
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $reader$
+DECLARE
+  value text;
+BEGIN
+  PERFORM ${privateSchema}.assert_reader_identity(ARRAY[${roleArguments}]);
+  BEGIN
+    SELECT decrypted_secret INTO STRICT value
+    FROM vault.decrypted_secrets
+    WHERE name = '${secretName}';
+  EXCEPTION WHEN no_data_found OR too_many_rows THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
+  END;
+  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
+  END IF;
+  RETURN value;
+END;
+$reader$;
+`
 }
 
 export function renderVaultSql(input: unknown, version: 'baseline' | 'auth-admin' = 'baseline') {
@@ -211,34 +252,10 @@ $identity$;
 REVOKE ALL ON FUNCTION ${privateSchema}.assert_reader_identity(text[]) FROM ${restricted};
 `
 
-  const functions = readers.filter((reader) => !authAdmin || reader.rpc === 'read_auth_admin_key').map(({ rpc, secretName, roles: allowedRoles }) => {
+  const functions = readers.filter((reader) => !authAdmin || reader.rpc === 'read_auth_admin_key').map((reader) => {
+    const { rpc, roles: allowedRoles } = reader
     const grants = [...allowedRoles].sort()
-    const roleArguments = grants.map((role) => "'" + role + "'").join(', ')
-    return `
-CREATE OR REPLACE FUNCTION ${privateSchema}.${rpc}()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM ${privateSchema}.assert_reader_identity(ARRAY[${roleArguments}]);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = '${secretName}';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION ${privateSchema}.${rpc}() FROM ${restricted};
+    return `${renderPrivateReader(privateSchema, reader)}REVOKE ALL ON FUNCTION ${privateSchema}.${rpc}() FROM ${restricted};
 
 CREATE OR REPLACE FUNCTION ${schema}.${rpc}()
 RETURNS text
@@ -446,6 +463,10 @@ COMMIT;
 `
   const body = (authAdmin ? authSetup : baselineSetup) + identity + functions + verify
     + (authAdmin ? authIsolation : '') + finish
+  return generatedSql(body)
+}
+
+function generatedSql(body: string) {
   const sha256 = createHash('sha256').update(body).digest('hex')
   return {
     sql: `-- Generated from ${manifestPath} by scripts/db-roles/render-vault.ts.\n-- SQL body SHA-256: ${sha256}\n${body}`,
@@ -453,11 +474,110 @@ COMMIT;
   }
 }
 
+export function renderVaultRenames(input: unknown) {
+  const manifest = manifestSchema.parse(input)
+  const { schema, privateSchema, definerOwner } = manifest
+  const readers = Object.values(manifest.readers).sort((a, b) => a.rpc < b.rpc ? -1 : Number(a.rpc > b.rpc))
+  const priorNames = new Map<string, string>()
+  for (const [path, sha256] of historicalMigrations) {
+    const historicalSql = readFileSync(resolve(repository, path), 'utf8')
+    if (createHash('sha256').update(historicalSql).digest('hex') !== sha256) {
+      throw new Error(`Shipped Vault migration changed: ${path}`)
+    }
+    const pattern = /^CREATE OR REPLACE FUNCTION coach_vault_private[.](read_[a-z0-9_]+)\(\)\n[\s\S]*?^    WHERE name = '(coach_dashboard_[a-z0-9_]+)';$/gm
+    for (const [, rpc, secretName] of historicalSql.matchAll(pattern)) priorNames.set(rpc, secretName)
+  }
+  if (readers.length !== priorNames.size || readers.some(({ rpc }) => !priorNames.has(rpc))) {
+    throw new Error('Current Vault readers differ from the shipped reader inventory')
+  }
+  const targets = readers.map(({ rpc, secretName }) =>
+    `  ('${rpc}', '${priorNames.get(rpc)}', '${secretName}')`).join(',\n')
+  const bodies = readers.map((reader) => renderPrivateReader(privateSchema, reader)).join('')
+
+  const body = `BEGIN;
+
+SET LOCAL search_path = pg_catalog;
+
+CREATE TEMP TABLE vault_rename_targets (
+  rpc name PRIMARY KEY,
+  old_name text NOT NULL,
+  new_name text NOT NULL
+) ON COMMIT DROP;
+
+INSERT INTO pg_temp.vault_rename_targets (rpc, old_name, new_name) VALUES
+${targets};
+
+CREATE TEMP TABLE vault_rename_before ON COMMIT DROP AS
+SELECT p.oid, to_jsonb(p) - 'prosrc' AS metadata,
+  CASE WHEN target.rpc IS NULL THEN p.prosrc ELSE replace(p.prosrc,
+    format('WHERE name = %L;', target.old_name), format('WHERE name = %L;', target.new_name)) END AS expected_source
+FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+LEFT JOIN pg_temp.vault_rename_targets target ON n.nspname = '${privateSchema}'
+  AND p.proname = target.rpc AND p.pronargs = 0
+WHERE n.nspname IN ('${schema}', '${privateSchema}');
+
+DO $preflight$
+BEGIN
+  IF current_user IS DISTINCT FROM '${definerOwner}'
+    OR (SELECT count(*) FROM pg_temp.vault_rename_before) <> ${2 * readers.length + 1}
+    OR to_regprocedure('${privateSchema}.assert_reader_identity(text[])') IS NULL
+    OR EXISTS (
+      SELECT FROM pg_temp.vault_rename_targets target
+      WHERE to_regprocedure(format('%I.%I()', '${schema}', target.rpc)) IS NULL
+        OR NOT EXISTS (
+          SELECT FROM pg_temp.vault_rename_before stored
+          WHERE stored.oid = to_regprocedure(format('%I.%I()', '${privateSchema}', target.rpc))
+            AND strpos(stored.expected_source, format('WHERE name = %L;', target.new_name)) > 0
+        )
+    ) THEN
+    RAISE EXCEPTION 'Vault reader rename prerequisites do not match';
+  END IF;
+END;
+$preflight$;
+${bodies}
+DO $verify$
+BEGIN
+  IF EXISTS (
+    WITH after AS (
+      SELECT p.oid, to_jsonb(p) - 'prosrc' AS metadata, p.prosrc AS source
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname IN ('${schema}', '${privateSchema}')
+    )
+    SELECT FROM pg_temp.vault_rename_before stored FULL JOIN after USING (oid)
+    WHERE stored.oid IS NULL OR after.oid IS NULL OR stored.metadata IS DISTINCT FROM after.metadata
+      OR stored.expected_source IS DISTINCT FROM after.source
+  ) THEN
+    RAISE EXCEPTION 'Vault reader source or ACL has changed outside the approved name replacement';
+  END IF;
+
+  IF EXISTS (
+    SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname IN ('${schema}', '${privateSchema}')
+      AND CASE WHEN p.prokind IN ('f','p','w')
+        THEN strpos(pg_get_functiondef(p.oid), 'coach_dashboard_') > 0 ELSE false END
+  ) THEN
+    RAISE EXCEPTION 'A Vault routine still refers to a retired name';
+  END IF;
+END;
+$verify$;
+
+COMMIT;
+`
+  return generatedSql(body)
+}
+
+function renderVaultCaptureContract(input: unknown, capture: string) {
+  const manifest = manifestSchema.parse(input)
+  const pattern = /^  'vaultNameContract', jsonb_build_array\('[A-Za-z][A-Za-z0-9_]*'\),$/gm
+  if (Array.from(capture.matchAll(pattern)).length !== 1) throw new Error('Missing Vault catalog name contract')
+  return capture.replace(pattern, `  'vaultNameContract', jsonb_build_array('${manifest.readers.authAdminKey.secretName}'),`)
+}
+
 export function checkVaultArtifacts(input: unknown, generated: string, migration: string): string[] {
   const { sql } = renderVaultSql(input)
   return [
     ...(sql === generated ? [] : [`${generatedPath} differs from the Vault reader manifest`]),
-    ...(sql === migration ? [] : [`${migrationPath} differs from the Vault reader manifest`]),
+    ...(renderVaultRenames(input).sql === migration ? [] : [`${renameMigrationPath} differs from the Vault reader manifest`]),
   ]
 }
 
@@ -484,20 +604,21 @@ function main(args: string[]) {
   const manifest: unknown = JSON.parse(readFileSync(resolve(repository, manifestPath), 'utf8'))
   const { sql, sha256 } = renderVaultSql(manifest)
   const generated = resolve(repository, generatedPath)
-  const migration = resolve(repository, migrationPath)
-  const authMigration = resolve(repository, authAdminMigrationPath)
-  const auth = renderVaultSql(manifest, 'auth-admin')
+  const renameMigration = resolve(repository, renameMigrationPath)
+  const captureFile = resolve(repository, capturePath)
+  const capture = readFileSync(captureFile, 'utf8')
+  const currentCapture = renderVaultCaptureContract(manifest, capture)
+  const rename = renderVaultRenames(manifest)
   if (args[0] === '--check') {
-    const problems = checkVaultArtifacts(manifest, readFileSync(generated, 'utf8'), readFileSync(migration, 'utf8'))
-    if (readFileSync(authMigration, 'utf8') !== auth.sql) {
-      problems.push(`${authAdminMigrationPath} differs from the Vault reader manifest`)
-    }
+    const problems = checkVaultArtifacts(manifest, readFileSync(generated, 'utf8'), readFileSync(renameMigration, 'utf8'))
+    if (capture !== currentCapture) problems.push(`${capturePath} differs from the Vault reader manifest`)
     if (problems.length > 0) throw new Error(problems.join('\n'))
   } else {
-    writeVaultArtifacts(sql, generated, migration)
-    writeVaultMigration(auth.sql, authMigration)
+    writeVaultMigration(rename.sql, renameMigration)
+    writeFileSync(generated, sql)
+    writeFileSync(captureFile, currentCapture)
   }
-  process.stdout.write(`Vault reader SQL SHA-256 ${sha256}\nAuth Admin reader SQL SHA-256 ${auth.sha256}\n`)
+  process.stdout.write(`Vault reader SQL SHA-256 ${sha256}\nVault secret name migration SQL SHA-256 ${rename.sha256}\n`)
 }
 
 if (require.main === module) {

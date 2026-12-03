@@ -17,6 +17,7 @@ const seasonArchiveVersion = '20261202192000'
 const messageReadStatusVersion = '20261202193000'
 const analyticsShareVersion = '20261202194000'
 const emailConflictVersion = '20261202195000'
+const messageAlertQueueVersion = '20261202200000'
 const migrationNames = {
   [migrationVersion]: 'scope_job_worker_operations',
   [dashboardVersion]: 'scope_game_dashboard_private_rows',
@@ -30,6 +31,7 @@ const migrationNames = {
   [messageReadStatusVersion]: 'scope_admin_message_read_status',
   [analyticsShareVersion]: 'scope_analytics_share_links',
   [emailConflictVersion]: 'scope_email_conflict_indexes',
+  [messageAlertQueueVersion]: 'scope_message_admin_alert_queue',
 } as const
 type MigrationVersion = keyof typeof migrationNames
 
@@ -178,6 +180,16 @@ const emailConflictGrant = z.object({
   arguments: z.tuple([z.literal('uuid'), z.literal('text[]'), z.literal('uuid[]'), z.literal('uuid[]')]),
   source: z.literal('app/api/validation/email/route.ts'),
 }).strict()
+const messageAlertQueueGrant = z.object({
+  ...grantCommon,
+  migrationVersion: z.literal(messageAlertQueueVersion),
+  role: z.literal('coach_app'),
+  kind: z.literal('routine'),
+  object: z.literal('message_queue_admin_alerts'),
+  privilege: z.literal('EXECUTE'),
+  arguments: z.tuple([z.literal('uuid'), z.literal('uuid')]),
+  source: z.literal('app/api/messaging/conversations/[id]/messages/route.ts'),
+}).strict()
 const legacyPolicyRoleNarrowing = z.object({
   migrationVersion: z.literal(migrationVersion),
   schema: z.literal('public'),
@@ -186,7 +198,7 @@ const legacyPolicyRoleNarrowing = z.object({
   role: z.enum(['authenticated', 'service_role']),
 }).strict()
 const activeGrantManifest = z.object({
-  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant, analyticsShareGrant, emailConflictGrant])),
+  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant, analyticsShareGrant, emailConflictGrant, messageAlertQueueGrant])),
   legacyPolicyRoleNarrowing: z.array(legacyPolicyRoleNarrowing),
 })
 export type ActiveGrant = z.infer<typeof activeGrantManifest>['activeObjectGrants'][number]
@@ -235,7 +247,12 @@ export function parseActiveGrantManifest(input: unknown) {
   let messageReadStatusGrantCount = 0
   const analyticsShareGrants = new Set<string>()
   let emailConflictGrantCount = 0
+  let messageAlertQueueGrantCount = 0
   for (const grant of contract.activeObjectGrants) {
+    if (grant.migrationVersion === messageAlertQueueVersion) {
+      messageAlertQueueGrantCount++
+      continue
+    }
     if (grant.migrationVersion === emailConflictVersion) {
       emailConflictGrantCount++
       continue
@@ -317,6 +334,7 @@ export function parseActiveGrantManifest(input: unknown) {
   }
   if (gameStatsGrants.size !== 3) throw new Error('The active Game Platform stats grants are incomplete')
   if (emailConflictGrantCount !== 1) throw new Error('Email conflict indexes require exactly one fixed app routine grant')
+  if (messageAlertQueueGrantCount !== 1) throw new Error('Message alert queue requires exactly one fixed app routine grant')
   if (analyticsShareGrants.size !== 2) throw new Error('The active analytics share grants are incomplete')
   if (messageReadStatusGrantCount !== 1) throw new Error('Message read status requires exactly one fixed admin routine grant')
   if (seasonArchiveGrantCount !== 1) throw new Error('Season archive requires exactly one fixed admin routine grant')
@@ -1498,7 +1516,7 @@ COMMIT;
 
 function renderSingleWorkloadGrant(
   grant: z.infer<typeof schoolGeoGrant> | z.infer<typeof niceSeedGrant> | z.infer<typeof seasonArchiveGrant>
-    | z.infer<typeof messageReadStatusGrant> | z.infer<typeof emailConflictGrant>,
+    | z.infer<typeof messageReadStatusGrant> | z.infer<typeof emailConflictGrant> | z.infer<typeof messageAlertQueueGrant>,
   label: string,
   marker: string,
   relationCheck: string,
@@ -2008,6 +2026,77 @@ $email_conflict_indexes$;`
   )
 }
 
+function renderMessageAlertQueueGrant(grant: z.infer<typeof messageAlertQueueGrant>) {
+  const relationCheck = `    SELECT FROM pg_class messages, pg_class members, pg_class profiles, pg_class queue
+    WHERE messages.oid = to_regclass('public.messages')
+      AND members.oid = to_regclass('public.conversation_members')
+      AND profiles.oid = to_regclass('public.profiles')
+      AND queue.oid = to_regclass('public.admin_alert_queue')
+      AND queue.relowner = 'postgres'::regrole AND queue.relrowsecurity
+      AND (SELECT count(*) FROM pg_attribute a
+        WHERE a.attrelid = messages.oid AND a.attnum > 0 AND NOT a.attisdropped
+          AND (a.attname, a.atttypid) IN (('id', 'uuid'::regtype),
+            ('conversation_id', 'uuid'::regtype), ('sender_id', 'uuid'::regtype))) = 3
+      AND (SELECT count(*) FROM pg_attribute a
+        WHERE a.attrelid = members.oid AND a.attnum > 0 AND NOT a.attisdropped
+          AND (a.attname, a.atttypid) IN (('conversation_id', 'uuid'::regtype), ('user_id', 'uuid'::regtype))) = 2
+      AND (SELECT count(*) FROM pg_attribute a
+        WHERE a.attrelid = profiles.oid AND a.attnum > 0 AND NOT a.attisdropped
+          AND (a.attname, a.atttypid) IN (('id', 'uuid'::regtype), ('role', 'public.user_role'::regtype))) = 2
+      AND (SELECT count(*) FROM pg_attribute a
+        WHERE a.attrelid = queue.oid AND a.attnum > 0 AND NOT a.attisdropped
+          AND (a.attname, a.atttypid) IN (('recipient_id', 'uuid'::regtype), ('message_id', 'uuid'::regtype))) = 2
+      AND EXISTS (
+        SELECT FROM pg_index pair_index
+        WHERE pair_index.indrelid = queue.oid AND pair_index.indisunique
+          AND pair_index.indisvalid AND pair_index.indimmediate
+          AND pair_index.indpred IS NULL AND pair_index.indnkeyatts = 2
+          AND pg_get_indexdef(pair_index.indexrelid, 1, true) = 'recipient_id'
+          AND pg_get_indexdef(pair_index.indexrelid, 2, true) = 'message_id'
+      )`
+  const definition = `CREATE OR REPLACE FUNCTION public.${grant.object}(p_actor uuid, p_message_id uuid)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $message_queue_admin_alerts$
+DECLARE
+  message_conversation uuid;
+  has_recipients boolean;
+BEGIN
+  IF session_user IS DISTINCT FROM 'authenticator'
+    OR pg_catalog.current_setting('role', true) IS DISTINCT FROM 'coach_app'
+  THEN RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Message alert queue scope denied'; END IF;
+
+  SELECT message.conversation_id INTO message_conversation
+  FROM public.messages message
+  WHERE message.id = p_message_id AND message.sender_id = p_actor
+  FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Message alert queue scope denied';
+  END IF;
+
+  WITH recipients AS MATERIALIZED (
+    SELECT member.user_id
+    FROM public.conversation_members member
+    JOIN public.profiles recipient ON recipient.id = member.user_id AND recipient.role = 'admin'
+    WHERE member.conversation_id = message_conversation AND member.user_id <> p_actor
+    FOR SHARE OF member, recipient
+  ), queued AS (
+    INSERT INTO public.admin_alert_queue(recipient_id, message_id)
+    SELECT user_id, p_message_id FROM recipients ORDER BY user_id
+    ON CONFLICT (recipient_id, message_id) DO NOTHING
+  )
+  SELECT EXISTS (SELECT FROM recipients) INTO has_recipients;
+
+  RETURN has_recipients;
+END;
+$message_queue_admin_alerts$;`
+  return renderSingleWorkloadGrant(
+    grant, 'message alert queue', 'coach-dashboard B3m scoped message admin alert queue', relationCheck, definition,
+  )
+}
+
 export function renderActiveGrantsSql(input: unknown, version: MigrationVersion = migrationVersion) {
   const { activeObjectGrants, legacyPolicyRoleNarrowing } = parseActiveGrantManifest(input)
   const projected = activeObjectGrants.filter((grant) => grant.migrationVersion === version)
@@ -2016,6 +2105,10 @@ export function renderActiveGrantsSql(input: unknown, version: MigrationVersion 
   if (version === dashboardCoachStatsVersion) return fingerprint(renderDashboardCoachStatsCorrection())
   if (version === gameStatsSyncVersion) return fingerprint(renderGameStatsSyncGrants(projected))
   if (version === announcementDraftsVersion) return fingerprint(renderAnnouncementGrants(projected))
+  if (version === messageAlertQueueVersion) {
+    const grant = activeObjectGrants.find((row) => row.migrationVersion === messageAlertQueueVersion)!
+    return fingerprint(renderMessageAlertQueueGrant(grant))
+  }
   if (version === emailConflictVersion) {
     const grant = activeObjectGrants.find((row) => row.migrationVersion === emailConflictVersion)!
     return fingerprint(renderEmailConflictGrant(grant))
@@ -2145,7 +2238,7 @@ function main(args: string[]) {
   for (const { source } of parseActiveGrantManifest(input).activeObjectGrants) {
     if (!existsSync(resolve(repository, source))) throw new Error('Active grant source is missing: ' + source)
   }
-  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion, emailConflictVersion] as const) {
+  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion, emailConflictVersion, messageAlertQueueVersion] as const) {
     const { sql, sha256 } = renderActiveGrantsSql(input, version)
     const { generatedPath, migrationPath } = artifactPaths(version)
     const generated = resolve(repository, generatedPath)

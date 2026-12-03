@@ -4,6 +4,8 @@
 
 ## Overview
 
+The POST accepts multipart `file` and `agreementId` fields and validates a file object and UUID before processing. The dashboard reads the shared API response envelope. Error details from Storage and provider callbacks stay server-side.
+
 This spec outlines a **manual completion workflow** for agreements when a finalized, hand‑signed PDF is uploaded. Instead of relying on Zoho’s signer flow, we will:
 
 1. Store the uploaded PDF in an **encrypted private Supabase Storage** bucket
@@ -191,5 +193,7 @@ await supabase.from('agreements').update({
 - Supabase **Storage RLS and encryption**
 ---
 
-**Last verified:** 2026-05-03 against commit `5b49f3ef`.
+**Earlier verification:** 2026-05-03 against commit `5b49f3ef`.
 **Notes:** Verified the `agreements` table additions (`completion_source` enum, `manual_completion_reason`, `manual_uploaded_path`, `manual_completed_at`, `zoho_request_status`) plus the `agreements_manual_completion_check` CHECK constraint in `data/db_schema_20260208.sql`. The shipped route uses `completed_manual` as the `agreements.status` value (matches §4) and writes to the private `signatures` Storage bucket under `manual/`. Recall + delete cleanup behavior matches the spec.
+
+**Last verified:** 2026-12-03 for B7c. The route and caller contracts and multipart schema were reviewed locally, and the application build passed.

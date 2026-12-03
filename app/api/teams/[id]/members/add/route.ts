@@ -1,3 +1,7 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
@@ -11,10 +15,10 @@ const AddMemberSchema = z.object({
   position: z.number().min(1).max(6, 'Position must be between 1 and 6').optional(),
 });
 
-export async function POST(
+export const POST = apiHandler(async (
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
-) {
+) => {
   try {
     const cookieStore = await cookies();
     const supabase = createServerClient();
@@ -22,7 +26,7 @@ export async function POST(
     // Get the authenticated user session
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError('NOT_AUTHENTICATED');
     }
 
     // Check if user is admin and resolve acting context
@@ -30,7 +34,7 @@ export async function POST(
     const actingCoachId = isAdmin ? (cookieStore.get('admin_coach_id')?.value || null) : null
     const { id } = await context.params
     if (isAdmin && !actingCoachId) {
-      return NextResponse.json({ error: 'Select a coach context to edit' }, { status: 403 })
+      return apiError('FORBIDDEN', "Select a coach context to edit", 403)
     }
 
     // Parse and validate request body
@@ -52,7 +56,7 @@ export async function POST(
     const { data: team, error: teamError } = await teamQuery.single();
 
     if (teamError || !team) {
-      return NextResponse.json({ error: 'Team not found or access denied' }, { status: 404 });
+      return apiError('NOT_FOUND', "Team not found or access denied", 404);
     }
 
     // Verify the competitor exists and user has access
@@ -70,14 +74,12 @@ export async function POST(
     const { data: competitor, error: competitorError } = await competitorQuery.single();
 
     if (competitorError || !competitor) {
-      return NextResponse.json({ error: 'Competitor not found or access denied' }, { status: 404 });
+      return apiError('NOT_FOUND', "Competitor not found or access denied", 404);
     }
 
     // Check if competitor division matches team division if one is set
     if (team.division && competitor.division && team.division !== competitor.division) {
-      return NextResponse.json({
-        error: `${competitor.first_name} ${competitor.last_name} is designated as ${competitor.division.replace('_', ' ')} and cannot join a ${team.division.replace('_', ' ')} team`,
-      }, { status: 400 });
+      return apiError('INVALID_REQUEST', "Competitor division does not match the team division", 400);
     }
 
     // Check if competitor is already on a team
@@ -88,9 +90,7 @@ export async function POST(
       .single();
 
     if (existingMembership) {
-      return NextResponse.json({ 
-        error: `${competitor.first_name} ${competitor.last_name} is already on a team` 
-      }, { status: 400 });
+      return apiError('INVALID_REQUEST', "Competitor is already on a team", 400);
     }
 
     // Determine the position to use
@@ -104,17 +104,15 @@ export async function POST(
         .eq('team_id', id);
 
       if (positionsError) {
-        console.error('Error fetching existing positions:', positionsError);
-        return NextResponse.json({ error: 'Failed to check team positions' }, { status: 400 });
+        logger.error('Error fetching existing positions:');
+        return apiError('INVALID_REQUEST', "Failed to check team positions", 400);
       }
 
       const takenPositions = (existingPositions || []).map(p => p.position);
       const nextPosition = [1, 2, 3, 4, 5, 6].find(p => !takenPositions.includes(p));
       
       if (!nextPosition) {
-        return NextResponse.json({ 
-          error: 'Team is already at maximum capacity (6 members)' 
-        }, { status: 400 });
+        return apiError('INVALID_REQUEST', "Team is already at maximum capacity (6 members)", 400);
       }
       
       positionToUse = nextPosition;
@@ -128,9 +126,7 @@ export async function POST(
         .single();
 
       if (positionTaken) {
-        return NextResponse.json({ 
-          error: `Position ${positionToUse} is already taken` 
-        }, { status: 400 });
+        return apiError('INVALID_REQUEST', "The selected position is already taken", 400);
       }
     }
 
@@ -148,8 +144,8 @@ export async function POST(
       .single();
 
     if (addError) {
-      console.error('Database error:', addError);
-      return NextResponse.json({ error: 'Failed to add member: ' + addError.message }, { status: 400 });
+      logger.error('Database error:');
+      return apiError('INVALID_REQUEST', "Failed to add member", 400);
     }
 
     const needsOnboarding = !competitor.game_platform_id;
@@ -166,8 +162,8 @@ export async function POST(
           },
         });
       } catch {
-        console.error('Could not queue competitor onboarding after team assignment');
-        return NextResponse.json({ error: 'Failed to queue Game Platform registration' }, { status: 503 });
+        logger.error('Could not queue competitor onboarding after team assignment');
+        return apiError('CREDENTIAL_UNAVAILABLE', "Failed to queue Game Platform registration", 503);
       }
     }
 
@@ -191,29 +187,27 @@ export async function POST(
     let gamePlatformSync: Awaited<ReturnType<typeof syncTeamWithGamePlatform>> | { error: string } | null = null;
     if (!needsOnboarding) {
       try {
-        gamePlatformSync = await syncTeamWithGamePlatform({ supabase, teamId: id, logger: console });
+        gamePlatformSync = await syncTeamWithGamePlatform({ supabase, teamId: id });
       } catch {
-        console.error('Game Platform team sync failed after member add');
+        logger.error('Game Platform team sync failed after member add');
         gamePlatformSync = { error: 'Game Platform team sync failed' };
       }
     }
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       teamMember,
       competitorOnboarding: needsOnboarding ? { status: 'queued' } : null,
       message: 'Member added successfully',
       gamePlatformSync,
-    });
+    }));
 
   } catch (error) {
+    if (error instanceof ApiException) throw error;
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: error.errors }, { status: 400 });
+      throw error;
     }
     
-    console.error('Error adding team member:', error);
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+    logger.error('Error adding team member:');
+    return apiError('INTERNAL_ERROR', "Internal server error", 500);
   }
-}
+});

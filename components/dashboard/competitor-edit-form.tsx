@@ -127,8 +127,8 @@ export function CompetitorEditForm({ competitor, open, onOpenChange, onSuccess }
         });
 
         if (response.status === 409) {
-          const data = await response.json().catch(() => ({}));
-          const conflictIndexes: number[] = Array.isArray(data?.conflictIndexes) ? data.conflictIndexes : [];
+          const { error } = await response.json().catch(() => ({}));
+          const conflictIndexes: number[] = Array.isArray(error?.details?.conflictIndexes) ? error.details.conflictIndexes : [];
           const nextErrors: { school?: string; personal?: string; summary?: string } = {};
 
           conflictIndexes.forEach((index) => {
@@ -222,23 +222,19 @@ export function CompetitorEditForm({ competitor, open, onOpenChange, onSuccess }
       clearTimeout(t);
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        if (response.status === 409 && Array.isArray(errorData?.details?.conflicts)) {
-          const normalizedSchool = normalizeEmail(emailSchoolWatch);
-          const normalizedPersonal = normalizeEmail(emailPersonalWatch);
+        const { error } = await response.json().catch(() => ({}));
+        if (response.status === 409 && Array.isArray(error?.details?.conflictIndexes)) {
+          const conflictIndexes: number[] = error.details.conflictIndexes;
           const nextErrors: { school?: string; personal?: string; summary?: string } = {};
-          errorData.details.conflicts.forEach((conflict: any) => {
-            const conflictEmail = conflict?.email;
-            if (!conflictEmail) return;
-            if (normalizedSchool && conflictEmail === normalizedSchool) {
-              nextErrors.school = 'This school email is already in use.';
-              form.setError('email_school', { type: 'manual', message: nextErrors.school });
-            }
-            if (normalizedPersonal && conflictEmail === normalizedPersonal) {
-              nextErrors.personal = 'This personal email is already in use.';
-              form.setError('email_personal', { type: 'manual', message: nextErrors.personal });
-            }
-          });
+          // The mutation submits school first and personal second.
+          if (conflictIndexes.includes(0)) {
+            nextErrors.school = 'This school email is already in use.';
+            form.setError('email_school', { type: 'manual', message: nextErrors.school });
+          }
+          if (conflictIndexes.includes(1)) {
+            nextErrors.personal = 'This personal email is already in use.';
+            form.setError('email_personal', { type: 'manual', message: nextErrors.personal });
+          }
           if (!nextErrors.school && !nextErrors.personal) {
             nextErrors.summary = 'One or more emails are already in use.';
           }
@@ -246,7 +242,7 @@ export function CompetitorEditForm({ competitor, open, onOpenChange, onSuccess }
           setIsSubmitting(false);
           return;
         }
-        throw new Error(errorData?.error || 'Failed to update competitor');
+        throw new Error(error?.message || 'Failed to update competitor');
       }
       
       onSuccess();

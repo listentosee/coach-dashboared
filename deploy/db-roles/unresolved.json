@@ -37,8 +37,8 @@
   },
   {
     "path": "app/api/certificates/claim/[token]/status/route.ts",
-    "line": 11,
-    "column": 1,
+    "line": 14,
+    "column": 31,
     "issue": "ingress",
     "owner": "Certificates and surveys maintainer",
     "disposition": "pending",
@@ -46,7 +46,7 @@
   },
   {
     "path": "app/api/certificates/download/[token]/route.ts",
-    "line": 20,
+    "line": 21,
     "column": 1,
     "issue": "ingress",
     "owner": "Certificates and surveys maintainer",
@@ -55,7 +55,7 @@
   },
   {
     "path": "app/api/certificates/download/[token]/route.ts",
-    "line": 41,
+    "line": 42,
     "column": 60,
     "issue": "dynamic-object",
     "owner": "Certificates and surveys maintainer",
@@ -100,7 +100,7 @@
   },
   {
     "path": "app/api/coach-reports/work-based-learning-hours/export/route.ts",
-    "line": 33,
+    "line": 34,
     "column": 26,
     "issue": "dynamic-dispatch",
     "owner": "Work-based learning reporting maintainer",
@@ -109,7 +109,7 @@
   },
   {
     "path": "app/api/coach-reports/work-based-learning-hours/route.ts",
-    "line": 25,
+    "line": 29,
     "column": 26,
     "issue": "dynamic-dispatch",
     "owner": "Work-based learning reporting maintainer",
@@ -163,7 +163,7 @@
   },
   {
     "path": "app/api/teams/[id]/upload-image/route.ts",
-    "line": 62,
+    "line": 70,
     "column": 18,
     "issue": "origin",
     "owner": "Teams and Storage maintainer",
@@ -172,7 +172,7 @@
   },
   {
     "path": "app/api/teams/[id]/upload-image/route.ts",
-    "line": 79,
+    "line": 87,
     "column": 29,
     "issue": "origin",
     "owner": "Teams and Storage maintainer",
@@ -181,8 +181,8 @@
   },
   {
     "path": "app/api/teams/[id]/upload-image/route.ts",
-    "line": 86,
-    "column": 1,
+    "line": 94,
+    "column": 34,
     "issue": "ingress",
     "owner": "Teams and Storage maintainer",
     "disposition": "pending",
@@ -190,8 +190,8 @@
   },
   {
     "path": "app/api/teams/[id]/upload-image/route.ts",
-    "line": 109,
-    "column": 1,
+    "line": 116,
+    "column": 32,
     "issue": "ingress",
     "owner": "Teams and Storage maintainer",
     "disposition": "pending",
@@ -199,7 +199,7 @@
   },
   {
     "path": "app/api/teams/[id]/upload-image/route.ts",
-    "line": 127,
+    "line": 130,
     "column": 42,
     "issue": "origin",
     "owner": "Teams and Storage maintainer",
@@ -217,7 +217,7 @@
   },
   {
     "path": "app/api/zoho/send/route.ts",
-    "line": 30,
+    "line": 34,
     "column": 36,
     "issue": "embedded-relation",
     "owner": "Release agreements maintainer",
@@ -226,7 +226,7 @@
   },
   {
     "path": "app/api/zoho/webhook/route.ts",
-    "line": 11,
+    "line": 19,
     "column": 1,
     "issue": "ingress",
     "owner": "Release agreements maintainer",
@@ -433,7 +433,7 @@
   },
   {
     "path": "lib/validation/email-uniqueness.ts",
-    "line": 89,
+    "line": 100,
     "column": 19,
     "issue": "dynamic-projection",
     "owner": "Supabase access maintainer",

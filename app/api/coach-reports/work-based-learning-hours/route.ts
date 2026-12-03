@@ -1,3 +1,7 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
@@ -6,12 +10,12 @@ import { loadWblReport } from '@/lib/reports/work-based-learning-hours';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(request: NextRequest) {
+export const GET = apiHandler(async (request: NextRequest) => {
   try {
     const cookieStore = await cookies();
     const supabase = createServerClient();
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!user) throw new AuthError('NOT_AUTHENTICATED');
 
     const period = request.nextUrl.searchParams.get('period');
     const division = request.nextUrl.searchParams.get('division') ?? 'all';
@@ -30,9 +34,10 @@ export async function GET(request: NextRequest) {
       division,
     });
 
-    return NextResponse.json(report, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json(success(report), { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
-    console.error('WBL report failed', err);
-    return NextResponse.json({ error: 'Failed to load report' }, { status: 500 });
+    if (err instanceof ApiException) throw err;
+    logger.error('WBL report failed');
+    return apiError('INTERNAL_ERROR', "Failed to load report", 500);
   }
-}
+});

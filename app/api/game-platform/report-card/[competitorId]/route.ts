@@ -1,3 +1,7 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { getGamePlatformProfile, verifiedSyncedUserId } from '@/lib/integrations/game-platform/repository';
@@ -53,17 +57,17 @@ const NIST_ROLE_NAMES: Record<string, string> = {
   'SP-TRD-002': 'Systems Developer',
 };
 
-export async function GET(
+export const GET = apiHandler(async (
   request: NextRequest,
   { params }: { params: Promise<{ competitorId: string }> }
-) {
+) => {
   try {
     const supabase = createServerClient();
 
     // Check authentication
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError('NOT_AUTHENTICATED');
     }
 
     const { competitorId } = await params;
@@ -94,7 +98,7 @@ export async function GET(
       .single();
 
     if (competitorError || !competitor) {
-      return NextResponse.json({ error: 'Competitor not found' }, { status: 404 });
+      return apiError('NOT_FOUND', "Competitor not found", 404);
     }
 
     // Check permissions
@@ -108,7 +112,7 @@ export async function GET(
     const isOwningCoach = competitor.coach_id === user.id;
 
     if (!isAdmin && !isOwningCoach) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      throw new AuthError('INSUFFICIENT_ROLE');
     }
 
     const profileMapping = await getGamePlatformProfile(supabase, { competitorId: competitor.id }).catch(() => null);
@@ -123,7 +127,7 @@ export async function GET(
         if (error || !data) throw error ?? new Error('Missing report activity');
         activity = data;
       } catch {
-        return NextResponse.json({ error: 'Failed to load report activity' }, { status: 500 });
+        return apiError('INTERNAL_ERROR', "Failed to load report activity", 500);
       }
     }
 
@@ -231,12 +235,12 @@ export async function GET(
       }))
       .sort((a, b) => b.points - a.points);
 
-    console.log(`[NIST] Total roles found: ${allRoles.length}, taking top 7`);
+    logger.info('API route operation');
     const nistRoleDetails = allRoles.slice(0, 7);
-    console.log(`[NIST] Returning ${nistRoleDetails.length} roles:`, nistRoleDetails.map(r => r.name));
+    logger.info('API route operation');
 
     // Build response
-    return NextResponse.json({
+    return NextResponse.json(success({
       competitor: {
         id: competitor.id,
         name: `${competitor.first_name} ${competitor.last_name}`,
@@ -284,16 +288,14 @@ export async function GET(
         totalRoles: nistRoleDetails.length,
         coveragePercent: Math.round((nistRoleDetails.length / 7) * 100), // Out of top 7 displayed
       },
-    });
+    }));
 
   } catch (error: any) {
-    console.error('[report-card] Error:', error);
-    return NextResponse.json(
-      { error: error?.message || 'Internal server error' },
-      { status: 500 }
-    );
+    if (error instanceof ApiException) throw error;
+    logger.error('[report-card] Error:');
+    return apiError('INTERNAL_ERROR', "Internal server error", 500);
   }
-}
+});
 
 function generateInsights({
   domains,

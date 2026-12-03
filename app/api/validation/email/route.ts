@@ -1,7 +1,10 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
-import { assertEmailsUnique, EmailConflictError, normalizeEmail } from '@/lib/validation/email-uniqueness';
+import { assertEmailsUnique, EmailConflictError, emailConflictIndexes } from '@/lib/validation/email-uniqueness';
 
 const PayloadSchema = z.object({
   emails: z.array(z.string().min(1)).min(1),
@@ -9,14 +12,14 @@ const PayloadSchema = z.object({
   ignoreCompetitorIds: z.array(z.string().uuid()).optional(),
 });
 
-export async function POST(request: NextRequest) {
+export const POST = apiHandler(async (request: NextRequest) => {
   try {
     const body = await request.json().catch(() => null);
 
     const session = createServerClient();
     const { data: { user }, error: authError } = await session.auth.getUser();
     if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError('NOT_AUTHENTICATED');
     }
 
     const payload = PayloadSchema.parse(body);
@@ -53,20 +56,13 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       if (!(error instanceof EmailConflictError)) throw error;
 
-      const conflictingEmails = new Set(error.details.conflicts.map((conflict) => conflict.email));
-      const conflictIndexes = payload.emails.flatMap((email, index) => {
-        const normalized = normalizeEmail(email);
-        return normalized && conflictingEmails.has(normalized) ? [index] : [];
-      });
-      return NextResponse.json({ error: 'Email already in use', conflictIndexes }, { status: 409 });
+      const conflictIndexes = emailConflictIndexes(payload.emails, error.details.conflicts);
+      throw new ApiException('EMAIL_CONFLICT', 'Email already in use', 409, { conflictIndexes });
     }
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json(success({ ok: true }));
   } catch (error) {
-    if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: 'Invalid payload' }, { status: 400 });
-    }
-
-    return NextResponse.json({ error: 'Failed to validate email uniqueness' }, { status: 500 });
+    if (error instanceof z.ZodError || error instanceof ApiException) throw error;
+    return apiError('INTERNAL_ERROR', 'Failed to validate email uniqueness', 500);
   }
-}
+});

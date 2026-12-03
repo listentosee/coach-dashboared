@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logging/safe-logger';
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 
@@ -61,7 +62,7 @@ export async function GET(
       },
     })
   } catch {
-    console.error('Coach library download error')
+    logger.error('Coach library download failed')
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

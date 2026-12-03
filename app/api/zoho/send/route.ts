@@ -1,3 +1,7 @@
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { AuthError } from '@/lib/errors';
 import { CredentialUnavailableError } from '@/lib/secrets';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
@@ -6,13 +10,13 @@ import { getZohoAccessToken } from '../_lib/token';
 import { logger } from '@/lib/logging/safe-logger';
 import { AuditLogger } from '@/lib/audit/audit-logger';
 
-type Body = {
-  competitorId: string;
-  mode?: 'email' | 'print';          // 'print' for print-and-sign manual upload
-};
+const sendAgreementSchema = z.object({
+  competitorId: z.string().uuid(),
+  mode: z.enum(['email', 'print']).default('email'),
+});
 
-export async function POST(req: NextRequest) {
-  const { competitorId, mode = 'email' } = (await req.json()) as Body;
+export const POST = apiHandler(async (req: NextRequest) => {
+  const { competitorId, mode } = sendAgreementSchema.parse(await req.json().catch(() => null));
 
   const supabase = getServiceRoleSupabaseClient();
 
@@ -20,11 +24,11 @@ export async function POST(req: NextRequest) {
   const cookieStore = await cookies()
   const authed = createServerClient()
   const { data: { user } } = await authed.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!user) throw new AuthError('NOT_AUTHENTICATED')
   const { data: profile } = await authed.from('profiles').select('role').eq('id', user.id).single()
   const isAdmin = profile?.role === 'admin'
   const actingCoachId = isAdmin ? (cookieStore.get('admin_coach_id')?.value || null) : null
-  if (isAdmin && !actingCoachId) return NextResponse.json({ error: 'Select a coach context to edit' }, { status: 403 })
+  if (isAdmin && !actingCoachId) return apiError('FORBIDDEN', "Select a coach context to edit", 403)
 
   // Pull competitor data with coach's school from profile
   const { data: c, error } = await supabase
@@ -47,18 +51,18 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (error || !c) {
-    logger.error('Competitor fetch failed', { error: error?.message, competitorId });
-    return NextResponse.json({ error: 'Competitor not found' }, { status: 404 });
+    logger.error('Competitor fetch failed');
+    return apiError('NOT_FOUND', "Competitor not found", 404);
   }
   // Ownership check
   if (!isAdmin && c.coach_id !== user.id) {
-    return NextResponse.json({ error: 'Access denied' }, { status: 403 })
+    return apiError('FORBIDDEN', "Access denied", 403)
   }
   if (isAdmin && actingCoachId && c.coach_id !== actingCoachId) {
-    return NextResponse.json({ error: 'Target not owned by selected coach' }, { status: 403 })
+    return apiError('FORBIDDEN', "Target not owned by selected coach", 403)
   }
 
-  logger.info('Processing Zoho request', { competitor_id: c.id, isAdult: !!c.is_18_or_over, mode });
+  logger.info('Processing Zoho request');
 
   const isAdult = !!c.is_18_or_over;
   // Resolve coach profile explicitly based on acting context/ownership
@@ -73,15 +77,15 @@ export async function POST(req: NextRequest) {
 
   // Hard validation: school and grade are required by the template
   if (!schoolText) {
-    return NextResponse.json({ error: 'Coach profile is missing school name. Please set the coach\'s school before sending.' }, { status: 400 })
+    return apiError('INVALID_REQUEST', "Coach profile is missing school name. Please set the coach's school before sending.", 400)
   }
   if (!gradeText) {
-    return NextResponse.json({ error: 'Competitor grade is required before sending.' }, { status: 400 })
+    return apiError('INVALID_REQUEST', "Competitor grade is required before sending.", 400)
   }
   const templateId = isAdult ? process.env.ZOHO_SIGN_TEMPLATE_ID_ADULT! : process.env.ZOHO_SIGN_TEMPLATE_ID_MINOR!;
   const templateKind = isAdult ? 'adult' : 'minor';
 
-  logger.info('Template selected', { templateKind });
+  logger.info('Template selected');
 
   // Prevent duplicate active agreements (non-terminal) per competitor
   const { data: existingAgreements } = await supabase
@@ -97,17 +101,17 @@ export async function POST(req: NextRequest) {
   if (mode === 'print') {
     if (existingPrint) {
       // Reuse existing print-ready request to avoid duplicates
-      return NextResponse.json({ ok: true, requestId: (existingPrint as any).request_id, templateKind, mode: 'print', reused: true })
+      return NextResponse.json(success({ ok: true, requestId: (existingPrint as any).request_id, templateKind, mode: 'print', reused: true }))
     }
     // If there's an active email flow, block to reduce confusion
     const hasActiveEmail = (existingAgreements || []).some(a => ['sent','viewed'].includes((a as any).status) && !(a as any)?.metadata?.isPrintMode)
     if (hasActiveEmail) {
-      return NextResponse.json({ error: 'An active digital release already exists for this competitor. Please complete or cancel it before creating a print release.' }, { status: 409 })
+      return apiError('CONFLICT', "An active digital release already exists for this competitor. Please complete or cancel it before creating a print release.", 409)
     }
   } else {
     // mode === 'email': block if any active flow exists
     if (hasActiveNonTerminal) {
-      return NextResponse.json({ error: 'An active release already exists for this competitor. Please complete or cancel it before sending another.' }, { status: 409 })
+      return apiError('CONFLICT', "An active release already exists for this competitor. Please complete or cancel it before sending another.", 409)
     }
   }
 
@@ -119,32 +123,30 @@ export async function POST(req: NextRequest) {
 
   // Validate required fields based on age
   if (isAdult === null) {
-    return NextResponse.json({ error: 'Competitor age information is missing. Please set is_18_or_over field.' }, { status: 400 });
+    return apiError('INVALID_REQUEST', "Competitor age information is missing. Please set is_18_or_over field.", 400);
   }
 
   if (isAdult && !(c as any).email_personal && !c.email_school) {
-    return NextResponse.json({ error: 'Adult competitor is missing email address (personal or school).' }, { status: 400 });
+    return apiError('INVALID_REQUEST', "Adult competitor is missing email address (personal or school).", 400);
   }
 
   if (!isAdult && (!c.parent_name || !c.parent_email)) {
-    return NextResponse.json({ error: 'Minor competitor is missing parent/guardian information (name and email).' }, { status: 400 });
+    return apiError('INVALID_REQUEST', "Minor competitor is missing parent/guardian information (name and email).", 400);
   }
 
   if (!recipient.email) {
-    return NextResponse.json({ error: 'Missing recipient email for this template' }, { status: 400 });
+    return apiError('INVALID_REQUEST', "Missing recipient email for this template", 400);
   }
 
   // Basic email format validation to reduce bounces
   const emailRegex = /.+@.+\..+/;
   if (!emailRegex.test(String(recipient.email).trim())) {
-    return NextResponse.json({ error: 'Recipient email appears invalid. Please correct it before sending.' }, { status: 400 });
+    return apiError('INVALID_REQUEST', "Recipient email appears invalid. Please correct it before sending.", 400);
   }
 
   // Block sending if parent email is known invalid (for minors)
   if (!isAdult && (c as any).parent_email_is_valid === false) {
-    return NextResponse.json({
-      error: 'Parent email has been marked as invalid. Have the student update the parent email on their profile before sending.',
-    }, { status: 400 });
+    return apiError('INVALID_REQUEST', "Parent email has been marked as invalid. Have the student update the parent email on their profile before sending.", 400);
   }
 
   let accessToken: string;
@@ -152,9 +154,9 @@ export async function POST(req: NextRequest) {
     accessToken = await getZohoAccessToken();
   } catch (error) {
     if (error instanceof CredentialUnavailableError) {
-      return NextResponse.json({ error: 'Agreement service is temporarily unavailable.' }, { status: 503 });
+      return apiError('CREDENTIAL_UNAVAILABLE', "Agreement service is temporarily unavailable.", 503);
     }
-    return NextResponse.json({ error: 'Could not authenticate the agreement service' }, { status: 502 });
+    return apiError('DELIVERY_FAILED', "Could not authenticate the agreement service", 502);
   }
 
   // Get template details to read its single action_id
@@ -165,16 +167,16 @@ export async function POST(req: NextRequest) {
 
   if (!tRes.ok) {
     await tRes.body?.cancel().catch(() => {});
-    logger.error('Template fetch failed', { status: tRes.status, templateId });
-    return NextResponse.json({ error: 'Failed to load template' }, { status: 502 });
+    logger.error('Template fetch failed', { status: tRes.status });
+    return apiError('DELIVERY_FAILED', "Failed to load template", 502);
   }
 
   const tJson = await tRes.json();
 
   const action = tJson.templates?.actions?.[0];
   if (!action) {
-    logger.error('No actions in template', { templateId });
-    return NextResponse.json({ error: 'Template has no signer action' }, { status: 400 });
+    logger.error('No actions in template');
+    return apiError('INVALID_REQUEST', "Template has no signer action", 400);
   }
 
   const actionPayload: any = {
@@ -199,7 +201,7 @@ export async function POST(req: NextRequest) {
     field_checkboxgroup_data: {}
   };
 
-  logger.debug('Field data prepared', { hasParticipantName: !!field_data.field_text_data.participant_name });
+  logger.debug('Field data prepared');
 
   // For print mode, we'll add a note indicating manual upload is expected
   const notes = mode === 'print'
@@ -246,7 +248,7 @@ export async function POST(req: NextRequest) {
     if (!printCreateRes.ok) {
       await printCreateRes.body?.cancel().catch(() => {});
       logger.error('Print request failed', { status: printCreateRes.status });
-      return NextResponse.json({ error: 'Failed to create print request' }, { status: 502 });
+      return apiError('DELIVERY_FAILED', "Failed to create print request", 502);
     }
 
     const printCreateJson = await printCreateRes.json();
@@ -264,8 +266,8 @@ export async function POST(req: NextRequest) {
     }).select();
 
     if (agreementError) {
-      logger.error('Agreement creation failed', { error: agreementError.message });
-      return NextResponse.json({ error: 'Failed to create agreement record', detail: agreementError }, { status: 500 });
+      logger.error('Agreement creation failed');
+      return apiError('INTERNAL_ERROR', "Failed to create agreement record", 500);
     }
 
     // Log third-party data disclosure (FERPA requirement)
@@ -304,7 +306,7 @@ export async function POST(req: NextRequest) {
             .update({ signed_pdf_path: pdfPath })
             .eq('id', agreementData[0].id);
         } else {
-          logger.warn('PDF storage failed', { error: storageError.message });
+          logger.warn('PDF storage failed');
         }
       } else {
         logger.warn('PDF generation failed', { status: pdfResponse.status });
@@ -314,7 +316,7 @@ export async function POST(req: NextRequest) {
       // Continue even if PDF generation fails
     }
     
-    return NextResponse.json({ ok: true, requestId: printRequestId, templateKind, mode: 'print' });
+    return NextResponse.json(success({ ok: true, requestId: printRequestId, templateKind, mode: 'print' }));
   }
 
   const dataParam = {
@@ -343,13 +345,13 @@ export async function POST(req: NextRequest) {
   if (!createRes.ok) {
     await createRes.body?.cancel().catch(() => {});
     logger.error('Document creation failed', { status: createRes.status });
-    return NextResponse.json({ error: 'Zoho Sign create failed' }, { status: 502 });
+    return apiError('DELIVERY_FAILED', "Zoho Sign create failed", 502);
   }
 
   const createJson = await createRes.json().catch(() => null);
   const requestId = createJson?.requests?.request_id;
   if (createJson?.status !== 'success' || typeof requestId !== 'string' || !requestId) {
-    return NextResponse.json({ error: 'Zoho Sign create failed' }, { status: 502 });
+    return apiError('DELIVERY_FAILED', "Zoho Sign create failed", 502);
   }
 
   // Create agreement record in database
@@ -364,8 +366,8 @@ export async function POST(req: NextRequest) {
         }).select();
 
   if (agreementError) {
-    logger.error('Agreement record creation failed', { error: agreementError.message });
-    return NextResponse.json({ error: 'Failed to create agreement record', detail: agreementError }, { status: 500 });
+    logger.error('Agreement record creation failed');
+    return apiError('INTERNAL_ERROR', "Failed to create agreement record", 500);
   }
 
   // Log third-party data disclosure (FERPA requirement)
@@ -378,5 +380,5 @@ export async function POST(req: NextRequest) {
     requestId
   });
 
-  return NextResponse.json({ ok: true, requestId, templateKind });
-}
+  return NextResponse.json(success({ ok: true, requestId, templateKind }));
+});

@@ -388,7 +388,9 @@ The releases page shows a single red **"Parent Email Invalid"** badge when `pare
 
 ## 7) In‑person & print‑and‑sign fallback
 
-- **Kiosk/in‑person**: pass `mode: 'inperson'` to `/api/zoho/send` — the first signer is marked `INPERSONSIGN` and can sign on a tablet/phone at check‑in.
+The dashboard send, cancel and manual-upload routes use the shared JSON response envelope. The webhook retains the provider response format and uses Zod to validate the consumed request identifier and status after proof verification. The unsigned test acknowledgement remains available.
+
+- **Dashboard send modes**: `email` starts a digital request. `print` generates a prefilled document for manual completion.
 - **Print & physically sign**: Signers can choose **More actions → Print and physically sign**; the same request completes after the upload, and your webhook still fires. No manual syncing needed.
 - **Cancel & reset**: If a coach needs to abandon the digital flow (wrong email, family requests paper, etc.), they can click **Cancel & Reset** on the Releases dashboard. This sends `POST /api/zoho/cancel` which recalls and deletes the Zoho request, removes the active agreement row, and records an `agreement_voided` entry in `activity_logs`. Once the button finishes, the coach can immediately choose **Print Pre-filled** or upload a signed scan.
 
@@ -440,5 +442,7 @@ In `lib/utils/competitor-status.ts`, align `getStatusDescription()` with your co
 
 ---
 
-**Last verified:** 2026-05-03 against commit `5b49f3ef`. The P9 consent-field write boundary was verified on 2026-12-01 using synthetic local assertions. No vendor request was sent. The application Supabase environment names were verified against the shared factory on 2026-12-01. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md). On 2026-12-03 the direct SendGrid request contract for the parent probe was verified locally. Hosted delivery remains a release check.
+**Earlier verification:** 2026-05-03 against commit `5b49f3ef`. The P9 consent-field write boundary was verified on 2026-12-01 using synthetic local assertions. No vendor request was sent. The application Supabase environment names were verified against the shared factory on 2026-12-01. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md). On 2026-12-03 the direct SendGrid request contract for the parent probe was verified locally. Hosted delivery remains a release check.
 **Notes:** Verified all five Zoho routes exist (`send`, `webhook`, `download`, `upload-manual`, `cancel`) and all use `getServiceRoleSupabaseClient()` from `@/lib/supabase/server` (migrated in PR #99 / `bfe830f6`). Verified `agreements` table schema, the Zoho env-var set, and the parent-email validation layers (Abstract API + SendGrid probe + pre-send block). Updated the Next.js version in the title (15, not 14) and the Supabase env-var block to reflect the modern `SUPABASE_SECRET_KEY` priority. Inline code samples re-pointed to the wrapper helper. The two-template (Adult/Minor) design and webhook HMAC-verification flow remain accurate.
+
+**Last verified:** 2026-12-03 for B7c. Local webhook and download fixtures verified the preserved response formats.

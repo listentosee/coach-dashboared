@@ -69,7 +69,7 @@ describe('owned team image route', () => {
     const response = await POST(request(), context);
 
     expect(response.status).toBe(200);
-    const { success, image_url: key } = await response.json();
+    const { data: { success, image_url: key } } = await response.json();
     expect(success).toBe(true);
     expect(key).toMatch(new RegExp('^_team_uploads/' + coach + '/' + team + '/[0-9a-f-]{36}\\.png$'));
     expect(mocked.upload).toHaveBeenCalledExactlyOnceWith(key, expect.any(File), {

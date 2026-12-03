@@ -86,6 +86,8 @@ The current `GamePlatformClient` ([lib/integrations/game-platform/client.ts](../
 
 ## 7. Backend Integration Plan
 
+The Coach Dashboard JSON routes for the Game Platform use the shared API response envelope. The team sync POST validates its team ID and dry-run query before the game-platform call. The session’s coach ID or verified admin acting-coach ID is applied to the team lookup before its single-row result is read.
+
 > **As-built note (2026-05-03):** This integration shipped. Files live under `lib/integrations/game-platform/` (not `lib/game-platform/`). The client implements 10 methods (see §5). Service layer is split across `service.ts`, `repository.ts`, `auto-onboard.ts`, plus job handlers in `lib/jobs/handlers/gamePlatform*.ts`.
 
 1. **Client Wrapper (`lib/integrations/game-platform/client.ts`)**
@@ -813,5 +815,7 @@ Coach-facing report under Coach Tools (`/dashboard/work-based-learning-hours`) t
 
 ---
 
-**Last verified:** 2026-12-01 for the onboarding and team handoffs, game activity scope, and report projection using synthetic application tests and local replay. The verified admin roster session and exact P11 mapping and sync-state projections were checked locally. Hosted roster preview verification follows P11. Earlier verification 2026-05-03 against commit `5b49f3ef`. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
+**Earlier verification:** 2026-12-01 for the onboarding and team handoffs, game activity scope, and report projection using synthetic application tests and local replay. The verified admin roster session and exact P11 mapping and sync-state projections were checked locally. Hosted roster preview verification follows P11. Earlier verification 2026-05-03 against commit `5b49f3ef`. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
 **Notes:** Verified client surface (10 methods), retry config (3 attempts), env vars (`GAME_PLATFORM_API_TOKEN`, `GAME_PLATFORM_API_BASE_URL`), and sync-job structure against `lib/integrations/game-platform/*` and `lib/jobs/handlers/gamePlatform*`. Updated §5 API surface to include `getUser`, `unassignMemberFromTeam`, `getFlashCtfProgress`. Added as-built note in §7 (paths live under `lib/integrations/game-platform/`, not `lib/game-platform/`). Flagged §20 (batched sync) as design-future — no `batching.ts` exists yet and `game_platform_sync_runs` lacks the proposed batch columns. Open concern: `lib/integrations/game-platform/service.ts` still uses raw `createClient` with the service-role key in several places (lines 503, 1157, 1629, 1735) rather than `getServiceRoleSupabaseClient()`; route handlers have migrated, services have not.
+
+**Last verified:** 2026-12-03 for B7c. Local route tests verified the coach and acting-coach ownership queries and the response envelope.

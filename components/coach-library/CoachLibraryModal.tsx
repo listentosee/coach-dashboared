@@ -44,7 +44,7 @@ export function CoachLibraryModal({ open, onClose }: CoachLibraryModalProps) {
         if (!res.ok) {
           throw new Error('Failed to load documents')
         }
-        const data = await res.json()
+        const { data } = await res.json()
         if (!ignore) {
           setDocuments(data.documents || [])
         }

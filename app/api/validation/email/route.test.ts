@@ -23,10 +23,10 @@ vi.mock('@/lib/supabase/server', () => ({
   getServiceRoleSupabaseClient: mocks.serviceClient,
 }));
 vi.mock('@/lib/validation/email-uniqueness', async () => {
-  const { EmailConflictError, normalizeEmail } = await import('../../../../lib/validation/email-uniqueness');
+  const { EmailConflictError, emailConflictIndexes } = await import('../../../../lib/validation/email-uniqueness');
   return {
     EmailConflictError,
-    normalizeEmail,
+    emailConflictIndexes,
     assertEmailsUnique: mocks.assertEmailsUnique,
   };
 });
@@ -46,7 +46,7 @@ function checkEmails(body: object = { emails: [email] }) {
   return POST(new NextRequest('https://dashboard.example.invalid/api/validation/email', {
     method: 'POST',
     body: JSON.stringify(body),
-  }));
+  }), {});
 }
 
 describe('authenticated email precheck', () => {
@@ -80,7 +80,10 @@ describe('authenticated email precheck', () => {
     const response = await checkEmails({ emails: ['other@example.invalid', email], coachScopeId: otherId });
 
     expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({ error: 'Email already in use', conflictIndexes: [1] });
+    expect(await response.json()).toEqual({
+      data: null,
+      error: { code: 'EMAIL_CONFLICT', message: 'Email already in use', details: { conflictIndexes: [1] } },
+    });
     expect(mocks.assertEmailsUnique).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       supabase: service,
       coachScopeId: null,
@@ -127,6 +130,17 @@ describe('authenticated email precheck', () => {
     const response = await checkEmails();
 
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: 'Failed to validate email uniqueness' });
+    expect(await response.json()).toEqual({ data: null, error: { code: 'INTERNAL_ERROR', message: 'Failed to validate email uniqueness' } });
+  });
+
+  it('returns a code-only 422 for a malformed request before querying email conflicts', async () => {
+    const result = await checkEmails({ emails: [{ invalid: 'fixture-secret@example.invalid' }] });
+
+    expect(result.status).toBe(422);
+    expect(await result.json()).toEqual({
+      data: null,
+      error: { code: 'VALIDATION_ERROR', message: 'Invalid request data', details: ['invalid_type'] },
+    });
+    expect(mocks.assertEmailsUnique).not.toHaveBeenCalled();
   });
 });

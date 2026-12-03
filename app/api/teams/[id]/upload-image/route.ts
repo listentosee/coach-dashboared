@@ -1,3 +1,7 @@
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
@@ -23,32 +27,36 @@ type ImageTeam = { id: string; coach_id: string; image_url: string | null };
 type SessionClient = ReturnType<typeof createServerClient>;
 type RouteContext = { params: Promise<{ id: string }> };
 
-async function loadOwnedTeam(teamId: string) {
+const teamIdSchema = z.string().uuid();
+const imageFileSchema = z.instanceof(File);
+
+async function loadOwnedTeam(id: string) {
   const supabase = createServerClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) {
-    return { failure: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) } as const;
+    throw new AuthError('NOT_AUTHENTICATED');
   }
 
   const { data: profile, error: profileError } = await supabase
     .from('profiles').select('role').eq('id', user.id).single();
   if (profileError || (profile?.role !== 'coach' && profile?.role !== 'admin')) {
-    return { failure: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) } as const;
+    throw new AuthError('INSUFFICIENT_ROLE');
   }
   const actingCoachId = profile.role === 'admin'
     ? (await cookies()).get('admin_coach_id')?.value
     : user.id;
   if (!actingCoachId) {
-    return { failure: NextResponse.json({ error: 'Select a coach context to edit' }, { status: 403 }) } as const;
+    return apiError('FORBIDDEN', 'Select a coach context to edit', 403);
   }
 
+  const teamId = teamIdSchema.parse(id);
   const { data: team, error: teamError } = await supabase
     .from('teams').select('id,coach_id,image_url').eq('id', teamId).single();
   if (teamError || !team) {
-    return { failure: NextResponse.json({ error: 'Team not found' }, { status: 404 }) } as const;
+    return apiError('NOT_FOUND', 'Team not found', 404);
   }
   if (team.coach_id !== actingCoachId) {
-    return { failure: NextResponse.json({ error: 'Target not owned by selected coach' }, { status: 403 }) } as const;
+    return apiError('FORBIDDEN', 'Target not owned by selected coach', 403);
   }
 
   return { supabase, team } as const;
@@ -83,44 +91,39 @@ async function removeTeamObject(supabase: SessionClient, team: ImageTeam, path: 
   }
 }
 
-export async function DELETE(_request: NextRequest, { params }: RouteContext) {
+export const DELETE = apiHandler(async (_request: NextRequest, { params }: RouteContext) => {
   try {
     const { id: teamId } = await params;
-    const context = await loadOwnedTeam(teamId);
-    if (context.failure) return context.failure;
-    const { supabase, team } = context;
-    if (!team.image_url) return NextResponse.json({ success: true });
+    const { supabase, team } = await loadOwnedTeam(teamId);
+    if (!team.image_url) return NextResponse.json(success({ success: true }));
 
     const { data: changed, error } = await changeImagePointer(supabase, team, null);
     if (error) {
       logger.error('Team image unlink failed');
-      return NextResponse.json({ error: 'Failed to remove team image' }, { status: 500 });
+      return apiError('INTERNAL_ERROR', 'Failed to remove team image', 500);
     }
-    if (!changed) return NextResponse.json({ error: 'Team image changed; refresh and retry' }, { status: 409 });
+    if (!changed) return apiError('CONFLICT', 'Team image changed; refresh and retry', 409);
 
     await removeTeamObject(supabase, team, team.image_url);
-    return NextResponse.json({ success: true });
-  } catch {
+    return NextResponse.json(success({ success: true }));
+  } catch (error) {
+    if (error instanceof ApiException || error instanceof z.ZodError) throw error;
     logger.error('Team image delete failed');
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return apiError('INTERNAL_ERROR', 'Internal server error', 500);
   }
-}
+});
 
-export async function POST(request: NextRequest, { params }: RouteContext) {
+export const POST = apiHandler(async (request: NextRequest, { params }: RouteContext) => {
   try {
     const { id: teamId } = await params;
-    const context = await loadOwnedTeam(teamId);
-    if (context.failure) return context.failure;
-    const { supabase, team } = context;
+    const { supabase, team } = await loadOwnedTeam(teamId);
 
-    const file = (await request.formData()).get('file');
-    if (!(file instanceof File)) {
-      return NextResponse.json({ error: 'No file provided' }, { status: 400 });
-    }
+    const formData = await request.formData().catch(() => null);
+    const file = imageFileSchema.parse(formData?.get('file'));
     const header = Buffer.from(await file.slice(0, 12).arrayBuffer());
     const format = imageFormats.find(({ matches }) => matches(header));
     if (!format || (file.type && file.type !== format.type)) {
-      return NextResponse.json({ error: 'Unsupported or invalid image file' }, { status: 400 });
+      return apiError('INVALID_REQUEST', 'Unsupported or invalid image file', 400);
     }
 
     const filePath = uploadPrefix(team) + randomUUID() + '.' + format.extension;
@@ -128,7 +131,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       .upload(filePath, file, { contentType: format.type, upsert: false, cacheControl: '3600' });
     if (uploadError) {
       logger.error('Team image upload failed');
-      return NextResponse.json({ error: 'Failed to upload image' }, { status: 500 });
+      return apiError('INTERNAL_ERROR', 'Failed to upload image', 500);
     }
 
     const { data: changed, error: linkError } = await changeImagePointer(supabase, team, filePath);
@@ -137,17 +140,18 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       // immutable object if the status of a transport failure is uncertain.
       if (linkError.code === '42501') await removeTeamObject(supabase, team, filePath);
       logger.error('Team image link failed');
-      return NextResponse.json({ error: 'Failed to update team image' }, { status: 500 });
+      return apiError('INTERNAL_ERROR', 'Failed to update team image', 500);
     }
     if (!changed) {
       await removeTeamObject(supabase, team, filePath);
-      return NextResponse.json({ error: 'Team image changed; refresh and retry' }, { status: 409 });
+      return apiError('CONFLICT', 'Team image changed; refresh and retry', 409);
     }
 
     await removeTeamObject(supabase, team, team.image_url);
-    return NextResponse.json({ success: true, image_url: filePath });
-  } catch {
+    return NextResponse.json(success({ success: true, image_url: filePath }));
+  } catch (error) {
+    if (error instanceof ApiException || error instanceof z.ZodError) throw error;
     logger.error('Team image upload request failed');
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return apiError('INTERNAL_ERROR', 'Internal server error', 500);
   }
-}
+});

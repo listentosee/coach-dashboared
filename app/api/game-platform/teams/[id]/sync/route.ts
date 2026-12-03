@@ -1,3 +1,7 @@
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { CredentialUnavailableError } from '@/lib/secrets/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -9,12 +13,13 @@ import { logger } from '@/lib/logging/safe-logger';
 
 const FEATURE_ENABLED = process.env.GAME_PLATFORM_INTEGRATION_ENABLED === 'true';
 
-export async function POST(
+const teamParamSchema = z.object({ id: z.string().uuid() });
+const dryRunSchema = z.enum(['true', 'false']).nullable();
+
+export const POST = apiHandler(async (
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
-) {
-  const { id } = await context.params;
-
+) => {
   try {
     const cookieStore = await cookies();
     const supabase = createServerClient();
@@ -24,21 +29,22 @@ export async function POST(
     } = await supabase.auth.getUser();
 
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError('NOT_AUTHENTICATED');
     }
 
     const isAdmin = await isUserAdmin(supabase, user.id);
     const actingCoachId = isAdmin ? cookieStore.get('admin_coach_id')?.value || null : null;
 
     if (isAdmin && !actingCoachId) {
-      return NextResponse.json({ error: 'Select a coach context to edit' }, { status: 403 });
+      return apiError('FORBIDDEN', "Select a coach context to edit", 403);
     }
+
+    const { id } = teamParamSchema.parse(await context.params);
 
     let teamQuery = supabase
       .from('teams')
       .select('id, coach_id')
-      .eq('id', id)
-      .maybeSingle();
+      .eq('id', id);
 
     if (!isAdmin) {
       teamQuery = teamQuery.eq('coach_id', user.id);
@@ -46,13 +52,13 @@ export async function POST(
       teamQuery = teamQuery.eq('coach_id', actingCoachId);
     }
 
-    const { data: team, error: teamError } = await teamQuery;
+    const { data: team, error: teamError } = await teamQuery.maybeSingle();
 
     if (teamError || !team) {
-      return NextResponse.json({ error: 'Team not found or access denied' }, { status: 404 });
+      return apiError('NOT_FOUND', "Team not found or access denied", 404);
     }
 
-    const dryRunOverride = request.nextUrl.searchParams.get('dryRun');
+    const dryRunOverride = dryRunSchema.parse(request.nextUrl.searchParams.get('dryRun'));
     const dryRun = typeof dryRunOverride === 'string'
       ? dryRunOverride === 'true'
       : !FEATURE_ENABLED;
@@ -61,7 +67,6 @@ export async function POST(
       supabase,
       teamId: id,
       dryRun,
-      logger: console,
     });
 
     // Log third-party data disclosure if sync was successful and not a dry run
@@ -86,18 +91,20 @@ export async function POST(
       }
     }
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       ...result,
       featureEnabled: FEATURE_ENABLED,
       dryRun,
-    });
+    }));
   } catch (error: any) {
+    if (error instanceof ApiException || error instanceof z.ZodError) throw error;
     if (error instanceof CredentialUnavailableError) {
-      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
+      return apiError('CREDENTIAL_UNAVAILABLE', "Service temporarily unavailable", 503);
     }
-    logger.error('Team sync to Game Platform failed', { error: error?.message, teamId: id });
-    const message = error?.message ?? 'Internal server error';
-    const status = error?.status ?? 500;
-    return NextResponse.json({ error: message }, { status });
+    logger.error('Team sync to Game Platform failed');
+    const upstreamStatus = error?.status;
+    const status = Number.isInteger(upstreamStatus) && upstreamStatus >= 400 && upstreamStatus <= 599
+      ? upstreamStatus : 500;
+    return apiError('TEAM_SYNC_FAILED', 'Failed to sync the team with Game Platform', status);
   }
-}
+});

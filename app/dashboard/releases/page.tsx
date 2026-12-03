@@ -212,7 +212,7 @@ export default function ReleaseManagementPage() {
             const response = await fetch(`/api/releases/paged?offset=0&limit=${limit}`)
             if (!response.ok) throw new Error('Failed to load releases')
 
-            const payload = await response.json()
+            const { data: payload } = await response.json()
             const rows = (payload.competitors || []) as Competitor[]
             const agreementsRows = (payload.agreements || []) as Agreement[]
 
@@ -314,7 +314,7 @@ export default function ReleaseManagementPage() {
         throw new Error('Failed to load additional releases')
       }
 
-      const payload = await response.json()
+      const { data: payload } = await response.json()
       const rows = (payload.competitors || []) as Competitor[]
       if (rows.length) {
         const nextCompetitors = [...competitors, ...rows]
@@ -377,7 +377,7 @@ export default function ReleaseManagementPage() {
 
       if (!response.ok) {
         let msg = 'Failed to send release'
-        try { const j = await response.json(); if (j?.error) msg = j.error } catch {}
+        try { const { error } = await response.json(); if (error?.message) msg = error.message } catch {}
         throw new Error(msg);
       }
 
@@ -414,15 +414,8 @@ export default function ReleaseManagementPage() {
       if (!response.ok) {
         let message = 'Failed to upload file';
         try {
-          const payload = await response.json();
-          if (payload?.error) {
-            message = payload.error;
-            if (payload?.details) {
-              message = `${message}: ${payload.details}`;
-            }
-          } else if (payload?.message) {
-            message = payload.message;
-          }
+          const { error } = await response.json();
+          if (error?.message) message = error.message;
         } catch (parseError) {
           console.warn('Failed to parse upload error payload', parseError);
         }
@@ -460,20 +453,11 @@ export default function ReleaseManagementPage() {
           body: JSON.stringify({ agreementId: agreement.id }),
         });
 
+        const { data: payload, error } = await response.json().catch(() => ({}));
         if (!response.ok) {
-          let message = 'Failed to cancel agreement';
-          try {
-            const payload = await response.json();
-            if (payload?.error) {
-              message = payload.details ? `${payload.error}: ${payload.details}` : payload.error;
-            }
-          } catch {
-            // ignore parse errors
-          }
-          throw new Error(message);
+          throw new Error(error?.message || 'Failed to cancel agreement');
         }
 
-        const payload = await response.json();
         const cleanup = payload?.zohoCleanup;
 
         if (cleanup && (cleanup.recallSuccess === false || cleanup.deleteSuccess === false)) {

@@ -95,7 +95,7 @@ describe('game-platform report-card projection', () => {
 
   it('uses only the verified competitor UUID and derives the public report fields', async () => {
     const response = await route();
-    const body = await response.json();
+    const { data: body } = await response.json();
 
     expect(response.status).toBe(200);
     expect(mocks.rpc.mock.calls).toEqual([
@@ -176,7 +176,7 @@ describe('game-platform report-card projection', () => {
       mocks.getGamePlatformProfile.mockResolvedValue(unverifiedMapping);
 
       const response = await route();
-      const body = await response.json();
+      const { data: body } = await response.json();
 
       expect(response.status).toBe(200);
       expect(mocks.rpc).not.toHaveBeenCalled();
@@ -201,7 +201,7 @@ describe('game-platform report-card projection', () => {
     const response = await route();
 
     expect(response.status).toBe(200);
-    expect((await response.json()).competitor.gamePlatformSynced).toBe(false);
+    expect((await response.json()).data.competitor.gamePlatformSynced).toBe(false);
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
@@ -216,6 +216,6 @@ describe('game-platform report-card projection', () => {
     const response = await route();
 
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: 'Failed to load report activity' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to load report activity" } });
   });
 });

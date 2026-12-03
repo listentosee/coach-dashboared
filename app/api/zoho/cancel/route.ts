@@ -1,3 +1,7 @@
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { CredentialUnavailableError } from '@/lib/secrets';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
@@ -6,10 +10,10 @@ import { getZohoAccessToken } from '../_lib/token';
 import { logger } from '@/lib/logging/safe-logger';
 import { AuditLogger } from '@/lib/audit/audit-logger';
 
-type CancelBody = {
-  agreementId?: string;
-  reason?: string;
-};
+const cancelAgreementSchema = z.object({
+  agreementId: z.string().uuid(),
+  reason: z.string().optional(),
+});
 
 const TERMINAL_STATUSES = new Set([
   'completed',
@@ -18,29 +22,20 @@ const TERMINAL_STATUSES = new Set([
   'expired',
 ]);
 
-export async function POST(req: NextRequest) {
-  let body: CancelBody;
+export const POST = apiHandler(async (req: NextRequest) => {
+  let rawBody: unknown;
 
   try {
-    body = await req.json();
+    rawBody = await req.json();
   } catch (error) {
-    return NextResponse.json(
-      { error: 'Invalid JSON payload', error_code: 'invalid_body' },
-      { status: 400 },
-    );
+    return apiError("invalid_body", "Invalid JSON payload", 400);
   }
 
+  const body = cancelAgreementSchema.parse(rawBody);
   const agreementId = body.agreementId;
   const reason =
     body.reason?.trim() ||
     'Coach initiated cancellation to prepare manual override.';
-
-  if (!agreementId) {
-    return NextResponse.json(
-      { error: 'Agreement ID is required', error_code: 'missing_agreement_id' },
-      { status: 400 },
-    );
-  }
 
   const supabase = getServiceRoleSupabaseClient();
 
@@ -53,10 +48,7 @@ export async function POST(req: NextRequest) {
     } = await authed.auth.getUser();
 
     if (!user) {
-      return NextResponse.json(
-        { error: 'Unauthorized', error_code: 'unauthorized' },
-        { status: 401 },
-      );
+      throw new AuthError('NOT_AUTHENTICATED');
     }
 
     const { data: profile } = await authed
@@ -71,10 +63,7 @@ export async function POST(req: NextRequest) {
       : null;
 
     if (isAdmin && !actingCoachId) {
-      return NextResponse.json(
-        { error: 'Select a coach context to edit', error_code: 'missing_admin_context' },
-        { status: 403 },
-      );
+      return apiError("missing_admin_context", "Select a coach context to edit", 403);
     }
 
     const { data: agreement, error: agreementError } = await supabase
@@ -86,34 +75,15 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (agreementError || !agreement) {
-      return NextResponse.json(
-        {
-          error: 'Agreement not found',
-          error_code: 'agreement_not_found',
-          details: agreementError?.message,
-        },
-        { status: 404 },
-      );
+      return apiError("agreement_not_found", "Agreement not found", 404);
     }
 
     if (agreement.provider !== 'zoho') {
-      return NextResponse.json(
-        {
-          error: 'Only Zoho agreements can be cancelled via this endpoint',
-          error_code: 'unsupported_provider',
-        },
-        { status: 400 },
-      );
+      return apiError("unsupported_provider", "Only Zoho agreements can be cancelled via this endpoint", 400);
     }
 
     if (TERMINAL_STATUSES.has(agreement.status)) {
-      return NextResponse.json(
-        {
-          error: 'Agreement has already reached a terminal status',
-          error_code: 'agreement_terminal',
-        },
-        { status: 409 },
-      );
+      return apiError("agreement_terminal", "Agreement has already reached a terminal status", 409);
     }
 
     const { data: competitor, error: competitorError } = await supabase
@@ -123,30 +93,15 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (competitorError || !competitor) {
-      return NextResponse.json(
-        {
-          error: 'Competitor not found for agreement',
-          error_code: 'competitor_not_found',
-        },
-        { status: 404 },
-      );
+      return apiError("competitor_not_found", "Competitor not found for agreement", 404);
     }
 
     if (!isAdmin && competitor.coach_id !== user.id) {
-      return NextResponse.json(
-        { error: 'Access denied', error_code: 'coach_mismatch' },
-        { status: 403 },
-      );
+      return apiError("coach_mismatch", "Access denied", 403);
     }
 
     if (isAdmin && actingCoachId && competitor.coach_id !== actingCoachId) {
-      return NextResponse.json(
-        {
-          error: 'Target not owned by selected coach',
-          error_code: 'admin_context_mismatch',
-        },
-        { status: 403 },
-      );
+      return apiError("admin_context_mismatch", "Target not owned by selected coach", 403);
     }
 
     let recallSuccess = false;
@@ -171,10 +126,7 @@ export async function POST(req: NextRequest) {
       if (recallResponse.ok) {
         recallSuccess = true;
       } else {
-        logger.warn('Zoho recall failed during cancellation', {
-          status: recallResponse.status,
-          agreement_id: agreement.id,
-        });
+        logger.warn('Zoho recall failed during cancellation', { status: recallResponse.status });
       }
 
       if (recallSuccess) {
@@ -194,15 +146,12 @@ export async function POST(req: NextRequest) {
         if (deleteResponse.ok) {
           deleteSuccess = true;
         } else {
-          logger.warn('Zoho delete failed during cancellation', {
-            status: deleteResponse.status,
-            agreement_id: agreement.id,
-          });
+          logger.warn('Zoho delete failed during cancellation', { status: deleteResponse.status });
         }
       }
     } catch (error) {
       if (error instanceof CredentialUnavailableError) {
-        return NextResponse.json({ error: 'Agreement service is temporarily unavailable.' }, { status: 503 });
+        return apiError('CREDENTIAL_UNAVAILABLE', "Agreement service is temporarily unavailable.", 503);
       }
       logger.warn('Zoho API error while cancelling agreement');
     }
@@ -219,10 +168,7 @@ export async function POST(req: NextRequest) {
         .remove(pathsToRemove);
 
       if (storageError) {
-        logger.warn('Failed to remove storage files during cancellation', {
-          agreement_id: agreement.id,
-          error: storageError.message,
-        });
+        logger.warn('Failed to remove storage files during cancellation');
       }
     }
 
@@ -232,18 +178,8 @@ export async function POST(req: NextRequest) {
       .eq('id', agreement.id);
 
     if (deleteError) {
-      logger.error('Failed to delete agreement during cancellation', {
-        agreement_id: agreement.id,
-        error: deleteError.message,
-      });
-      return NextResponse.json(
-        {
-          error: 'Failed to remove agreement record',
-          error_code: 'agreement_delete_failed',
-          details: deleteError.message,
-        },
-        { status: 500 },
-      );
+      logger.error('Failed to delete agreement during cancellation');
+      return apiError("agreement_delete_failed", "Failed to remove agreement record", 500);
     }
 
     await AuditLogger.logAgreement(supabase, {
@@ -268,31 +204,19 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    logger.info('Agreement cancelled for manual override', {
-      agreement_id: agreement.id,
-      competitor_id: agreement.competitor_id,
-      user_id: user.id,
-      recallSuccess,
-      deleteSuccess,
-    });
+    logger.info('Agreement cancelled for manual override');
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       ok: true,
       zohoCleanup: {
         recallSuccess,
         deleteSuccess,
       },
-    });
+    }));
   } catch (error) {
-    const detail = error instanceof Error ? error.message : 'Unknown error';
-    logger.error('Agreement cancellation failed', { error: detail });
-    return NextResponse.json(
-      {
-        error: 'Agreement cancellation failed due to an unexpected error',
-        error_code: 'cancel_unhandled',
-        details: detail,
-      },
-      { status: 500 },
-    );
+    if (error instanceof ApiException) throw error;
+
+    logger.error('Agreement cancellation failed');
+    return apiError("cancel_unhandled", "Agreement cancellation failed due to an unexpected error", 500);
   }
-}
+});

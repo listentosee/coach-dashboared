@@ -34,7 +34,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.getUser.mockResolvedValue({ data: { user: { id: 'fixture-coach' } } });
   mocks.profile.mockResolvedValue({ data: { role: 'coach' }, error: null });
-  mocks.competitor.mockResolvedValue({ data: { id: 'fixture-student' }, error: null });
+  mocks.competitor.mockResolvedValue({ data: { id: '90c0adbb-6540-4d4d-9102-6aab46951d02' }, error: null });
   mocks.rpc.mockReturnValue({
     single: async () => ({
       data: { profile_update_token: 'fixture-token', profile_update_token_expires: '2000-01-08T00:00:00.000Z' },
@@ -47,19 +47,19 @@ function regenerate() {
   return POST(new NextRequest('https://dashboard.example.invalid/fixture', {
     method: 'POST',
     headers: { host: 'dashboard.example.invalid' },
-  }), { params: Promise.resolve({ id: 'fixture-student' }) });
+  }), { params: Promise.resolve({ id: '90c0adbb-6540-4d4d-9102-6aab46951d02' }) });
 }
 
 it('issues the database-generated link without a normal session writing token columns', async () => {
   const response = await regenerate();
 
   expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({
+  expect(await response.json()).toMatchObject({ data: {
     profileUpdateUrl: 'https://dashboard.example.invalid/update-profile/fixture-token',
     expiresAt: '2000-01-08T00:00:00.000Z',
-  });
+  }, error: null });
   expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('regenerate_competitor_profile_link', {
-    p_competitor_id: 'fixture-student',
+    p_competitor_id: '90c0adbb-6540-4d4d-9102-6aab46951d02',
     p_acting_coach_id: null,
   });
   expect(mocks.rawUpdate).not.toHaveBeenCalled();
@@ -72,7 +72,7 @@ it('passes the selected coach context only after an admin can read the target in
   expect((await regenerate()).status).toBe(200);
   expect(mocks.filter).toHaveBeenCalledWith('coach_id', 'fixture-selected-coach');
   expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('regenerate_competitor_profile_link', {
-    p_competitor_id: 'fixture-student',
+    p_competitor_id: '90c0adbb-6540-4d4d-9102-6aab46951d02',
     p_acting_coach_id: 'fixture-selected-coach',
   });
 });

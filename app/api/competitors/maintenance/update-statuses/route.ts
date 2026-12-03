@@ -1,16 +1,19 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { updateAllCompetitorStatuses } from '@/lib/utils/competitor-status';
 import { logger } from '@/lib/logging/safe-logger';
 
-export async function POST(request: NextRequest) {
+export const POST = apiHandler(async () => {
   try {
     const supabase = createServerClient();
 
     // Verify authentication
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError('NOT_AUTHENTICATED');
     }
 
     // Verify user is a coach
@@ -21,7 +24,7 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (!profile || profile.role !== 'coach') {
-      return NextResponse.json({ error: 'Access denied' }, { status: 403 });
+      return apiError('FORBIDDEN', "Access denied", 403);
     }
 
     // Update all competitor statuses
@@ -29,7 +32,7 @@ export async function POST(request: NextRequest) {
 
     // Log detailed errors if any occurred
     if (result.errors > 0) {
-      console.error('Bulk status update errors:', result.errorDetails);
+      logger.error('Bulk status update errors:');
     }
 
     // Log the maintenance activity
@@ -48,16 +51,14 @@ export async function POST(request: NextRequest) {
         }
       });
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       message: 'Status update completed',
       result
-    });
+    }));
 
   } catch (error) {
-    logger.error('Error updating competitor statuses:', { error: error instanceof Error ? error.message : String(error) });
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+    if (error instanceof ApiException) throw error;
+    logger.error('Could not update competitor statuses');
+    return apiError('INTERNAL_ERROR', "Internal server error", 500);
   }
-}
+});

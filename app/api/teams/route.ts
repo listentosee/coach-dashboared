@@ -1,16 +1,20 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
 import { isUserAdmin } from '@/lib/utils/admin-check';
 
-export async function GET(request: NextRequest) {
+export const GET = apiHandler(async (request: NextRequest) => {
   try {
     const cookieStore = await cookies();
     const supabase = createServerClient();
 
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError('NOT_AUTHENTICATED');
     }
 
     const isAdmin = await isUserAdmin(supabase, user.id);
@@ -30,8 +34,8 @@ export async function GET(request: NextRequest) {
     const { data: teams, error: teamsError } = await query;
 
     if (teamsError) {
-      console.error('Database error:', teamsError);
-      return NextResponse.json({ error: 'Failed to fetch teams' }, { status: 400 });
+      logger.error('Database error:');
+      return apiError('INVALID_REQUEST', "Failed to fetch teams", 400);
     }
 
     const transformedTeams = teams?.map(team => ({
@@ -44,16 +48,14 @@ export async function GET(request: NextRequest) {
       ...(isAdmin && { coach_id: team.coach_id })
     })) || [];
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       teams: transformedTeams,
       isAdmin
-    });
+    }));
 
   } catch (error) {
-    console.error('Error fetching teams:', error);
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+    if (error instanceof ApiException) throw error;
+    logger.error('Error fetching teams:');
+    return apiError('INTERNAL_ERROR', "Internal server error", 500);
   }
-}
+});

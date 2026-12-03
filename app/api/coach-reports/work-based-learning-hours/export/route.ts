@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
@@ -47,7 +48,7 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (err) {
-    console.error('WBL export failed', err);
+    logger.error('WBL export failed');
     return NextResponse.json({ error: 'Failed to export report' }, { status: 500 });
   }
 }

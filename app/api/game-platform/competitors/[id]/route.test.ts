@@ -33,7 +33,7 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }));
 
-const competitorId = 'fixture-competitor';
+const competitorId = '90c0adbb-6540-4d4d-9102-6aab46951d03';
 const coachId = 'fixture-coach';
 
 beforeEach(() => {

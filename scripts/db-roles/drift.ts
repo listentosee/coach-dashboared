@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { parseActiveGrantManifest } from './render-active'
+import { filloutSurveyPrivateSchema } from './render-fillout-surveys'
 import { zohoStoragePolicyExpression, zohoStoragePolicyRoutine } from './render-zoho-webhook'
 
 const subjectRoles = ['anon', 'authenticated', 'authenticator', 'service_role', 'postgres', 'supabase_admin'] as const
@@ -778,6 +779,9 @@ export function compareActiveCatalogs(
   }
   if (exposedSchemas.includes(zohoStoragePolicyRoutine.schema)) {
     differences.push('PostgREST exposes the private Zoho reservation schema')
+  }
+  if (exposedSchemas.includes(filloutSurveyPrivateSchema)) {
+    differences.push('PostgREST exposes the private Fillout enrichment schema')
   }
   activePolicies(expected.policies, candidate.policies, manifest, differences)
 

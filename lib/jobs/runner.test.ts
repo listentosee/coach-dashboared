@@ -6,11 +6,12 @@ import { ScopedIdentityUnavailableError } from '@/lib/supabase/scoped-token';
 const mocks = vi.hoisted(() => ({
   getClient: vi.fn(), from: vi.fn(), select: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn(),
   claimJobs: vi.fn(), loggerError: vi.fn(), handler: vi.fn(), markJobFailed: vi.fn(),
-  createScopedServerClient: vi.fn(), markJobSucceeded: vi.fn(), pruneSucceededJob: vi.fn(), zohoHandler: vi.fn(),
+  createScopedServerClient: vi.fn(), markJobSucceeded: vi.fn(), pruneSucceededJob: vi.fn(), zohoHandler: vi.fn(), filloutHandler: vi.fn(),
 }));
 
 vi.mock('@sentry/nextjs', () => ({ captureMessage: vi.fn(), captureException: vi.fn() }));
 vi.mock('@/lib/jobs/handlers', () => ({ getJobHandler: () => mocks.handler }));
+vi.mock('@/lib/jobs/handlers/fillout-survey-enrichment', () => ({ handleClaimedFilloutSurveyEnrichment: mocks.filloutHandler }));
 vi.mock('@/lib/jobs/handlers/zoho-agreement-completion', () => ({ handleClaimedZohoAgreementCompletion: mocks.zohoHandler }));
 vi.mock('@/lib/jobs/queue', () => ({
   claimJobs: mocks.claimJobs,
@@ -195,6 +196,23 @@ describe('queue pause state', () => {
     await runJobs();
 
     expect(mocks.zohoHandler).toHaveBeenCalledExactlyOnceWith(job, workerClient);
+    expect(mocks.getClient).not.toHaveBeenCalled();
+    expect(mocks.handler).not.toHaveBeenCalled();
+    expect(mocks.markJobSucceeded).toHaveBeenCalledExactlyOnceWith({
+      jobId: job.id, attempts: 2, output, client: workerClient,
+    });
+  });
+
+  it('runs a claimed Fillout enrichment without opening a legacy client', async () => {
+    const job = { id: 'fixture-job', taskType: 'fillout_enrich_survey', status: 'running', attempts: 2 };
+    const output = { enriched: 1, skipped: 0 };
+    mocks.claimJobs.mockResolvedValueOnce([job]);
+    mocks.filloutHandler.mockResolvedValueOnce({ status: 'succeeded', output });
+    mocks.markJobSucceeded.mockResolvedValueOnce({ ...job, status: 'succeeded' });
+
+    await runJobs();
+
+    expect(mocks.filloutHandler).toHaveBeenCalledExactlyOnceWith(job, workerClient);
     expect(mocks.getClient).not.toHaveBeenCalled();
     expect(mocks.handler).not.toHaveBeenCalled();
     expect(mocks.markJobSucceeded).toHaveBeenCalledExactlyOnceWith({

@@ -1,523 +1,137 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
+import { z } from 'zod';
+import { readCredential } from '@/lib/secrets';
 import { isBoundedProof, matchesProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
-import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
+import { createScopedServerClient } from '@/lib/supabase/scoped-server';
 import { logger } from '@/lib/logging/safe-logger';
-import { AuditLogger } from '@/lib/audit/audit-logger';
+import {
+  asRecord, audienceForFormId, claimToken, FilloutBodyTooLargeError,
+  projectAnswers, readFilloutJson, submissionIdPattern, text,
+} from '@/lib/integrations/fillout/surveys';
 
-// Known Fillout form IDs — same defaults used by the claim page + send route.
-// Used for form-id → audience-type inference when URL parameter forwarding
-// isn't available.
-const COMPETITOR_FORM_ID = process.env.NEXT_PUBLIC_FILLOUT_COMPETITOR_FORM_ID || 'ca1hRrHGijus';
-const COACH_FORM_ID = process.env.NEXT_PUBLIC_FILLOUT_COACH_FORM_ID || 'bJKURVuG1zus';
+const MAX_BODY_BYTES = 256 * 1024;
+const MAX_BATCH_SIZE = 16;
+const count = z.number().int().nonnegative();
+const receipt = z.object({ stored: count, ignored: count, queued: count, hintMismatches: count }).strict();
 
-function inferTypeFromFormId(formId: string | null): 'coach' | 'competitor' | null {
-  if (!formId) return null;
-  if (formId === COMPETITOR_FORM_ID) return 'competitor';
-  if (formId === COACH_FORM_ID) return 'coach';
-  return null;
+function submissionsFrom(payload: unknown) {
+  if (Array.isArray(payload)) return payload;
+  const root = asRecord(payload);
+  if (!root) return [{}];
+  if (asRecord(root.submission)) return [root.submission];
+  if (Array.isArray(root.responses)) return root.responses;
+  if (Array.isArray(root.submissions)) return root.submissions;
+  return [root];
 }
 
-function formIdForType(type: 'coach' | 'competitor'): string {
-  return type === 'coach' ? COACH_FORM_ID : COMPETITOR_FORM_ID;
-}
-
-const FILLOUT_API_BASE = process.env.FILLOUT_API_BASE || 'https://api.fillout.com/v1/api';
-
-/**
- * Fetch the full Fillout submission (including questions/answers) via the
- * Fillout REST API. Webhooks in Fillout's configurable mode often arrive
- * with an empty body because only URL Parameters are mapped — this lets us
- * enrich the record with the actual Q&A data.
- *
- * Fillout transport errors do not block certificate unlock. The handler
- * acquires the scoped credential before calling this provider.
- */
-async function fetchFilloutSubmission(formId: string, submissionId: string, apiKey: string): Promise<FilloutSubmission | null> {
-  const url = `${FILLOUT_API_BASE}/forms/${encodeURIComponent(formId)}/submissions/${encodeURIComponent(submissionId)}`;
-  try {
-    const res = await fetch(url, {
-      method: 'GET',
-      redirect: 'error',
-      headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
-    });
-    if (!res.ok) {
-      logger.warn('Fillout API returned non-OK', { status: res.status });
-      return null;
-    }
-    const json = (await res.json()) as { submission?: FilloutSubmission };
-    return json?.submission ?? null;
-  } catch {
-    logger.warn('Fillout API fetch failed');
-    return null;
-  }
-}
-
-/**
- * Secondary extraction of the claim token: if Fillout isn't forwarding URL
- * parameters, a hidden question field in the form may still carry it. Checks
- * question names/ids for anything resembling `claim_token` and returns the
- * first non-empty value. Cheap defense-in-depth — cost is one array scan.
- */
-function extractClaimTokenFromQuestions(submission: FilloutSubmission): string | null {
-  const questions = Array.isArray(submission.questions) ? submission.questions : [];
-  for (const q of questions as Array<{ id?: string; name?: string; value?: unknown }>) {
-    const key = (q?.name || q?.id || '').toLowerCase();
-    if (key === 'claim_token' || key === 'claimtoken' || key === 'claim-token') {
-      const v = q?.value == null ? '' : String(q.value).trim();
-      if (v) return v;
+function readParameters(submission: Record<string, unknown>) {
+  const params = new Map<string, string>();
+  const fields = Array.isArray(submission.urlParameters) ? submission.urlParameters : [];
+  for (const value of fields) {
+    const field = asRecord(value);
+    const parameter = text(field?.value);
+    if (!parameter) continue;
+    for (const key of [text(field?.name), text(field?.id)]) {
+      if (key) params.set(key, parameter);
     }
   }
-  return null;
-}
-
-type FilloutUrlParameter = {
-  id?: string;
-  name?: string;
-  value?: unknown;
-};
-
-type FilloutSubmission = {
-  submissionId?: string;
-  formId?: string;
-  submissionTime?: string;
-  lastUpdatedAt?: string;
-  urlParameters?: FilloutUrlParameter[];
-  questions?: unknown[];
-};
-
-type WebhookHandleResult = {
-  stored: boolean;
-  type: 'coach' | 'competitor' | null;
-  submissionId: string | null;
-  notes: string[];
-};
-
-function isUuid(value: string | null): value is string {
-  if (!value) return false;
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
-}
-
-function normalizeType(value: string | null): 'coach' | 'competitor' | null {
-  if (!value) return null;
-  const normalized = value.trim().toLowerCase();
-  if (normalized === 'coach' || normalized === 'competitor') {
-    return normalized;
-  }
-  return null;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
-}
-
-function coerceSubmissions(payload: unknown): FilloutSubmission[] {
-  if (Array.isArray(payload)) {
-    return payload.map((item) => (asRecord(item) ?? {}) as FilloutSubmission);
-  }
-
-  const record = asRecord(payload);
-  if (!record) return [];
-
-  const nestedSubmission = asRecord(record.submission);
-  if (nestedSubmission) {
-    return [nestedSubmission as FilloutSubmission];
-  }
-
-  const responses = Array.isArray(record.responses) ? record.responses : null;
-  if (responses) {
-    return responses.map((item) => (asRecord(item) ?? {}) as FilloutSubmission);
-  }
-
-  if (record.submissionId || record.urlParameters || record.questions) {
-    return [record as FilloutSubmission];
-  }
-
-  return [];
-}
-
-function readUrlParameterMap(submission: FilloutSubmission, rootPayload: unknown) {
-  const map = new Map<string, string>();
-  const sources: FilloutUrlParameter[][] = [];
-
-  if (Array.isArray(submission.urlParameters)) {
-    sources.push(submission.urlParameters);
-  }
-
-  const root = asRecord(rootPayload);
-  if (root && Array.isArray(root.urlParameters)) {
-    sources.push(root.urlParameters as FilloutUrlParameter[]);
-  }
-
-  for (const source of sources) {
-    for (const param of source) {
-      const value = param?.value == null ? '' : String(param.value).trim();
-      if (!value) continue;
-
-      const keys = [param?.name, param?.id].map((key) => (key || '').trim()).filter(Boolean);
-      for (const key of keys) {
-        map.set(key, value);
-      }
-    }
-  }
-
-  return map;
-}
-
-function getSubmissionId(submission: FilloutSubmission, rootPayload: unknown) {
-  const root = asRecord(rootPayload);
-  const direct = submission.submissionId || (typeof root?.submissionId === 'string' ? root.submissionId : null);
-  return direct?.trim() || null;
-}
-
-function getFormId(submission: FilloutSubmission, rootPayload: unknown) {
-  const root = asRecord(rootPayload);
-  const direct = submission.formId || (typeof root?.formId === 'string' ? root.formId : null);
-  return direct?.trim() || null;
-}
-
-function getSubmittedAt(submission: FilloutSubmission, rootPayload: unknown) {
-  const root = asRecord(rootPayload);
-  const direct =
-    submission.submissionTime ||
-    submission.lastUpdatedAt ||
-    (typeof root?.submissionTime === 'string' ? root.submissionTime : null) ||
-    (typeof root?.lastUpdatedAt === 'string' ? root.lastUpdatedAt : null);
-
-  return direct?.trim() || new Date().toISOString();
+  return params;
 }
 
 function prepareSubmission(
-  submission: FilloutSubmission,
-  rootPayload: unknown,
-  queryParams: Record<string, string>,
+  candidate: unknown, root: Record<string, unknown> | null, query: URLSearchParams, single: boolean,
 ) {
-  const notes: string[] = [];
-  const paramMap = readUrlParameterMap(submission, rootPayload);
+  const submission = asRecord(candidate);
+  if (!submission) return null;
+  const params = readParameters(submission);
+  const envelopeParams = root && root !== submission ? readParameters(root) : new Map();
+  const submissionId = text(submission.submissionId) || text(submission.submission_id)
+    || (single ? text(root?.submissionId) || text(query.get('submissionId')) || text(query.get('submission_id')) : null);
+  if (!submissionId || !submissionIdPattern.test(submissionId)) return null;
 
-  // Merge URL query string into the param lookup. Fillout's webhook "URL
-  // Parameters" section is appended as query string on the POST URL, so
-  // this is where `type`, `id`, `claim_token`, `submissionId` actually
-  // arrive when the Body section is empty.
-  for (const [k, v] of Object.entries(queryParams)) {
-    if (v != null && v !== '' && !paramMap.has(k)) paramMap.set(k, v);
-  }
+  const formId = text(submission.formId) || text(submission.form_id) || text(root?.formId)
+    || text(query.get('formId')) || text(query.get('form_id'));
+  const formAudience = audienceForFormId(formId);
+  const declared = (params.get('type') || text(submission.type) || envelopeParams.get('type')
+    || text(root?.type) || text(query.get('type')))?.toLowerCase();
+  const declaredAudience = declared === 'coach' || declared === 'competitor' ? declared : null;
+  if (formAudience && declaredAudience && formAudience !== declaredAudience) return null;
+  const audience = declaredAudience ?? formAudience;
+  if (!audience) return null;
 
-  const submissionIdFromPayload = getSubmissionId(submission, rootPayload);
-  const submissionId =
-    submissionIdFromPayload ||
-    (queryParams.submissionId || queryParams.submission_id || '').trim() ||
-    null;
-  const formId = getFormId(submission, rootPayload) || (queryParams.formId || queryParams.form_id || '').trim() || null;
-  const submittedAt = getSubmittedAt(submission, rootPayload);
-
-  if (!submissionId) {
-    return {
-      ok: false as const,
-      result: {
-        stored: false,
-        type: null,
-        submissionId: null,
-        notes: ['Missing submissionId — neither body nor query string carried it'],
-      },
-    };
-  }
-
-  // Resolve audience type: URL parameter first, form-id inference as fallback.
-  // This keeps the flow working even if Fillout isn't forwarding URL params.
-  const typeFromParam = normalizeType(paramMap.get('type') || null);
-  const typeFromForm = inferTypeFromFormId(formId);
-  const type = typeFromParam ?? typeFromForm;
-
-  if (!type) {
-    return {
-      ok: false as const,
-      result: {
-        stored: false,
-        type: null,
-        submissionId,
-        notes: [
-          `Could not determine audience type. type param=${paramMap.get('type') || '(missing)'}, form_id=${formId || '(missing)'}`,
-        ],
-      },
-    };
-  }
-  if (!typeFromParam && typeFromForm) {
-    notes.push(`type inferred from form_id=${formId}`);
-  }
-
-  const hasQuestions = Array.isArray(submission.questions) && submission.questions.length > 0;
-  const canResolveClaim = type === 'coach' || Boolean(
-    paramMap.get('claim_token')?.trim() || extractClaimTokenFromQuestions(submission)
-  );
+  // A batch envelope can supply the form and audience. Its subject hints
+  // and claim token cannot identify each individual submission in a batch.
+  const hint = params.get('id') || text(submission.id)
+    || (single ? envelopeParams.get('id') || text(root?.id) || text(query.get('id')) : null);
+  const parameterClaim = claimToken(params.get('claim_token') || text(submission.claim_token)
+    || (single ? envelopeParams.get('claim_token') || text(root?.claim_token) || query.get('claim_token') : null));
+  const { hiddenClaim, ...answers } = projectAnswers(submission, parameterClaim);
 
   return {
-    ok: true as const,
-    submission, paramMap, submissionId, formId, submittedAt, type, notes,
-    needsEnrichment: !hasQuestions || !canResolveClaim,
+    submission_id: submissionId,
+    audience,
+    form_id: formAudience ? formId : null,
+    hint: typeof hint === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(hint) ? hint : null,
+    claim_token: audience === 'competitor' ? parameterClaim ?? hiddenClaim : null,
+    ...answers,
   };
 }
 
-type PreparedSubmission = Extract<ReturnType<typeof prepareSubmission>, { ok: true }>;
+function unavailable() {
+  return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
+}
 
-async function handleSubmission(
-  supabase: any,
-  prepared: PreparedSubmission,
-  rootPayload: unknown,
-  apiKey: string | null,
-): Promise<WebhookHandleResult> {
-  const { submission, paramMap, submissionId, formId, submittedAt, type, notes, needsEnrichment } = prepared;
-  // Fillout's configurable webhook may omit form_id. Derive it from the
-  // resolved audience when fetching the full provider submission.
-  const enrichedSubmission = needsEnrichment && apiKey
-    ? await fetchFilloutSubmission(formId || formIdForType(type), submissionId, apiKey)
-    : null;
-  if (enrichedSubmission) notes.push('submission enriched from Fillout API');
-  const effectiveSubmission: FilloutSubmission = enrichedSubmission ?? submission;
-
-  // Resolve per-audience id (may be absent — we'll still store the row).
-  const idParam = (paramMap.get('id') || '').trim() || null;
-  const competitorId = type === 'competitor' && isUuid(idParam) ? idParam : null;
-  const coachProfileId = type === 'coach' && isUuid(idParam) ? idParam : null;
-  if (idParam && type === 'competitor' && !competitorId) notes.push('Competitor id was not a valid UUID');
-  if (idParam && type === 'coach' && !coachProfileId) notes.push('Coach profile id was not a valid UUID');
-
-  // Resolve claim token: URL param first, question-field fallback.
-  const claimTokenFromParam = (paramMap.get('claim_token') || '').trim() || null;
-  const claimTokenFromQuestion = claimTokenFromParam ? null : extractClaimTokenFromQuestions(effectiveSubmission);
-  const claimToken = claimTokenFromParam ?? claimTokenFromQuestion;
-  if (!claimTokenFromParam && claimTokenFromQuestion) {
-    notes.push('claim_token recovered from question field');
-  }
-
-  // For competitor submissions, try to link + unlock the certificate. Any
-  // failure here does NOT prevent storing survey_results below — we keep
-  // the raw response either way so the data isn't lost.
-  let competitorCertificateId: string | null = null;
-  let resolvedCompetitorId = competitorId;
-
-  if (type === 'competitor' && claimToken) {
-    const { data: certificate, error: certificateError } = await supabase
-      .from('competitor_certificates')
-      .select('id, competitor_id')
-      .eq('claim_token', claimToken)
-      .maybeSingle();
-
-    if (certificateError) {
-      notes.push(`Certificate lookup failed: ${certificateError.message}`);
-    } else if (certificate) {
-      competitorCertificateId = String(certificate.id);
-      if (!resolvedCompetitorId && certificate.competitor_id) {
-        resolvedCompetitorId = certificate.competitor_id;
-        notes.push('competitor_id recovered from certificate claim_token');
-      } else if (resolvedCompetitorId && certificate.competitor_id && certificate.competitor_id !== resolvedCompetitorId) {
-        notes.push('competitor_id did not match certificate claim_token');
-      }
-
-      const { error: updateError } = await supabase
-        .from('competitor_certificates')
-        .update({
-          survey_completed_at: submittedAt,
-          fillout_submission_id: submissionId,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', competitorCertificateId);
-
-      if (updateError) notes.push(`Certificate update failed: ${updateError.message}`);
-    } else {
-      notes.push('No certificate row matched claim_token');
-    }
-  } else if (type === 'competitor') {
-    notes.push('Missing claim_token for competitor submission — survey stored but certificate not unlocked');
-  }
-
-  const { error: upsertError } = await supabase.from('survey_results').upsert(
-    {
-      type,
-      competitor_id: type === 'competitor' ? resolvedCompetitorId : null,
-      coach_profile_id: type === 'coach' ? coachProfileId : null,
-      competitor_certificate_id: competitorCertificateId,
-      fillout_submission_id: submissionId,
-      fillout_form_id: formId,
-      submitted_at: submittedAt,
-      results_jsonb: {
-        submission: effectiveSubmission,
-        url_parameters: Object.fromEntries(paramMap.entries()),
-        raw_payload: rootPayload,
-        enriched_from_api: enrichedSubmission != null,
-      },
-    },
-    { onConflict: 'fillout_submission_id' }
-  );
-
-  if (upsertError) {
-    return {
-      stored: false,
-      type,
-      submissionId,
-      notes: [...notes, `Survey result upsert failed: ${upsertError.message}`],
-    };
-  }
-
-  await AuditLogger.logAction(supabase, {
-    user_id: null, // anonymous webhook — Fillout-originated
-    action: type === 'competitor' ? 'certificate_survey_submitted' : 'coach_survey_submitted',
-    entity_type: type === 'competitor' ? 'competitor_certificate' : 'coach_profile',
-    entity_id: competitorCertificateId ?? (type === 'coach' ? coachProfileId ?? undefined : undefined),
-    metadata: {
-      fillout_submission_id: submissionId,
-      fillout_form_id: formId,
-      competitor_id: competitorId,
-      coach_profile_id: coachProfileId,
-    },
-  });
-
-  return {
-    stored: true,
-    type,
-    submissionId,
-    notes,
-  };
+function ignored(count: number) {
+  return NextResponse.json({ ok: true, stored: 0, ignored: count, queued: 0, hintMismatches: 0 });
 }
 
 export async function GET() {
-  return NextResponse.json({
-    ok: true,
-    route: '/api/certificates/fillout/webhook',
-    methods: ['POST'],
-  });
+  return NextResponse.json({ ok: true, route: '/api/certificates/fillout/webhook', methods: ['POST'] });
 }
 
 export async function POST(req: NextRequest) {
   const invalid = rejectInvalidJsonRequest(req);
   if (invalid) return invalid;
 
-  // Fillout supports a dedicated webhook header or Authorization.
   const presented = (
     req.headers.get('x-fillout-webhook-secret') ||
     req.headers.get('x-webhook-secret') ||
-    req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ||
-    ''
+    req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') || ''
   ).trim();
-  if (!isBoundedProof(presented)) {
-    return NextResponse.json({ error: 'Missing or malformed webhook secret header' }, { status: 401 });
-  }
+  const unauthorized = () => NextResponse.json({ error: 'Invalid webhook proof' }, { status: 401 });
+  if (!isBoundedProof(presented)) return unauthorized();
 
   try {
-    const expected = await readCredential('filloutVerify', 'coach_ingress');
-    if (!matchesProof(presented, expected)) {
-      return NextResponse.json({ error: 'Webhook secret did not match' }, { status: 401 });
-    }
-  } catch (error) {
-    if (error instanceof CredentialUnavailableError) {
-      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
-    }
-    throw error;
+    if (!matchesProof(presented, await readCredential('filloutVerify', 'coach_ingress'))) return unauthorized();
+  } catch {
+    return unavailable();
   }
-
-  const raw = await req.text();
-
-  // Fillout's webhook config has three sections: Body, URL Parameters, Headers.
-  // URL Parameters are sent as query string on the webhook POST URL, NOT in
-  // the body. Read both so we can pick up whichever the admin configured.
-  const queryParams: Record<string, string> = {};
-  req.nextUrl.searchParams.forEach((v, k) => {
-    if (k && v != null) queryParams[k] = String(v);
-  });
 
   let payload: unknown;
+  try {
+    payload = await readFilloutJson(req, MAX_BODY_BYTES);
+  } catch (error) {
+    if (error instanceof FilloutBodyTooLargeError) {
+      return NextResponse.json({ error: 'Request body too large' }, { status: 413 });
+    }
+    return ignored(1);
+  }
+  const submissions = submissionsFrom(payload);
+  if (submissions.length === 0 || submissions.length > MAX_BATCH_SIZE) return ignored(submissions.length || 1);
+  const prepared = submissions.map(submission =>
+    prepareSubmission(submission, asRecord(payload), req.nextUrl.searchParams, submissions.length === 1)
+  ).filter(submission => submission !== null);
+  if (prepared.length === 0) return ignored(submissions.length);
 
   try {
-    payload = JSON.parse(raw);
+    const ingress = await createScopedServerClient('coach_ingress');
+    const { data, error } = await ingress.rpc('record_fillout_surveys', { p_submissions: prepared });
+    const parsed = receipt.safeParse(data);
+    if (error || !parsed.success) return unavailable();
+    const counts = { ...parsed.data, ignored: parsed.data.ignored + submissions.length - prepared.length };
+    logger.info('Fillout webhook processed', counts);
+    return NextResponse.json({ ok: true, ...counts });
   } catch {
-    logger.warn('Fillout webhook payload was not valid JSON');
-    return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
+    return unavailable();
   }
-
-  // Log the top-level shape so we can see what Fillout is actually sending
-  // when submissions fail to store. No content — keys only (safe).
-  const topLevelKeys = payload && typeof payload === 'object' && !Array.isArray(payload)
-    ? Object.keys(payload as Record<string, unknown>)
-    : Array.isArray(payload) ? [`__array[${payload.length}]`] : [`__${typeof payload}`];
-
-  const submissions = coerceSubmissions(payload);
-
-  // Fallback: if the body carried no submission but the URL query string has
-  // the metadata we need (submissionId at minimum), synthesize a one-item
-  // submission so the handler can still process it. This covers Fillout's
-  // configurable-webhook mode when only URL Parameters are mapped.
-  const effectiveSubmissions: FilloutSubmission[] = submissions.length > 0
-    ? submissions
-    : (queryParams.submissionId || queryParams.submission_id)
-      ? [{} as FilloutSubmission]
-      : [];
-
-  if (effectiveSubmissions.length === 0) {
-    logger.warn('Fillout webhook: no submissions in body or query string', { topLevelKeys, queryKeys: Object.keys(queryParams) });
-    return NextResponse.json({
-      ok: true,
-      stored: 0,
-      ignored: 1,
-      notes: ['No Fillout submissions found in payload or query string'],
-      debug: { topLevelKeys, queryKeys: Object.keys(queryParams) },
-    });
-  }
-
-  const prepared = effectiveSubmissions.map(submission => prepareSubmission(submission, payload, queryParams));
-  let apiKey: string | null = null;
-  if (prepared.some(submission => submission.ok && submission.needsEnrichment)) {
-    try {
-      apiKey = await readCredential('filloutEnrichment', 'coach_app');
-    } catch (error) {
-      if (error instanceof CredentialUnavailableError) {
-        return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
-      }
-      throw error;
-    }
-  }
-
-  const supabase = prepared.some(submission => submission.ok) ? getServiceRoleSupabaseClient() : null;
-  const results: WebhookHandleResult[] = [];
-
-  for (const submission of prepared) {
-    results.push(submission.ok
-      ? await handleSubmission(supabase, submission, payload, apiKey)
-      : submission.result);
-  }
-
-  const stored = results.filter((result) => result.stored).length;
-  const ignored = results.length - stored;
-  const notes = results.flatMap((result) => result.notes);
-
-  // Extra diagnostics when nothing stored — we want to see WHY, not just a count.
-  if (stored === 0) {
-    logger.warn('Fillout webhook stored 0 submissions', {
-      topLevelKeys,
-      submissionCount: submissions.length,
-      firstSubmissionKeys: submissions[0] ? Object.keys(submissions[0] as Record<string, unknown>) : [],
-      firstSubmissionUrlParamNames: Array.isArray((submissions[0] as any)?.urlParameters)
-        ? ((submissions[0] as any).urlParameters as Array<{ name?: string }>).map((p) => p?.name)
-        : [],
-      notes,
-    });
-  }
-
-  logger.info('Fillout webhook processed', {
-    stored,
-    ignored,
-    results: results.map((result) => ({
-      type: result.type,
-      submissionId: result.submissionId,
-      stored: result.stored,
-      notes: result.notes,
-    })),
-  });
-
-  return NextResponse.json({
-    ok: true,
-    stored,
-    ignored,
-    results,
-    notes,
-  });
 }

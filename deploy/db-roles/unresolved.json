@@ -64,39 +64,12 @@
   },
   {
     "path": "app/api/certificates/fillout/webhook/route.ts",
-    "line": 300,
-    "column": 66,
-    "issue": "origin",
-    "owner": "Certificates and surveys maintainer",
-    "disposition": "pending",
-    "proof": "Trace the verified Fillout handler and prepared batch to the concrete supplied database client. Fix its exact grants and RLS before switching that effect to a workload role."
-  },
-  {
-    "path": "app/api/certificates/fillout/webhook/route.ts",
-    "line": 317,
-    "column": 44,
-    "issue": "origin",
-    "owner": "Certificates and surveys maintainer",
-    "disposition": "pending",
-    "proof": "Trace the verified Fillout handler and prepared batch to the concrete supplied database client. Fix its exact grants and RLS before switching that effect to a workload role."
-  },
-  {
-    "path": "app/api/certificates/fillout/webhook/route.ts",
-    "line": 334,
-    "column": 40,
-    "issue": "origin",
-    "owner": "Certificates and surveys maintainer",
-    "disposition": "pending",
-    "proof": "Trace the verified Fillout handler and prepared batch to the concrete supplied database client. Fix its exact grants and RLS before switching that effect to a workload role."
-  },
-  {
-    "path": "app/api/certificates/fillout/webhook/route.ts",
-    "line": 391,
+    "line": 92,
     "column": 1,
     "issue": "ingress",
     "owner": "Certificates and surveys maintainer",
     "disposition": "pending",
-    "proof": "Review the existing Fillout header precedence and verified inbound proof before the named outbound enrichment reader or any application write. Confirm exact RLS/grants when switching the effect client."
+    "proof": "The route checks the Fillout proof before the fixed scoped admission call. Verify the real callback and running worker after registering the ingress issuer and provisioning the Fillout Vault credential."
   },
   {
     "path": "app/api/internal/notifications/unread/route.ts",
@@ -304,15 +277,6 @@
     "owner": "Supabase access maintainer",
     "disposition": "pending",
     "proof": "Resolve team_members, teams from public.competitors using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
-  },
-  {
-    "path": "lib/audit/audit-logger.ts",
-    "line": 97,
-    "column": 31,
-    "issue": "origin",
-    "owner": "Supabase access maintainer",
-    "disposition": "pending",
-    "proof": "Trace each verified provider callback and existing script supplying this logger to its exact workload or session client before switching legacy application accesses."
   },
   {
     "path": "lib/certificates/generate.ts",

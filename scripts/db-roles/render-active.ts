@@ -13,6 +13,7 @@ const gameStatsSyncVersion = '20261202182000'
 const announcementDraftsVersion = '20261202185000'
 const schoolGeoVersion = '20261202190000'
 const niceSeedVersion = '20261202191000'
+const seasonArchiveVersion = '20261202192000'
 const migrationNames = {
   [migrationVersion]: 'scope_job_worker_operations',
   [dashboardVersion]: 'scope_game_dashboard_private_rows',
@@ -22,6 +23,7 @@ const migrationNames = {
   [announcementDraftsVersion]: 'scope_admin_announcement_drafts',
   [schoolGeoVersion]: 'scope_admin_school_geography',
   [niceSeedVersion]: 'scope_admin_nice_seed',
+  [seasonArchiveVersion]: 'scope_admin_season_archive',
 } as const
 type MigrationVersion = keyof typeof migrationNames
 
@@ -119,6 +121,16 @@ const niceSeedGrant = z.object({
   arguments: z.tuple([z.literal('uuid'), z.literal('jsonb')]),
   source: z.literal('app/api/admin/nice-framework/seed/route.ts'),
 }).strict()
+const seasonArchiveGrant = z.object({
+  ...grantCommon,
+  migrationVersion: z.literal(seasonArchiveVersion),
+  role: z.literal('coach_admin'),
+  kind: z.literal('routine'),
+  object: z.literal('admin_run_season_archive'),
+  privilege: z.literal('EXECUTE'),
+  arguments: z.tuple([z.literal('uuid'), z.literal('text'), z.literal('boolean')]),
+  source: z.literal('app/api/admin/archive/run-season/route.ts'),
+}).strict()
 const legacyPolicyRoleNarrowing = z.object({
   migrationVersion: z.literal(migrationVersion),
   schema: z.literal('public'),
@@ -127,7 +139,7 @@ const legacyPolicyRoleNarrowing = z.object({
   role: z.enum(['authenticated', 'service_role']),
 }).strict()
 const activeGrantManifest = z.object({
-  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant])),
+  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant])),
   legacyPolicyRoleNarrowing: z.array(legacyPolicyRoleNarrowing),
 })
 export type ActiveGrant = z.infer<typeof activeGrantManifest>['activeObjectGrants'][number]
@@ -172,7 +184,12 @@ export function parseActiveGrantManifest(input: unknown) {
   const announcementGrants = new Set<string>()
   let schoolGeoGrantCount = 0
   let niceSeedGrantCount = 0
+  let seasonArchiveGrantCount = 0
   for (const grant of contract.activeObjectGrants) {
+    if (grant.migrationVersion === seasonArchiveVersion) {
+      seasonArchiveGrantCount++
+      continue
+    }
     if (grant.migrationVersion === niceSeedVersion) {
       niceSeedGrantCount++
       continue
@@ -236,6 +253,7 @@ export function parseActiveGrantManifest(input: unknown) {
     throw new Error('Active queue grant set must cover four routines and seven column policies')
   }
   if (gameStatsGrants.size !== 3) throw new Error('The active Game Platform stats grants are incomplete')
+  if (seasonArchiveGrantCount !== 1) throw new Error('Season archive requires exactly one fixed admin routine grant')
   if (niceSeedGrantCount !== 1) throw new Error('NICE seed requires exactly one fixed admin routine grant')
   if (schoolGeoGrantCount !== 1) throw new Error('School geography requires exactly one fixed admin routine grant')
   if (announcementGrants.size !== 3) throw new Error('The active announcement mailer grants are incomplete')
@@ -1413,7 +1431,7 @@ COMMIT;
 }
 
 function renderSingleAdminGrant(
-  grant: z.infer<typeof schoolGeoGrant> | z.infer<typeof niceSeedGrant>,
+  grant: z.infer<typeof schoolGeoGrant> | z.infer<typeof niceSeedGrant> | z.infer<typeof seasonArchiveGrant>,
   label: string,
   marker: string,
   relationCheck: string,
@@ -1576,6 +1594,86 @@ $seed_nice_roles$;`
   return renderSingleAdminGrant(grant, 'NICE seed', 'coach-dashboard B3h scoped NICE seed', relationCheck, definition)
 }
 
+function renderSeasonArchiveGrant(grant: z.infer<typeof seasonArchiveGrant>) {
+  const denied = "RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Season archive admin scope denied';"
+  const relationCheck = `    SELECT FROM pg_proc p
+    WHERE p.oid = to_regprocedure('public.run_season_archive(text, boolean)')
+      AND p.proowner = 'postgres'::regrole AND p.prokind = 'f' AND p.prosecdef
+      AND p.provolatile = 'v' AND p.prorettype = 'jsonb'::regtype AND NOT p.proretset
+      AND p.pronargdefaults = 1 AND p.proargnames = ARRAY['p_season_label', 'p_dry_run']
+      AND p.proconfig = ARRAY['search_path=public, student_archive']
+      AND EXISTS (
+        SELECT FROM pg_class audit
+        WHERE audit.oid = to_regclass('public.activity_logs')
+          AND audit.relowner = 'postgres'::regrole AND audit.relrowsecurity
+          AND (SELECT count(*) FROM pg_attribute a
+            WHERE a.attrelid = audit.oid AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''
+              AND (a.attname, a.atttypid) IN (('user_id', 'uuid'::regtype), ('action', 'text'::regtype),
+                ('entity_type', 'text'::regtype), ('metadata', 'jsonb'::regtype))) = 4
+      )`
+  const definition = `CREATE OR REPLACE FUNCTION public.${grant.object}(
+  p_actor uuid, p_season_label text, p_dry_run boolean DEFAULT true
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $run_admin_archive$
+DECLARE
+  prior_subject text;
+  prior_uid uuid;
+  dry_run constant boolean := p_dry_run IS DISTINCT FROM false;
+  count_keys constant text[] := ARRAY['competitors', 'agreements', 'teams', 'team_members',
+    'game_platform_profiles', 'game_platform_stats', 'game_platform_challenge_solves',
+    'game_platform_flash_ctf_events', 'competitor_certificates', 'survey_results',
+    'competitor_announcement_recipients'];
+  result jsonb;
+  archive_counts jsonb;
+BEGIN
+${renderAdminActorCheck(denied)}
+
+  IF p_season_label IS NULL OR btrim(p_season_label) = '' THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Invalid archive season label';
+  END IF;
+
+  -- The legacy sweep uses auth.uid() only for snapshots.archived_by.
+  prior_subject := current_setting('request.jwt.claim.sub', true);
+  prior_uid := auth.uid();
+  PERFORM set_config('request.jwt.claim.sub', p_actor::text, true);
+  IF auth.uid() IS DISTINCT FROM p_actor THEN
+    RAISE EXCEPTION 'Season archive actor binding unavailable';
+  END IF;
+
+  result := public.run_season_archive(p_season_label, dry_run);
+
+  PERFORM set_config('request.jwt.claim.sub', COALESCE(prior_subject, ''), true);
+  IF auth.uid() IS DISTINCT FROM prior_uid THEN
+    RAISE EXCEPTION 'Season archive identity restoration failed';
+  END IF;
+
+  archive_counts := result -> 'counts';
+  IF result -> 'dry_run' IS DISTINCT FROM to_jsonb(dry_run)
+    OR result ->> 'season_label' IS DISTINCT FROM p_season_label
+    OR jsonb_typeof(archive_counts) IS DISTINCT FROM 'object'
+  THEN
+    RAISE EXCEPTION 'Season archive report invalid';
+  END IF;
+  IF NOT (archive_counts ?& count_keys) OR archive_counts - count_keys <> '{}'::jsonb
+    OR EXISTS (SELECT FROM jsonb_each(archive_counts) AS entry WHERE jsonb_typeof(entry.value) <> 'number')
+  THEN
+    RAISE EXCEPTION 'Season archive aggregate counts invalid';
+  END IF;
+
+  INSERT INTO public.activity_logs (user_id, action, entity_type, metadata)
+  VALUES (p_actor, 'student_archive_run', 'student_archive',
+    jsonb_build_object('seasonLabel', p_season_label, 'dryRun', dry_run, 'counts', archive_counts));
+
+  RETURN result;
+END;
+$run_admin_archive$;`
+  return renderSingleAdminGrant(grant, 'season archive', 'coach-dashboard B3i scoped season archive', relationCheck, definition)
+}
+
 export function renderActiveGrantsSql(input: unknown, version: MigrationVersion = migrationVersion) {
   const { activeObjectGrants, legacyPolicyRoleNarrowing } = parseActiveGrantManifest(input)
   const projected = activeObjectGrants.filter((grant) => grant.migrationVersion === version)
@@ -1584,6 +1682,10 @@ export function renderActiveGrantsSql(input: unknown, version: MigrationVersion 
   if (version === dashboardCoachStatsVersion) return fingerprint(renderDashboardCoachStatsCorrection())
   if (version === gameStatsSyncVersion) return fingerprint(renderGameStatsSyncGrants(projected))
   if (version === announcementDraftsVersion) return fingerprint(renderAnnouncementGrants(projected))
+  if (version === seasonArchiveVersion) {
+    const grant = activeObjectGrants.find((row) => row.migrationVersion === seasonArchiveVersion)!
+    return fingerprint(renderSeasonArchiveGrant(grant))
+  }
   if (version === niceSeedVersion) {
     const grant = activeObjectGrants.find((row) => row.migrationVersion === niceSeedVersion)!
     return fingerprint(renderNiceSeedGrant(grant))
@@ -1697,7 +1799,7 @@ function main(args: string[]) {
   for (const { source } of parseActiveGrantManifest(input).activeObjectGrants) {
     if (!existsSync(resolve(repository, source))) throw new Error('Active grant source is missing: ' + source)
   }
-  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion] as const) {
+  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion] as const) {
     const { sql, sha256 } = renderActiveGrantsSql(input, version)
     const { generatedPath, migrationPath } = artifactPaths(version)
     const generated = resolve(repository, generatedPath)

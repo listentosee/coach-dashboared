@@ -302,3 +302,23 @@ describe('B3j message read status grant', () => {
     ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
   })
 })
+
+describe('B3k analytics share-link grants', () => {
+  const version = '20261202194000'
+
+  it('pins creation to coach_admin and redemption to coach_app', () => {
+    const { sql } = renderActiveGrantsSql(raw, version)
+    expect(sql.match(/^GRANT .*$/gm)).toEqual([
+      'GRANT EXECUTE ON FUNCTION public.admin_create_analytics_share_link(uuid, text, integer, integer) TO coach_admin;',
+      'GRANT EXECUTE ON FUNCTION public.analytics_share_link_redeem(text) TO coach_app;',
+    ])
+    expect(sql).toContain('FOR UPDATE')
+    const contract = parseActiveGrantManifest(raw)
+    const row = contract.activeObjectGrants.find((grant) => grant.migrationVersion === version)!
+    for (const activeObjectGrants of [
+      contract.activeObjectGrants.filter((grant) => grant !== row),
+      [...contract.activeObjectGrants, row],
+      contract.activeObjectGrants.map((grant) => grant === row ? { ...grant, arguments: ['text'] } : grant),
+    ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
+  })
+})

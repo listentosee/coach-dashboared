@@ -490,6 +490,35 @@
       ],
       "source": "app/api/messaging/read-status/route.ts",
       "operation": "Read the display projection for receipts on one message after a verified admin session"
+    },
+    {
+      "migrationVersion": "20261202194000",
+      "role": "coach_admin",
+      "schema": "public",
+      "object": "admin_create_analytics_share_link",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "text",
+        "integer",
+        "integer"
+      ],
+      "source": "lib/analytics/share-links.ts",
+      "operation": "Create one donor analytics link after an admitted admin session"
+    },
+    {
+      "migrationVersion": "20261202194000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "analytics_share_link_redeem",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "text"
+      ],
+      "source": "lib/analytics/share-links.ts",
+      "operation": "Validate and consume one analytics link by the presented opaque token"
     }
   ],
   "legacyPolicyRoleNarrowing": [

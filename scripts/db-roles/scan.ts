@@ -43,6 +43,7 @@ const approvedScopedCallers = new Map<string, readonly string[]>([
   ['app/api/admin/nice-framework/seed/route.ts', ['coach_admin']],
   ['app/api/admin/archive/run-season/route.ts', ['coach_admin']],
   ['app/api/messaging/read-status/route.ts', ['coach_admin']],
+  ['lib/analytics/share-links.ts', ['coach_admin', 'coach_app']],
   ['app/api/game-platform/dashboard/route.ts', ['coach_app', 'coach_admin']],
   ['app/api/internal/sync/route.ts', ['coach_app']],
   ['app/api/messaging/announcements/competitors/drafts/route.ts', ['coach_admin']],

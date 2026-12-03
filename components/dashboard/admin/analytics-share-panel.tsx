@@ -9,8 +9,8 @@ import { Label } from '@/components/ui/label';
 type ShareResponse = {
   url: string;
   link: {
-    expires_at: string | null;
-    max_uses: number | null;
+    expires_at: string;
+    max_uses: number;
   };
 };
 
@@ -70,7 +70,7 @@ export function AnalyticsSharePanel() {
         <div className="text-sm text-meta-muted">Sharing</div>
         <div className="text-meta-light text-lg font-semibold">Donor Report Link</div>
         <p className="mt-1 text-sm text-meta-muted">
-          Create a donor-safe public analytics link with expiration and use limits.
+          Create a donor-safe public analytics link. Blank fields use 30 days and 25 uses.
         </p>
       </div>
 
@@ -108,7 +108,7 @@ export function AnalyticsSharePanel() {
             </Button>
           </div>
           <div className="mt-3 text-xs text-meta-muted">
-            Expires: {result.link.expires_at ? new Date(result.link.expires_at).toLocaleString() : 'never'} • Max uses: {result.link.max_uses ?? 'unlimited'}
+            Expires: {new Date(result.link.expires_at).toLocaleString()} • Max uses: {result.link.max_uses}
           </div>
         </div>
       ) : null}

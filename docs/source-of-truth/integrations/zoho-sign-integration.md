@@ -364,7 +364,9 @@ On successful validation, the competitor record is updated with `parent_email_is
 
 ### Layer 2 — SendGrid probe email (fallback)
 
-A recurring job (`release_parent_email_verification`, runs hourly via job queue) sends a lightweight probe email to parent addresses for minor agreements that have been in `sent` status for 4+ hours without activity. If the email bounces, SendGrid fires a webhook to `/api/sendgrid/events` which marks `parent_email_is_valid = false` on the competitor record.
+The hourly `release_parent_email_verification` job sends a lightweight probe to the parent address for a minor agreement after four hours in `sent` status. It places the agreement and competitor IDs in the SendGrid custom arguments.
+
+The `/api/sendgrid/events` handler verifies the inbound proof before applying events through one `coach_ingress` routine. A parent event must resolve to a Zoho minor agreement for the supplied competitor, and the webhook recipient must match the competitor’s current normalized parent address. Bounce, drop and block events atomically update the agreement’s probe status and mark the current address invalid. A delivery updates the agreement without overriding a recorded failure or changing the competitor’s validity. The receipt counts rows changed. Failure columns hold fixed messages based on the event type and the allowlisted provider classification. [SendGrid Event Webhook reference](https://www.twilio.com/docs/sendgrid/for-developers/tracking-events/event)
 
 ### Layer 3 — Pre-send block (safety net)
 

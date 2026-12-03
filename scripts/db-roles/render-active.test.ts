@@ -471,3 +471,25 @@ describe('B3s claimed profile onboarding grants', () => {
     ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
   })
 })
+
+describe('B3t SendGrid ingress grant', () => {
+  const version = '20261202210000'
+
+  it('grants one column-checked event routine to coach_ingress only', () => {
+    const { sql } = renderActiveGrantsSql(raw, version)
+    expect(sql.match(/^GRANT .*$/gm)).toEqual([
+      'GRANT EXECUTE ON FUNCTION public.record_sendgrid_email_events(jsonb) TO coach_ingress;',
+    ])
+    expect(sql).toContain("('agreements', 'competitor_id', 'uuid'::regtype)")
+    expect(sql).toContain("('competitors', 'parent_email_invalid_reason', 'text'::regtype)")
+    expect(sql).toContain('pg_catalog.cardinality(recipient_ids) IS DISTINCT FROM 1')
+    expect(sql).toContain('GET DIAGNOSTICS changed = ROW_COUNT')
+    const contract = parseActiveGrantManifest(raw)
+    const row = contract.activeObjectGrants.find((grant) => grant.migrationVersion === version)!
+    for (const activeObjectGrants of [
+      contract.activeObjectGrants.filter((grant) => grant !== row),
+      [...contract.activeObjectGrants, row],
+      contract.activeObjectGrants.map((grant) => grant === row ? { ...grant, role: 'coach_app' } : grant),
+    ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
+  })
+})

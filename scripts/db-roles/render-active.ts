@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { z } from 'zod'
 import { profileOnboardingDefinitions } from './render-profile-onboarding'
+import { sendGridEventDefinition, sendGridEventRelationCheck } from './render-sendgrid-events'
 
 const repository = resolve(__dirname, '../..')
 const manifestPath = 'deploy/db-roles/coach-role-grants.json'
@@ -24,6 +25,7 @@ const profileFormReadVersion = '20261202202000'
 const profileSaveVersion = '20261202203000'
 const participationReservationVersion = '20261202204000'
 const profileOnboardingVersion = '20261202205000'
+const sendGridEventsVersion = '20261202210000'
 const migrationNames = {
   [migrationVersion]: 'scope_job_worker_operations',
   [dashboardVersion]: 'scope_game_dashboard_private_rows',
@@ -43,6 +45,7 @@ const migrationNames = {
   [profileSaveVersion]: 'scope_save_competitor_profile_from_link',
   [participationReservationVersion]: 'scope_competitor_participation_reservations',
   [profileOnboardingVersion]: 'scope_profile_update_onboarding',
+  [sendGridEventsVersion]: 'scope_sendgrid_email_events',
 } as const
 type MigrationVersion = keyof typeof migrationNames
 
@@ -286,6 +289,16 @@ const profileOnboardingGrant = z.discriminatedUnion('object', [
     arguments: z.tuple([z.literal('uuid'), z.literal('integer'), z.literal('text')]),
   }).strict(),
 ])
+const sendGridEventsGrant = z.object({
+  ...grantCommon,
+  migrationVersion: z.literal(sendGridEventsVersion),
+  role: z.literal('coach_ingress'),
+  object: z.literal('record_sendgrid_email_events'),
+  kind: z.literal('routine'),
+  privilege: z.literal('EXECUTE'),
+  arguments: z.tuple([z.literal('jsonb')]),
+  source: z.literal('app/api/sendgrid/events/route.ts'),
+}).strict()
 const legacyPolicyRoleNarrowing = z.object({
   migrationVersion: z.literal(migrationVersion),
   schema: z.literal('public'),
@@ -294,7 +307,7 @@ const legacyPolicyRoleNarrowing = z.object({
   role: z.enum(['authenticated', 'service_role']),
 }).strict()
 const activeGrantManifest = z.object({
-  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant, analyticsShareGrant, emailConflictGrant, messageAlertQueueGrant, profileLinkGrant, profileFormReadGrant, profileSaveGrant, participationReservationGrant, profileOnboardingGrant])),
+  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant, analyticsShareGrant, emailConflictGrant, messageAlertQueueGrant, profileLinkGrant, profileFormReadGrant, profileSaveGrant, participationReservationGrant, profileOnboardingGrant, sendGridEventsGrant])),
   legacyPolicyRoleNarrowing: z.array(legacyPolicyRoleNarrowing),
 })
 export type ActiveGrant = z.infer<typeof activeGrantManifest>['activeObjectGrants'][number]
@@ -349,7 +362,12 @@ export function parseActiveGrantManifest(input: unknown) {
   let profileSaveGrantCount = 0
   const participationReservationGrants = new Set<string>()
   const profileOnboardingGrants = new Set<string>()
+  let sendGridEventsGrantCount = 0
   for (const grant of contract.activeObjectGrants) {
+    if (grant.migrationVersion === sendGridEventsVersion) {
+      sendGridEventsGrantCount++
+      continue
+    }
     if (grant.migrationVersion === profileOnboardingVersion) {
       if (profileOnboardingGrants.has(grant.object)) throw new Error('Duplicate profile onboarding grant: ' + grant.object)
       profileOnboardingGrants.add(grant.object)
@@ -461,6 +479,7 @@ export function parseActiveGrantManifest(input: unknown) {
   if (profileLinkGrantCount !== 1) throw new Error('Profile link lookup requires exactly one fixed app routine grant')
   if (profileFormReadGrantCount !== 1) throw new Error('Profile form read requires exactly one fixed app routine grant')
   if (profileSaveGrantCount !== 1) throw new Error('Profile link save requires exactly one fixed app routine grant')
+  if (sendGridEventsGrantCount !== 1) throw new Error('SendGrid events require exactly one fixed ingress routine grant')
   if (profileOnboardingGrants.size !== 4) throw new Error('The claimed profile onboarding grants are incomplete')
   if (participationReservationGrants.size !== 3) throw new Error('The participation reservation grants are incomplete')
   if (analyticsShareGrants.size !== 2) throw new Error('The active analytics share grants are incomplete')
@@ -1644,14 +1663,18 @@ COMMIT;
 
 function renderSingleWorkloadGrant(
   grant: z.infer<typeof schoolGeoGrant> | z.infer<typeof niceSeedGrant> | z.infer<typeof seasonArchiveGrant>
-    | z.infer<typeof messageReadStatusGrant> | z.infer<typeof emailConflictGrant> | z.infer<typeof messageAlertQueueGrant> | z.infer<typeof profileLinkGrant> | z.infer<typeof profileFormReadGrant> | z.infer<typeof profileSaveGrant>,
+    | z.infer<typeof messageReadStatusGrant> | z.infer<typeof emailConflictGrant> | z.infer<typeof messageAlertQueueGrant> | z.infer<typeof profileLinkGrant> | z.infer<typeof profileFormReadGrant> | z.infer<typeof profileSaveGrant> | z.infer<typeof sendGridEventsGrant>,
   label: string,
   marker: string,
   relationCheck: string,
   definition: string,
 ) {
   const signature = `public.${grant.object}(${grant.arguments.join(', ')})`
-  const roleVariable = grant.role === 'coach_app' ? 'app_role' : 'admin_role'
+  const roleVariable = {
+    coach_app: 'app_role',
+    coach_admin: 'admin_role',
+    coach_ingress: 'ingress_role',
+  }[grant.role]
   return `BEGIN;
 
 SET LOCAL search_path = pg_catalog;
@@ -2764,6 +2787,11 @@ export function renderActiveGrantsSql(input: unknown, version: MigrationVersion 
   if (version === dashboardCoachStatsVersion) return fingerprint(renderDashboardCoachStatsCorrection())
   if (version === gameStatsSyncVersion) return fingerprint(renderGameStatsSyncGrants(projected))
   if (version === announcementDraftsVersion) return fingerprint(renderAnnouncementGrants(projected))
+  if (version === sendGridEventsVersion) {
+    const grant = activeObjectGrants.find((row) => row.migrationVersion === sendGridEventsVersion)!
+    return fingerprint(renderSingleWorkloadGrant(grant, 'SendGrid events', 'coach-dashboard B3t SendGrid events',
+      sendGridEventRelationCheck, sendGridEventDefinition))
+  }
   if (version === profileOnboardingVersion) {
     const grants = activeObjectGrants.filter((row) => row.migrationVersion === profileOnboardingVersion)
     return fingerprint(renderProfileOnboardingGrants(grants))
@@ -2917,7 +2945,7 @@ function main(args: string[]) {
   for (const { source } of parseActiveGrantManifest(input).activeObjectGrants) {
     if (!existsSync(resolve(repository, source))) throw new Error('Active grant source is missing: ' + source)
   }
-  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion, emailConflictVersion, messageAlertQueueVersion, profileLinkVersion, profileFormReadVersion, profileSaveVersion, participationReservationVersion, profileOnboardingVersion] as const) {
+  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion, emailConflictVersion, messageAlertQueueVersion, profileLinkVersion, profileFormReadVersion, profileSaveVersion, participationReservationVersion, profileOnboardingVersion, sendGridEventsVersion] as const) {
     const { sql, sha256 } = renderActiveGrantsSql(input, version)
     const { generatedPath, migrationPath } = artifactPaths(version)
     const generated = resolve(repository, generatedPath)

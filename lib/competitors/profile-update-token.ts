@@ -51,3 +51,37 @@ export async function readCompetitorProfileForUpdate(token: string): Promise<Com
   if (!receipt.success) throw new Error('Invalid profile form receipt');
   return receipt.data;
 }
+
+type CompetitorProfileChanges = {
+  grade: string;
+  gender: string;
+  race: string;
+  ethnicity: string;
+  years_competing: number;
+  level_of_technology: string;
+  email_personal: string | null;
+  parent_name: string | null;
+  parent_email: string | null;
+};
+
+const saveProfileReceipt = z.enum(['updated', 'link_invalid', 'email_conflict', 'profile_changed']);
+
+export async function saveCompetitorProfileFromLink(
+  token: string,
+  changes: CompetitorProfileChanges,
+  observedParentEmail: string | null,
+  parentVerified: boolean,
+): Promise<z.infer<typeof saveProfileReceipt>> {
+  const app = await createScopedServerClient('coach_app');
+  const { data, error } = await app.rpc('save_competitor_profile_from_link', {
+    p_token: token,
+    p_changes: changes,
+    p_observed_parent_email: observedParentEmail,
+    p_parent_verified: parentVerified,
+  });
+  if (error) throw error;
+
+  const receipt = saveProfileReceipt.safeParse(data);
+  if (!receipt.success) throw new Error('Invalid profile save receipt');
+  return receipt.data;
+}

@@ -403,3 +403,24 @@ describe('B3p profile form projection grant', () => {
     ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
   })
 })
+
+describe('B3q profile link save grant', () => {
+  const version = '20261202203000'
+
+  it('renders one scoped save routine and rejects a broader grant', () => {
+    const { sql } = renderActiveGrantsSql(raw, version)
+    expect(sql.match(/^GRANT .*$/gm)).toEqual([
+      'GRANT EXECUTE ON FUNCTION public.save_competitor_profile_from_link(text, jsonb, text, boolean) TO coach_app;',
+    ])
+    expect(sql).toContain('FOR UPDATE')
+    expect(sql).toContain('public.derive_competitor_status(competitor)')
+    expect(sql).toContain('public.job_queue_enqueue(')
+    const contract = parseActiveGrantManifest(raw)
+    const row = contract.activeObjectGrants.find((grant) => grant.migrationVersion === version)!
+    for (const activeObjectGrants of [
+      contract.activeObjectGrants.filter((grant) => grant !== row),
+      [...contract.activeObjectGrants, row],
+      contract.activeObjectGrants.map((grant) => grant === row ? { ...grant, role: 'coach_admin' } : grant),
+    ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
+  })
+})

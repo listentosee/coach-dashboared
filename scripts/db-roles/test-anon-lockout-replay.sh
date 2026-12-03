@@ -97,7 +97,7 @@ GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
 CREATE UNIQUE INDEX ON storage.objects(bucket_id,name);
 SQL
       ;;
-    20261202183000_lock_out_anon_in_public.sql|20261202184000_retire_pg_net_and_dormant_cron.sql)
+    20261202183000_lock_out_anon_in_public.sql|20261202184000_retire_pg_net_and_dormant_cron.sql|20261202212000_scope_fillout_surveys.sql)
       run_sql postgres < "$migration"
       ;;
     20261202211000_scope_zoho_webhook_completion.sql)
@@ -115,3 +115,7 @@ test "$(run_sql postgres -c "SELECT to_regprocedure('supabase_functions.http_req
 
 # Exercise the same catalog-only query used for the hosted post-merge check.
 test "$(run_sql postgres < deploy/db-roles/anon-lockout-production-probe.sql)" = 1
+
+# Verify scoped Fillout behavior with marked synthetic fixtures.
+run_sql supabase_admin -c "COMMENT ON DATABASE postgres IS 'codex disposable B3v Fillout survey fixture'"
+run_sql supabase_admin -v b3v_local_fixture=1 < supabase/migrations/__tests__/20261202212000_scope_fillout_surveys.assert.sql

@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/nextjs';
 import { getJobHandler } from '@/lib/jobs/handlers';
+import { handleClaimedFilloutSurveyEnrichment } from '@/lib/jobs/handlers/fillout-survey-enrichment';
 import { handleClaimedCompetitorOnboarding } from '@/lib/jobs/handlers/profile-update-onboarding';
 import { handleClaimedZohoAgreementCompletion } from '@/lib/jobs/handlers/zoho-agreement-completion';
 import { claimJobs, markJobFailed, markJobSucceeded, pruneSucceededJob } from '@/lib/jobs/queue';
@@ -37,6 +38,8 @@ async function processJob(job: JobRecord, worker: Awaited<ReturnType<typeof crea
     const legacyClient = () => getServiceRoleSupabaseClient();
     if (job.taskType === 'zoho_complete_agreement') {
       result = await handleClaimedZohoAgreementCompletion(job, worker);
+    } else if (job.taskType === 'fillout_enrich_survey') {
+      result = await handleClaimedFilloutSurveyEnrichment(job, worker);
     } else if (job.taskType === 'game_platform_onboard_competitors'
       && job.payload && typeof job.payload === 'object' && 'source' in job.payload
       && (job.payload.source === 'profile_update' || job.payload.source === 'agreement_completed')) {

@@ -765,6 +765,51 @@
       "policy": "zoho_webhook_insert_reserved_pdf",
       "source": "lib/jobs/handlers/zoho-agreement-completion.ts",
       "operation": "Upload exactly the canonical signed PDF for a live claimed completion job"
+    },
+    {
+      "migrationVersion": "20261202212000",
+      "role": "coach_ingress",
+      "schema": "public",
+      "object": "record_fillout_surveys",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "jsonb"
+      ],
+      "source": "app/api/certificates/fillout/webhook/route.ts",
+      "operation": "Atomically admit verified Fillout survey records, certificate unlocks, audits and enrichment jobs"
+    },
+    {
+      "migrationVersion": "20261202212000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "begin_fillout_survey_enrichment",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "integer"
+      ],
+      "source": "lib/jobs/handlers/fillout-survey-enrichment.ts",
+      "operation": "Read the provider target of one current running Fillout survey claim"
+    },
+    {
+      "migrationVersion": "20261202212000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "complete_fillout_survey_enrichment",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "integer",
+        "text",
+        "text",
+        "jsonb",
+        "text"
+      ],
+      "source": "lib/jobs/handlers/fillout-survey-enrichment.ts",
+      "operation": "Store projected answers and any late certificate unlock for one current running Fillout survey claim"
     }
   ],
   "legacyPolicyRoleNarrowing": [

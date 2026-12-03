@@ -526,3 +526,28 @@ describe('B3u Zoho completion grants', () => {
     }
   })
 })
+
+describe('B3v Fillout survey grants', () => {
+  const version = '20261202212000'
+
+  it('pins the exact admission and worker signatures without grants on the private state', () => {
+    const { sql } = renderActiveGrantsSql(raw, version)
+    expect(sql.match(/^GRANT .+$/gm)?.sort()).toEqual([
+      'GRANT EXECUTE ON FUNCTION public.begin_fillout_survey_enrichment(uuid, integer) TO coach_app;',
+      'GRANT EXECUTE ON FUNCTION public.complete_fillout_survey_enrichment(uuid, integer, text, text, jsonb, text) TO coach_app;',
+      'GRANT EXECUTE ON FUNCTION public.record_fillout_surveys(jsonb) TO coach_ingress;',
+    ])
+    expect(sql).toContain('ALTER TABLE fillout_survey_security.pending_enrichment ENABLE ROW LEVEL SECURITY;')
+    expect(sql).toContain('INSERT INTO public.activity_logs')
+    expect(sql).toContain("job.status = 'running' AND job.task_type = 'fillout_enrich_survey'")
+  })
+
+  it('rejects widening the ingress grant to the worker role or omitting it', () => {
+    const manifest = parseActiveGrantManifest(raw)
+    const swapped = manifest.activeObjectGrants.map(row => row.object === 'record_fillout_surveys'
+      ? { ...row, role: 'coach_app' } : row)
+    expect(() => renderActiveGrantsSql({ ...manifest, activeObjectGrants: swapped }, version)).toThrow()
+    const missing = manifest.activeObjectGrants.filter(row => row.object !== 'record_fillout_surveys')
+    expect(() => renderActiveGrantsSql({ ...manifest, activeObjectGrants: missing }, version)).toThrow()
+  })
+})

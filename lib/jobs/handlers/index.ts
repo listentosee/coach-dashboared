@@ -13,7 +13,7 @@ import { handleGamePlatformFlashCtfSync } from './gamePlatformFlashCtfSync';
 import { handleTeamImageBulkGenerate } from './teamImageBulkGenerate';
 import { handleTeamImageGenerate } from './teamImageGenerate';
 
-type LegacyJobTaskType = Exclude<JobTaskType, 'zoho_complete_agreement'>;
+type LegacyJobTaskType = Exclude<JobTaskType, 'zoho_complete_agreement' | 'fillout_enrich_survey'>;
 
 const handlers: Record<LegacyJobTaskType, JobHandler<any>> = {
   game_platform_sync: handleGamePlatformSync,

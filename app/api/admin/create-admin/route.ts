@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import { isBoundedProof, matchesProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
+import { listUsers, createUser, deleteUser } from '@/lib/supabase/auth-admin';
 import { createHash } from 'crypto';
 import { assertEmailsUnique, EmailConflictError } from '@/lib/validation/email-uniqueness';
 import { requestHostnames, verifyTurnstile } from '@/lib/auth/turnstile';
@@ -54,13 +55,13 @@ export async function POST(request: NextRequest) {
     }
 
     // Check if user already exists
-    const { data: existingUser } = await supabase.auth.admin.listUsers();
+    const { data: existingUser } = await listUsers();
     if (existingUser.users.some(user => user.email === email)) {
       return NextResponse.json({ error: 'User already exists' }, { status: 409 });
     }
 
     // Create the admin user with proper JWT claims
-    const { data: userData, error: createError } = await supabase.auth.admin.createUser({
+    const { data: userData, error: createError } = await createUser({
       email,
       password,
       email_confirm: true,
@@ -100,7 +101,7 @@ export async function POST(request: NextRequest) {
     if (profileError) {
       logger.error('Admin setup profile creation failed');
       // Clean up the created user
-      await supabase.auth.admin.deleteUser(userData.user!.id);
+      await deleteUser(userData.user!.id);
       return NextResponse.json({ error: 'Failed to create profile' }, { status: 500 });
     }
 

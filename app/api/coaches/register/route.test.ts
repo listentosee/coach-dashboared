@@ -33,6 +33,7 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
   getServiceRoleSupabaseClient: mocks.getServiceRoleSupabaseClient,
 }));
+vi.mock('@/lib/supabase/auth-admin', () => ({ updateUserById: mocks.updateUserById }));
 vi.mock('@/lib/validation/email-uniqueness', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/validation/email-uniqueness')>(),
   assertEmailsUnique: mocks.assertEmailsUnique,
@@ -74,7 +75,6 @@ describe('POST /api/coaches/register', () => {
     mocks.getUser.mockResolvedValue({ data: { user }, error: null });
     mocks.readProfile.mockResolvedValue({ data: profile, error: null });
     mocks.getServiceRoleSupabaseClient.mockReturnValue({
-      auth: { admin: { updateUserById: mocks.updateUserById } },
       from: (table: string) => {
         if (table === 'profiles') return { update: mocks.update };
         if (table === 'activity_logs') return { insert: mocks.insertActivity };

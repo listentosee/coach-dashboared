@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
+import { getUserById, updateUserById } from '@/lib/supabase/auth-admin'
 import crypto from 'crypto'
 
 export async function POST(request: NextRequest) {
@@ -30,14 +31,14 @@ export async function POST(request: NextRequest) {
     const tempPassword = crypto.randomBytes(24).toString('base64url')
 
     // Preserve existing app_metadata and set an admin-enforced flag there
-    const { data: existing, error: getErr } = await service.auth.admin.getUserById(coachId)
+    const { data: existing, error: getErr } = await getUserById(coachId)
     if (getErr) {
       return NextResponse.json({ error: getErr.message }, { status: 400 })
     }
     const currentAppMeta = (existing?.user?.app_metadata as any) || {}
 
     // Set temp password and require change on next login via app_metadata (user cannot modify this)
-    const { error: updateError } = await service.auth.admin.updateUserById(coachId, {
+    const { error: updateError } = await updateUserById(coachId, {
       password: tempPassword,
       app_metadata: { ...currentAppMeta, must_change_password: true }
     })

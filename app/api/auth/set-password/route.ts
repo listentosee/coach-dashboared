@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
+import { createServerClient } from '@/lib/supabase/server'
+import { getUserById, updateUserById } from '@/lib/supabase/auth-admin'
 
 export async function POST(request: NextRequest) {
   try {
@@ -20,8 +21,7 @@ export async function POST(request: NextRequest) {
     }
     const { password, captchaToken } = body
 
-    const { admin } = getServiceRoleSupabaseClient().auth
-    const { data: existing, error: lookupError } = await admin.getUserById(user.id)
+    const { data: existing, error: lookupError } = await getUserById(user.id)
     if (lookupError || !existing.user) {
       return NextResponse.json({ error: 'Could not update your password' }, { status: 400 })
     }
@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Password setup is not pending' }, { status: 403 })
     }
 
-    const { error: updateError } = await admin.updateUserById(user.id, {
+    const { error: updateError } = await updateUserById(user.id, {
       password,
       app_metadata: { ...appMetadata, must_change_password: false },
     })

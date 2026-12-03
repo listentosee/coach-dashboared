@@ -9,17 +9,14 @@ const mocks = vi.hoisted(() => ({
   redirect: vi.fn(),
   log: vi.fn(),
   createServerClient: vi.fn(),
-  getServiceRoleSupabaseClient: vi.fn(),
+  updateUserById: vi.fn(),
   verifyOtp: vi.fn(),
 }))
 
 vi.mock('next/headers', () => ({ headers: mocks.headers }))
 vi.mock('next/navigation', () => ({ redirect: mocks.redirect }))
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { info: mocks.log } }))
-vi.mock('@/lib/supabase/server', () => ({
-  createServerClient: mocks.createServerClient,
-  getServiceRoleSupabaseClient: mocks.getServiceRoleSupabaseClient,
-}))
+vi.mock('@/lib/supabase/auth-admin', () => ({ updateUserById: mocks.updateUserById }))
 vi.mock('@supabase/ssr', () => ({ createServerClient: mocks.createServerClient }))
 
 const loginError = '/auth/login?error=auth_callback_failed'
@@ -53,7 +50,7 @@ describe('/auth/confirm page', () => {
       type: 'email', outcome: 'presented', country: 'US', region: 'CA',
     })
     expect(mocks.createServerClient).not.toHaveBeenCalled()
-    expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
+    expect(mocks.updateUserById).not.toHaveBeenCalled()
     expect(mocks.verifyOtp).not.toHaveBeenCalled()
     expect(mocks.redirect).not.toHaveBeenCalled()
   })

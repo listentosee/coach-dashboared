@@ -16,6 +16,7 @@ vi.mock('@/lib/supabase/server', () => ({
   createServerClient: mocks.createServerClient,
   getServiceRoleSupabaseClient: mocks.getServiceRoleSupabaseClient,
 }))
+vi.mock('@/lib/supabase/auth-admin', () => ({ getUserById: mocks.getUserById }))
 vi.mock('@/lib/secrets', () => ({ readCredential: vi.fn() }))
 vi.mock('@/lib/validation/email-uniqueness', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/validation/email-uniqueness')>()),
@@ -57,7 +58,7 @@ function register(overrides: object = {}) {
 }
 
 describe('POST /api/auth/register', () => {
-  const service = { auth: { admin: { getUserById: mocks.getUserById } } }
+  const service = {}
 
   beforeEach(() => {
     vi.resetAllMocks()

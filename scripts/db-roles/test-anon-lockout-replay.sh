@@ -144,3 +144,8 @@ test "$(run_sql postgres < deploy/db-roles/anon-lockout-production-probe.sql)" =
 # Exercise the central roles with rollback-only fixtures.
 run_sql supabase_admin -c "COMMENT ON DATABASE postgres IS 'codex disposable central workload fixture'"
 run_sql supabase_admin < supabase/migrations/__tests__/20261202213000_central_workload_access.assert.sql
+
+# Check idempotence and exercise the fourth Vault workload with rollback-only fixtures.
+run_sql postgres < supabase/migrations/20261203145911_auth_admin_workload.sql
+run_sql supabase_admin -c "COMMENT ON DATABASE postgres IS 'codex disposable Auth Admin fixture'"
+run_sql supabase_admin < supabase/migrations/__tests__/20261203145911_auth_admin_workload.assert.sql

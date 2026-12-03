@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
 import { parseCatalog, privilege, type CatalogSnapshot } from './drift'
 import { parseActiveGrantManifest } from './render-active'
+import { centralGrantRows } from './render-central-workload'
 
 const preservedSessionRoles = ['authenticated', 'service_role'] as const
 const preservedRoles = [...preservedSessionRoles, 'coach_app', 'coach_admin', 'coach_ingress'] as const
@@ -169,6 +170,29 @@ function addApprovedActiveRoutines(
   }
 }
 
+function addCentralPublicGrants(
+  snapshot: CatalogSnapshot, objects: Map<string, ExpectedObject>,
+  active: NonNullable<ActiveManifest['centralWorkloadAccess']>, differences: string[],
+) {
+  for (const grant of centralGrantRows(active)) {
+    if (grant.schema !== 'public') continue
+    const routine = grant.kind === 'routine'
+    const args = grant.arguments.map(type => type === 'timestamptz' ? 'timestamp with time zone' : type)
+    const identity = routine ? snapshot.activeProof?.routineArguments.find(([schema, name, , types]) =>
+      schema === 'public' && name === grant.object && key(types) === key(args))?.[2] : null
+    const id = key([routine ? 'routine' : 'relation', grant.object, identity])
+    const source = identity === undefined ? undefined : objects.get(id)
+    if (!source) {
+      differences.push('Central public grant lacks a reviewed object ' + id)
+      continue
+    }
+    const allowed = privilege[grant.privilege as keyof typeof privilege]
+    const existing = source.grantRows.find(([grantor, role]) => grantor === 'postgres' && role === grant.role)
+    if (existing) existing[2] |= allowed
+    else source.grantRows.push(['postgres', grant.role, allowed, 0])
+  }
+}
+
 function inspectObjects(snapshot: CatalogSnapshot, expected: Map<string, ExpectedObject>, differences: string[]) {
   const seen = new Set<string>()
   for (const row of snapshot.objects) {
@@ -275,6 +299,7 @@ function inspectDefaults(
 
 function inspectPolicies(
   snapshot: CatalogSnapshot, production: Production, review: ReviewedPolicy[], differences: string[],
+  central?: ActiveManifest['centralWorkloadAccess'],
 ) {
   const targets = new Map<string, ReviewedPolicy>()
   for (const row of review) {
@@ -298,13 +323,31 @@ function inspectPolicies(
   }
   if (targets.size) throw new Error('Reviewed policy target lacks a production policy ' + [...targets.keys()][0])
 
-  for (const [schema, table, name, command, permissive, roles] of snapshot.policies) {
+  const centralPolicies = new Map<string, [string | null, string | null]>()
+  if (central) {
+    const trueHash = createHash('sha256').update('true').digest('hex')
+    for (const grant of centralGrantRows(central)) {
+      if (grant.schema !== 'public' || !grant.policy || !grant.command) continue
+      const id = policyKey(grant.object, grant.policy)
+      if (expected.has(id)) throw new Error('Central policy collides with a reviewed policy ' + id)
+      expected.set(id, [grant.command, true, [grant.role]])
+      centralPolicies.set(id, [
+        grant.command === 'a' ? null : trueHash,
+        ['a', 'w'].includes(grant.command) ? trueHash : null,
+      ])
+    }
+  }
+  for (const [schema, table, name, command, permissive, roles, using, withCheck] of snapshot.policies) {
     if (schema !== 'public') continue
     const id = policyKey(table, name)
     if (roles.some(forbidden)) differences.push('Forbidden anon/PUBLIC policy target on ' + id)
     const approved = expected.get(id)
     if (!approved || command !== approved[0] || permissive !== approved[1] || !equals(roles, approved[2])) {
       differences.push('Policy target drift on ' + id)
+    }
+    const centralPredicate = centralPolicies.get(id)
+    if (centralPredicate && key(centralPredicate) !== key([using, withCheck])) {
+      differences.push('Central workload policy predicate drift on ' + id)
     }
     expected.delete(id)
   }
@@ -366,8 +409,10 @@ export function compareAnonLockout(
   const objects = compileObjects(production, Boolean(retirement))
   if (retirement) inspectPgNetRetirement(candidate, objects, retirement, differences)
   addApprovedActiveRoutines(candidate, objects, production.ledger_head, active, differences)
+  const central = active?.centralWorkloadAccess
+  if (central) addCentralPublicGrants(candidate, objects, central, differences)
   inspectObjects(candidate, objects, differences)
-  inspectPolicies(candidate, production, policies, differences)
+  inspectPolicies(candidate, production, policies, differences, central)
   const managedDefaultExceptions = inspectDefaults(candidate, production, differences, Boolean(retirement))
   return { differences, managedDefaultExceptions }
 }
@@ -375,7 +420,7 @@ export function compareAnonLockout(
 const usage = 'Usage: tsx scripts/db-roles/anon-lockout-drift.ts --catalog <candidate.json>'
   + ' --production <reviewed-catalog.json> --production-sha256 <digest>'
   + ' --policies <reviewed-policy-targets.json> --policies-sha256 <digest>'
-  + ' [--pg-net-retired --exposed-schemas <operator-verified,csv>]'
+  + ' [--pg-net-retired --exposed-schemas <operator-verified,csv> [--central-workload]]'
 
 function readJson(path: string, kind: string, expectedDigest?: string): unknown {
   const stats = statSync(path)
@@ -398,11 +443,17 @@ export function runAnonLockoutDrift(args: string[]) {
   const allowedValues = new Set([...required, '--exposed-schemas'])
   const flags = new Map<string, string>()
   let pgNetRetired = false
+  let centralWorkload = false
   for (let i = 0; i < input.length; i++) {
     const flag = input[i]
     if (flag === '--pg-net-retired') {
       if (pgNetRetired) throw new Error(usage)
       pgNetRetired = true
+      continue
+    }
+    if (flag === '--central-workload') {
+      if (centralWorkload) throw new Error(usage)
+      centralWorkload = true
       continue
     }
     const value = input[++i]
@@ -416,6 +467,7 @@ export function runAnonLockoutDrift(args: string[]) {
     throw new Error('--pg-net-retired requires valid --exposed-schemas evidence')
   }
   if (!pgNetRetired && exposedSchemas) throw new Error('--exposed-schemas is only accepted with --pg-net-retired')
+  if (centralWorkload && !pgNetRetired) throw new Error('--central-workload requires --pg-net-retired')
   const files = ['--catalog', '--production', '--policies'].map((flag) => realpathSync(flags.get(flag)!))
   const identities = files.map((file) => {
     const { dev, ino } = statSync(file)
@@ -428,8 +480,10 @@ export function runAnonLockoutDrift(args: string[]) {
   const active = parseActiveGrantManifest(JSON.parse(
     readFileSync(new URL('../../deploy/db-roles/coach-role-grants.json', import.meta.url), 'utf8'),
   ))
+  if (centralWorkload && !active.centralWorkloadAccess) throw new Error('Missing reviewed central workload grants')
   return compareAnonLockout(
-    parseCatalog(readJson(catalog, 'Candidate catalog')), productionInput, policyInput, active,
+    parseCatalog(readJson(catalog, 'Candidate catalog')), productionInput, policyInput,
+    { ...active, centralWorkloadAccess: centralWorkload ? active.centralWorkloadAccess : undefined },
     exposedSchemas ? { exposedSchemas } : undefined,
   )
 }

@@ -378,6 +378,11 @@ export function scan(root: string): Findings {
     const external = imported(target)
     const location = loc(call)
     if (source === 'lib/supabase/server.ts' && name === 'getServiceRoleSupabaseClient') {
+      const declaration = local ? local.getText() : ''
+      if (declaration.includes('accessToken:') && declaration.includes('resolveWorkloadRole(')
+        && declaration.includes('getScopedRoleToken(')) {
+        return { ...location, origin: 'scoped', factory: name, role: 'verified-session' }
+      }
       return { ...location, origin: 'legacy-service', factory: name }
     }
     if ((source === 'lib/supabase/server.ts' && name === 'createServerClient')
@@ -762,6 +767,7 @@ export function checkSnapshots(root: string): string[] {
   }
   for (const origin of reachability.factories) {
     if (origin.origin !== 'scoped' || origin.path === 'lib/secrets/index.ts') continue
+    if (origin.factory === 'getServiceRoleSupabaseClient' && origin.role === 'verified-session') continue
     const expected = approvedScopedCallers.get(origin.path)
     if (!origin.role || !expected?.includes(origin.role)) {
       errors.push(`Unexpected scoped factory caller or role: ${locationKey(origin)}`)
@@ -770,7 +776,9 @@ export function checkSnapshots(root: string): string[] {
   const approved = readJson(join(folder, 'legacy-credential-allowlist.json')) as LegacyCredentialReferences
   const direct = reachability.factories.filter(({ origin, factory }) =>
     origin === 'legacy-service' && factory === 'createClient')
-  const observed = collectLegacyCredentialReferences(root, direct.map(({ path }) => path))
+  const legacyFactory = !reachability.factories.some((origin) =>
+    origin.factory === 'getServiceRoleSupabaseClient' && origin.role === 'verified-session')
+  const observed = collectLegacyCredentialReferences(root, direct.map(({ path }) => path), legacyFactory)
   errors.push(...checkLegacyCredentialRatchet(approved, observed))
   return errors
 }

@@ -1,7 +1,7 @@
 // lib/supabase/server.test.ts
 // Unit tests for the @supabase/ssr server wrapper. Mocks next/headers to
 // run in vitest's node environment without a real Next.js request context.
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterAll, afterEach } from 'vitest'
 
 vi.mock('next/headers', () => ({
   cookies: vi.fn(() =>
@@ -11,6 +11,10 @@ vi.mock('next/headers', () => ({
     }),
   ),
 }))
+
+vi.mock('./scoped-token', () => ({ getScopedRoleToken: vi.fn(async () => 'fixture-workload-token') }))
+
+afterEach(() => vi.unstubAllGlobals())
 
 describe('lib/supabase/server', () => {
   const originalEnv = process.env
@@ -45,35 +49,30 @@ describe('lib/supabase/server', () => {
     expect(client).toBeDefined()
   })
 
-  it('getServiceRoleSupabaseClient returns a service-role client', async () => {
+  it('uses the publishable key and a scoped token without the service-role key', async () => {
+    process.env.NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_test'
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json([]))
+    vi.stubGlobal('fetch', fetch)
+
+    const { getServiceRoleSupabaseClient } = await import('./server')
+    const { getScopedRoleToken } = await import('./scoped-token')
+    const client = getServiceRoleSupabaseClient()
+    expect(getServiceRoleSupabaseClient()).toBe(client)
+    expect((await client.from('profiles').select('id')).error).toBeNull()
+
+    const headers = new Headers(fetch.mock.calls[0][1]?.headers)
+    expect(headers.get('apikey')).toBe('sb_publishable_test')
+    expect(headers.get('authorization')).toBe('Bearer fixture-workload-token')
+    expect(getScopedRoleToken).toHaveBeenCalledWith('coach_app')
+    expect(() => client.auth.admin).toThrow(/accessToken/)
+  })
+
+  it('ignores the former elevated key names when the public key is missing', async () => {
     process.env.DB_SUPABASE_SECRET_KEY = 'sb_secret_test'
-    const { getServiceRoleSupabaseClient } = await import('./server')
-    const client = getServiceRoleSupabaseClient()
-    expect(client).toBeDefined()
-    expect(client.auth.admin).toBeDefined()
-  })
-
-  it('getServiceRoleSupabaseClient falls back to legacy DB_SUPABASE_SERVICE_ROLE_KEY', async () => {
     process.env.DB_SUPABASE_SERVICE_ROLE_KEY = 'eyJlegacysvc'
-    const { getServiceRoleSupabaseClient } = await import('./server')
-    const client = getServiceRoleSupabaseClient()
-    expect(client).toBeDefined()
-  })
-
-  it('ignores the former server URL and elevated key names', async () => {
-    delete process.env.DB_SUPABASE_URL
-    delete process.env.DB_SUPABASE_SECRET_KEY
-    delete process.env.DB_SUPABASE_SERVICE_ROLE_KEY
-    process.env.SUPABASE_URL = 'https://test.supabase.co'
-    process.env.SUPABASE_SECRET_KEY = 'sb_secret_test'
-    process.env.SUPABASE_SERVICE_ROLE_KEY = 'eyJlegacysvc'
+    process.env.NEXT_PUBLIC_DB_SUPABASE_ANON_KEY = 'eyJlegacyanon'
 
     const { getServiceRoleSupabaseClient } = await import('./server')
-    expect(() => getServiceRoleSupabaseClient()).toThrow(/Missing Supabase service role/)
-  })
-
-  it('getServiceRoleSupabaseClient throws when no secret key is set', async () => {
-    const { getServiceRoleSupabaseClient } = await import('./server')
-    expect(() => getServiceRoleSupabaseClient()).toThrow(/Missing Supabase service role/)
+    expect(() => getServiceRoleSupabaseClient()).toThrow(/Missing Supabase workload client configuration/)
   })
 })

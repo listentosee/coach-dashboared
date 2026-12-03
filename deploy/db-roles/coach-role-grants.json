@@ -884,5 +884,432 @@
       "resource": "signatures Storage bucket",
       "proof": "Phase 3 proves agreement ownership, exact object key and denied byte reads by an unrelated actor."
     }
-  ]
+  ],
+  "centralWorkloadAccess": {
+    "relations": [
+      {
+        "object": "activity_logs",
+        "kind": "table",
+        "app": [
+          "insert"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "admin_alert_queue",
+        "kind": "table",
+        "app": [
+          "select",
+          "insert",
+          "update",
+          "delete"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "agreements",
+        "kind": "table",
+        "app": [
+          "select",
+          "insert",
+          "update",
+          "delete"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "alert_log",
+        "kind": "table",
+        "app": [
+          "insert"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "analytics_share_links",
+        "kind": "table",
+        "app": [
+          "select",
+          "update"
+        ],
+        "adminOnly": [
+          "insert"
+        ]
+      },
+      {
+        "object": "coach_competitor_counts",
+        "kind": "view",
+        "app": [],
+        "adminOnly": [
+          "select"
+        ]
+      },
+      {
+        "object": "competitor_announcement_campaigns",
+        "kind": "table",
+        "app": [
+          "select",
+          "update"
+        ],
+        "adminOnly": [
+          "insert",
+          "delete"
+        ]
+      },
+      {
+        "object": "competitor_announcement_recipients",
+        "kind": "table",
+        "app": [
+          "select",
+          "update"
+        ],
+        "adminOnly": [
+          "insert"
+        ]
+      },
+      {
+        "object": "competitor_certificates",
+        "kind": "table",
+        "app": [
+          "select",
+          "update"
+        ],
+        "adminOnly": [
+          "insert"
+        ]
+      },
+      {
+        "object": "competitors",
+        "kind": "table",
+        "app": [
+          "select",
+          "update"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "conversation_members",
+        "kind": "table",
+        "app": [
+          "select"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "game_platform_challenge_solves",
+        "kind": "table",
+        "app": [
+          "select",
+          "insert",
+          "update",
+          "delete"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "game_platform_flash_ctf_events",
+        "kind": "table",
+        "app": [
+          "select",
+          "insert",
+          "update",
+          "delete"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "game_platform_profiles",
+        "kind": "table",
+        "app": [
+          "select",
+          "insert",
+          "update",
+          "delete"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "game_platform_stats",
+        "kind": "table",
+        "app": [
+          "select",
+          "insert",
+          "update"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "game_platform_sync_runs",
+        "kind": "table",
+        "app": [
+          "select",
+          "insert",
+          "update"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "game_platform_sync_state",
+        "kind": "table",
+        "app": [
+          "select",
+          "insert",
+          "update"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "game_platform_teams",
+        "kind": "table",
+        "app": [
+          "select",
+          "insert",
+          "update"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "job_queue",
+        "kind": "table",
+        "app": [
+          "select",
+          "insert",
+          "update",
+          "delete"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "job_queue_settings",
+        "kind": "table",
+        "app": [
+          "select"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "job_worker_runs",
+        "kind": "table",
+        "app": [
+          "select",
+          "insert",
+          "update"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "message_read_receipts",
+        "kind": "table",
+        "app": [
+          "select",
+          "insert",
+          "update"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "message_user_state",
+        "kind": "table",
+        "app": [
+          "select"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "nice_framework_work_roles",
+        "kind": "table",
+        "app": [],
+        "adminOnly": [
+          "select",
+          "insert",
+          "update"
+        ]
+      },
+      {
+        "object": "profiles",
+        "kind": "table",
+        "app": [
+          "select",
+          "insert",
+          "update"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "survey_results",
+        "kind": "table",
+        "app": [
+          "select",
+          "insert",
+          "update"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "team_image_candidates",
+        "kind": "table",
+        "app": [
+          "select",
+          "insert",
+          "update"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "team_members",
+        "kind": "table",
+        "app": [
+          "select"
+        ],
+        "adminOnly": []
+      },
+      {
+        "object": "teams",
+        "kind": "table",
+        "app": [
+          "select",
+          "update"
+        ],
+        "adminOnly": []
+      }
+    ],
+    "routines": [
+      {
+        "object": "fetch_unread_alert_candidates",
+        "arguments": [
+          "integer",
+          "uuid",
+          "boolean",
+          "text[]"
+        ],
+        "app": true
+      },
+      {
+        "object": "get_analytics_challenge_activity_monthly",
+        "arguments": [],
+        "app": false
+      },
+      {
+        "object": "get_campaign_stats",
+        "arguments": [
+          "uuid"
+        ],
+        "app": false
+      },
+      {
+        "object": "get_dashboard_category_totals",
+        "arguments": [
+          "text[]"
+        ],
+        "app": true
+      },
+      {
+        "object": "get_work_based_learning_hours",
+        "arguments": [
+          "text[]",
+          "timestamptz",
+          "timestamptz",
+          "integer",
+          "integer",
+          "integer",
+          "integer",
+          "integer",
+          "text"
+        ],
+        "app": true
+      },
+      {
+        "object": "job_queue_claim",
+        "arguments": [
+          "integer",
+          "interval"
+        ],
+        "app": true
+      },
+      {
+        "object": "job_queue_enqueue",
+        "arguments": [
+          "text",
+          "jsonb",
+          "timestamptz",
+          "integer"
+        ],
+        "app": true
+      },
+      {
+        "object": "job_queue_mark_failed",
+        "arguments": [
+          "uuid",
+          "text",
+          "integer"
+        ],
+        "app": true
+      },
+      {
+        "object": "job_queue_mark_succeeded",
+        "arguments": [
+          "uuid",
+          "jsonb"
+        ],
+        "app": true
+      },
+      {
+        "object": "mark_unread_alert_sent",
+        "arguments": [
+          "uuid",
+          "integer"
+        ],
+        "app": true
+      },
+      {
+        "object": "run_season_archive",
+        "arguments": [
+          "text",
+          "boolean"
+        ],
+        "app": false
+      }
+    ],
+    "buckets": [
+      {
+        "bucket": "competition-certificates",
+        "app": [
+          "select"
+        ],
+        "adminOnly": [
+          "insert",
+          "update"
+        ]
+      },
+      {
+        "bucket": "monday-cache",
+        "app": [
+          "select",
+          "insert",
+          "update"
+        ],
+        "adminOnly": []
+      },
+      {
+        "bucket": "signatures",
+        "app": [
+          "select",
+          "insert",
+          "update",
+          "delete"
+        ],
+        "adminOnly": []
+      },
+      {
+        "bucket": "team-images",
+        "app": [
+          "select",
+          "insert",
+          "update",
+          "delete"
+        ],
+        "adminOnly": []
+      }
+    ]
+  }
 }

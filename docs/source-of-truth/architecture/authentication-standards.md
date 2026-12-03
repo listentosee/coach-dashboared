@@ -13,13 +13,13 @@ All Supabase clients are built via these factories. Do not call `@supabase/ssr` 
 | `supabase` (singleton) | `@/lib/supabase/client` | Pre-built `createBrowserClient()` instance. Use for typical client-component reads. |
 | `createMiddlewareSupabase(request)` | `@/lib/supabase/middleware` | Middleware client. Returns `{ supabase, response(), redirect(url) }`; the `redirect` helper preserves auth cookies set during session refresh. |
 | `createScopedServerClient(role)` | `@/lib/supabase/scoped-server` | Server-only, production-bound workload client. Uses the publishable key and a verified KMS bearer. No cookies or session persistence. |
-| `getServiceRoleSupabaseClient()` | `@/lib/supabase/server` | Cached legacy service-role client. Existing allowlisted flows use it during cutover. It bypasses RLS. |
+| `getServiceRoleSupabaseClient()` | `@/lib/supabase/server` | Shared server workload client. Resolves the verified caller’s workload role per data request and uses the publishable key. |
 
 **Key resolution (handled inside the wrappers, not at call sites):**
 - Browser-side / session-context: `NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY` preferred, `NEXT_PUBLIC_DB_SUPABASE_ANON_KEY` legacy fallback.
-- Service-role: `DB_SUPABASE_SECRET_KEY` preferred, `DB_SUPABASE_SERVICE_ROLE_KEY` and `SERVICE_ROLE_KEY` legacy fallbacks. Read via `lib/jobs/env::readEnv` so the helper works in both Node (Next.js) and Deno (Edge functions).
+- Server workloads use the publishable key with a short-lived scoped token through `lib/supabase/server.ts`. The helper keeps the name `getServiceRoleSupabaseClient()` and its synchronous call shape. The underlying data request resolves the workload role through its `accessToken` callback.
 
-The legacy fallbacks in both chains are no-ops as of the 2026-05-03 rotation revoke; they remain only as safety nets in case the modern key isn't yet present in some environment.
+The legacy browser and session fallback remains after the 2026-05-03 key revocation. The central workload client requires the publishable key.
 
 ## Server-side rules (Routes, Middleware, RSC)
 
@@ -29,10 +29,10 @@ The legacy fallbacks in both chains are no-ops as of the 2026-05-03 rotation rev
   - The ESLint override rejects both `auth.getSession()` and `supabase.auth.getSession()` in `app/api/**/*.{ts,tsx}`, `app/**/route.ts`, and `middleware.ts`.
 - Use the `user.id` returned by `getUser()` for queries and functions that act on an established session.
 - Keep RLS enabled and write queries to respect RLS. RLS remains the last line of defense.
-- Use the cookie-bound `createServerClient()` for human requests covered by existing RLS. Use `createScopedServerClient(role)` for scoped workload operations. Resolve the role in trusted server code after the operation's admission check.
+- Use the cookie-bound `createServerClient()` for human requests covered by existing RLS. Use the central helper for application data access after the operation’s admission check. The Vault readers use the explicit-role `createScopedServerClient(role)` factory.
   - The scoped client is bound to the production Supabase project. The `coach_app` and `coach_admin` roles have separate Vercel KMS issuers and pinned subjects. The runtime verifies ES256, issuer, subject, role, audience, and an active lifetime of at most five minutes before sending a bearer. It refreshes during the last minute and shares concurrent mints only within the same role.
   - Unavailable identity returns a typed error with a fixed message. Callers map it to a fixed 503 or a retryable job outcome. Development and preview fail closed. The scoped client has no credential fallback.
-  - `coach_ingress` has its own Production issuer and no application data grants. It reads only the exact verifiers assigned to it. The two application workload identities use readers after the operation's admission check. Later batches move application data callers. The legacy client bypasses RLS and its uses may only decrease under the credential allowlist.
+  - `coach_ingress` has its own Production issuer and reads only its named verifier operations. The installed per-route ingress routine grants are pending Phase C. The two application workload identities use their readers after the operation’s admission check.
 - Middleware gating:
   - Gate `/dashboard/*` with verified `getUser()`.
   - Enforce administrative access by checking `profiles.role` for `admin`.
@@ -67,6 +67,14 @@ The general `/api/validation/email` branch verifies the user and checks uniquene
 ### Server-owned agreements
 
 Direct API writes to `public.agreements` require a trusted server route or job. The database withdraws `INSERT`, `UPDATE`, `DELETE`, and `TRUNCATE` from `PUBLIC`, `anon`, and `authenticated`. Existing `SELECT` grants and owner/admin RLS policies govern reads. Signed files in the private `signatures` bucket are served through the authorized download route. Apply schema changes through the tracked migration ledger so legacy SQL scripts cannot restore removed grants.
+
+### Central workload client
+
+The client chooses `coach_admin` only when the current project's session cookie verifies through `auth.getUser()` and the session client reads an admin role from `profiles`. A verified coach, signed-out capability route, scheduler call or failed verification uses `coach_app`. A result is cached for up to 60 seconds under a SHA-256 digest of the project's session cookie. The shared client resolves the role for each request and holds no caller identity itself.
+
+The reviewed manifest grants only the listed relation verbs, routine signatures and Storage bucket operations. Admin-only operations are granted to `coach_admin`. Workload policies admit the granted table verbs, and existing routes still check the caller and filter rows. The Storage policies limit each verb to its named buckets. The two workloads remain subject to RLS. The anonymous database lockout still applies.
+
+Auth Admin calls require the separate Auth Admin migration. The SDK's workload client does not expose the Auth API. The existing Edge forwards are tracked outside this helper cutover.
 
 ### Database function exposure
 
@@ -141,15 +149,15 @@ The app Siteverify helper requires a configured secret, successful validation, t
 | Var | Where read | Notes |
 |---|---|---|
 | `NEXT_PUBLIC_DB_SUPABASE_URL` | Wrappers (client + server), `/auth/confirm/verify` | Public URL — required everywhere. |
-| `NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY` | `createServerClient`, `createBrowserClient`, `createMiddlewareSupabase`, `createScopedServerClient`, `/auth/confirm/verify` | **Modern, preferred.** Inline literal access — Next.js inlines at build. |
+| `NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY` | `createServerClient`, `createBrowserClient`, `createMiddlewareSupabase`, `createScopedServerClient`, `getServiceRoleSupabaseClient`, `/auth/confirm/verify` | **Modern, preferred.** Inline literal access — Next.js inlines at build. |
 | `NEXT_PUBLIC_DB_SUPABASE_ANON_KEY` | Same as above (legacy fallback) | Revoked in Supabase 2026-05-03; fallback is no-op safety net. |
-| `DB_SUPABASE_URL` | `getServiceRoleSupabaseClient` | Server-only URL, read via `readEnv`. |
-| `DB_SUPABASE_SECRET_KEY` | `getServiceRoleSupabaseClient` | **Modern, preferred.** Server-only — never expose to the client. |
+| `DB_SUPABASE_URL` | Remaining operator and integration paths | The central helper uses the public Supabase URL. |
+| `DB_SUPABASE_SECRET_KEY` | Legacy operations pending their separate cutover | Server-only. The central workload client does not read this key. |
 | `DB_SUPABASE_SERVICE_ROLE_KEY` | Same as above (legacy fallback) | Revoked in Supabase 2026-05-03; fallback is no-op safety net. |
 
 The Vercel integration uses the `DB_` prefix. See the [deployment target matrix](../operations/db-migration-runbook.md#2-configure-vercel). Supabase Edge Functions receive their built-in variable names from Supabase.
 
-Keep credential values, signed tokens, and raw SDK errors out of logs and responses. `pnpm db:roles:check` enforces the [legacy credential allowlist](../../../deploy/db-roles/legacy-credential-allowlist.json) for factory references, direct service-key client construction, and reads of the service-role and JWT-secret variables. Reduce the corresponding counts as callers migrate.
+Keep credential values, signed tokens, and raw SDK errors out of logs and responses. `pnpm db:roles:check` enforces the [legacy credential allowlist](../../../deploy/db-roles/legacy-credential-allowlist.json) for direct service-key construction and reads of the service-role and JWT-secret variables. Reduce the corresponding counts as callers migrate.
 
 ## Vault credentials
 
@@ -179,8 +187,8 @@ An unavailable reader gives a fixed service error or a retryable job result. Pub
 - Request a self-service recovery email. Open its link, solve the challenge, and choose **Continue**. Verify password setup succeeds without invoking registration finalization. Reuse the link, submit the form, and confirm sign-in shows the recovery action.
 - Sign in with an admin-issued temporary password, verify middleware redirects the flagged account to `/auth/set-password`, and confirm that a saved password clears the gate. Check the `/auth/force-reset` fallback uses the same endpoint.
 - API routes return 401 when unauthenticated and behave as expected when authenticated.
-- Service-role-backed admin endpoints (certificates, team-images, jobs queue) succeed without `Legacy API keys are disabled` errors — proves `DB_SUPABASE_SECRET_KEY` is in play.
+- Verify certificate, team-image and job data actions with the central workload token. Verify Auth Admin separately after its migration.
 
 ---
 
-**Last verified** on 2026-12-01 against the secret-only game-platform sync gate, the team-image admin metadata session boundary, the profile deletion boundary on `fix/profiles-no-api-delete`, the caller checks on `fix/unauthenticated-routes`, and the registration and recovery flows on `feat/coach-self-registration`. Wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`. Authentication environment names and factory behavior verified on 2026-12-01 with local tests. The route and middleware lint tests verified both session call forms and the browser scope on 2026-12-01. The email return routes, cookie handoff, and login error state were verified locally on 2026-12-02. Hosted email delivery and redemption are checked after the template cutover. The Turnstile widget, route checks, and token forwarding were verified locally on 2026-12-02. Supabase’s production CAPTCHA setting and production browser flows are verified during rollout. The confirmation page and POST handoff were verified locally on 2026-12-02. Hosted recovery and registration authentication succeeded after the confirmation-button deployment. The scoped token validation, separate caches, and client request headers were verified locally on 2026-12-02 in B1. The signed-out database lockout (B3x: no `anon` object privilege in `public`, explicit policy roles, no implicit `PUBLIC` routine execution, GraphQL disabled) was verified on PostgreSQL 17 replays and against the production catalog on 2026-12-02: all 85 role-free policies and all 17 `PUBLIC`-executable routines matched the reviewed lists by definition. On 2026-12-02 the retirement replay verified that the scoped workloads cannot execute the 17 legacy routines reviewed in B3x and that the migration role no longer gives new routines implicit PUBLIC EXECUTE. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
+**Last verified** on 2026-12-01 against the secret-only game-platform sync gate, the team-image admin metadata session boundary, the profile deletion boundary on `fix/profiles-no-api-delete`, the caller checks on `fix/unauthenticated-routes`, and the registration and recovery flows on `feat/coach-self-registration`. Wrapper and legacy-key rotation verification was recorded on 2026-05-03 at `1c60208a`. Authentication environment names and factory behavior verified on 2026-12-01 with local tests. The route and middleware lint tests verified both session call forms and the browser scope on 2026-12-01. The email return routes, cookie handoff, and login error state were verified locally on 2026-12-02. Hosted email delivery and redemption are checked after the template cutover. The Turnstile widget, route checks, and token forwarding were verified locally on 2026-12-02. Supabase’s production CAPTCHA setting and production browser flows are verified during rollout. The confirmation page and POST handoff were verified locally on 2026-12-02. Hosted recovery and registration authentication succeeded after the confirmation-button deployment. The scoped token validation, separate caches, and client request headers were verified locally on 2026-12-02 in B1. The signed-out database lockout (B3x: no `anon` object privilege in `public`, explicit policy roles, no implicit `PUBLIC` routine execution, GraphQL disabled) was verified on PostgreSQL 17 replays and against the production catalog on 2026-12-02: all 85 role-free policies and all 17 `PUBLIC`-executable routines matched the reviewed lists by definition. On 2026-12-02 the retirement replay verified that the scoped workloads cannot execute the 17 legacy routines reviewed in B3x and that the migration role no longer gives new routines implicit PUBLIC EXECUTE. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md). 2026-12-02: Phase B verifies role resolution, cache isolation and workload SDK requests with synthetic sessions and tests the generated database grants by local replay.

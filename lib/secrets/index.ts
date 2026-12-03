@@ -9,20 +9,20 @@ export { CredentialUnavailableError } from './errors'
 
 export type CredentialOperation = keyof typeof manifest.readers
 
-async function lookupCredential(rpc: string, role: ScopedDatabaseRole, signal: AbortSignal) {
+async function lookupCredential(secretName: string, role: ScopedDatabaseRole, signal: AbortSignal) {
   const client = await createScopedServerClient(role)
   signal.throwIfAborted()
-  const { data, error } = await client.schema(manifest.schema).rpc(rpc).abortSignal(signal)
+  const { data, error } = await client.rpc('get_coach_secret', { p_name: secretName }).abortSignal(signal)
   if (error || typeof data !== 'string' || !data.trim()) throw new CredentialUnavailableError()
   return data
 }
 
-async function boundedLookup(rpc: string, role: ScopedDatabaseRole): Promise<string> {
+async function boundedLookup(secretName: string, role: ScopedDatabaseRole): Promise<string> {
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
-      lookupCredential(rpc, role, controller.signal),
+      lookupCredential(secretName, role, controller.signal),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           controller.abort()
@@ -48,7 +48,7 @@ export function createCredentialReader() {
     const key = `${role}:${operation}`
     let result = pending.get(key)
     if (!result) {
-      result = boundedLookup(reader.rpc, role).finally(() => pending.delete(key))
+      result = boundedLookup(reader.secretName, role).finally(() => pending.delete(key))
       pending.set(key, result)
     }
     return result

@@ -3,7 +3,6 @@ import { createCredentialReader, CredentialUnavailableError, readCredential } fr
 
 const setup = vi.hoisted(() => ({
   createScopedServerClient: vi.fn(),
-  schema: vi.fn(),
   rpc: vi.fn(),
   abortSignal: vi.fn(),
 }))
@@ -12,19 +11,17 @@ vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: setup
 
 beforeEach(() => {
   vi.resetAllMocks()
-  setup.createScopedServerClient.mockResolvedValue({ schema: setup.schema })
-  setup.schema.mockReturnValue({ rpc: setup.rpc })
+  setup.createScopedServerClient.mockResolvedValue({ rpc: setup.rpc })
   setup.rpc.mockReturnValue({ abortSignal: setup.abortSignal })
 })
 afterEach(() => vi.useRealTimers())
 
 describe('fixed Vault reader', () => {
-  it('selects one approved schema, operation and role', async () => {
+  it('uses the single RPC with the approved name and role', async () => {
     setup.abortSignal.mockResolvedValue({ data: 'synthetic', error: null })
     await expect(readCredential('turnstileVerify', 'coach_ingress')).resolves.toBe('synthetic')
     expect(setup.createScopedServerClient).toHaveBeenCalledWith('coach_ingress')
-    expect(setup.schema).toHaveBeenCalledWith('coach_secrets')
-    expect(setup.rpc).toHaveBeenCalledWith('read_turnstile_verifier')
+    expect(setup.rpc).toHaveBeenCalledWith('get_coach_secret', { p_name: 'TURNSTILE_SECRET_KEY' })
     expect(setup.abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal))
   })
 
@@ -72,12 +69,12 @@ describe('fixed Vault reader', () => {
 
   it('uses a total deadline and never calls Vault after a late identity', async () => {
     vi.useFakeTimers()
-    let complete!: (client: { schema: typeof setup.schema }) => void
+    let complete!: (client: { rpc: typeof setup.rpc }) => void
     setup.createScopedServerClient.mockImplementationOnce(() => new Promise((resolve) => { complete = resolve }))
     const rejection = expect(readCredential('turnstileVerify', 'coach_ingress')).rejects.toBeInstanceOf(CredentialUnavailableError)
     await vi.advanceTimersByTimeAsync(5_000)
     await rejection
-    complete({ schema: setup.schema })
+    complete({ rpc: setup.rpc })
     await Promise.resolve()
     expect(setup.rpc).not.toHaveBeenCalled()
   })

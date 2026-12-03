@@ -1,8 +1,6 @@
 {
   "formatVersion": 1,
-  "migrationVersion": "20261202173000",
-  "schema": "coach_secrets",
-  "privateSchema": "coach_vault_private",
+  "migrationVersion": "20261203183300",
   "gatewayRole": "authenticator",
   "definerOwner": "postgres",
   "audience": "authenticated",
@@ -26,14 +24,12 @@
   },
   "readers": {
     "authAdminKey": {
-      "rpc": "read_auth_admin_key",
       "secretName": "DB_SUPABASE_AUTH_ADMIN_KEY",
       "roles": [
         "coach_auth"
       ]
     },
     "abstractEmail": {
-      "rpc": "read_abstract_email_key",
       "secretName": "ABSTRACT_EMAIL_API_KEY",
       "environmentVariable": "ABSTRACT_EMAIL_API_KEY",
       "roles": [
@@ -41,7 +37,6 @@
       ]
     },
     "adminCreationHash": {
-      "rpc": "read_admin_creation_hash",
       "secretName": "ADMIN_CREATION_KEY_HASH",
       "environmentVariable": "ADMIN_CREATION_KEY_HASH",
       "roles": [
@@ -49,7 +44,6 @@
       ]
     },
     "archiveExecutionHash": {
-      "rpc": "read_archive_execution_hash",
       "secretName": "ARCHIVE_EXECUTION_KEY_HASH",
       "environmentVariable": "ARCHIVE_EXECUTION_KEY_HASH",
       "roles": [
@@ -57,7 +51,6 @@
       ]
     },
     "cybernuggetsSso": {
-      "rpc": "read_cybernuggets_signing_key",
       "secretName": "CYBERNUGGETS_PARTNER_SECRET",
       "environmentVariable": "CYBERNUGGETS_PARTNER_SECRET",
       "roles": [
@@ -65,7 +58,6 @@
       ]
     },
     "filloutEnrichment": {
-      "rpc": "read_fillout_enrichment_key",
       "secretName": "FILLOUT_API_KEY",
       "environmentVariable": "FILLOUT_API_KEY",
       "roles": [
@@ -73,7 +65,6 @@
       ]
     },
     "filloutVerify": {
-      "rpc": "read_fillout_webhook_verifier",
       "secretName": "FILLOUT_WEBHOOK_SECRET",
       "environmentVariable": "FILLOUT_WEBHOOK_SECRET",
       "roles": [
@@ -81,7 +72,6 @@
       ]
     },
     "gamePlatformApi": {
-      "rpc": "read_game_platform_api_token",
       "secretName": "GAME_PLATFORM_API_TOKEN",
       "environmentVariable": "GAME_PLATFORM_API_TOKEN",
       "roles": [
@@ -89,7 +79,6 @@
       ]
     },
     "gamePlatformSso": {
-      "rpc": "read_game_platform_sso_key",
       "secretName": "GAME_PLATFORM_SSO_KEY",
       "environmentVariable": "GAME_PLATFORM_SSO_KEY",
       "roles": [
@@ -97,7 +86,6 @@
       ]
     },
     "googleImage": {
-      "rpc": "read_team_image_generation_key",
       "secretName": "GOOGLE_API_KEY",
       "environmentVariable": "GOOGLE_API_KEY",
       "roles": [
@@ -106,7 +94,6 @@
       ]
     },
     "internalAutomation": {
-      "rpc": "read_internal_automation_verifier",
       "secretName": "INTERNAL_AUTOMATION_SECRET",
       "environmentVariable": "INTERNAL_AUTOMATION_SECRET",
       "roles": [
@@ -115,7 +102,6 @@
       ]
     },
     "internalSync": {
-      "rpc": "read_internal_sync_verifier",
       "secretName": "INTERNAL_SYNC_SECRET",
       "environmentVariable": "INTERNAL_SYNC_SECRET",
       "roles": [
@@ -123,7 +109,6 @@
       ]
     },
     "jobCronVerify": {
-      "rpc": "read_cron_verifier",
       "secretName": "CRON_SECRET",
       "environmentVariable": "CRON_SECRET",
       "roles": [
@@ -131,7 +116,6 @@
       ]
     },
     "mondayApi": {
-      "rpc": "read_monday_api_token",
       "secretName": "MONDAY_API_TOKEN",
       "environmentVariable": "MONDAY_API_TOKEN",
       "roles": [
@@ -139,7 +123,6 @@
       ]
     },
     "sendgridMail": {
-      "rpc": "read_sendgrid_mail_key",
       "secretName": "SENDGRID_API_KEY",
       "environmentVariable": "SENDGRID_API_KEY",
       "roles": [
@@ -148,7 +131,6 @@
       ]
     },
     "sendgridVerify": {
-      "rpc": "read_sendgrid_event_verifier",
       "secretName": "SENDGRID_EVENT_WEBHOOK_TOKEN",
       "environmentVariable": "SENDGRID_EVENT_WEBHOOK_TOKEN",
       "roles": [
@@ -156,7 +138,6 @@
       ]
     },
     "turnstileVerify": {
-      "rpc": "read_turnstile_verifier",
       "secretName": "TURNSTILE_SECRET_KEY",
       "environmentVariable": "TURNSTILE_SECRET_KEY",
       "roles": [
@@ -164,7 +145,6 @@
       ]
     },
     "zohoClientId": {
-      "rpc": "read_zoho_client_id",
       "secretName": "ZOHO_CLIENT_ID",
       "environmentVariable": "ZOHO_CLIENT_ID",
       "roles": [
@@ -172,7 +152,6 @@
       ]
     },
     "zohoClientSecret": {
-      "rpc": "read_zoho_client_secret",
       "secretName": "ZOHO_CLIENT_SECRET",
       "environmentVariable": "ZOHO_CLIENT_SECRET",
       "roles": [
@@ -180,7 +159,6 @@
       ]
     },
     "zohoRefreshToken": {
-      "rpc": "read_zoho_refresh_token",
       "secretName": "ZOHO_REFRESH_TOKEN",
       "environmentVariable": "ZOHO_REFRESH_TOKEN",
       "roles": [
@@ -188,7 +166,6 @@
       ]
     },
     "zohoVerify": {
-      "rpc": "read_zoho_webhook_verifier",
       "secretName": "ZOHO_WEBHOOK_SECRET",
       "environmentVariable": "ZOHO_WEBHOOK_SECRET",
       "roles": [

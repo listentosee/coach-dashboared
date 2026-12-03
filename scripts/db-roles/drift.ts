@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { centralGrantRows } from './render-central-workload'
 import vaultReaders from '../../deploy/db-roles/vault-readers.json'
 import { parseActiveGrantManifest } from './render-active'
+import { vaultAllowlistPairs, vaultReaderSource, vaultWorkloadRoles } from './render-vault'
 
 const subjectRoles = ['anon', 'authenticated', 'authenticator', 'service_role', 'postgres', 'supabase_admin'] as const
 const workloadRoles = ['coach_app', 'coach_admin'] as const
@@ -87,6 +88,8 @@ export interface CatalogSnapshot {
   storageRelations: StorageRelation[]
   scopedDependencies: Dependency[]
   vaultNameContract: [string]
+  vaultAllowlist?: [string, string][] | null
+  vaultReaderSettings?: string[] | null
   activeProof?: ActiveProof
 }
 
@@ -231,7 +234,11 @@ export function parseCatalog(raw: unknown): CatalogSnapshot {
   requireShape(raw !== null && typeof raw === 'object' && !Array.isArray(raw), 'root')
   const value = raw as Record<string, unknown>
   const hasActiveProof = Object.hasOwn(value, 'activeProof')
-  requireShape(sameSet(Object.keys(value), hasActiveProof ? [...fields, 'activeProof'] : fields), 'fields')
+  const hasVault = Object.hasOwn(value, 'vaultAllowlist')
+  requireShape(sameSet(Object.keys(value), [
+    ...fields, ...(hasActiveProof ? ['activeProof'] : []),
+    ...(hasVault ? ['vaultAllowlist', 'vaultReaderSettings'] : []),
+  ]), 'fields')
   requireShape(value.format === 1 && (value.postgresMajor === 16 || value.postgresMajor === 17), 'format/version')
   const major = value.postgresMajor
   const supportedMask = (mask: number) => major === 16 ? mask & ~privilege.MAINTAIN : mask
@@ -243,6 +250,13 @@ export function parseCatalog(raw: unknown): CatalogSnapshot {
   requireShape(subjectRoles.every((role) => roleIds.has(role)), 'observed legacy roles')
   const observedWorkloads = hasActiveProof ? activeRoles : workloadRoles
   const observers = new Set<string>([...subjectRoles, ...observedWorkloads.filter((role) => roleIds.has(role))])
+  if (Array.isArray(value.vaultAllowlist) && roleIds.has('coach_auth')) observers.add('coach_auth')
+  if (hasVault && value.vaultAllowlist !== null) {
+    section(value.vaultAllowlist, 'vaultAllowlist', (row) => tuple(row, 2) && text(row[0]) && text(row[1]), keyOf)
+  }
+  if (hasVault && value.vaultReaderSettings !== null) {
+    requireShape(Array.isArray(value.vaultReaderSettings) && value.vaultReaderSettings.every((setting) => text(setting)), 'vaultReaderSettings')
+  }
   requireShape(Array.isArray(value.effectiveRoles) && sameSet(value.effectiveRoles, [...observers]), 'effectiveRoles')
 
   section(value.memberships, 'memberships', (row) => tuple(row, 6)
@@ -734,9 +748,69 @@ function manifestDirectGrants(candidate: CatalogSnapshot, manifest: ActiveManife
   return direct
 }
 
+export function inspectSingleVaultReader(snapshot: CatalogSnapshot, exposedSchemas: readonly string[], differences: string[]) {
+  const retiredSchemas = new Set(['coach_secrets', 'coach_vault_private'])
+  if (!snapshot.vaultAllowlist || !sameSet(snapshot.vaultAllowlist, vaultAllowlistPairs(vaultReaders))) {
+    differences.push('Vault allowlist differs from the approved role/name pairs')
+  }
+  const routines = snapshot.objects.filter(([kind, schema, name]) =>
+    kind === 'routine' && schema === 'public' && name === 'get_coach_secret')
+  const reader = routines[0]
+  const expectedGrants = ['postgres', ...vaultWorkloadRoles].map((role) => ['postgres', role, privilege.EXECUTE, 0])
+  const expectedSource = createHash('sha256').update(vaultReaderSource(vaultReaders)).digest('hex')
+  if (routines.length !== 1 || !reader || reader[3] !== 'p_name text' || reader[4] !== 'postgres'
+    || !sameSet(reader[6], expectedGrants)
+    || keyOf(reader[5]) !== keyOf(['f', true, 'text', false, 'plpgsql', 's', false])
+    || keyOf(snapshot.vaultReaderSettings ?? []) !== keyOf(['search_path=""'])
+    || !snapshot.routineSources.some(([schema, name, signature, hash]) =>
+      schema === 'public' && name === 'get_coach_secret' && signature === 'p_name text' && hash === expectedSource)) {
+    differences.push('Vault reader signature, identity check, settings or ACL differs from the approved function')
+  }
+  for (const role of [...vaultWorkloadRoles, 'anon', 'authenticated', 'service_role', 'authenticator']) {
+    const allowed = reader?.[7].find(([principal]) => principal === role)
+    const expected = vaultWorkloadRoles.some((workload) => workload === role) ? [role, privilege.EXECUTE, 0] : undefined
+    if (!snapshot.effectiveRoles.includes(role) || keyOf(allowed ?? []) !== keyOf(expected ?? [])) {
+      differences.push('Unexpected effective Vault reader privilege for ' + role)
+    }
+  }
+  const table = snapshot.objects.find(([kind, schema, name]) =>
+    kind === 'relation' && schema === 'public' && name === 'coach_secret_allowlist')
+  if (!table || table[4] !== 'postgres' || table[5][0] !== 'r' || table[5][1] !== true || table[5][2] !== false
+    || snapshot.policies.some(([schema, name]) => schema === 'public' && name === 'coach_secret_allowlist')) {
+    differences.push('Vault allowlist table owner, RLS or policies differ from the approved table')
+  }
+  for (const row of snapshot.objects) {
+    const [kind, schema, name, , , , acl, effective] = row
+    if (retiredSchemas.has(schema ?? '') || (kind === 'schema' && retiredSchemas.has(name))) {
+      differences.push('Retired Vault object remains: ' + objectLabel(row))
+    }
+    if (schema === 'public' && name === 'coach_secret_allowlist' && ['relation', 'column'].includes(kind)
+      && (acl.some(([, role]) => role !== 'postgres')
+        || effective.some(([role]) => role !== 'postgres' && role !== snapshot.bootstrapRole))) {
+      differences.push('Unexpected Vault allowlist access: ' + objectLabel(row))
+    }
+    if ((schema === 'vault' && ['relation', 'column', 'sequence', 'routine'].includes(kind)
+      || kind === 'schema' && name === 'vault')
+      && effective.some(([role]) => vaultWorkloadRoles.some((workload) => workload === role))) {
+      differences.push('Workload has direct Vault privilege: ' + objectLabel(row))
+    }
+    if (schema === 'public' && row !== reader && ['relation', 'column', 'sequence', 'routine'].includes(kind)
+      && effective.some(([role]) => role === 'coach_auth')) {
+      differences.push('Auth Admin workload has an unexpected public privilege: ' + objectLabel(row))
+    }
+  }
+  for (const schema of [...exposedSchemas, ...snapshot.postgrestSettings.flatMap(([, , schemas]) => schemas)]) {
+    if (retiredSchemas.has(schema) || schema === 'vault') differences.push('PostgREST exposes a retired or private Vault schema: ' + schema)
+  }
+}
+
 function isVaultObject(row: CatalogObject) {
   return row[1] === 'coach_secrets' || row[1] === 'coach_vault_private'
     || (row[0] === 'schema' && (row[2] === 'coach_secrets' || row[2] === 'coach_vault_private'))
+    || (row[1] === 'public' && (
+      (row[0] === 'routine' && row[2] === 'get_coach_secret' && row[3] === 'p_name text')
+      || (['relation', 'column'].includes(row[0]) && row[2] === 'coach_secret_allowlist')
+    ))
 }
 
 function baselineVaultUnchanged(expected: CatalogSnapshot, candidate: CatalogSnapshot, differences: string[]) {
@@ -812,7 +886,8 @@ export function compareActiveCatalogs(
   }
   compareRows('Active default ACL', expected.defaults, candidate.defaults, firstThree,
     (row) => [...row.slice(0, 3), ordered(row[3])], differences)
-  baselineVaultUnchanged(expected, candidate, differences)
+  if (candidate.vaultAllowlist) inspectSingleVaultReader(candidate, exposedSchemas, differences)
+  else baselineVaultUnchanged(expected, candidate, differences)
   for (const schema of ['vault', 'coach_vault_private']) {
     if (exposedSchemas.includes(schema)) differences.push('PostgREST exposes a private Vault schema: ' + schema)
   }

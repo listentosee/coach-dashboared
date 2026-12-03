@@ -2,10 +2,19 @@
 -- The JSON uses privilege bits documented in scripts/db-roles/drift.ts.
 -- No business, Storage bucket/object, Vault, or role password rows are selected.
 -- Of role setting values, only pgrst.db_schemas is read. Workload settings are checked for presence.
+-- The public Vault allowlist contains only role and secret names.
 \set ON_ERROR_STOP on
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL search_path = pg_catalog;
 SET LOCAL timezone = 'UTC';
+
+SELECT to_regclass('public.coach_secret_allowlist') IS NOT NULL AS capture_vault_pairs \gset
+\if :capture_vault_pairs
+SELECT coalesce(jsonb_agg(jsonb_build_array(db_role, secret_name) ORDER BY db_role, secret_name), '[]'::jsonb)
+  AS vault_allowlist FROM public.coach_secret_allowlist \gset
+\else
+\set vault_allowlist null
+\endif
 
 WITH RECURSIVE
 version AS (SELECT current_setting('server_version_num')::integer / 10000 AS major),
@@ -14,7 +23,7 @@ observed_roles AS (
   SELECT oid, name FROM role_names WHERE name IN (
     'anon', 'authenticated', 'authenticator', 'service_role', 'postgres', 'supabase_admin',
     'coach_app', 'coach_admin', 'coach_ingress'
-  )
+  ) OR (name = 'coach_auth' AND :'capture_vault_pairs'::boolean)
 ),
 namespaces AS (
   SELECT oid, nspname::text AS name, nspowner AS owner, nspacl AS acl
@@ -287,6 +296,8 @@ SELECT jsonb_build_object(
     FROM scoped_dependencies),
   -- Generated from the reader manifest. This field does not query Vault or assert enrollment.
   'vaultNameContract', jsonb_build_array('DB_SUPABASE_AUTH_ADMIN_KEY'),
+  'vaultAllowlist', :'vault_allowlist'::jsonb,
+  'vaultReaderSettings', (SELECT to_jsonb(proconfig) FROM pg_proc WHERE oid = to_regprocedure('public.get_coach_secret(text)')),
   'activeProof', jsonb_build_object(
     'routineArguments', (SELECT coalesce(jsonb_agg(jsonb_build_array(
       schema_name, proname, identity_arguments, to_jsonb(ARRAY(

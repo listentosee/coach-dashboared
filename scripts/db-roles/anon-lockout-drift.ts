@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto'
 import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
-import { parseCatalog, privilege, type CatalogSnapshot } from './drift'
+import { inspectSingleVaultReader, parseCatalog, privilege, type CatalogSnapshot } from './drift'
 import { parseActiveGrantManifest } from './render-active'
 import { centralGrantRows } from './render-central-workload'
+import { vaultWorkloadRoles } from './render-vault'
 
 const preservedSessionRoles = ['authenticated', 'service_role'] as const
 const preservedRoles = [...preservedSessionRoles, 'coach_app', 'coach_admin', 'coach_ingress'] as const
@@ -444,7 +445,7 @@ function inspectPhaseCCleanup(
 
 export function compareAnonLockout(
   candidate: CatalogSnapshot, productionInput: unknown, policyReviewInput: unknown, active?: ActiveManifest,
-  retirement?: PgNetRetirement, cleanup?: PhaseCCleanup,
+  retirement?: PgNetRetirement, cleanup?: PhaseCCleanup, singleVaultReader = false,
 ): { differences: string[]; managedDefaultExceptions: string[] } {
   const production = productionSchema.parse(productionInput)
   const policies = policyReviewSchema.parse(policyReviewInput)
@@ -458,6 +459,15 @@ export function compareAnonLockout(
   addApprovedActiveRoutines(candidate, objects, production.ledger_head, active, differences)
   const central = active?.centralWorkloadAccess
   if (central) addCentralPublicGrants(candidate, objects, central, differences)
+  if (singleVaultReader) {
+    // Extend the reviewed public contract without rewriting the historical production receipt.
+    objects.set(key(['relation', 'coach_secret_allowlist', null]), { grantRows: [], metadata: ['postgres', 'r', true, false] })
+    objects.set(key(['routine', 'get_coach_secret', 'p_name text']), {
+      grantRows: vaultWorkloadRoles.map((role) => ['postgres', role, privilege.EXECUTE, 0]),
+      metadata: ['postgres', 'f', true],
+    })
+    inspectSingleVaultReader(candidate, retirement?.exposedSchemas ?? [], differences)
+  }
   inspectObjects(candidate, objects, differences)
   inspectPolicies(candidate, production, policies, differences, central, cleanup)
   const managedDefaultExceptions = inspectDefaults(candidate, production, differences, Boolean(retirement))
@@ -467,7 +477,7 @@ export function compareAnonLockout(
 const usage = 'Usage: tsx scripts/db-roles/anon-lockout-drift.ts --catalog <candidate.json>'
   + ' --production <reviewed-catalog.json> --production-sha256 <digest>'
   + ' --policies <reviewed-policy-targets.json> --policies-sha256 <digest>'
-  + ' [--pg-net-retired --exposed-schemas <operator-verified,csv> [--central-workload [--phase-c-cleanup]]]'
+  + ' [--pg-net-retired --exposed-schemas <operator-verified,csv> [--central-workload [--phase-c-cleanup [--vault-single-reader]]]]'
 
 function readJson(path: string, kind: string, expectedDigest?: string): unknown {
   const stats = statSync(path)
@@ -492,6 +502,7 @@ export function runAnonLockoutDrift(args: string[]) {
   let pgNetRetired = false
   let centralWorkload = false
   let phaseCCleanup = false
+  let singleVaultReader = false
   for (let i = 0; i < input.length; i++) {
     const flag = input[i]
     if (flag === '--pg-net-retired') {
@@ -509,6 +520,11 @@ export function runAnonLockoutDrift(args: string[]) {
       phaseCCleanup = true
       continue
     }
+    if (flag === '--vault-single-reader') {
+      if (singleVaultReader) throw new Error(usage)
+      singleVaultReader = true
+      continue
+    }
     const value = input[++i]
     if (!allowedValues.has(flag) || flags.has(flag) || !value || value.startsWith('--')) throw new Error(usage)
     flags.set(flag, value)
@@ -522,6 +538,7 @@ export function runAnonLockoutDrift(args: string[]) {
   if (!pgNetRetired && exposedSchemas) throw new Error('--exposed-schemas is only accepted with --pg-net-retired')
   if (centralWorkload && !pgNetRetired) throw new Error('--central-workload requires --pg-net-retired')
   if (phaseCCleanup && !centralWorkload) throw new Error('--phase-c-cleanup requires --central-workload')
+  if (singleVaultReader && !phaseCCleanup) throw new Error('--vault-single-reader requires --phase-c-cleanup')
   const files = ['--catalog', '--production', '--policies'].map((flag) => realpathSync(flags.get(flag)!))
   const identities = files.map((file) => {
     const { dev, ino } = statSync(file)
@@ -538,7 +555,7 @@ export function runAnonLockoutDrift(args: string[]) {
   return compareAnonLockout(
     parseCatalog(readJson(catalog, 'Candidate catalog')), productionInput, policyInput,
     { ...active, centralWorkloadAccess: centralWorkload ? active.centralWorkloadAccess : undefined },
-    exposedSchemas ? { exposedSchemas } : undefined, phaseCCleanup ? readPhaseCCleanup() : undefined,
+    exposedSchemas ? { exposedSchemas } : undefined, phaseCCleanup ? readPhaseCCleanup() : undefined, singleVaultReader,
   )
 }
 

@@ -14,6 +14,7 @@ const announcementDraftsVersion = '20261202185000'
 const schoolGeoVersion = '20261202190000'
 const niceSeedVersion = '20261202191000'
 const seasonArchiveVersion = '20261202192000'
+const messageReadStatusVersion = '20261202193000'
 const migrationNames = {
   [migrationVersion]: 'scope_job_worker_operations',
   [dashboardVersion]: 'scope_game_dashboard_private_rows',
@@ -24,6 +25,7 @@ const migrationNames = {
   [schoolGeoVersion]: 'scope_admin_school_geography',
   [niceSeedVersion]: 'scope_admin_nice_seed',
   [seasonArchiveVersion]: 'scope_admin_season_archive',
+  [messageReadStatusVersion]: 'scope_admin_message_read_status',
 } as const
 type MigrationVersion = keyof typeof migrationNames
 
@@ -131,6 +133,16 @@ const seasonArchiveGrant = z.object({
   arguments: z.tuple([z.literal('uuid'), z.literal('text'), z.literal('boolean')]),
   source: z.literal('app/api/admin/archive/run-season/route.ts'),
 }).strict()
+const messageReadStatusGrant = z.object({
+  ...grantCommon,
+  migrationVersion: z.literal(messageReadStatusVersion),
+  role: z.literal('coach_admin'),
+  kind: z.literal('routine'),
+  object: z.literal('admin_message_read_status'),
+  privilege: z.literal('EXECUTE'),
+  arguments: z.tuple([z.literal('uuid'), z.literal('uuid')]),
+  source: z.literal('app/api/messaging/read-status/route.ts'),
+}).strict()
 const legacyPolicyRoleNarrowing = z.object({
   migrationVersion: z.literal(migrationVersion),
   schema: z.literal('public'),
@@ -139,7 +151,7 @@ const legacyPolicyRoleNarrowing = z.object({
   role: z.enum(['authenticated', 'service_role']),
 }).strict()
 const activeGrantManifest = z.object({
-  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant])),
+  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant])),
   legacyPolicyRoleNarrowing: z.array(legacyPolicyRoleNarrowing),
 })
 export type ActiveGrant = z.infer<typeof activeGrantManifest>['activeObjectGrants'][number]
@@ -185,7 +197,12 @@ export function parseActiveGrantManifest(input: unknown) {
   let schoolGeoGrantCount = 0
   let niceSeedGrantCount = 0
   let seasonArchiveGrantCount = 0
+  let messageReadStatusGrantCount = 0
   for (const grant of contract.activeObjectGrants) {
+    if (grant.migrationVersion === messageReadStatusVersion) {
+      messageReadStatusGrantCount++
+      continue
+    }
     if (grant.migrationVersion === seasonArchiveVersion) {
       seasonArchiveGrantCount++
       continue
@@ -253,6 +270,7 @@ export function parseActiveGrantManifest(input: unknown) {
     throw new Error('Active queue grant set must cover four routines and seven column policies')
   }
   if (gameStatsGrants.size !== 3) throw new Error('The active Game Platform stats grants are incomplete')
+  if (messageReadStatusGrantCount !== 1) throw new Error('Message read status requires exactly one fixed admin routine grant')
   if (seasonArchiveGrantCount !== 1) throw new Error('Season archive requires exactly one fixed admin routine grant')
   if (niceSeedGrantCount !== 1) throw new Error('NICE seed requires exactly one fixed admin routine grant')
   if (schoolGeoGrantCount !== 1) throw new Error('School geography requires exactly one fixed admin routine grant')
@@ -1431,7 +1449,8 @@ COMMIT;
 }
 
 function renderSingleAdminGrant(
-  grant: z.infer<typeof schoolGeoGrant> | z.infer<typeof niceSeedGrant> | z.infer<typeof seasonArchiveGrant>,
+  grant: z.infer<typeof schoolGeoGrant> | z.infer<typeof niceSeedGrant> | z.infer<typeof seasonArchiveGrant>
+    | z.infer<typeof messageReadStatusGrant>,
   label: string,
   marker: string,
   relationCheck: string,
@@ -1674,6 +1693,48 @@ $run_admin_archive$;`
   return renderSingleAdminGrant(grant, 'season archive', 'coach-dashboard B3i scoped season archive', relationCheck, definition)
 }
 
+function renderMessageReadStatusGrant(grant: z.infer<typeof messageReadStatusGrant>) {
+  const denied = "RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Message read status admin scope denied';"
+  const relationCheck = `    SELECT FROM pg_class receipt
+    WHERE receipt.oid = to_regclass('public.message_read_receipts')
+      AND receipt.relowner = 'postgres'::regrole AND receipt.relrowsecurity
+      AND (SELECT count(*) FROM pg_attribute a
+        WHERE a.attrelid = receipt.oid AND a.attnum > 0 AND NOT a.attisdropped AND a.attnotnull
+          AND (a.attname, a.atttypid) IN (('message_id', 'uuid'::regtype),
+            ('user_id', 'uuid'::regtype), ('read_at', 'timestamptz'::regtype))) = 3
+      AND EXISTS (
+        SELECT FROM pg_class message JOIN pg_attribute a ON a.attrelid = message.oid
+        WHERE message.oid = to_regclass('public.messages')
+          AND message.relowner = 'postgres'::regrole AND message.relrowsecurity
+          AND a.attname = 'id' AND a.atttypid = 'uuid'::regtype AND NOT a.attisdropped
+      )`
+  const definition = `CREATE OR REPLACE FUNCTION public.${grant.object}(p_actor uuid, p_message uuid)
+RETURNS TABLE (user_id uuid, read_at timestamptz, full_name text, first_name text, last_name text, email text)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $admin_message_read_status$
+BEGIN
+${renderAdminActorCheck(denied)}
+
+  PERFORM FROM public.messages message WHERE message.id = p_message FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'Message not found';
+  END IF;
+
+  RETURN QUERY
+  SELECT receipt.user_id, receipt.read_at, profile.full_name, profile.first_name, profile.last_name, profile.email
+  FROM public.message_read_receipts receipt
+  LEFT JOIN public.profiles profile ON profile.id = receipt.user_id
+  WHERE receipt.message_id = p_message
+  ORDER BY receipt.read_at DESC;
+END;
+$admin_message_read_status$;`
+  return renderSingleAdminGrant(
+    grant, 'message read status', 'coach-dashboard B3j scoped message read status', relationCheck, definition,
+  )
+}
+
 export function renderActiveGrantsSql(input: unknown, version: MigrationVersion = migrationVersion) {
   const { activeObjectGrants, legacyPolicyRoleNarrowing } = parseActiveGrantManifest(input)
   const projected = activeObjectGrants.filter((grant) => grant.migrationVersion === version)
@@ -1682,6 +1743,10 @@ export function renderActiveGrantsSql(input: unknown, version: MigrationVersion 
   if (version === dashboardCoachStatsVersion) return fingerprint(renderDashboardCoachStatsCorrection())
   if (version === gameStatsSyncVersion) return fingerprint(renderGameStatsSyncGrants(projected))
   if (version === announcementDraftsVersion) return fingerprint(renderAnnouncementGrants(projected))
+  if (version === messageReadStatusVersion) {
+    const grant = activeObjectGrants.find((row) => row.migrationVersion === messageReadStatusVersion)!
+    return fingerprint(renderMessageReadStatusGrant(grant))
+  }
   if (version === seasonArchiveVersion) {
     const grant = activeObjectGrants.find((row) => row.migrationVersion === seasonArchiveVersion)!
     return fingerprint(renderSeasonArchiveGrant(grant))
@@ -1799,7 +1864,7 @@ function main(args: string[]) {
   for (const { source } of parseActiveGrantManifest(input).activeObjectGrants) {
     if (!existsSync(resolve(repository, source))) throw new Error('Active grant source is missing: ' + source)
   }
-  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion] as const) {
+  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion] as const) {
     const { sql, sha256 } = renderActiveGrantsSql(input, version)
     const { generatedPath, migrationPath } = artifactPaths(version)
     const generated = resolve(repository, generatedPath)

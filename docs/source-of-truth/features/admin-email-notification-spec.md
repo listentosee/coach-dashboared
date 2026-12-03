@@ -4,14 +4,14 @@
 - **admin_alert_queue**
   - `recipient_id` (auth.users.id), `message_id` (messages.id), `created_at`.
   - Unique index on `(recipient_id, message_id)` prevents duplicate enqueues.
-  - RLS enabled; policy `admin_alert_queue_service_rw` allows service-role only.
+  - RLS and the central workload grants protect the queue.
 - **messages**: standard message rows; enqueue uses `conversation_members` membership to find admins.
 - **profiles**: `email`, `email_alert_address`, name fields. Used for targeting emails.
 - **alert_log** (shared): optional downstream logging if needed.
 
 ## Enqueue Flow (per-message)
 - Route: `POST /api/messaging/conversations/[id]/messages`
-  - After inserting a message, uses **service-role** client to:
+  - After inserting a message, uses the central database client to:
     - Select `conversation_members` for the conversation (excluding sender).
     - Filter members with `profiles.role = 'admin'`.
     - Upsert rows into `admin_alert_queue` for each admin recipient and the new `message_id`.
@@ -27,11 +27,10 @@
   - On success, deletes processed queue rows for that recipient/message_ids to avoid resends.
   - Summary output includes per-recipient results.
 - Scheduling: create a recurring job (`admin_alert_dispatch`) via Admin Tools → Job Queue; recommend every 5 minutes.
-- High-priority bypass: when `POST /api/messaging/conversations/[id]/messages` is called with `highPriority: true`, the route enqueues an immediate `admin_alert_dispatch` job (`force: true`, `windowMinutes: 5`, `allowSms: false`) in addition to writing to the queue, so latency-sensitive notifications do not wait for the recurring tick.
+- High-priority bypass: when `POST /api/messaging/conversations/[id]/messages` is called with `highPriority: true`, the route enqueues an immediate `admin_alert_dispatch` job (`force: true`, `windowMinutes: 5`) in addition to writing to the queue, so latency-sensitive notifications do not wait for the recurring tick.
 
 ## Email sender
 - `lib/integrations/sendgrid/send-email-alert.ts` also serves the coach unread route and the parent-email verification job. The module reads `sendgridMail` through the `coach_app` Vault reader and calls SendGrid directly.
-- SMS is disabled for admins in this flow (`allowSms` unused); emails only.
 
 ## Behavior Summary
 - Exactly one email per admin per batch of new messages (deduped by queue uniqueness).
@@ -48,7 +47,7 @@
 POST /conversations/{id}/messages
           ↓ insert
       messages
-          ↓ service role
+          ↓ database workload
   conversation_members
           ↓ admins only
   admin_alert_queue (recipient_id, message_id)
@@ -67,5 +66,7 @@ job_queue (admin_alert_dispatch)
 
 ---
 
-**Last verified:** 2026-05-03 against commit `e5b937b9`. The Vercel worker environment names were verified against the handler and config source on 2026-12-01. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md). The direct SendGrid request and response contract was verified locally on 2026-12-03. Hosted delivery remains a release check.
-**Notes:** Verified `admin_alert_queue` table + RLS, `admin_alert_dispatch` handler, the original Edge sender, and the `highPriority` immediate-enqueue path in the messages route. Refreshed env-var guidance to mention the new `SUPABASE_SECRET_KEY` (Phase A) with legacy fallback. Note: doc says "name is admin alert job — recommend every 5 minutes" — actual cadence is admin-configured and not enforced in code.
+**Last verified:** 2026-05-03 against commit `e5b937b9`. The Vercel worker environment names were verified against the handler and config source on 2026-12-01. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md). The direct SendGrid request and response contract was verified locally on 2026-12-03. Hosted delivery remains a release check. On 2026-12-03 local tests verified recipient selection, SendGrid template input and queue deletion only after email acceptance.
+**Notes:** Verified `admin_alert_queue` table + RLS, `admin_alert_dispatch` handler, the original Edge sender, and the `highPriority` immediate-enqueue path in the messages route. Note: doc says "name is admin alert job — recommend every 5 minutes" — actual cadence is admin-configured and not enforced in code.
+
+History: delivery design before the 2026-12-03 retirement — [archived specification](../../history/sot/retired-text-message-notifications.md).

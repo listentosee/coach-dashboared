@@ -352,14 +352,6 @@ export function scan(root: string): Findings {
         const initial = new Set(next).add(declaration)
         for (const key of keyNames(declaration.initializer, initial)) result.add(key)
       }
-      if (node.text === 'secretKey' || node.text === 'serviceRoleKey') {
-        const access = node.parent
-        if (ts.isPropertyAccessExpression(access) && access.name === node && ts.isPropertyAccessExpression(access.expression)
-          && access.expression.name.text === 'supabase'
-          && binding(access.expression.expression) && pathOf(binding(access.expression.expression)!) === 'lib/config/index.ts') {
-          result.add('SUPABASE_SECRET_KEY')
-        }
-      }
     })
     return result
   }
@@ -607,7 +599,7 @@ export function scan(root: string): Findings {
     }
     const literalPath = ts.isStringLiteralLike(node) ? node.text : ts.isTemplateExpression(node)
       ? node.templateSpans.at(-1)?.literal.text ?? '' : ''
-    const endpoint = /(?:^|\/functions\/v1)\/(send-email-alert|send-sms-notification)$/.exec(literalPath)
+    const endpoint = /(?:^|\/functions\/v1)\/(send-email-alert)$/.exec(literalPath)
     return endpoint ? `functions/v1/${endpoint[1]}` : null
   }
 

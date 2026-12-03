@@ -12,7 +12,7 @@ This playbook documents how to monitor, manage, and troubleshoot the background 
 | `game_platform_profile_refresh` | Update competitor profiles from game platform | Recurring or manual trigger |
 | `game_platform_onboard_competitors` | Bulk add competitors to game platform | One-time (bulk import) |
 | `game_platform_onboard_coaches` | Bulk add coaches to game platform | One-time (manual/backfill) |
-| `sms_digest_processor` | Batch SMS/email notifications to coaches | Recurring |
+| `coach_alert_digest` | Batch unread email notifications to coaches | Recurring |
 | `admin_alert_dispatch` | Batch admin email notifications | Recurring |
 | `release_parent_email_verification` | Verify parent emails for release forms | Recurring |
 | `message_read_receipts_backfill` | Populate missing read receipts | One-time |
@@ -105,3 +105,4 @@ The queue pause control uses the singleton provisioned by migration `20261201200
 **Last verified:** 2026-12-01 for the strict runner pause tests, queue pause readiness on local replay and for admin queue reads and pause/resume on `phase1/p5-admin-jobs-session` using synthetic route, page, and database assertions. The 2026-05-03 task-type review was checked against `84d367e8`. On 2026-12-02, local replay and admin tests verified the Vercel worker and database queue controls after the dormant SQL cron endpoints were retired. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
 **Notes:** Added `game_platform_flash_ctf_sync`, `team_image_bulk_generate`, and `team_image_generate` to the task-type table (the codebase had grown past the doc); added a pointer to `lib/jobs/types.ts` and `lib/jobs/handlers/index.ts` as the canonical registries.
 
+On 2026-12-03, local replays verified the coach digest job rename without changing its schedule.

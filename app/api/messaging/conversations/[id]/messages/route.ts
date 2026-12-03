@@ -173,7 +173,7 @@ export async function POST(
           if (highPriority === true) {
             await enqueueJob({
               taskType: 'admin_alert_dispatch',
-              payload: { roles: ['admin'], allowSms: false, force: true, windowMinutes: 5 },
+              payload: { roles: ['admin'], force: true, windowMinutes: 5 },
             });
           }
         }

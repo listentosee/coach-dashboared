@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CredentialUnavailableError } from '@/lib/secrets';
-import { handleSmsDigestProcessor } from './smsDigestProcessor';
+import { handleCoachAlertDigest } from './coachAlertDigest';
 
 const mocks = vi.hoisted(() => ({ readCredential: vi.fn() }));
 vi.mock('@/lib/secrets', () => ({
@@ -10,9 +10,9 @@ vi.mock('@/lib/secrets', () => ({
 
 const fetchMock = vi.fn();
 const logger = { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() };
-const run = () => handleSmsDigestProcessor(
-  { payload: { dryRun: true } } as Parameters<typeof handleSmsDigestProcessor>[0],
-  { logger, supabase: {} as Parameters<typeof handleSmsDigestProcessor>[1]['supabase'] },
+const run = () => handleCoachAlertDigest(
+  { payload: { dryRun: true } } as Parameters<typeof handleCoachAlertDigest>[0],
+  { logger, supabase: {} as Parameters<typeof handleCoachAlertDigest>[1]['supabase'] },
 );
 
 beforeEach(() => {
@@ -41,7 +41,10 @@ it('uses the shared automation reader with the app role before sending the inter
   expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('internalAutomation', 'coach_app');
   expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
     'https://dashboard.invalid/api/internal/notifications/unread',
-    expect.objectContaining({ headers: expect.objectContaining({ 'x-internal-automation-secret': token }) }),
+    expect.objectContaining({
+      headers: expect.objectContaining({ 'x-internal-automation-secret': token }),
+      body: JSON.stringify({ dryRun: true, coachId: null, force: false, roles: ['coach'] }),
+    }),
   );
 });
 

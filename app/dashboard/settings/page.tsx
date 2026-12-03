@@ -29,8 +29,6 @@ interface Profile {
   mandated_reporter_completed: boolean;
   created_at: string;
   updated_at: string;
-  sms_notifications_enabled: boolean;
-  instant_sms_enabled: boolean;
   email_alerts_enabled: boolean;
   email_alert_address: string | null;
 }

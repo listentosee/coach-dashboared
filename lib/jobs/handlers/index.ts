@@ -2,7 +2,7 @@ import type { JobHandler, JobTaskType } from '../types';
 import { handleGamePlatformSync } from './gamePlatformSync';
 import { handleGamePlatformTotalsSweep } from './gamePlatformTotalsSweep';
 import { handleGamePlatformProfileRefresh } from './gamePlatformProfileRefresh';
-import { handleSmsDigestProcessor } from './smsDigestProcessor';
+import { handleCoachAlertDigest } from './coachAlertDigest';
 import { handleAdminAlertDispatch } from './adminAlertDispatch';
 import { handleReleaseParentEmailVerification } from './releaseParentEmailVerification';
 import { handleGamePlatformOnboardCompetitors } from './gamePlatformOnboardCompetitors';
@@ -19,7 +19,7 @@ const handlers: Record<JobTaskType, JobHandler<any>> = {
   game_platform_profile_refresh: handleGamePlatformProfileRefresh,
   game_platform_onboard_competitors: handleGamePlatformOnboardCompetitors,
   game_platform_onboard_coaches: handleGamePlatformOnboardCoaches,
-  sms_digest_processor: handleSmsDigestProcessor,
+  coach_alert_digest: handleCoachAlertDigest,
   admin_alert_dispatch: handleAdminAlertDispatch,
   release_parent_email_verification: handleReleaseParentEmailVerification,
   message_read_receipts_backfill: handleMessageReadReceiptsBackfill,

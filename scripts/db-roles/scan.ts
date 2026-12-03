@@ -50,6 +50,7 @@ const approvedScopedCallers = new Map<string, readonly string[]>([
   ['app/api/internal/sync/route.ts', ['coach_app']],
   ['app/api/messaging/announcements/competitors/drafts/route.ts', ['coach_admin']],
   ['app/api/messaging/announcements/competitors/drafts/[id]/route.ts', ['coach_admin']],
+  ['app/dashboard/admin-tools/analytics/page.tsx', ['coach_admin']],
   ['app/dashboard/admin-tools/mailer/page.tsx', ['coach_admin']],
   ['app/api/jobs/run/route.ts', ['coach_app']],
   ['app/api/admin/jobs/run-worker/route.ts', ['coach_admin']],

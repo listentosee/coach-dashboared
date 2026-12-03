@@ -122,19 +122,9 @@ $$ LANGUAGE sql VOLATILE;
 
 ## 3. Edge Functions / Services
 
-### 3.1 `send-email-alert`
+### 3.1 App SendGrid sender
 
-Create a new Supabase Edge Function at `supabase/functions/send-email-alert/index.ts`.
-
-Responsibilities:
-1. Validate the Supabase service-role bearer (same pattern as existing SMS function).
-2. Accept payload `{ email: string, fullName?: string, unreadCount: number }`.
-3. Build the template strings described in `README.md`.
-4. Call SendGrid using the existing API key (store in Supabase secret
-   `SENDGRID_API_KEY`). Use the “dynamic template” if already available or send a plain
-   text email via `https://api.sendgrid.com/v3/mail/send`.
-5. Return `{ success: boolean, messageId?: string, error?: string }`.
-6. Log without PII (only coach ID + message ID).
+`lib/integrations/sendgrid/send-email-alert.ts` serves admin queue alerts, coach unread email and the parent-email verification job. It accepts template data or a subject with plain-text and/or HTML content. It reads the credential through `sendgridMail` as `coach_app` and posts to SendGrid Mail Send. It returns the status and JSON envelope callers already use and emits no recipient or provider-response logs. The `send-email-alert` Edge Function remains deployed pending hosted delivery checks.
 
 ### 3.2 Update `send-sms-notification`
 
@@ -163,11 +153,7 @@ The handler also supports a `dryRun` flag that logs the payload instead of sendi
 
 ### 3.4 Instrumentation service
 
-Admin instant alerts should reuse the same edge functions as the daily notifications; the
-legacy Realtime worker (`lib/sms/instant-sms-service.ts`) was removed in favor of the
-`admin_alert_dispatch` job that runs every few minutes.
-If desired, add a guard so this service only runs in production builds where a service
-role key is available.
+Admin instant alerts use `admin_alert_dispatch` and the app SendGrid sender. The job queue replaced the legacy Realtime worker (`lib/sms/instant-sms-service.ts`).
 
 ## 4. UI / UX Updates
 
@@ -185,11 +171,13 @@ File: `app/dashboard/settings/page.tsx`
 
 | Name | Location | Notes |
 | --- | --- | --- |
-| `SENDGRID_API_KEY` | Supabase Edge Function secrets + `.env.local` | Already present for other email flows; reuse. |
+| `coach_dashboard_sendgrid_api_key` | Supabase Vault | Credential for the app sender through `sendgridMail`. |
 | `SENDGRID_FROM_EMAIL` | Environment | From address for alerts (e.g., `coach-notifications@example.edu`). |
-| `SENDGRID_TEMPLATE_ID` (optional) | Environment | If using a stored template, pass the ID; otherwise omit. |
+| `SENDGRID_TEMPLATE_ID` | Vercel runtime | Default for a template send when the caller supplies no template ID. |
+| `SENDGRID_FROM_NAME` | Vercel runtime | Defaults to `Coach Dashboard` when unset. |
+| `SENDGRID_SANDBOX_MODE` | Vercel runtime | `true` validates the request without sending mail. |
 | `SMS_PROVIDER` | Supabase secrets | Existing; keep as `twilio` until AWS is ready. |
-| `DB_SUPABASE_SECRET_KEY` | Server env | Phase A typed-config replacement for `DB_SUPABASE_SERVICE_ROLE_KEY`. The legacy var is still honored as a fallback by `lib/config`. |
+| `DB_SUPABASE_SECRET_KEY` | Server env | Legacy SMS transport credential. `lib/config` still accepts the `DB_SUPABASE_SERVICE_ROLE_KEY` fallback. |
 
 ## 6. Testing Plan
 
@@ -208,7 +196,7 @@ File: `app/dashboard/settings/page.tsx`
 ## 7. Deployment Checklist
 
 1. Apply migrations (`supabase db push`).
-2. Deploy Edge Functions (`send-email-alert`, updated `send-sms-notification`).
+2. Confirm the Vercel sender defaults and Vault reader. Keep the deployed email Edge Function through the hosted email check. The SMS Edge Function has its own rollout.
 3. Redeploy Next.js so `register()` boots any updated instrumentation and the
    `smsDigestProcessor` handler is available.
 4. Confirm cron/job configuration points at the `sms_digest_processor` job type.
@@ -220,5 +208,5 @@ integration for the email-first rollout.
 
 ---
 
-**Last verified:** 2026-05-03 against commit `e5b937b9`. The server environment names were verified against the config source on 2026-12-01.
-**Notes:** Spec amended (2026-05-03) — original `sms_alerts_enabled` column rename and `unreadAlertProcessor` handler rename are **dropped** and no longer planned. Spec now describes the as-built names (`sms_notifications_enabled`, `smsDigestProcessor` / `sms_digest_processor`). Data model + RPCs + Edge Functions + handler are all live. `sms-coach-notification-spec.md` and `sms-admin-notification-spec.md` remain the canonical operational descriptions; this file is the implementation spec it grew out of.
+**Last verified:** 2026-05-03 against commit `e5b937b9`. The server environment names were verified against the config source on 2026-12-01. The app’s direct SendGrid email transport was verified locally on 2026-12-03. Hosted delivery remains a release check.
+**Notes:** Spec amended (2026-05-03) — original `sms_alerts_enabled` column rename and `unreadAlertProcessor` handler rename are **dropped** and no longer planned. Spec now describes the as-built names (`sms_notifications_enabled`, `smsDigestProcessor` / `sms_digest_processor`). The original rollout shipped the data model, RPCs, Edge Functions and handler. `sms-coach-notification-spec.md` and `sms-admin-notification-spec.md` remain the canonical operational descriptions; this file is the implementation spec it grew out of.

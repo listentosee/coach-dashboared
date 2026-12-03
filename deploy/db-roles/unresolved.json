@@ -279,33 +279,6 @@
     "proof": "Review the public survey link admission and projected subject fields with the certificate owner. Confirm ordinary coach UUIDs alone cannot grant an expanded read, and keep the cohort pending."
   },
   {
-    "path": "app/dashboard/admin-tools/analytics/page.tsx",
-    "line": 70,
-    "column": 37,
-    "issue": "dynamic-object",
-    "owner": "Dashboard administration maintainer",
-    "disposition": "pending",
-    "proof": "Enumerate the concrete table and projection combinations passed to fetchAllRowsByIds through both analytics entry points. Verify all embedded resources, requested IDs and caller scope against the deployed catalog."
-  },
-  {
-    "path": "app/dashboard/admin-tools/analytics/page.tsx",
-    "line": 70,
-    "column": 37,
-    "issue": "dynamic-projection",
-    "owner": "Dashboard administration maintainer",
-    "disposition": "pending",
-    "proof": "Enumerate the concrete table and projection combinations passed to fetchAllRowsByIds through both analytics entry points. Verify all embedded resources, requested IDs and caller scope against the deployed catalog."
-  },
-  {
-    "path": "app/dashboard/admin-tools/analytics/page.tsx",
-    "line": 500,
-    "column": 36,
-    "issue": "embedded-relation",
-    "owner": "Dashboard administration maintainer",
-    "disposition": "pending",
-    "proof": "Resolve team_members, teams from public.competitors using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
-  },
-  {
     "path": "app/shared/analytics/[token]/page.tsx",
     "line": 62,
     "column": 1,

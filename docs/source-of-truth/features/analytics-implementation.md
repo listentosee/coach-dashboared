@@ -17,12 +17,12 @@ Coach reporting resolves verified student bindings within the authenticated rost
   - `school-distribution-map.tsx`
   - `analytics-share-panel.tsx`
   - `challenge-activity-chart.tsx`
-- **Auth**: server-side `supabase.auth.getUser()` + `profiles.role = 'admin'` gate; service-role client (`getServiceRoleSupabaseClient()`) used for cross-coach aggregation.
+- **Auth**: The page verifies the cookie session with `supabase.auth.getUser()` and checks the current `profiles.role` before loading the report. Coach, competitor, team, agreement and Game Platform activity reads use the admin session’s existing row policies. Cross-coach Game Platform stats use the existing `coach_admin` projection, `game_dashboard_private_rows`, for the competitor IDs selected by that session. The report consumes only the competitor ID and completed challenge count from the stats projection.
 
 ## Challenge & Activity data sources
 
 - **Non-CTF vs CTF split, per-group outside-school-day, and the "never entered a CTF" line** are coach-scoped and derived in the page from `game_platform_challenge_solves`, grouped by `source` (`'odl'` = non-CTF, `'flash_ctf'` = CTF). Pacific-time bucketing lives in the pure helper `lib/analytics/activity-buckets.ts` (`classifyPacificActivity`, `summarizeActivityBreakdown`). A student "entered a CTF" iff they have ≥1 `flash_ctf` solve.
-- **The monthly activity chart is org-wide and ignores the coach filter.** It is fed by the SQL RPC `get_analytics_challenge_activity_monthly()` (migration `supabase/migrations/20260518191437_analytics_challenge_activity_monthly.sql`), called with the service-role client. Window is fixed `[2025-11-01, 2026-06-01)`, bucketed by `date_trunc('month', solved_at)` and `source`.
+- **The monthly activity chart is org-wide and ignores the coach filter.** It is fed by the SQL RPC `get_analytics_challenge_activity_monthly()` (migration `supabase/migrations/20260518191437_analytics_challenge_activity_monthly.sql`), called through the current admin’s session with caller rights. Window is fixed `[2025-11-01, 2026-06-01)`, bucketed by `date_trunc('month', solved_at)` and `source`.
 - The split totals come from the per-solve table, so they may differ slightly from the stats-based "challenges_completed" number shown on the game-platform dashboard (#108). This is intentional and accepted.
 
 ## Original Feature Request (historical)
@@ -63,5 +63,5 @@ The admin creation route verifies the caller and creates a donor link through th
 
 The dynamic shared page hashes the presented token on the server and calls `analytics_share_link_redeem` through `coach_app`. The routine checks status and consumes one use under the same row lock. The page starts report building only after a successful redemption. Missing, expired, revoked and exhausted links use the existing unavailable responses. The browser never contacts the database for this admission step. Legacy expired plaintext rows remain stored and cannot match a digest.
 
-**Last verified:** 2026-05-03 against commit `e5b937b9`. Game activity scoping and report projection checked on local replay on 2026-12-01. B3k verified digest-only creation, finite limits and concurrent redemption on 2026-12-02 using disposable PostgreSQL 17 and local page tests.
+**Last verified:** 2026-05-03 against commit `e5b937b9`. Game activity scoping and report projection checked on local replay on 2026-12-01. B3k verified digest-only creation, finite limits and concurrent redemption on 2026-12-02 using disposable PostgreSQL 17 and local page tests. B3n verified admin session reads, the empty season, the coach filter and the scoped stats projection with page tests and PostgreSQL 17 fixtures.
 **Notes:** Verified analytics page + API route exist; implementation exceeds the original checklist. Final-competition leaderboard is **parked** for a future feature add — not a current-state gap.

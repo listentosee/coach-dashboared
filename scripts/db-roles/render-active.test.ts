@@ -510,6 +510,9 @@ describe('B3u Zoho completion grants', () => {
     expect(sql).toContain("WITH CHECK (bucket_id = 'signatures' AND zoho_webhook_security.can_insert_signed_pdf(name));")
     expect(sql.match(/job\.payload->>'source' IN \('profile_update', 'agreement_completed'\)/g)).toHaveLength(4)
     expect(sql).toContain("job.status = 'running' AND job.task_type = 'zoho_complete_agreement'")
+    const ensureBucket = "INSERT INTO storage.buckets (id, name, public)\nVALUES ('signatures', 'signatures', false)\nON CONFLICT (id) DO NOTHING;"
+    expect(sql).toContain(ensureBucket)
+    expect(sql.indexOf(ensureBucket)).toBeLessThan(sql.indexOf('Zoho signatures bucket must be private'))
     expect(sql).toContain("('storage', 'objects', 'name', 'text'::regtype)")
     expect(sql).toContain("('public', 'agreements', 'signed_pdf_path', 'text'::regtype)")
     const contract = parseActiveGrantManifest(raw)

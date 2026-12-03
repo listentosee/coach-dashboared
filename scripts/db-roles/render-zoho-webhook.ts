@@ -88,6 +88,7 @@ BEGIN
       ('storage', 'objects', 'archived_at', 'timestamptz'::regtype),
       ('storage', 'objects', 'is_delete_marker', 'boolean'::regtype),
       ('storage', 'buckets', 'id', 'text'::regtype),
+      ('storage', 'buckets', 'name', 'text'::regtype),
       ('storage', 'buckets', 'public', 'boolean'::regtype)
     ) AS expected(schema_name, relation_name, column_name, column_type)
     LEFT JOIN pg_class relation
@@ -99,7 +100,7 @@ BEGIN
       OR (expected.schema_name = 'storage' AND relation.relowner NOT IN ('postgres'::regrole, 'supabase_storage_admin'::regrole))
       OR (expected.relation_name = 'objects' AND (NOT relation.relrowsecurity OR relation.relforcerowsecurity))
       OR field.atttypid IS DISTINCT FROM expected.column_type
-  ) OR NOT EXISTS (SELECT FROM storage.buckets WHERE id = 'signatures' AND public IS FALSE)
+  )
     OR to_regprocedure('public.derive_competitor_status(public.competitors)') IS NULL
     OR to_regprocedure('public.job_queue_enqueue(text,jsonb,timestamptz,integer)') IS NULL
     OR to_regprocedure('extensions.gen_random_bytes(integer)') IS NULL
@@ -140,6 +141,17 @@ ${routineIdentities}
   THEN RAISE EXCEPTION 'Zoho webhook migration prerequisites do not match'; END IF;
 END;
 $preflight$;
+
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('signatures', 'signatures', false)
+ON CONFLICT (id) DO NOTHING;
+
+DO $private_bucket$
+BEGIN
+  IF NOT EXISTS (SELECT FROM storage.buckets WHERE id = 'signatures' AND public IS FALSE)
+  THEN RAISE EXCEPTION 'Zoho signatures bucket must be private'; END IF;
+END;
+$private_bucket$;
 
 ${zohoWebhookDefinitions}
 

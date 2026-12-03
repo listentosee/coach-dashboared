@@ -85,12 +85,12 @@ describe('team member onboarding', () => {
     const response = await add();
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
+    expect(await response.json()).toEqual({ data: {
       teamMember: membership,
       competitorOnboarding: { status: 'queued' },
       message: 'Member added successfully',
       gamePlatformSync: null,
-    });
+    }, error: null });
     expect(insert.mock.invocationCallOrder[0]).toBeLessThan(mocks.enqueueJob.mock.invocationCallOrder[0]);
     expect(mocks.enqueueJob).toHaveBeenCalledExactlyOnceWith({
       taskType: 'game_platform_onboard_competitors',
@@ -111,7 +111,7 @@ describe('team member onboarding', () => {
     const response = await add();
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ competitorOnboarding: null, gamePlatformSync: syncResult });
+    expect(await response.json()).toMatchObject({ data: { competitorOnboarding: null, gamePlatformSync: syncResult }, error: null });
     expect(mocks.enqueueJob).not.toHaveBeenCalled();
     expect(mocks.onboardCompetitor).not.toHaveBeenCalled();
     expect(mocks.syncTeam).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ teamId }));

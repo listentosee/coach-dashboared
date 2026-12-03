@@ -408,14 +408,14 @@ export default function TeamsPage() {
       if (!competitorsResponse.ok) {
         throw new Error('Failed to fetch competitors');
       }
-      const competitorsData = await competitorsResponse.json();
+      const { data: competitorsData } = await competitorsResponse.json();
 
       // Fetch teams through API route (enables admin access)
       const teamsResponse = await fetch('/api/teams');
       if (!teamsResponse.ok) {
         throw new Error('Failed to fetch teams');
       }
-      const teamsData = await teamsResponse.json();
+      const { data: teamsData } = await teamsResponse.json();
 
       // Fetch team members for all teams
       const membersData: Record<string, TeamMember[]> = {};
@@ -519,7 +519,7 @@ export default function TeamsPage() {
       });
 
       if (response.ok) {
-        const { team: newTeam } = await response.json();
+        const { data: { team: newTeam } } = await response.json();
         setTeams(prev => prev.map(t => 
           t.id === tempTeam.id
             ? {
@@ -602,8 +602,8 @@ export default function TeamsPage() {
       if (!response.ok) {
         let message = 'Failed to add member to team'
         try {
-          const data = await response.json()
-          if (data?.error) message = data.error
+          const { error } = await response.json()
+          if (error?.message) message = error.message
         } catch (parseError) {
           // ignore parse errors
         }
@@ -783,15 +783,15 @@ export default function TeamsPage() {
       });
 
       if (response.ok) {
-        const { image_url } = await response.json();
+        const { data: { image_url } } = await response.json();
         setTeams(prev => prev.map(team =>
           team.id === teamId
             ? { ...team, image_url }
             : team
         ));
       } else {
-        const errorData = await response.json();
-        alert(`Failed to upload image: ${errorData.error}`);
+        const { error } = await response.json();
+        alert(`Failed to upload image: ${error?.message || "Request failed"}`);
       }
     } catch (error) {
       console.error('Error uploading image:', error);
@@ -814,8 +814,8 @@ export default function TeamsPage() {
             : team
         ));
       } else {
-        const errorData = await response.json();
-        alert(`Failed to remove image: ${errorData.error}`);
+        const { error } = await response.json();
+        alert(`Failed to remove image: ${error?.message || "Request failed"}`);
       }
     } catch (error) {
       console.error('Error removing image:', error);

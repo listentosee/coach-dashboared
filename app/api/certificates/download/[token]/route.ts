@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logging/safe-logger';
 import { Buffer } from 'node:buffer';
 import { NextResponse } from 'next/server';
 import {
@@ -45,7 +46,7 @@ export async function GET(
 
     if (downloadError || !fileData) {
       return NextResponse.json(
-        { error: downloadError?.message || 'Certificate file could not be downloaded' },
+        { error: 'Certificate file could not be downloaded' },
         { status: 404 }
       );
     }
@@ -84,7 +85,7 @@ export async function GET(
       },
     });
   } catch (error) {
-    console.error('Certificate download error', error);
+    logger.error('Certificate download failed');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

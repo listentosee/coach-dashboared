@@ -1,14 +1,18 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 
 export const dynamic = 'force-dynamic'
 
-export async function GET() {
+export const GET = apiHandler(async () => {
   try {
     const supabase = createServerClient()
 
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!user) throw new AuthError('NOT_AUTHENTICATED')
 
     const { data: rows, error } = await supabase
       .from('coach_library_documents')
@@ -16,7 +20,7 @@ export async function GET() {
       .order('updated_at', { ascending: false })
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 })
+      return apiError('INVALID_REQUEST', "Unable to load coach library documents", 400)
     }
 
     const documents = await Promise.all((rows || []).map(async (row) => {
@@ -39,9 +43,10 @@ export async function GET() {
       }
     }))
 
-    return NextResponse.json({ documents })
+    return NextResponse.json(success({ documents }))
   } catch (error) {
-    console.error('Coach library fetch error', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (error instanceof ApiException) throw error;
+    logger.error('Coach library fetch error')
+    return apiError('INTERNAL_ERROR', "Internal server error", 500)
   }
-}
+});

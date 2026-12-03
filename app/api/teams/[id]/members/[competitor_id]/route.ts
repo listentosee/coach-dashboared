@@ -1,3 +1,7 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
@@ -5,10 +9,10 @@ import { isUserAdmin } from '@/lib/utils/admin-check';
 import { syncTeamWithGamePlatform } from '@/lib/integrations/game-platform/service';
 import { enqueueJob } from '@/lib/jobs/queue';
 
-export async function DELETE(
+export const DELETE = apiHandler(async (
   request: NextRequest,
   context: { params: Promise<{ id: string; competitor_id: string }> }
-) {
+) => {
   try {
     const cookieStore = await cookies();
     const supabase = createServerClient();
@@ -16,7 +20,7 @@ export async function DELETE(
     // Get authenticated user
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError('NOT_AUTHENTICATED');
     }
 
     // Check if user is admin and resolve acting context
@@ -25,7 +29,7 @@ export async function DELETE(
     const { id: teamId, competitor_id } = await context.params
     const competitorId = competitor_id
     if (isAdmin && !actingCoachId) {
-      return NextResponse.json({ error: 'Select a coach context to edit' }, { status: 403 })
+      return apiError('FORBIDDEN', "Select a coach context to edit", 403)
     }
 
     // Verify the team exists and user has access
@@ -43,7 +47,7 @@ export async function DELETE(
     const { data: team, error: teamError } = await query.single();
 
     if (teamError || !team) {
-      return NextResponse.json({ error: 'Team not found or access denied' }, { status: 404 });
+      return apiError('NOT_FOUND', "Team not found or access denied", 404);
     }
 
     // Get the team member details before deletion
@@ -55,8 +59,8 @@ export async function DELETE(
       .maybeSingle();
 
     if (memberError) {
-      console.error('Failed to lookup team member before deletion', memberError);
-      return NextResponse.json({ error: 'Failed to load team member' }, { status: 400 });
+      logger.error('Failed to lookup team member before deletion');
+      return apiError('INVALID_REQUEST', "Failed to load team member", 400);
     }
 
     if (teamMember) {
@@ -68,8 +72,8 @@ export async function DELETE(
         .eq('competitor_id', competitor_id);
 
       if (deleteError) {
-        console.error('Database error:', deleteError);
-        return NextResponse.json({ error: 'Failed to remove member: ' + deleteError.message }, { status: 400 });
+        logger.error('Database error:');
+        return apiError('INVALID_REQUEST', "Failed to remove member", 400);
       }
 
       // Log the activity only when we actually removed a member
@@ -120,29 +124,27 @@ export async function DELETE(
           }
         }
       } catch {
-        console.error('Could not queue competitor onboarding after team removal');
+        logger.error('Could not queue competitor onboarding after team removal');
       }
     }
 
     let gamePlatformSync: Awaited<ReturnType<typeof syncTeamWithGamePlatform>> | { error: string };
     try {
-      gamePlatformSync = await syncTeamWithGamePlatform({ supabase, teamId, logger: console });
+      gamePlatformSync = await syncTeamWithGamePlatform({ supabase, teamId });
     } catch {
-      console.error('Game Platform team sync failed after member removal');
+      logger.error('Game Platform team sync failed after member removal');
       gamePlatformSync = { error: 'Game Platform team sync failed' };
     }
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       message: 'Member removed successfully',
       memberFound: Boolean(teamMember),
       gamePlatformSync,
-    });
+    }));
 
   } catch (error) {
-    console.error('Error removing team member:', error);
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+    if (error instanceof ApiException) throw error;
+    logger.error('Error removing team member:');
+    return apiError('INTERNAL_ERROR', "Internal server error", 500);
   }
-}
+});

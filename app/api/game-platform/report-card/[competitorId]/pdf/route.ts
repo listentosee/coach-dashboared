@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { chromium as playwrightChromium } from 'playwright-core';
 import chromium from '@sparticuz/chromium';
@@ -263,7 +264,7 @@ export async function GET(
       },
     });
   } catch {
-    console.error('Report-card PDF generation failed');
+    logger.error('Report-card PDF generation failed');
 
     if (browser) {
       await browser.close().catch(() => {});

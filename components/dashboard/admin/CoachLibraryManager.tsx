@@ -24,7 +24,7 @@ export function CoachLibraryManager() {
     try {
       const res = await fetch('/api/coach-library')
       if (!res.ok) throw new Error('Failed to load documents')
-      const data = await res.json()
+      const { data } = await res.json()
       setDocuments(data.documents || [])
     } catch (err: any) {
       setError(err?.message || 'Unable to load documents')

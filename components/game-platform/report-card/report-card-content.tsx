@@ -47,7 +47,7 @@ export default function ReportCardContent({ competitorId }: { competitorId: stri
           throw new Error(response.status === 404 ? 'Competitor not found' : 'Failed to load report');
         }
 
-        const result = await response.json();
+        const { data: result } = await response.json();
         setData(result);
       } catch (err: any) {
         setError(err.message);

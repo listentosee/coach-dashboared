@@ -1,3 +1,6 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
@@ -5,7 +8,7 @@ import { isUserAdmin } from '@/lib/utils/admin-check';
 import { logger } from '@/lib/logging/safe-logger';
 import { verifiedSyncedUserId, type GamePlatformProfileRecord } from '@/lib/integrations/game-platform/repository';
 
-export async function GET(request: NextRequest) {
+export const GET = apiHandler(async (request: NextRequest) => {
   try {
     const cookieStore = await cookies();
     const supabase = createServerClient();
@@ -13,7 +16,7 @@ export async function GET(request: NextRequest) {
     // Authenticate user with Supabase Auth server
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError('NOT_AUTHENTICATED');
     }
 
     // Check if user is admin
@@ -66,8 +69,8 @@ export async function GET(request: NextRequest) {
       .order('last_name', { ascending: true });
 
     if (competitorsError) {
-      logger.error('Database error:', { error: competitorsError instanceof Error ? competitorsError.message : String(competitorsError) });
-      return NextResponse.json({ error: 'Failed to fetch competitors' }, { status: 400 });
+      logger.error('Database error:');
+      return apiError('INVALID_REQUEST', "Failed to fetch competitors", 400);
     }
 
     // Prefetch coach profiles for admin view context hints
@@ -126,7 +129,7 @@ export async function GET(request: NextRequest) {
         .in('competitor_id', competitorIds);
 
       if (mappingError) {
-        logger.error('Failed to load game platform mappings', { error: mappingError instanceof Error ? mappingError.message : String(mappingError) });
+        logger.error('Failed to load game platform mappings');
       } else {
         profileMappings = mappingData || [];
       }
@@ -152,7 +155,7 @@ export async function GET(request: NextRequest) {
           .in('synced_user_id', uniqueSyncedIds);
 
         if (syncStateError) {
-          logger.error('Failed to load game platform sync state', { error: syncStateError.message });
+          logger.error('Failed to load game platform sync state');
         } else {
           syncStates = syncStateData || [];
         }
@@ -214,16 +217,14 @@ export async function GET(request: NextRequest) {
       };
     }) || [];
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       competitors: transformedCompetitors,
       isAdmin
-    });
+    }));
 
   } catch (error) {
-    logger.error('Error fetching competitors:', { error: error instanceof Error ? error.message : String(error) });
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+    if (error instanceof ApiException) throw error;
+    logger.error('Error fetching competitors:');
+    return apiError('INTERNAL_ERROR', "Internal server error", 500);
   }
-}
+});

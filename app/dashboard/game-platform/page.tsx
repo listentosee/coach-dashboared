@@ -190,11 +190,11 @@ export default function GamePlatformDashboard() {
 
     fetch(url.toString(), { signal: controller.signal })
       .then(async (res) => {
-        if (!res.ok) {
-          const text = await res.text();
-          throw new Error(text || `Request failed with ${res.status}`);
+        const { data, error } = await res.json().catch(() => ({}));
+        if (!res.ok || !data) {
+          throw new Error(error?.message || `Request failed with ${res.status}`);
         }
-        return res.json();
+        return data;
       })
       .then((data: DashboardData) => {
         setDashboard(data);

@@ -1,14 +1,18 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { cookies } from 'next/headers'
 
-export async function GET(request: NextRequest) {
+export const GET = apiHandler(async (request: NextRequest) => {
   try {
     const cookieStore = await cookies()
     const supabase = createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      throw new AuthError('NOT_AUTHENTICATED')
     }
 
     const { data: profile } = await supabase
@@ -44,7 +48,7 @@ export async function GET(request: NextRequest) {
 
     const { data: competitors, error: compError, count } = await compQuery
     if (compError) {
-      return NextResponse.json({ error: compError.message }, { status: 400 })
+      return apiError('INVALID_REQUEST', "Failed to load competitors", 400)
     }
 
     const competitorIds = (competitors || []).map((c: any) => c.id)
@@ -57,7 +61,7 @@ export async function GET(request: NextRequest) {
         .order('created_at', { ascending: false })
 
       if (agreementError) {
-        return NextResponse.json({ error: agreementError.message }, { status: 400 })
+        return apiError('INVALID_REQUEST', "Failed to load agreements", 400)
       }
       agreements = agreementRows || []
     }
@@ -87,7 +91,7 @@ export async function GET(request: NextRequest) {
 
       const { data: allCompetitors, error: summaryError } = await summaryScoped
       if (summaryError) {
-        return NextResponse.json({ error: summaryError.message }, { status: 400 })
+        return apiError('INVALID_REQUEST', "Failed to load release totals", 400)
       }
 
       const allIds = (allCompetitors || []).map((c: any) => c.id)
@@ -100,7 +104,7 @@ export async function GET(request: NextRequest) {
           .order('created_at', { ascending: false })
 
         if (allAgreementError) {
-          return NextResponse.json({ error: allAgreementError.message }, { status: 400 })
+          return apiError('INVALID_REQUEST', "Failed to load release summaries", 400)
         }
         summaryAgreements = allAgreementRows || []
       }
@@ -162,7 +166,7 @@ export async function GET(request: NextRequest) {
       summary = totals
     }
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       competitors: competitors || [],
       agreements,
       total: count ?? (competitors?.length ?? 0),
@@ -171,9 +175,10 @@ export async function GET(request: NextRequest) {
       isAdmin,
       coachContext: adminContextCoach,
       summary,
-    })
+    }))
   } catch (error) {
-    console.error('Releases paged read error', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (error instanceof ApiException) throw error;
+    logger.error('Releases paged read error')
+    return apiError('INTERNAL_ERROR', "Internal server error", 500)
   }
-}
+});

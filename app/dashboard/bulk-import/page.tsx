@@ -520,15 +520,15 @@ export default function BulkImportPage() {
         if (!res.ok) {
           let message = 'Failed to check duplicates'
           try {
-            const payload = await res.json()
-            if (payload?.error) message = payload.error
+            const { error } = await res.json()
+            if (error?.message) message = error.message
           } catch {
             // ignore
           }
           throw new Error(message)
         }
 
-        const data = await res.json()
+        const { data } = await res.json()
         if (cancelled) return
 
         const friendlySource = (source: string) => {
@@ -693,7 +693,7 @@ export default function BulkImportPage() {
           body: JSON.stringify({ rows: chunk, ...(start === 0 ? { importMeta } : {}) })
         })
         if (res.ok) {
-          const j = await res.json()
+          const { data: j } = await res.json()
           setProgress(p => ({
             total: p.total,
             created: p.created + (j.inserted || 0),
@@ -720,7 +720,7 @@ export default function BulkImportPage() {
     try {
       const res = await fetch('/api/competitors')
       if (!res.ok) throw new Error('Failed to load competitors')
-      const payload = await res.json().catch(() => ({}))
+      const { data: payload } = await res.json().catch(() => ({}))
       const competitors = Array.isArray(payload?.competitors) ? payload.competitors : []
       if (competitors.length === 0) {
         alert('No competitors found to export.')

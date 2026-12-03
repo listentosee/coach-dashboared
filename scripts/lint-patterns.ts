@@ -70,6 +70,7 @@ const envelopeExempt: Record<string, string> = {
 };
 
 const validationExempt: Record<string, string> = {
+  'POST app/api/competitors/maintenance/update-statuses/route.ts': 'No request body or path input',
   'POST app/api/admin/jobs/run-worker/route.ts': 'No request body or path input',
   'POST app/api/admin/team-images/preload/route.ts': 'No request body or path input',
   'POST app/api/admin/team-images/bulk-generate/route.ts': 'No request body or path input',
@@ -392,7 +393,7 @@ lines.push(
   '',
   '---',
   '',
-  '**Last verified** on 2026-12-03 for B7b. The local gate matched all route exports and verified the admin and users entries, exact no-input exemptions, and NICE seed bounds.',
+  '**Last verified** on 2026-12-03 for B7c. The local gate matched the route exports and verified the coach data entries, no-input status maintenance exemption, and retained response contracts.',
 );
 const output = lines.join('\n') + '\n';
 const destination = path.join(root, inventoryPath);

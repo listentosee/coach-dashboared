@@ -1,10 +1,13 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
 import { z } from 'zod';
 import { isUserAdmin } from '@/lib/utils/admin-check';
 import { logger } from '@/lib/logging/safe-logger';
-import { assertEmailsUnique, EmailConflictError } from '@/lib/validation/email-uniqueness';
+import { assertEmailsUnique, EmailConflictError, emailConflictIndexes } from '@/lib/validation/email-uniqueness';
 import { enqueueJob } from '@/lib/jobs/queue';
 import { deriveDivisionFromGrade } from '@/lib/utils/competitor-division';
 export const dynamic = 'force-dynamic';
@@ -21,10 +24,10 @@ const UpdateCompetitorSchema = z.object({
   program_track: z.enum(['traditional','adult_ed']).optional().or(z.literal('')).or(z.null()),
 });
 
-export async function PUT(
+export const PUT = apiHandler(async (
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
-) {
+) => {
   try {
     const cookieStore = await cookies();
     const supabase = createServerClient();
@@ -32,7 +35,7 @@ export async function PUT(
     // Verify authentication (validated)
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError('NOT_AUTHENTICATED');
     }
 
     // Parse and validate request body
@@ -44,7 +47,7 @@ export async function PUT(
     const actingCoachId = isAdmin ? (cookieStore.get('admin_coach_id')?.value || null) : null
     const { id } = await context.params
     if (isAdmin && !actingCoachId) {
-      return NextResponse.json({ error: 'Select a coach context to edit' }, { status: 403 })
+      return apiError('FORBIDDEN', "Select a coach context to edit", 403)
     }
     let verifyQuery = supabase
       .from('competitors')
@@ -55,7 +58,7 @@ export async function PUT(
     const { data: existingCompetitor, error: checkError } = await verifyQuery.single();
 
     if (checkError || !existingCompetitor) {
-      return NextResponse.json({ error: 'Competitor not found or access denied' }, { status: 404 });
+      return apiError('NOT_FOUND', "Competitor not found or access denied", 404);
     }
 
     try {
@@ -66,10 +69,11 @@ export async function PUT(
       });
     } catch (error) {
       if (error instanceof EmailConflictError) {
-        return NextResponse.json({
-          error: 'Email already in use',
-          details: error.details,
-        }, { status: 409 });
+        const conflictIndexes = emailConflictIndexes(
+          [validatedData.email_school, validatedData.email_personal],
+          error.details.conflicts,
+        );
+        throw new ApiException('EMAIL_CONFLICT', 'Email already in use', 409, { conflictIndexes });
       }
       throw error;
     }
@@ -92,7 +96,7 @@ export async function PUT(
     const derivedDivision = deriveDivisionFromGrade(effectiveGrade, effectiveIsAdult === true)
     const selectedDivision = validatedData.division || (existingCompetitor as any)?.division || derivedDivision
     if (!selectedDivision) {
-      return NextResponse.json({ error: 'Division is required' }, { status: 400 })
+      return apiError('INVALID_REQUEST', "Division is required", 400)
     }
     if (typeof validatedData.is_18_or_over !== 'undefined') {
       updatePayload.is_18_or_over = validatedData.is_18_or_over as boolean
@@ -138,8 +142,8 @@ export async function PUT(
       .eq('coach_id', existingCompetitor.coach_id);
 
     if (upErr) {
-      logger.error('Competitor update failed', { error: upErr.message, code: upErr.code, competitor_id: id });
-      return NextResponse.json({ error: 'Failed to update competitor: ' + upErr.message }, { status: 400 });
+      logger.error('Competitor update failed');
+      return apiError('INVALID_REQUEST', "Failed to update competitor", 400);
     }
 
     // Read the derived status after the ordinary fields are written.
@@ -151,8 +155,8 @@ export async function PUT(
       .maybeSingle();
 
     if (fetchErr || !competitor) {
-      logger.error('Competitor fetch after update failed', { error: fetchErr?.message, competitor_id: id });
-      return NextResponse.json({ error: 'Updated competitor not found' }, { status: 400 });
+      logger.error('Competitor fetch after update failed');
+      return apiError('INVALID_REQUEST', "Updated competitor not found", 400);
     }
 
     if (existingCompetitor.status !== 'profile' && competitor.status === 'profile' && !competitor.game_platform_id) {
@@ -187,20 +191,18 @@ export async function PUT(
         }
       });
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       competitor,
       message: 'Competitor updated successfully'
-    });
+    }));
 
   } catch (error) {
+    if (error instanceof ApiException) throw error;
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: error.errors }, { status: 400 });
+      throw error;
     }
 
-    logger.error('Error updating competitor', { error });
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+    logger.error('Error updating competitor');
+    return apiError('INTERNAL_ERROR', "Internal server error", 500);
   }
-}
+});

@@ -1,18 +1,22 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { isUserAdmin } from '@/lib/utils/admin-check'
 import { verifiedSyncedUserId, type GamePlatformProfileRecord } from '@/lib/integrations/game-platform/repository'
 
 // Admin-only, server-paginated competitors listing with latest agreement info
-export async function GET(req: NextRequest) {
+export const GET = apiHandler(async (req: NextRequest) => {
   try {
     const supabase = createServerClient()
 
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!user) throw new AuthError('NOT_AUTHENTICATED')
 
     const isAdmin = await isUserAdmin(supabase, user.id)
-    if (!isAdmin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    if (!isAdmin) throw new AuthError('INSUFFICIENT_ROLE')
 
     const url = new URL(req.url)
     const offset = Math.max(parseInt(url.searchParams.get('offset') || '0', 10), 0)
@@ -41,10 +45,10 @@ export async function GET(req: NextRequest) {
     }
 
     const { count: total, error: countErr } = await totalQuery
-    if (countErr) return NextResponse.json({ error: countErr.message }, { status: 400 })
+    if (countErr) return apiError('INVALID_REQUEST', "Failed to count competitors", 400)
 
     const { data: rows, error: rowsErr } = await dataQuery
-    if (rowsErr) return NextResponse.json({ error: rowsErr.message }, { status: 400 })
+    if (rowsErr) return apiError('INVALID_REQUEST', "Failed to load competitors", 400)
 
     const ids = (rows || []).map(r => r.id)
     let latestAgreements: any[] = []
@@ -65,7 +69,7 @@ export async function GET(req: NextRequest) {
         .in('competitor_id', ids)
 
       if (mappingError) {
-        console.error('Failed to fetch competitor MetaCTF mappings', mappingError)
+        logger.error('Failed to fetch competitor MetaCTF mappings')
       } else {
         profileMappings = mappingData || []
       }
@@ -91,7 +95,7 @@ export async function GET(req: NextRequest) {
           .in('synced_user_id', uniqueSyncedIds)
 
         if (syncStateError) {
-          console.error('Failed to fetch game platform sync state', syncStateError)
+          logger.error('Failed to fetch game platform sync state')
         } else {
           syncStates = syncStateData || []
         }
@@ -125,9 +129,10 @@ export async function GET(req: NextRequest) {
       }
     })
 
-    return NextResponse.json({ rows: mapped, total: total || 0, offset, limit })
+    return NextResponse.json(success({ rows: mapped, total: total || 0, offset, limit }))
   } catch (e) {
-    console.error('Admin paged competitors error', e)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (e instanceof ApiException) throw e;
+    logger.error('Admin paged competitors error')
+    return apiError('INTERNAL_ERROR', "Internal server error", 500)
   }
-}
+});

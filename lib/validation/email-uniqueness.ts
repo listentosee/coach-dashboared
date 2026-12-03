@@ -38,6 +38,17 @@ export function normalizeEmail(input?: string | null): string | null {
   return trimmed.toLowerCase();
 }
 
+export function emailConflictIndexes(
+  emails: ReadonlyArray<string | null | undefined>,
+  conflicts: readonly EmailConflict[],
+): number[] {
+  const conflictingEmails = new Set(conflicts.map(({ email }) => email));
+  return emails.flatMap((email, index) => {
+    const normalized = normalizeEmail(email);
+    return normalized && conflictingEmails.has(normalized) ? [index] : [];
+  });
+}
+
 export async function findEmailConflicts({
   supabase,
   emails,

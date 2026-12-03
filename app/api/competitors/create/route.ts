@@ -1,9 +1,12 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
 import { z } from 'zod';
 import { logger } from '@/lib/logging/safe-logger';
-import { assertEmailsUnique, EmailConflictError } from '@/lib/validation/email-uniqueness';
+import { assertEmailsUnique, EmailConflictError, emailConflictIndexes } from '@/lib/validation/email-uniqueness';
 import { deriveDivisionFromGrade } from '@/lib/utils/competitor-division';
 
 const CompetitorSchema = z.object({
@@ -19,7 +22,7 @@ const CompetitorSchema = z.object({
   program_track: z.enum(['traditional','adult_ed']).optional().or(z.literal('')).or(z.null()),
 });
 
-export async function POST(request: NextRequest) {
+export const POST = apiHandler(async (request: NextRequest) => {
   try {
     const cookieStore = await cookies()
     const supabase = createServerClient();
@@ -27,7 +30,7 @@ export async function POST(request: NextRequest) {
     // Verify authentication (server-validated)
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError('NOT_AUTHENTICATED');
     }
 
     // Determine acting context
@@ -35,16 +38,14 @@ export async function POST(request: NextRequest) {
     const isAdmin = profile?.role === 'admin'
     const actingCoachId = isAdmin ? (cookieStore.get('admin_coach_id')?.value || null) : null
     if (isAdmin && !actingCoachId) {
-      return NextResponse.json({ error: 'Select a coach context to edit' }, { status: 403 })
+      return apiError('FORBIDDEN', "Select a coach context to edit", 403)
     }
 
     // Parse and validate request body
     const body = await request.json();
     const validatedData = CompetitorSchema.parse(body);
 
-    logger.info('Competitor validation successful', {
-      division: validatedData.division
-    });
+    logger.info('Competitor validation successful');
 
     try {
       await assertEmailsUnique({
@@ -53,10 +54,11 @@ export async function POST(request: NextRequest) {
       });
     } catch (error) {
       if (error instanceof EmailConflictError) {
-        return NextResponse.json({
-          error: 'Email already in use',
-          details: error.details,
-        }, { status: 409 });
+        const conflictIndexes = emailConflictIndexes(
+          [validatedData.email_school, validatedData.email_personal],
+          error.details.conflicts,
+        );
+        throw new ApiException('EMAIL_CONFLICT', 'Email already in use', 409, { conflictIndexes });
       }
       throw error;
     }
@@ -66,7 +68,7 @@ export async function POST(request: NextRequest) {
     const derivedDivision = deriveDivisionFromGrade(validatedData.grade, isAdult === true);
     const division = validatedData.division || derivedDivision;
     if (!division) {
-      return NextResponse.json({ error: 'Division is required' }, { status: 400 });
+      return apiError('INVALID_REQUEST', "Division is required", 400);
     }
     let programTrack: string | null = null;
     if (division === 'college') {
@@ -88,10 +90,7 @@ export async function POST(request: NextRequest) {
       program_track: programTrack,
     };
 
-    logger.info('Creating competitor record', {
-      coach_id: insertData.coach_id,
-      division: insertData.division
-    });
+    logger.info('Creating competitor record');
 
     const { data: competitor, error } = await supabase
       .from('competitors')
@@ -100,11 +99,11 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (error) {
-      logger.error('Failed to create competitor', { error: error.message, code: error.code });
-      return NextResponse.json({ error: 'Failed to create competitor: ' + error.message }, { status: 400 });
+      logger.error('Failed to create competitor');
+      return apiError('INVALID_REQUEST', "Failed to create competitor", 400);
     }
 
-    logger.info('Competitor created successfully', { competitor_id: competitor.id });
+    logger.info('Competitor created successfully');
 
     // Generate profile update link using current request origin (production-safe)
     const forwardedProto = request.headers.get('x-forwarded-proto') || 'https'
@@ -128,20 +127,18 @@ export async function POST(request: NextRequest) {
         }
       });
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       competitor,
       profileUpdateUrl
-    }, { status: 201 });
+    }), { status: 201 });
 
   } catch (error) {
+    if (error instanceof ApiException) throw error;
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: error.errors }, { status: 400 });
+      throw error;
     }
 
-    logger.error('Error creating competitor', { error });
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+    logger.error('Error creating competitor');
+    return apiError('INTERNAL_ERROR', "Internal server error", 500);
   }
-}
+});

@@ -29,7 +29,11 @@ export function WblReportView() {
     let cancelled = false;
     setLoading(true);
     fetch(`/api/coach-reports/work-based-learning-hours?period=${period}&division=${division}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('load failed'))))
+      .then(async (response) => {
+        const { data, error } = await response.json().catch(() => ({}));
+        if (!response.ok || !data) throw new Error(error?.message || 'Failed to load report');
+        return data;
+      })
       .then((json) => { if (!cancelled) setReport(json); })
       .catch(() => { if (!cancelled) setReport(null); })
       .finally(() => { if (!cancelled) setLoading(false); });

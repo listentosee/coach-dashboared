@@ -158,7 +158,7 @@ export default function DashboardPage() {
           const firstLimit = 40
           const r = await fetch(`/api/competitors/paged?offset=0&limit=${firstLimit}`)
           if (r.ok) {
-            const j = await r.json()
+            const { data: j } = await r.json()
             const normalizedRows = (j.rows || []).map(decorateCompetitor)
             setCompetitors(normalizedRows)
             setAdminTotal(j.total || 0)
@@ -179,7 +179,7 @@ export default function DashboardPage() {
         if (!competitorsResponse.ok) {
           throw new Error('Failed to fetch competitors');
         }
-        const competitorsData = await competitorsResponse.json();
+        const { data: competitorsData } = await competitorsResponse.json();
         const transformedCompetitors = (competitorsData.competitors || []).map(decorateCompetitor);
         let scopedCompetitors = transformedCompetitors as any[]
         if (isAdminNow && !ctxLoading && coachId) {
@@ -197,7 +197,7 @@ export default function DashboardPage() {
       if (!teamsResponse.ok) {
         throw new Error('Failed to fetch teams');
       }
-      const teamsData = await teamsResponse.json();
+      const { data: teamsData } = await teamsResponse.json();
       
       // Fetch team member counts separately
       const teamMemberCounts = new Map<string, number>();
@@ -438,7 +438,7 @@ export default function DashboardPage() {
       if (adminTotal !== null && offset >= adminTotal) return
       const r = await fetch(`/api/competitors/paged?offset=${offset}&limit=${limit}`)
       if (r.ok) {
-        const j = await r.json()
+        const { data: j } = await r.json()
         const rows = (j.rows || []).map(decorateCompetitor) as Competitor[]
         if (rows.length) {
           setCompetitors(prev => {
@@ -573,7 +573,7 @@ export default function DashboardPage() {
         throw new Error('Failed to regenerate link');
       }
 
-      const data = await response.json();
+      const { data } = await response.json();
       
       // Refresh data to get updated token info
       fetchData();
@@ -703,8 +703,8 @@ export default function DashboardPage() {
           // Refresh data to get updated team information
           fetchData();
         } else {
-          const errorData = await response.json();
-          alert('Failed to assign team: ' + errorData.error);
+          const { error } = await response.json();
+          alert(error?.message || 'Failed to assign team');
         }
       } else {
         // Remove from team

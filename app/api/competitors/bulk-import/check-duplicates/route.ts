@@ -1,31 +1,36 @@
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { findEmailConflicts, normalizeEmail } from '@/lib/validation/email-uniqueness'
 
-type CheckRow = {
-  rowIndex: number
-  email_school?: string | null
-  email_personal?: string | null
-  competitor_id?: string | null
-}
+const duplicateCheckSchema = z.object({
+  rows: z.array(z.object({
+    rowIndex: z.number().finite(),
+    email_school: z.string().nullish(),
+    email_personal: z.string().nullish(),
+    competitor_id: z.string().nullish(),
+  })).default([]),
+})
 
 type ConflictType = 'in_system' | 'in_file'
 
-export async function POST(req: NextRequest) {
+export const POST = apiHandler(async (req: NextRequest) => {
   try {
     const supabase = createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!user) throw new AuthError('NOT_AUTHENTICATED')
 
     const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
     if ((profile as any)?.role === 'admin') {
-      return NextResponse.json({ error: 'Bulk import duplicate check is available to coaches only' }, { status: 403 })
+      return apiError('FORBIDDEN', "Bulk import duplicate check is available to coaches only", 403)
     }
 
-    const body = await req.json().catch(() => ({})) as { rows?: CheckRow[] }
-    const rows = Array.isArray(body.rows) ? body.rows : []
+    const { rows } = duplicateCheckSchema.parse(await req.json().catch(() => ({})))
     if (!rows.length) {
-      return NextResponse.json({ conflicts: [] })
+      return NextResponse.json(success({ conflicts: [] }))
     }
 
     const emailOccurrences = new Map<string, Array<{
@@ -55,7 +60,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (!emailOccurrences.size) {
-      return NextResponse.json({ conflicts: [] })
+      return NextResponse.json(success({ conflicts: [] }))
     }
 
     const uniqueEmails = Array.from(emailOccurrences.keys())
@@ -128,8 +133,9 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ conflicts: responseConflicts })
+    return NextResponse.json(success({ conflicts: responseConflicts }))
   } catch (error) {
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (error instanceof ApiException || error instanceof z.ZodError) throw error;
+    return apiError('INTERNAL_ERROR', "Internal server error", 500)
   }
-}
+});

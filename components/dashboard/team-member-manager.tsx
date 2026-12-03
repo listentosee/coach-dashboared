@@ -53,7 +53,7 @@ export function TeamMemberManager({ teamId, teamName, onSuccess }: TeamMemberMan
       // Fetch available competitors (not on any team)
       const competitorsResponse = await fetch('/api/competitors');
       if (competitorsResponse.ok) {
-        const data = await competitorsResponse.json();
+        const { data } = await competitorsResponse.json();
         const available = data.competitors?.filter((c: Competitor) => !c.team_id) || [];
         setAvailableCompetitors(available);
       }
@@ -61,7 +61,7 @@ export function TeamMemberManager({ teamId, teamName, onSuccess }: TeamMemberMan
       // Fetch current team members
       const membersResponse = await fetch(`/api/teams/${teamId}/members`);
       if (membersResponse.ok) {
-        const data = await membersResponse.json();
+        const { data } = await membersResponse.json();
         setTeamMembers(data.members || []);
       }
     } catch (error) {
@@ -103,8 +103,8 @@ export function TeamMemberManager({ teamId, teamName, onSuccess }: TeamMemberMan
         fetchData();
         onSuccess();
       } else {
-        const errorData = await response.json();
-        alert('Failed to add member: ' + errorData.error);
+        const { error } = await response.json();
+        alert(error?.message || 'Failed to add member');
       }
     } catch (error) {
       console.error('Error adding member:', error);

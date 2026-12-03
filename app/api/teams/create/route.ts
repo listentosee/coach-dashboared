@@ -1,3 +1,7 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
@@ -12,7 +16,7 @@ const CreateTeamSchema = z.object({
   coach_id: z.string().uuid().optional(), // Optional for admins to specify coach
 });
 
-export async function POST(request: NextRequest) {
+export const POST = apiHandler(async (request: NextRequest) => {
   try {
     const cookieStore = await cookies();
     const supabase = createServerClient();
@@ -20,7 +24,7 @@ export async function POST(request: NextRequest) {
     // Get authenticated user (verified)
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError('NOT_AUTHENTICATED');
     }
 
     // Check if user is admin and resolve acting context
@@ -34,7 +38,7 @@ export async function POST(request: NextRequest) {
     let coachId = user.id;
     if (isAdmin) {
       const actingCoachId = cookieStore.get('admin_coach_id')?.value || null
-      if (!actingCoachId) return NextResponse.json({ error: 'Select a coach context to edit' }, { status: 403 })
+      if (!actingCoachId) return apiError('FORBIDDEN', "Select a coach context to edit", 403)
       coachId = actingCoachId
     }
 
@@ -47,9 +51,7 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (existingTeam) {
-      return NextResponse.json({ 
-        error: `Team name "${validatedData.name}" already exists` 
-      }, { status: 400 });
+      return apiError('INVALID_REQUEST', "A team with that name already exists", 400);
     }
 
     // Create the team
@@ -66,8 +68,8 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (createError) {
-      console.error('Database error:', createError);
-      return NextResponse.json({ error: 'Failed to create team: ' + createError.message }, { status: 400 });
+      logger.error('Database error:');
+      return apiError('INVALID_REQUEST', "Failed to create team", 400);
     }
 
     // Log the activity
@@ -89,28 +91,25 @@ export async function POST(request: NextRequest) {
       gamePlatformSync = await syncTeamWithGamePlatform({
         supabase,
         teamId: team.id,
-        logger: console,
       });
     } catch (syncError: any) {
-      console.error('Game Platform team sync failed after create', syncError);
-      gamePlatformSync = { error: syncError?.message ?? 'Unknown Game Platform sync error' };
+      logger.error('Game Platform team sync failed after create');
+      gamePlatformSync = { error: 'Could not sync the team with Game Platform' };
     }
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       team,
       message: 'Team created successfully',
       gamePlatformSync,
-    });
+    }));
 
   } catch (error) {
+    if (error instanceof ApiException) throw error;
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: error.errors }, { status: 400 });
+      throw error;
     }
     
-    console.error('Error creating team:', error);
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+    logger.error('Error creating team:');
+    return apiError('INTERNAL_ERROR', "Internal server error", 500);
   }
-}
+});

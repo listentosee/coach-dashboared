@@ -31,7 +31,7 @@ export function SurveyFrame({ filloutUrl, token }: SurveyFrameProps) {
           cache: 'no-store',
         });
         if (res.ok) {
-          const data = (await res.json()) as { surveyCompleted?: boolean };
+          const { data } = (await res.json()) as { data: { surveyCompleted?: boolean } | null };
           if (data?.surveyCompleted) {
             setCompleted(true);
             // Give the webhook a moment if it's still finishing, then reload

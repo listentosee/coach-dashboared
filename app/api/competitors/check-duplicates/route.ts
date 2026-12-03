@@ -1,3 +1,6 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { z } from 'zod';
@@ -8,14 +11,14 @@ const DuplicateCheckSchema = z.object({
   last_name: z.string().min(1),
 });
 
-export async function POST(request: NextRequest) {
+export const POST = apiHandler(async (request: NextRequest) => {
   try {
     const supabase = createServerClient();
 
     // Verify authentication
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError('NOT_AUTHENTICATED');
     }
 
     // Parse and validate request body
@@ -31,8 +34,8 @@ export async function POST(request: NextRequest) {
       .limit(5);
 
     if (error) {
-      logger.error('Database error:', { error: error instanceof Error ? error.message : String(error) });
-      return NextResponse.json({ error: 'Failed to check duplicates' }, { status: 400 });
+      logger.error('Database error:');
+      return apiError('INVALID_REQUEST', "Failed to check duplicates", 400);
     }
 
     // Filter for exact or very similar matches
@@ -50,21 +53,19 @@ export async function POST(request: NextRequest) {
         comp.last_name.toLowerCase() === last_name.toLowerCase())
     ) || [];
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       duplicates: [...exactMatches, ...similarMatches],
       exactMatches: exactMatches.length,
       similarMatches: similarMatches.length
-    });
+    }));
 
   } catch (error) {
+    if (error instanceof ApiException) throw error;
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: error.errors }, { status: 400 });
+      throw error;
     }
     
-    logger.error('Error checking duplicates:', { error: error instanceof Error ? error.message : String(error) });
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+    logger.error('Error checking duplicates:');
+    return apiError('INTERNAL_ERROR', "Internal server error", 500);
   }
-}
+});

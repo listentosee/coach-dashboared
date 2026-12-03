@@ -1,3 +1,7 @@
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { ALLOWED_DIVISIONS, ALLOWED_ETHNICITIES, ALLOWED_GENDERS, ALLOWED_GRADES, ALLOWED_LEVELS_OF_TECHNOLOGY, ALLOWED_RACES, ALLOWED_PROGRAM_TRACKS } from '@/lib/constants/enums'
@@ -8,24 +12,35 @@ import { logger } from '@/lib/logging/safe-logger';
 import { assertEmailsUnique, EmailConflictError } from '@/lib/validation/email-uniqueness';
 import { enqueueJob } from '@/lib/jobs/queue';
 
-type IncomingRow = {
-  competitor_id?: string
-  first_name?: string
-  last_name?: string
-  is_18_or_over?: string | boolean
-  grade?: string
-  email_school?: string
-  email_personal?: string
-  parent_name?: string
-  parent_email?: string
-  division?: string
-  gender?: string
-  race?: string
-  ethnicity?: string
-  level_of_technology?: string
-  years_competing?: string | number
-  program_track?: string
-}
+const importSchema = z.object({
+  rows: z.array(z.unknown()).default([]),
+  onConflict: z.enum(['skip', 'update']).default('skip'),
+  importMeta: z.object({
+    fileName: z.string().optional(),
+    fileType: z.string().optional(),
+    columnMapping: z.record(z.string().nullable()).optional(),
+  }).optional(),
+})
+
+const optionalColumn = z.string().nullish()
+const importRowSchema = z.object({
+  competitor_id: optionalColumn,
+  first_name: optionalColumn,
+  last_name: optionalColumn,
+  is_18_or_over: z.union([z.string(), z.boolean()]).nullish(),
+  grade: optionalColumn,
+  email_school: optionalColumn,
+  email_personal: optionalColumn,
+  parent_name: optionalColumn,
+  parent_email: optionalColumn,
+  division: optionalColumn,
+  gender: optionalColumn,
+  race: optionalColumn,
+  ethnicity: optionalColumn,
+  level_of_technology: optionalColumn,
+  years_competing: z.union([z.string(), z.number()]).nullish(),
+  program_track: optionalColumn,
+})
 
 function parseBoolean(input: any): boolean | null {
   if (typeof input === 'boolean') return input
@@ -49,31 +64,26 @@ function isValidUuid(value?: string | null) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v)
 }
 
-export async function POST(req: NextRequest) {
+export const POST = apiHandler(async (req: NextRequest) => {
   try {
     const supabase = createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!user) throw new AuthError('NOT_AUTHENTICATED')
 
     // Admin context handling
     const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
     const isAdmin = profile?.role === 'admin'
     // Coach-only: disallow admins even with acting context
-    if (isAdmin) return NextResponse.json({ error: 'Bulk import is available to coaches only' }, { status: 403 })
+    if (isAdmin) return apiError('FORBIDDEN', "Bulk import is available to coaches only", 403)
 
-    const body = await req.json().catch(() => ({})) as {
-      rows?: IncomingRow[],
-      onConflict?: 'skip'|'update',
-      importMeta?: { fileName?: string; fileType?: string; columnMapping?: Record<string, string | null> }
-    }
-    const onConflict = body.onConflict || 'skip'
-    const inputRows: IncomingRow[] = Array.isArray(body.rows) ? body.rows : []
-    if (inputRows.length === 0) return NextResponse.json({ error: 'No rows provided' }, { status: 400 })
+    const body = importSchema.parse(await req.json().catch(() => ({})))
+    const { onConflict, rows: inputRows } = body
+    if (inputRows.length === 0) return apiError('INVALID_REQUEST', "No rows provided", 400)
 
     const coachId = user.id
 
     let inserted = 0, updated = 0, skipped = 0, errors = 0, duplicates = 0
-    const errorDetails: Array<{ row: number; name: string; error: string }> = []
+    const errorDetails: Array<{ row: number; error: string }> = []
     const autoOnboardIds: string[] = []
     const fieldCoverage: Record<string, number> = {}
     const statusCounts: Record<string, number> = {}
@@ -87,8 +97,8 @@ export async function POST(req: NextRequest) {
     const allowedGrades = ALLOWED_GRADES as readonly string[]
 
     for (let rowIndex = 0; rowIndex < inputRows.length; rowIndex++) {
-      const raw = inputRows[rowIndex]
       try {
+        const raw = importRowSchema.parse(inputRows[rowIndex])
         const first_name = (raw.first_name || '').trim()
         const last_name = (raw.last_name || '').trim()
         const competitor_id = (raw.competitor_id || '').trim()
@@ -123,7 +133,7 @@ export async function POST(req: NextRequest) {
           } else if ((raw.program_track || '').trim() === '') {
             program_track = 'traditional'
           } else {
-            throw new Error('Invalid program track for college competitor')
+            throw new ApiException('INVALID_IMPORT_ROW', 'Invalid program track for college competitor')
           }
         }
         if (division !== 'college' && rawProgramTrack) {
@@ -138,23 +148,23 @@ export async function POST(req: NextRequest) {
         if (years_competing !== null && !Number.isNaN(years_competing)) fieldCoverage.years_competing = (fieldCoverage.years_competing ?? 0) + 1
 
         // Validate
-        if (!first_name || !last_name || !grade || !division || isAdult === null) throw new Error('Missing required fields')
-        if (competitor_id && !isValidUuid(competitor_id)) throw new Error('Competitor ID must be a valid UUID')
-        if (!allowedGrades.includes(grade)) throw new Error('Invalid grade')
+        if (!first_name || !last_name || !grade || !division || isAdult === null) throw new ApiException('INVALID_IMPORT_ROW', 'Missing required fields')
+        if (competitor_id && !isValidUuid(competitor_id)) throw new ApiException('INVALID_IMPORT_ROW', 'Competitor ID must be a valid UUID')
+        if (!allowedGrades.includes(grade)) throw new ApiException('INVALID_IMPORT_ROW', 'Invalid grade')
         // School email is required for all participants
-        if (!isValidEmail(email_school)) throw new Error('School email is required and must be valid')
+        if (!isValidEmail(email_school)) throw new ApiException('INVALID_IMPORT_ROW', 'School email is required and must be valid')
         // For minors: if parent name provided, parent email is required
         if (!isAdult) {
-          if (parent_name && !isValidEmail(parent_email)) throw new Error('Parent email is required and must be valid when parent name is provided')
-          if (!parent_name && parent_email && !isValidEmail(parent_email)) throw new Error('Parent email is invalid')
+          if (parent_name && !isValidEmail(parent_email)) throw new ApiException('INVALID_IMPORT_ROW', 'Parent email is required and must be valid when parent name is provided')
+          if (!parent_name && parent_email && !isValidEmail(parent_email)) throw new ApiException('INVALID_IMPORT_ROW', 'Parent email is invalid')
         }
-        if (division && !allowedDivisions.includes(division)) throw new Error('Invalid division')
-        if (program_track && !ALLOWED_PROGRAM_TRACKS.includes(program_track as any)) throw new Error('Invalid program_track')
-        if (gender && !allowedGenders.includes(gender)) throw new Error('Invalid gender')
-        if (race && !allowedRaces.includes(race)) throw new Error('Invalid race')
-        if (ethnicity && !allowedEthnicities.includes(ethnicity)) throw new Error('Invalid ethnicity')
-        if (level_of_technology && !allowedLevels.includes(level_of_technology)) throw new Error('Invalid level_of_technology')
-        if (years_competing !== null && (Number.isNaN(years_competing) || years_competing! < 0 || years_competing! > 20)) throw new Error('Invalid years_competing')
+        if (division && !allowedDivisions.includes(division)) throw new ApiException('INVALID_IMPORT_ROW', 'Invalid division')
+        if (program_track && !ALLOWED_PROGRAM_TRACKS.includes(program_track as any)) throw new ApiException('INVALID_IMPORT_ROW', 'Invalid program_track')
+        if (gender && !allowedGenders.includes(gender)) throw new ApiException('INVALID_IMPORT_ROW', 'Invalid gender')
+        if (race && !allowedRaces.includes(race)) throw new ApiException('INVALID_IMPORT_ROW', 'Invalid race')
+        if (ethnicity && !allowedEthnicities.includes(ethnicity)) throw new ApiException('INVALID_IMPORT_ROW', 'Invalid ethnicity')
+        if (level_of_technology && !allowedLevels.includes(level_of_technology)) throw new ApiException('INVALID_IMPORT_ROW', 'Invalid level_of_technology')
+        if (years_competing !== null && (Number.isNaN(years_competing) || years_competing! < 0 || years_competing! > 20)) throw new ApiException('INVALID_IMPORT_ROW', 'Invalid years_competing')
 
         // Duplicate check by coach + primary email (school or personal)
         const dedupeEmail = email_school || email_personal || parent_email || null
@@ -166,8 +176,8 @@ export async function POST(req: NextRequest) {
             .eq('id', competitor_id)
             .maybeSingle()
           if (existingError) throw existingError
-          if (!existing) throw new Error('Competitor ID not found')
-          if (existing.coach_id !== coachId) throw new Error('Competitor ID does not belong to this coach')
+          if (!existing) throw new ApiException('INVALID_IMPORT_ROW', 'Competitor ID not found')
+          if (existing.coach_id !== coachId) throw new ApiException('INVALID_IMPORT_ROW', 'Competitor ID does not belong to this coach')
           existingId = existing.id || null
         } else if (dedupeEmail) {
           const { data: existing } = await supabase
@@ -264,9 +274,9 @@ export async function POST(req: NextRequest) {
         inserted++
       } catch (e) {
         errors++
-        const name = `${(raw.first_name || '').trim()} ${(raw.last_name || '').trim()}`.trim() || 'Unknown'
-        const errorMsg = e instanceof Error ? e.message : 'Unknown error'
-        errorDetails.push({ row: rowIndex + 1, name, error: errorMsg })
+        const errorMsg = e instanceof z.ZodError ? 'Invalid row values'
+          : e instanceof ApiException ? e.message : 'Could not import this row'
+        errorDetails.push({ row: rowIndex + 1, error: errorMsg })
       }
     }
 
@@ -292,14 +302,11 @@ export async function POST(req: NextRequest) {
           },
         });
       } catch (enqueueError) {
-        logger.error('Failed to enqueue bulk import onboarding job', {
-          error: enqueueError instanceof Error ? enqueueError.message : String(enqueueError),
-          count: autoOnboardIds.length,
-        });
+        logger.error('Failed to enqueue bulk import onboarding job');
       }
     }
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       inserted,
       updated,
       skipped,
@@ -307,9 +314,10 @@ export async function POST(req: NextRequest) {
       errors,
       total: inputRows.length,
       errorDetails: errorDetails.slice(0, 10) // Limit to first 10 errors to avoid large responses
-    })
+    }))
   } catch (e) {
-    logger.error('Bulk import failed', { error: e instanceof Error ? e.message : 'Unknown error' })
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (e instanceof ApiException || e instanceof z.ZodError) throw e;
+    logger.error('Bulk import failed')
+    return apiError('INTERNAL_ERROR', "Internal server error", 500)
   }
-}
+});

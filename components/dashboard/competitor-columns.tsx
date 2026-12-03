@@ -362,7 +362,7 @@ export const createCompetitorColumns = (
           })
           if (!res.ok) {
             let msg = 'Failed to send release'
-            try { const j = await res.json(); if (j?.error) msg = j.error } catch {}
+            try { const { error } = await res.json(); if (error?.message) msg = error.message } catch {}
             throw new Error(msg)
           }
           alert('Release sent for digital signature.')

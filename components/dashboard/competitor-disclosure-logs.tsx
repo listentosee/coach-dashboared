@@ -55,7 +55,7 @@ export function CompetitorDisclosureLogs({ competitorId }: DisclosureLogsProps) 
           throw new Error('Failed to fetch disclosure logs');
         }
 
-        const data = await response.json();
+        const { data } = await response.json();
         setDisclosures(data.disclosures || []);
         setActivity(data.activity || []);
       } catch (err) {

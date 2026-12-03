@@ -1,18 +1,22 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isUserAdmin } from '@/lib/utils/admin-check';
 
-export async function GET(
+export const GET = apiHandler(async (
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
-) {
+) => {
   try {
     const supabase = createServerClient();
 
     // Get the authenticated user session
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError('NOT_AUTHENTICATED');
     }
 
     // Check if user is admin
@@ -33,7 +37,7 @@ export async function GET(
     const { data: team, error: teamError } = await query.single();
 
     if (teamError || !team) {
-      return NextResponse.json({ error: 'Team not found or access denied' }, { status: 404 });
+      return apiError('NOT_FOUND', "Team not found or access denied", 404);
     }
 
     // Fetch team members with competitor details
@@ -55,19 +59,17 @@ export async function GET(
       .order('position', { ascending: true });
 
     if (membersError) {
-      console.error('Database error:', membersError);
-      return NextResponse.json({ error: 'Failed to fetch team members' }, { status: 400 });
+      logger.error('Database error:');
+      return apiError('INVALID_REQUEST', "Failed to fetch team members", 400);
     }
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       members: members || []
-    });
+    }));
 
   } catch (error) {
-    console.error('Error fetching team members:', error);
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+    if (error instanceof ApiException) throw error;
+    logger.error('Error fetching team members:');
+    return apiError('INTERNAL_ERROR', "Internal server error", 500);
   }
-}
+});

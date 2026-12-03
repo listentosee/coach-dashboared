@@ -54,7 +54,7 @@ function importRow(row: Record<string, unknown>) {
   return POST(new NextRequest('https://dashboard.example.invalid/fixture', {
     method: 'POST',
     body: JSON.stringify({ rows: [row], onConflict: 'update' }),
-  }));
+  }), {});
 }
 
 it('queues an inserted owner profile using the database-derived status', async () => {

@@ -1,3 +1,7 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
@@ -45,14 +49,14 @@ function normalizeChallengeCategoryLabel(raw?: string | null) {
   }
 }
 
-export async function GET(request: NextRequest) {
+export const GET = apiHandler(async (request: NextRequest) => {
   try {
     const cookieStore = await cookies();
     const supabase = createServerClient();
 
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError('NOT_AUTHENTICATED');
     }
 
     // Get time range from query params (7d, 30d, 90d, or custom)
@@ -91,8 +95,8 @@ export async function GET(request: NextRequest) {
     const { data: competitors, error: competitorError } = await competitorsQuery;
 
     if (competitorError) {
-      console.error('Dashboard competitors query failed', competitorError);
-      return NextResponse.json({ error: 'Failed to load competitors' }, { status: 500 });
+      logger.error('Dashboard competitors query failed');
+      return apiError('INTERNAL_ERROR', "Failed to load competitors", 500);
     }
 
     const competitorIds = (competitors || []).map((c) => c.id);
@@ -105,7 +109,7 @@ export async function GET(request: NextRequest) {
         .in('competitor_id', competitorIds);
 
       if (mappingError) {
-        console.error('Dashboard profile mapping query failed', mappingError);
+        logger.error('Dashboard profile mapping query failed');
       } else {
         profileMappings = mappingData ?? [];
       }
@@ -141,7 +145,7 @@ export async function GET(request: NextRequest) {
         .select('*')
         .in('competitor_id', competitorIds);
       if (statsError) {
-        console.error('Dashboard stats query failed', statsError);
+        logger.error('Dashboard stats query failed');
         stats = [];
       } else {
         stats = statsData || [];
@@ -155,7 +159,7 @@ export async function GET(request: NextRequest) {
           .in('synced_user_id', gamePlatformIds);
 
         if (syncStateError) {
-          console.error('Dashboard sync state query failed', syncStateError);
+          logger.error('Dashboard sync state query failed');
           syncStates = [];
         } else {
           syncStates = syncStateData || [];
@@ -167,7 +171,7 @@ export async function GET(request: NextRequest) {
           .in('synced_user_id', gamePlatformIds);
 
         if (solvesError) {
-          console.error('Dashboard challenge solves query failed', solvesError);
+          logger.error('Dashboard challenge solves query failed');
           challengeSolves = [];
         } else {
           challengeSolves = solvesData || [];
@@ -177,7 +181,7 @@ export async function GET(request: NextRequest) {
           .rpc('get_dashboard_category_totals', { p_synced_user_ids: gamePlatformIds });
 
         if (categoryError) {
-          console.error('Dashboard category totals RPC failed', categoryError);
+          logger.error('Dashboard category totals RPC failed');
           categoryTotals = [];
         } else {
           categoryTotals = categoryData || [];
@@ -190,7 +194,7 @@ export async function GET(request: NextRequest) {
           .in('synced_user_id', gamePlatformIds);
 
         if (flashError) {
-          console.error('Dashboard Flash CTF events query failed', flashError);
+          logger.error('Dashboard Flash CTF events query failed');
           flashCtfEvents = [];
         } else {
           flashCtfEvents = flashData || [];
@@ -934,11 +938,12 @@ export async function GET(request: NextRequest) {
       competitors: competitorList,
     };
 
-    console.log('[dashboard] coachContext', coachContextId, 'teams', teams.length, 'competitors', competitors?.length ?? 0);
+    logger.info('[dashboard] coachContext');
 
-    return NextResponse.json(response);
+    return NextResponse.json(success(response));
   } catch (error: any) {
-    console.error('Game Platform dashboard route failed', error);
-    return NextResponse.json({ error: error?.message ?? 'Internal server error' }, { status: 500 });
+    if (error instanceof ApiException) throw error;
+    logger.error('Game Platform dashboard route failed');
+    return apiError('INTERNAL_ERROR', "Internal server error", 500);
   }
-}
+});

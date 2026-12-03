@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
@@ -7,6 +8,13 @@ import { logger } from '@/lib/logging/safe-logger';
 import { AuditLogger } from '@/lib/audit/audit-logger';
 import { maybeAutoOnboardCompetitor } from '@/lib/integrations/game-platform/auto-onboard';
 import { rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
+
+const webhookSchema = z.object({
+  requests: z.object({
+    request_id: z.string().nullish(),
+    request_status: z.string().nullish(),
+  }).nullish(),
+});
 
 export async function POST(req: NextRequest) {
   const signature = req.headers.get('x-zs-webhook-signature');
@@ -48,8 +56,15 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const requestId: string | undefined = payload?.requests?.request_id;
-  const requestStatus: string | undefined = payload?.requests?.request_status;
+  let event: z.infer<typeof webhookSchema>;
+  try {
+    event = webhookSchema.parse(payload);
+  } catch (error) {
+    if (!(error instanceof z.ZodError)) throw error;
+    return NextResponse.json({ error: 'Invalid webhook payload' }, { status: 422 });
+  }
+  const requestId = event.requests?.request_id;
+  const requestStatus = event.requests?.request_status;
 
   const supabase = getServiceRoleSupabaseClient();
 

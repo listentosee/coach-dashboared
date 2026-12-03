@@ -1,3 +1,7 @@
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
@@ -7,12 +11,13 @@ import { logger } from '@/lib/logging/safe-logger';
 
 const FEATURE_ENABLED = process.env.GAME_PLATFORM_INTEGRATION_ENABLED === 'true';
 
-export async function POST(
+const competitorParamSchema = z.object({ id: z.string().uuid() });
+const dryRunSchema = z.enum(['true', 'false']).nullable();
+
+export const POST = apiHandler(async (
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
-) {
-  const { id } = await context.params;
-
+) => {
   try {
     const cookieStore = await cookies();
     const supabase = createServerClient();
@@ -22,7 +27,7 @@ export async function POST(
     } = await supabase.auth.getUser();
 
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError('NOT_AUTHENTICATED');
     }
 
     const isAdmin = await isUserAdmin(supabase, user.id);
@@ -30,8 +35,10 @@ export async function POST(
 
     const coachId = isAdmin ? actingCoachId : user.id;
     if (!coachId) {
-      return NextResponse.json({ error: 'Select a coach context to edit' }, { status: 403 });
+      return apiError('FORBIDDEN', "Select a coach context to edit", 403);
     }
+
+    const { id } = competitorParamSchema.parse(await context.params);
 
     const { data: competitor, error: competitorError } = await supabase
       .from('competitors')
@@ -41,15 +48,16 @@ export async function POST(
       .maybeSingle();
 
     if (competitorError || !competitor) {
-      return NextResponse.json({ error: 'Competitor not found or access denied' }, { status: 404 });
+      return apiError('NOT_FOUND', "Competitor not found or access denied", 404);
     }
 
-    if (!FEATURE_ENABLED || request.nextUrl.searchParams.get('dryRun') === 'true') {
-      return NextResponse.json({ status: 'dry_run', featureEnabled: FEATURE_ENABLED, dryRun: true });
+    const dryRun = dryRunSchema.parse(request.nextUrl.searchParams.get('dryRun'));
+    if (!FEATURE_ENABLED || dryRun === 'true') {
+      return NextResponse.json(success({ status: 'dry_run', featureEnabled: FEATURE_ENABLED, dryRun: true }));
     }
 
     if (competitor.game_platform_id) {
-      return NextResponse.json({ status: 'skipped_already_synced', featureEnabled: true, dryRun: false });
+      return NextResponse.json(success({ status: 'skipped_already_synced', featureEnabled: true, dryRun: false }));
     }
 
     await enqueueJob({
@@ -57,9 +65,10 @@ export async function POST(
       payload: { competitorIds: [competitor.id], coachId, initiatedByUserId: user.id, onlyActive: false, source: 'manual' },
     });
 
-    return NextResponse.json({ status: 'queued', featureEnabled: true, dryRun: false }, { status: 202 });
-  } catch {
+    return NextResponse.json(success({ status: 'queued', featureEnabled: true, dryRun: false }), { status: 202 });
+  } catch (caught) {
+    if (caught instanceof ApiException || caught instanceof z.ZodError) throw caught;
     logger.error('Could not queue competitor onboarding');
-    return NextResponse.json({ error: 'Could not queue competitor onboarding' }, { status: 500 });
+    return apiError('INTERNAL_ERROR', "Could not queue competitor onboarding", 500);
   }
-}
+});

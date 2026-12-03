@@ -1,3 +1,7 @@
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { CredentialUnavailableError } from '@/lib/secrets';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
@@ -6,18 +10,18 @@ import { logger } from '@/lib/logging/safe-logger';
 import { getZohoAccessToken } from '../_lib/token';
 import { maybeAutoOnboardCompetitor } from '@/lib/integrations/game-platform/auto-onboard';
 
-export async function POST(req: NextRequest) {
-  try {
-    const formData = await req.formData();
-    const file = formData.get('file') as File;
-    const agreementId = formData.get('agreementId') as string;
+const manualUploadSchema = z.object({
+  file: z.instanceof(File),
+  agreementId: z.string().uuid(),
+});
 
-    if (!file || !agreementId) {
-      return NextResponse.json(
-        { error: 'Missing file or agreement ID', error_code: 'missing_parameters' },
-        { status: 400 }
-      );
-    }
+export const POST = apiHandler(async (req: NextRequest) => {
+  try {
+    const formData = await req.formData().catch(() => null);
+    const { file, agreementId } = manualUploadSchema.parse({
+      file: formData?.get('file'),
+      agreementId: formData?.get('agreementId'),
+    });
 
     const supabase = getServiceRoleSupabaseClient();
 
@@ -26,19 +30,13 @@ export async function POST(req: NextRequest) {
     const authed = createServerClient()
     const { data: { user } } = await authed.auth.getUser()
     if (!user) {
-      return NextResponse.json(
-        { error: 'Unauthorized', error_code: 'unauthorized' },
-        { status: 401 }
-      )
+      throw new AuthError('NOT_AUTHENTICATED')
     }
     const { data: profile } = await authed.from('profiles').select('role').eq('id', user.id).single()
     const isAdmin = profile?.role === 'admin'
     const actingCoachId = isAdmin ? (cookieStore.get('admin_coach_id')?.value || null) : null
     if (isAdmin && !actingCoachId) {
-      return NextResponse.json(
-        { error: 'Select a coach context to edit', error_code: 'missing_admin_context' },
-        { status: 403 }
-      )
+      return apiError("missing_admin_context", "Select a coach context to edit", 403)
     }
 
     // Get the agreement details
@@ -49,43 +47,24 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (agreementError || !agreement) {
-      return NextResponse.json(
-        {
-          error: 'Agreement not found',
-          error_code: 'agreement_not_found',
-          details: agreementError?.message
-        },
-        { status: 404 }
-      );
+      return apiError("agreement_not_found", "Agreement not found", 404);
     }
 
     // Ownership check: ensure caller has rights to the agreement's competitor
     const { data: comp } = await supabase.from('competitors').select('coach_id').eq('id', agreement.competitor_id).single()
     if (!comp) {
-      return NextResponse.json({ error: 'Competitor not found', error_code: 'competitor_not_found' }, { status: 404 });
+      return apiError("competitor_not_found", "Competitor not found", 404);
     }
     if (!isAdmin && comp.coach_id !== user.id) {
-      return NextResponse.json(
-        { error: 'Access denied', error_code: 'coach_mismatch' },
-        { status: 403 }
-      )
+      return apiError("coach_mismatch", "Access denied", 403)
     }
     if (isAdmin && actingCoachId && comp.coach_id !== actingCoachId) {
-      return NextResponse.json(
-        {
-          error: 'Target not owned by selected coach',
-          error_code: 'admin_context_mismatch'
-        },
-        { status: 403 }
-      )
+      return apiError("admin_context_mismatch", "Target not owned by selected coach", 403)
     }
 
     // Check if already completed
     if (agreement.status === 'completed' || agreement.status === 'completed_manual') {
-      return NextResponse.json(
-        { error: 'Agreement already completed', error_code: 'already_completed' },
-        { status: 400 }
-      );
+      return apiError("already_completed", "Agreement already completed", 400);
     }
 
     // Read the credentials before modifying storage. Ordinary upstream failures
@@ -109,7 +88,7 @@ export async function POST(req: NextRequest) {
         .from('signatures')
         .remove(pathsToRemove);
       if (removeError) {
-        logger.warn('Failed to remove previous upload files', { error: removeError.message });
+        logger.warn('Failed to remove previous upload files');
       }
     }
 
@@ -128,20 +107,13 @@ export async function POST(req: NextRequest) {
       });
 
     if (uploadError) {
-      const detail = uploadError?.message || 'Unknown storage error';
-      logger.error('Storage upload failed', { error: detail });
+
+      logger.error('Storage upload failed');
       const status =
         typeof (uploadError as any)?.statusCode === 'number'
           ? (uploadError as any).statusCode
           : 502;
-      return NextResponse.json(
-        {
-          error: 'Unable to store file in signatures bucket',
-          error_code: 'storage_upload_failed',
-          details: detail
-        },
-        { status }
-      );
+      return apiError('storage_upload_failed', 'Unable to store file in signatures bucket', status);
     }
 
     // Step 2: Recall Zoho request
@@ -218,15 +190,8 @@ export async function POST(req: NextRequest) {
       .eq('id', agreementId);
 
     if (updateError) {
-      logger.error('Agreement update failed', { error: updateError.message });
-      return NextResponse.json(
-        {
-          error: 'Failed to update agreement record',
-          error_code: 'agreement_update_failed',
-          details: updateError.message
-        },
-        { status: 500 }
-      );
+      logger.error('Agreement update failed');
+      return apiError("agreement_update_failed", "Failed to update agreement record", 500);
     }
 
     // Step 5: Update competitor record with agreement date
@@ -237,15 +202,8 @@ export async function POST(req: NextRequest) {
       .eq('id', agreement.competitor_id);
 
     if (competitorError) {
-      logger.error('Competitor update failed', { error: competitorError.message });
-      return NextResponse.json(
-        {
-          error: 'Failed to update competitor record',
-          error_code: 'competitor_update_failed',
-          details: competitorError.message
-        },
-        { status: 500 }
-      );
+      logger.error('Competitor update failed');
+      return apiError("competitor_update_failed", "Failed to update competitor record", 500);
     }
 
     // Step 6: Recalculate and update competitor status
@@ -276,26 +234,20 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       ok: true,
       message: 'Document uploaded and agreement marked as manually completed',
       filePath,
       zohoCleanup: { recallSuccess, deleteSuccess }
-    });
+    }));
 
   } catch (error) {
+    if (error instanceof ApiException || error instanceof z.ZodError) throw error;
     if (error instanceof CredentialUnavailableError) {
-      return NextResponse.json({ error: 'Agreement service is temporarily unavailable.' }, { status: 503 });
+      return apiError('CREDENTIAL_UNAVAILABLE', "Agreement service is temporarily unavailable.", 503);
     }
-    const detail = error instanceof Error ? error.message : 'Unknown error';
-    logger.error('Manual upload failed', { error: detail });
-    return NextResponse.json(
-      {
-        error: 'Manual upload failed due to an unexpected error',
-        error_code: 'manual_upload_unhandled',
-        details: detail
-      },
-      { status: 500 }
-    );
+
+    logger.error('Manual upload failed');
+    return apiError("manual_upload_unhandled", "Manual upload failed due to an unexpected error", 500);
   }
-}
+});

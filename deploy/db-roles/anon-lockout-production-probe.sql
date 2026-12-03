@@ -41,10 +41,25 @@ WITH violations AS (
   JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
   WHERE n.nspname = 'public'
     AND (
-      pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')
+      (pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')
+        AND NOT (
+          p.oid IS NOT DISTINCT FROM pg_catalog.to_regprocedure('public.data_api_guard()')::oid
+          AND p.prosecdef AND p.proowner = 'postgres'::regrole AND p.proconfig = ARRAY['search_path=""']
+          AND pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex')
+            = '09432610a2a1d83023c8829bed037aa5967e5f5968fcc533ebf821418af5d5d5'
+          AND EXISTS (
+            SELECT FROM pg_catalog.pg_db_role_setting s
+            WHERE s.setrole = 'authenticator'::regrole AND s.setdatabase = 0
+              AND 'pgrst.db_pre_request=public.data_api_guard' = ANY (s.setconfig)
+          )
+        ))
       OR EXISTS (
         SELECT FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) a
-        WHERE a.grantee IN (0, 'anon'::regrole)
+        WHERE a.grantee = 0 OR (
+          a.grantee = 'anon'::regrole
+          AND (p.oid IS DISTINCT FROM pg_catalog.to_regprocedure('public.data_api_guard()')::oid
+               OR a.privilege_type <> 'EXECUTE' OR a.is_grantable OR a.grantor <> p.proowner)
+        )
       )
     )
   UNION ALL

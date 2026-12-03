@@ -13,7 +13,7 @@ This document tracks all Data Processing Agreements (DPAs) with third-party vend
 > - **SendGrid** (Twilio): Used by `lib/jobs/handlers/competitorAnnouncementDispatch.ts` and certificate-survey resend workflows. PII shared: competitor names, email addresses, school context. DPA available at <https://www.twilio.com/legal/data-protection-addendum>.
 > - **Sentry** (Functional Software): Error monitoring (`@sentry/nextjs`). PII exposure should be minimal because of the FERPA-safe logger, but error contexts can still leak data unless scrubbed. DPA available at <https://sentry.io/legal/dpa/>.
 >
-> **OpenAI** appears in `package.json` but is currently used only in offline backfill scripts (`scripts/backfill-school-geo.ts`, `scripts/recalculate-school-geo-from-json.ts`) on **non-PII school data**, so it is not a student-PII sub-processor. If OpenAI is ever invoked at runtime against student data, a DPA must be added.
+> **OpenAI** appeared in the May 2026 review for offline school-data backfills. B6 retired those two backfill scripts. The prior review analyzed non-PII school data.
 
 ---
 

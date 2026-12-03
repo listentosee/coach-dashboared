@@ -128,6 +128,10 @@ SQL
       exit 1
     fi
   fi
+  if [[ "${migration##*/}" == 20261203210000_data_api_service_role_enforcement.sql ]]; then
+    # Check the original no-routine invariant at its historical checkpoint.
+    run_sql postgres < supabase/migrations/__tests__/20261202183000_lock_out_anon_in_public.assert.sql
+  fi
   run_sql postgres < "$migration"
 
   case "${migration##*/}" in
@@ -163,6 +167,11 @@ SQL
     20261203160824_vault_env_secret_names.sql|20261203162316_remove_sms_notifications.sql|20261203190900_retire_scheduler_vault_entries.sql)
       run_sql postgres < "$migration"
       ;;
+    20261203210000_data_api_service_role_enforcement.sql)
+      run_sql postgres < "$migration"
+      run_sql supabase_admin -c "COMMENT ON DATABASE postgres IS 'codex disposable B6 enforcement fixture'"
+      run_sql supabase_admin < supabase/migrations/__tests__/20261203210000_data_api_service_role_enforcement.assert.sql
+      ;;
     20261202211000_scope_zoho_webhook_completion.sql)
       test "$(run_sql postgres -c "SELECT EXISTS (SELECT FROM storage.buckets
         WHERE id = 'signatures' AND public IS FALSE)")" = t
@@ -171,8 +180,7 @@ SQL
   esac
 done
 
-# Run the invariant after the final migration so a later grant also fails CI.
-run_sql postgres < supabase/migrations/__tests__/20261202183000_lock_out_anon_in_public.assert.sql
+# The final catalog probe below includes the exact pre-request hook exception.
 test "$(run_sql postgres -c "
   SELECT to_regnamespace('net') IS NULL
     AND NOT EXISTS (SELECT FROM pg_extension WHERE extname IN ('pg_net', 'pg_cron'))

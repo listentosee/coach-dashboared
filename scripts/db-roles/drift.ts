@@ -90,6 +90,10 @@ export interface CatalogSnapshot {
   vaultNameContract: [string]
   vaultAllowlist?: [string, string][] | null
   vaultReaderSettings?: string[] | null
+  dataApiGuard?: {
+    settings: [databaseScope: 'all' | 'current', roleScope: 'all' | 'authenticator', setting: string][]
+    functionSettings: string[] | null
+  }
   activeProof?: ActiveProof
 }
 
@@ -235,9 +239,11 @@ export function parseCatalog(raw: unknown): CatalogSnapshot {
   const value = raw as Record<string, unknown>
   const hasActiveProof = Object.hasOwn(value, 'activeProof')
   const hasVault = Object.hasOwn(value, 'vaultAllowlist')
+  const hasGuard = Object.hasOwn(value, 'dataApiGuard')
   requireShape(sameSet(Object.keys(value), [
     ...fields, ...(hasActiveProof ? ['activeProof'] : []),
     ...(hasVault ? ['vaultAllowlist', 'vaultReaderSettings'] : []),
+    ...(hasGuard ? ['dataApiGuard'] : []),
   ]), 'fields')
   requireShape(value.format === 1 && (value.postgresMajor === 16 || value.postgresMajor === 17), 'format/version')
   const major = value.postgresMajor
@@ -256,6 +262,16 @@ export function parseCatalog(raw: unknown): CatalogSnapshot {
   }
   if (hasVault && value.vaultReaderSettings !== null) {
     requireShape(Array.isArray(value.vaultReaderSettings) && value.vaultReaderSettings.every((setting) => text(setting)), 'vaultReaderSettings')
+  }
+  if (hasGuard) {
+    const guard = value.dataApiGuard as Record<string, unknown>
+    requireShape(guard !== null && typeof guard === 'object'
+      && sameSet(Object.keys(guard), ['settings', 'functionSettings']), 'dataApiGuard fields')
+    section(guard.settings, 'dataApiGuard settings', (row) => tuple(row, 3)
+      && (row[0] === 'all' || row[0] === 'current') && (row[1] === 'all' || row[1] === 'authenticator')
+      && text(row[2]), (row) => keyOf(row.slice(0, 2)))
+    requireShape(guard.functionSettings === null || Array.isArray(guard.functionSettings)
+      && guard.functionSettings.every((setting) => text(setting)), 'dataApiGuard functionSettings')
   }
   requireShape(Array.isArray(value.effectiveRoles) && sameSet(value.effectiveRoles, [...observers]), 'effectiveRoles')
 
@@ -748,7 +764,9 @@ function manifestDirectGrants(candidate: CatalogSnapshot, manifest: ActiveManife
   return direct
 }
 
-export function inspectSingleVaultReader(snapshot: CatalogSnapshot, exposedSchemas: readonly string[], differences: string[]) {
+export function inspectSingleVaultReader(
+  snapshot: CatalogSnapshot, exposedSchemas: readonly string[], differences: string[], allowDataApiGuard = false,
+) {
   const retiredSchemas = new Set(['coach_secrets', 'coach_vault_private'])
   if (!snapshot.vaultAllowlist || !sameSet(snapshot.vaultAllowlist, vaultAllowlistPairs(vaultReaders))) {
     differences.push('Vault allowlist differs from the approved role/name pairs')
@@ -780,7 +798,7 @@ export function inspectSingleVaultReader(snapshot: CatalogSnapshot, exposedSchem
     differences.push('Vault allowlist table owner, RLS or policies differ from the approved table')
   }
   for (const row of snapshot.objects) {
-    const [kind, schema, name, , , , acl, effective] = row
+    const [kind, schema, name, detail, , , acl, effective] = row
     if (retiredSchemas.has(schema ?? '') || (kind === 'schema' && retiredSchemas.has(name))) {
       differences.push('Retired Vault object remains: ' + objectLabel(row))
     }
@@ -794,7 +812,8 @@ export function inspectSingleVaultReader(snapshot: CatalogSnapshot, exposedSchem
       && effective.some(([role]) => vaultWorkloadRoles.some((workload) => workload === role))) {
       differences.push('Workload has direct Vault privilege: ' + objectLabel(row))
     }
-    if (schema === 'public' && row !== reader && ['relation', 'column', 'sequence', 'routine'].includes(kind)
+    const isGuard = allowDataApiGuard && kind === 'routine' && name === 'data_api_guard' && detail === ''
+    if (schema === 'public' && row !== reader && !isGuard && ['relation', 'column', 'sequence', 'routine'].includes(kind)
       && effective.some(([role]) => role === 'coach_auth')) {
       differences.push('Auth Admin workload has an unexpected public privilege: ' + objectLabel(row))
     }

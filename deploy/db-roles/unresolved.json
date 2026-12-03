@@ -441,33 +441,6 @@
     "proof": "The selection interpolates selector.column from the local competitorSelectors loop. Confirm the closed list for every caller and the exact owner-bound email check columns in the deployed schema."
   },
   {
-    "path": "scripts/certificate-flow-smoke-check.ts",
-    "line": 91,
-    "column": 36,
-    "issue": "dynamic-object",
-    "owner": "Certificates and surveys maintainer",
-    "disposition": "pending",
-    "proof": "This operator smoke path obtains its bucket from the environment or certificate configuration. Tie the exact bucket and operation to a disposable test environment before retaining any operator grant."
-  },
-  {
-    "path": "scripts/certificate-flow-smoke-check.ts",
-    "line": 206,
-    "column": 13,
-    "issue": "dynamic-object",
-    "owner": "Certificates and surveys maintainer",
-    "disposition": "pending",
-    "proof": "This operator smoke path obtains its bucket from the environment or certificate configuration. Tie the exact bucket and operation to a disposable test environment before retaining any operator grant."
-  },
-  {
-    "path": "scripts/export-team-images.ts",
-    "line": 64,
-    "column": 40,
-    "issue": "embedded-relation",
-    "owner": "Teams and Storage maintainer",
-    "disposition": "pending",
-    "proof": "Resolve profiles from public.teams using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
-  },
-  {
     "path": "supabase/functions/send-email-alert/index.ts",
     "line": 45,
     "column": 28,

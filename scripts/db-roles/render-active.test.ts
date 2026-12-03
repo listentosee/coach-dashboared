@@ -322,3 +322,23 @@ describe('B3k analytics share-link grants', () => {
     ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
   })
 })
+
+describe('B3l email conflict index grant', () => {
+  const version = '20261202195000'
+
+  it('renders exactly one scoped email-position check and rejects a broader contract', () => {
+    const { sql } = renderActiveGrantsSql(raw, version)
+    expect(sql.match(/^GRANT .*$/gm)).toEqual([
+      'GRANT EXECUTE ON FUNCTION public.email_conflict_indexes(uuid, text[], uuid[], uuid[]) TO coach_app;',
+    ])
+    expect(sql).toContain('RETURNS integer[]')
+    expect(sql).toContain('WITH ORDINALITY')
+    const contract = parseActiveGrantManifest(raw)
+    const row = contract.activeObjectGrants.find((grant) => grant.migrationVersion === version)!
+    for (const activeObjectGrants of [
+      contract.activeObjectGrants.filter((grant) => grant !== row),
+      [...contract.activeObjectGrants, row],
+      contract.activeObjectGrants.map((grant) => grant === row ? { ...grant, role: 'coach_admin' } : grant),
+    ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
+  })
+})

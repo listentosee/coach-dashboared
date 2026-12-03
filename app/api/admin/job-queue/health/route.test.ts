@@ -6,12 +6,12 @@ const mocks = vi.hoisted(() => ({
   getUser: vi.fn(),
   from: vi.fn(),
   createServerClient: vi.fn(),
-  scopedClient: vi.fn(),
+  serviceClient: vi.fn(),
   runJobs: vi.fn(),
 }));
 
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: mocks.createServerClient }));
-vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: mocks.scopedClient }));
+vi.mock('@/lib/jobs/supabase', () => ({ getServiceRoleSupabaseClient: mocks.serviceClient }));
 vi.mock('@/lib/jobs/runner', () => ({ runJobs: mocks.runJobs }));
 
 const recordedAt = '2026-01-01T00:00:00.000Z';
@@ -108,6 +108,7 @@ describe('admin queue health session', () => {
     vi.resetAllMocks();
     mocks.getUser.mockResolvedValue({ data: { user: { id: 'fixture-admin' } }, error: null });
     mocks.createServerClient.mockReturnValue({ auth: { getUser: mocks.getUser }, from: mocks.from });
+    mocks.serviceClient.mockReturnValue({ from: mocks.from });
     installQueries();
   });
 
@@ -127,14 +128,14 @@ describe('admin queue health session', () => {
     mocks.getUser.mockResolvedValue({ data: { user: null }, error: null });
     expect((await GET()).status).toBe(401);
     expect(mocks.from).not.toHaveBeenCalled();
-    expect(mocks.scopedClient).not.toHaveBeenCalled();
+    expect(mocks.serviceClient).not.toHaveBeenCalled();
   });
 
   it('rejects a coach after the profile check and before any queue query', async () => {
     installQueries({ profile: { role: 'coach' } });
     expect((await GET()).status).toBe(401);
     expect(mocks.from).toHaveBeenCalledExactlyOnceWith('profiles');
-    expect(mocks.scopedClient).not.toHaveBeenCalled();
+    expect(mocks.serviceClient).not.toHaveBeenCalled();
   });
 
   it('returns counts and run history using the admin session', async () => {
@@ -149,7 +150,7 @@ describe('admin queue health session', () => {
     expect(body.gamePlatformSyncRun).toEqual(fixtureSync);
     expect(body.error).toBeNull();
     expect(mocks.createServerClient).toHaveBeenCalledOnce();
-    expect(mocks.scopedClient).not.toHaveBeenCalled();
+    expect(mocks.serviceClient).not.toHaveBeenCalled();
   });
 
   it.each(['job_queue', 'job_queue_settings', 'job_worker_runs', 'game_platform_sync_runs'])(
@@ -181,11 +182,10 @@ describe('admin queue health session', () => {
   });
 
   it('preserves the separate verified admin entrance to the worker', async () => {
-    const recorded = { data: { id: 'fixture-run' }, error: null };
-    const update = vi.fn(() => ({ eq: () => ({ select: () => ({ single: async () => recorded }) }) }));
-    mocks.scopedClient.mockResolvedValue({
+    const update = vi.fn(() => ({ eq: vi.fn() }));
+    mocks.serviceClient.mockReturnValue({
       from: vi.fn(() => ({
-        insert: () => ({ select: () => ({ single: async () => recorded }) }),
+        insert: () => ({ select: () => ({ single: async () => ({ data: { id: 'fixture-run' } }) }) }),
         update,
       })),
     });
@@ -194,7 +194,6 @@ describe('admin queue health session', () => {
     expect(await (await runWorker()).json()).toMatchObject({ success: true, processed: 0 });
     expect(mocks.runJobs).toHaveBeenCalledExactlyOnceWith({ limit: 5, force: false });
     expect(mocks.from).toHaveBeenCalledExactlyOnceWith('profiles');
-    expect(mocks.scopedClient).toHaveBeenCalledExactlyOnceWith('coach_admin');
     expect(update).toHaveBeenCalledWith(expect.objectContaining({ status: 'paused' }));
   });
 });

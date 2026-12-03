@@ -1,12 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { enqueueAdminJob } from '@/lib/jobs/queue';
-import { z } from 'zod';
-
-const requestBody = z.object({
-  dryRun: z.boolean().nullish(),
-  coachId: z.string().uuid().nullish(),
-});
+import { enqueueJob } from '@/lib/jobs/queue';
+import type { JobPayloadMap } from '@/lib/jobs/types';
 
 export async function POST(request: Request) {
   const supabase = createServerClient();
@@ -32,16 +27,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
   }
 
-  const parsed = requestBody.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) {
-    return NextResponse.json({ error: 'Invalid job options' }, { status: 400 });
-  }
-
   try {
-    const job = await enqueueAdminJob(user.id, {
+    const body = await request.json();
+    const payload: JobPayloadMap['game_platform_sync'] = {
+      dryRun: body.dryRun ?? false,
+      coachId: body.coachId ?? null,
+    };
+
+    const job = await enqueueJob({
       taskType: 'game_platform_sync',
-      dryRun: parsed.data.dryRun ?? false,
-      coachId: parsed.data.coachId ?? null,
+      payload,
+      runAt: new Date(), // Run immediately
     });
 
     return NextResponse.json({
@@ -49,9 +45,12 @@ export async function POST(request: Request) {
       jobId: job.id,
       message: 'Incremental sync job enqueued successfully',
     });
-  } catch {
-    console.error('Admin job enqueue failed');
-    return NextResponse.json({ error: 'Job enqueue unavailable' }, { status: 503 });
+  } catch (error) {
+    console.error('Failed to enqueue sync job:', error);
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Failed to enqueue job' },
+      { status: 500 }
+    );
   }
 }
 

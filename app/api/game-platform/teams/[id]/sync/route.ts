@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
 import { isUserAdmin } from '@/lib/utils/admin-check';
-import { CoachOnboardingQueueUnavailableError, syncTeamWithGamePlatform } from '@/lib/integrations/game-platform/service';
+import { syncTeamWithGamePlatform } from '@/lib/integrations/game-platform/service';
 import { AuditLogger } from '@/lib/audit/audit-logger';
 import { logger } from '@/lib/logging/safe-logger';
 
@@ -37,7 +37,8 @@ export async function POST(
     let teamQuery = supabase
       .from('teams')
       .select('id, coach_id')
-      .eq('id', id);
+      .eq('id', id)
+      .maybeSingle();
 
     if (!isAdmin) {
       teamQuery = teamQuery.eq('coach_id', user.id);
@@ -45,7 +46,7 @@ export async function POST(
       teamQuery = teamQuery.eq('coach_id', actingCoachId);
     }
 
-    const { data: team, error: teamError } = await teamQuery.maybeSingle();
+    const { data: team, error: teamError } = await teamQuery;
 
     if (teamError || !team) {
       return NextResponse.json({ error: 'Team not found or access denied' }, { status: 404 });
@@ -59,7 +60,6 @@ export async function POST(
     const result = await syncTeamWithGamePlatform({
       supabase,
       teamId: id,
-      queueActor: { id: user.id, coachId: team.coach_id, isAdmin },
       dryRun,
       logger: console,
     });
@@ -92,9 +92,6 @@ export async function POST(
       dryRun,
     });
   } catch (error: any) {
-    if (error instanceof CoachOnboardingQueueUnavailableError) {
-      return NextResponse.json({ error: error.message, coachOnboarding: error.coachOnboarding }, { status: 503 });
-    }
     if (error instanceof CredentialUnavailableError) {
       return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
     }

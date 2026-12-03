@@ -1,91 +1,37 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
 import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import { isBoundedProof, matchesProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
-import { createScopedServerClient } from '@/lib/supabase/scoped-server';
+import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { logger } from '@/lib/logging/safe-logger';
 
-const MAX_BATCH_EVENTS = 1000;
-const MAX_ADDRESS_BYTES = 320;
-const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-const classifications = new Map([
-  ['invalid address', 'invalid_address'],
-  ['technical', 'technical'],
-  ['content', 'content'],
-  ['reputation', 'reputation'],
-  ['frequency/volume', 'frequency_volume'],
-  ['mailbox unavailable', 'mailbox_unavailable'],
-]);
-
-const count = z.number().int().min(0).max(MAX_BATCH_EVENTS);
-const eventCounts = z.object({
-  ignored: count,
-  updatedAgreements: count,
-  markedInvalid: count,
-  updatedAnnouncementRecipients: count,
-  completedCampaigns: count,
-}).strict();
-
-const emptyCounts = {
-  ignored: 0,
-  updatedAgreements: 0,
-  markedInvalid: 0,
-  updatedAnnouncementRecipients: 0,
-  completedCampaigns: 0,
+type SendGridEventPayload = Record<string, unknown> & {
+  event?: string;
+  email?: string;
+  reason?: string;
+  response?: string;
+  status?: string;
+  custom_args?: Record<string, unknown>;
 };
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
-}
-
-function boundedText(value: unknown, maxBytes: number) {
-  return typeof value === 'string' && Buffer.byteLength(value) <= maxBytes ? value.trim() : '';
-}
-
-function eventArgument(row: Record<string, unknown>, key: string) {
-  return boundedText(row[key], 64) || boundedText(asRecord(row.custom_args)?.[key], 64);
-}
-
-function eventId(row: Record<string, unknown>, key: string) {
-  const value = eventArgument(row, key);
-  return uuidPattern.test(value) ? value.toLowerCase() : null;
-}
-
-function normalizeEvent(value: unknown) {
-  const row = asRecord(value);
-  if (!row) return null;
-
-  const event = boundedText(row.event, 32).toLowerCase();
-  const emailType = eventArgument(row, 'email_type');
-  const engagement = event === 'open' || event === 'click';
-  const deliveryOutcome = ['delivered', 'bounce', 'dropped', 'blocked'].includes(event);
-
-  if (emailType === 'competitor_certificate' && (engagement || event === 'delivered')) {
-    const certificate_id = eventId(row, 'certificate_id');
-    return certificate_id ? { kind: 'certificate', event, certificate_id } : null;
+function getEventArg(event: SendGridEventPayload, key: string): string | null {
+  const direct = event[key];
+  if (direct !== undefined && direct !== null && String(direct).trim()) {
+    return String(direct);
   }
-
-  const classification = classifications.get(boundedText(row.bounce_classification, 64).toLowerCase()) ?? 'unclassified';
-  if (emailType === 'competitor_announcement' && (engagement || deliveryOutcome)) {
-    const campaign_id = eventId(row, 'campaign_id');
-    const competitor_id = eventId(row, 'competitor_id');
-    return campaign_id && competitor_id ? { kind: 'announcement', event, campaign_id, competitor_id, classification } : null;
+  const customArgs = event.custom_args;
+  if (customArgs && typeof customArgs === 'object') {
+    const nested = (customArgs as Record<string, unknown>)[key];
+    if (nested !== undefined && nested !== null && String(nested).trim()) {
+      return String(nested);
+    }
   }
-
-  if (emailType === 'release_parent_email_verification' && deliveryOutcome) {
-    const agreement_id = eventId(row, 'agreement_id');
-    const competitor_id = eventId(row, 'competitor_id');
-    const recipient = boundedText(row.email, MAX_ADDRESS_BYTES).toLowerCase();
-    return agreement_id && competitor_id && recipient
-      ? { kind: 'parent_probe', event, agreement_id, competitor_id, recipient, classification }
-      : null;
-  }
-
   return null;
 }
 
-function unavailable() {
-  return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
+function normalizeEmail(value: unknown): string | null {
+  if (!value) return null;
+  const trimmed = String(value).trim().toLowerCase();
+  return trimmed ? trimmed : null;
 }
 
 export async function POST(req: NextRequest) {
@@ -103,44 +49,264 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
   } catch (error) {
-    if (error instanceof CredentialUnavailableError) return unavailable();
+    if (error instanceof CredentialUnavailableError) {
+      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
+    }
     throw error;
   }
 
-  let body: unknown;
+  const supabase = getServiceRoleSupabaseClient();
+
+  let events: unknown;
   try {
-    body = await req.json();
+    events = await req.json();
   } catch {
+    logger.warn('SendGrid webhook payload was not valid JSON');
     return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
   }
 
-  const rows = Array.isArray(body) ? body : [body];
+  const rows: SendGridEventPayload[] = Array.isArray(events) ? (events as SendGridEventPayload[]) : [events as SendGridEventPayload];
   if (rows.length === 0) return NextResponse.json({ ok: true, processed: 0 });
-  if (rows.length > MAX_BATCH_EVENTS) {
-    return NextResponse.json({ error: 'SendGrid event batch too large' }, { status: 413 });
-  }
 
-  const events = rows.map(normalizeEvent).filter((event) => event !== null);
-  const ignored = rows.length - events.length;
-  if (!events.length) {
-    return NextResponse.json({ ok: true, processed: rows.length, ...emptyCounts, ignored });
-  }
+  const invalidEvents = new Set(['bounce', 'dropped', 'blocked']);
+  const announcementTerminalStatuses = new Set(['delivered', 'bounced', 'dropped', 'blocked', 'skipped', 'unconfirmed']);
+  let processed = 0;
+  let ignored = 0;
+  let updatedAgreements = 0;
+  let markedInvalid = 0;
+  let updatedAnnouncementRecipients = 0;
+  let completedCampaigns = 0;
 
-  try {
-    const ingress = await createScopedServerClient('coach_ingress');
-    const { data, error } = await ingress.rpc('record_sendgrid_email_events', { p_events: events });
-    const counts = eventCounts.safeParse(data);
-    if (!error && counts.success) {
-      return NextResponse.json({
-        ok: true, processed: rows.length, ...counts.data, ignored: ignored + counts.data.ignored,
-      });
+  for (const event of rows) {
+    processed += 1;
+
+    const emailType = getEventArg(event, 'email_type');
+    const eventType = (event.event ? String(event.event) : '').trim().toLowerCase();
+
+    // ---- Competitor certificate email events ----
+    if (emailType === 'competitor_certificate') {
+      const certificateId = getEventArg(event, 'certificate_id');
+      if (!certificateId || !eventType) {
+        ignored += 1;
+        continue;
+      }
+
+      if (eventType === 'open' || eventType === 'click') {
+        const tsColumn = eventType === 'open' ? 'opened_at' : 'clicked_at';
+        const { error: engagementErr } = await supabase
+          .from('competitor_certificates')
+          .update({ [tsColumn]: new Date().toISOString(), updated_at: new Date().toISOString() })
+          .eq('id', certificateId)
+          .is(tsColumn, null);
+
+        if (!engagementErr) {
+          updatedAnnouncementRecipients += 1;
+        }
+        continue;
+      }
+
+      if (eventType === 'delivered') {
+        const { error: deliveredErr } = await supabase
+          .from('competitor_certificates')
+          .update({ emailed_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+          .eq('id', certificateId)
+          .is('emailed_at', null);
+
+        if (!deliveredErr) {
+          updatedAgreements += 1;
+        }
+        continue;
+      }
+
+      ignored += 1;
+      continue;
     }
-  } catch {
-    // Return a retryable response without including submitted fields or provider errors.
+
+    // ---- Competitor announcement email events ----
+    if (emailType === 'competitor_announcement') {
+      const campaignId = getEventArg(event, 'campaign_id');
+      const competitorId = getEventArg(event, 'competitor_id');
+
+      if (!campaignId || !competitorId || !eventType) {
+        ignored += 1;
+        continue;
+      }
+
+      // Map SendGrid event type to recipient status
+      let recipientStatus: string | null = null;
+      let recipientError: string | null = null;
+
+      if (eventType === 'delivered') {
+        recipientStatus = 'delivered';
+      } else if (eventType === 'bounce') {
+        recipientStatus = 'bounced';
+      } else if (eventType === 'dropped') {
+        recipientStatus = 'dropped';
+      } else if (eventType === 'blocked') {
+        recipientStatus = 'blocked';
+      }
+
+      // Handle open/click engagement events (set timestamp, first occurrence only)
+      if (eventType === 'open' || eventType === 'click') {
+        const tsColumn = eventType === 'open' ? 'opened_at' : 'clicked_at';
+        const { error: engagementErr } = await supabase
+          .from('competitor_announcement_recipients')
+          .update({ [tsColumn]: new Date().toISOString(), updated_at: new Date().toISOString() })
+          .match({ campaign_id: campaignId, competitor_id: competitorId })
+          .is(tsColumn, null);
+
+        if (!engagementErr) {
+          updatedAnnouncementRecipients += 1;
+        }
+        continue;
+      }
+
+      if (!recipientStatus) {
+        // Not a delivery-outcome event (e.g., 'processed') — skip
+        ignored += 1;
+        continue;
+      }
+
+      // Extract error reason for failure events
+      if (recipientStatus !== 'delivered') {
+        const errorTextRaw = (event.reason || event.response || event.status || '').toString().trim();
+        recipientError = errorTextRaw ? errorTextRaw.slice(0, 1000) : null;
+      }
+
+      // Update the recipient row
+      const updatePayload: Record<string, unknown> = {
+        status: recipientStatus,
+        updated_at: new Date().toISOString(),
+      };
+      if (recipientError !== null) {
+        updatePayload.error = recipientError;
+      }
+
+      const { error: recipientUpdateErr } = await supabase
+        .from('competitor_announcement_recipients')
+        .update(updatePayload)
+        .match({ campaign_id: campaignId, competitor_id: competitorId });
+
+      if (recipientUpdateErr) {
+        logger.warn('[sendgrid-webhook] Failed to update announcement recipient', {
+          campaignId,
+          competitorId,
+          eventType,
+          error: recipientUpdateErr.message,
+        });
+        continue;
+      }
+
+      updatedAnnouncementRecipients += 1;
+
+      // Check if all recipients for this campaign have reached a terminal status.
+      // If so, mark the campaign as 'sent' with completed_at.
+      const { count: nonTerminalCount, error: countErr } = await supabase
+        .from('competitor_announcement_recipients')
+        .select('id', { count: 'exact', head: true })
+        .eq('campaign_id', campaignId)
+        .not('status', 'in', `(${Array.from(announcementTerminalStatuses).join(',')})`);
+
+      if (!countErr && nonTerminalCount === 0) {
+        const { error: campaignUpdateErr } = await supabase
+          .from('competitor_announcement_campaigns')
+          .update({ status: 'sent', completed_at: new Date().toISOString() })
+          .eq('id', campaignId)
+          .eq('status', 'sending');
+
+        if (!campaignUpdateErr) {
+          completedCampaigns += 1;
+          logger.info('[sendgrid-webhook] Campaign completed — all recipients terminal', {
+            campaignId,
+          });
+        }
+      }
+
+      continue;
+    }
+
+    // ---- Release parent email verification events ----
+    if (emailType !== 'release_parent_email_verification') {
+      ignored += 1;
+      continue;
+    }
+
+    const agreementId = getEventArg(event, 'agreement_id');
+    const competitorId = getEventArg(event, 'competitor_id');
+    if (!agreementId || !competitorId || !eventType) {
+      ignored += 1;
+      continue;
+    }
+
+    const errorTextRaw = (event.reason || event.response || event.status || '').toString().trim();
+    const errorText = errorTextRaw ? errorTextRaw.slice(0, 1000) : null;
+
+    if (invalidEvents.has(eventType)) {
+      const { error: agreementErr } = await supabase
+        .from('agreements')
+        .update({
+          recipient_email_verification_status: eventType,
+          recipient_email_verification_error: errorText,
+        })
+        .eq('id', agreementId);
+
+      if (!agreementErr) updatedAgreements += 1;
+
+      const incomingEmail = normalizeEmail(event.email);
+      if (!incomingEmail) continue;
+
+      const { data: competitor, error: competitorErr } = await supabase
+        .from('competitors')
+        .select('id, parent_email')
+        .eq('id', competitorId)
+        .maybeSingle();
+
+      if (competitorErr || !competitor) continue;
+
+      const currentParentEmail = normalizeEmail((competitor as any).parent_email);
+      if (!currentParentEmail || currentParentEmail !== incomingEmail) continue;
+
+      const { error: invalidErr } = await supabase
+        .from('competitors')
+        .update({
+          parent_email_is_valid: false,
+          parent_email_validated_at: new Date().toISOString(),
+          parent_email_invalid_reason: errorText || eventType,
+        })
+        .eq('id', competitorId);
+
+      if (!invalidErr) markedInvalid += 1;
+      continue;
+    }
+
+    if (eventType === 'delivered') {
+      const { error: agreementErr } = await supabase
+        .from('agreements')
+        .update({
+          recipient_email_verification_status: 'delivered',
+          recipient_email_verification_error: null,
+        })
+        .eq('id', agreementId)
+        .neq('recipient_email_verification_status', 'bounce')
+        .neq('recipient_email_verification_status', 'dropped')
+        .neq('recipient_email_verification_status', 'blocked');
+
+      if (!agreementErr) updatedAgreements += 1;
+      continue;
+    }
+
+    ignored += 1;
   }
 
-  logger.warn('SendGrid event recording unavailable');
-  return unavailable();
+  return NextResponse.json({
+    ok: true,
+    processed,
+    ignored,
+    updatedAgreements,
+    markedInvalid,
+    updatedAnnouncementRecipients,
+    completedCampaigns,
+  });
 }
 
 export const runtime = 'nodejs';

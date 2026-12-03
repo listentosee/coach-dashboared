@@ -14,17 +14,14 @@ describe('WBL trusted game activity scope', () => {
     const owned = '00000000-0000-4000-8000-000000000001';
     const unverified = '00000000-0000-4000-8000-000000000002';
     const foreign = '00000000-0000-4000-8000-000000000003';
+    const statsClient = {} as SupabaseClient;
     const roster = [
       { id: owned, first_name: 'Fixture', last_name: 'Verified', game_platform_id: owned, division: null },
       { id: unverified, first_name: 'Fixture', last_name: 'Unverified', game_platform_id: foreign, division: null },
     ];
     const from = vi.fn((table: string) => {
       if (table === 'profiles') {
-        return { select: () => ({ eq: () => ({
-          maybeSingle: async () => ({
-            data: { id: 'fixture-coach', role: 'coach', full_name: null, school_name: null }, error: null,
-          }),
-        }) }) };
+        return { select: () => ({ eq: () => ({ single: async () => ({ data: null }) }) }) };
       }
       if (table === 'competitors') {
         return { select: () => ({ eq: async () => ({ data: roster, error: null }) }) };
@@ -43,9 +40,13 @@ describe('WBL trusted game activity scope', () => {
       throw new Error('Unexpected fixture table');
     });
 
-    const client = { from } as unknown as SupabaseClient;
-    await loadWblReport({ client, actorId: 'fixture-coach', actingCoachId: null, periodSlug: null });
+    await loadWblReport({
+      userClient: { from } as unknown as SupabaseClient,
+      statsClient,
+      coachContextId: 'fixture-coach',
+      periodSlug: null,
+    });
 
-    expect(fetchWblRows).toHaveBeenCalledExactlyOnceWith(client, [owned], expect.any(Object), expect.any(Object));
+    expect(fetchWblRows).toHaveBeenCalledExactlyOnceWith(statsClient, [owned], expect.any(Object), expect.any(Object));
   });
 });

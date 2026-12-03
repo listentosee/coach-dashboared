@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerClient } from '@/lib/supabase/server';
-import { createScopedServerClient } from '@/lib/supabase/scoped-server';
+import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { z } from 'zod';
 import { marked } from 'marked';
 import { isUserAdmin } from '@/lib/utils/admin-check';
@@ -13,11 +12,6 @@ const saveBodySchema = z.object({
   subject: z.string().min(1, 'Subject is required'),
   body: z.string().min(1, 'Body is required'),
 });
-
-const savedDraftSchema = z.object({
-  id: z.string().uuid(),
-  subject: z.string(),
-}).strict();
 
 export async function GET() {
   try {
@@ -53,19 +47,16 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+
     const supabase = createServerClient();
 
-    const { data: { user }, error: userError } = await supabase.auth.getUser();
-    if (userError || !user) {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single();
-    if (profileError || profile?.role !== 'admin') {
+    const isAdmin = await isUserAdmin(supabase, user.id);
+    if (!isAdmin) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
@@ -80,27 +71,46 @@ export async function POST(req: NextRequest) {
 
     const { id, subject, body: markdownBody } = parsed.data;
     const bodyHtml = await marked.parse(markdownBody);
-    const errorMessage = id ? 'Failed to update draft' : 'Failed to create draft';
 
-    try {
-      const scoped = await createScopedServerClient('coach_admin');
-      const { data, error } = await scoped.rpc('announcement_admin_save_draft', {
-        p_actor: user.id,
-        p_draft_id: id ?? null,
-        p_subject: subject,
-        p_body_markdown: markdownBody,
-        p_body_html: bodyHtml,
-      });
-      const draft = savedDraftSchema.safeParse(data);
-      if (error || !draft.success) throw new Error(errorMessage);
+    const serviceClient = getServiceRoleSupabaseClient();
 
-      return NextResponse.json({ draft: draft.data });
-    } catch {
-      logger.error(errorMessage);
-      return NextResponse.json({ error: errorMessage }, { status: 500 });
+    if (id) {
+      const { data: draft, error } = await serviceClient
+        .from('competitor_announcement_campaigns')
+        .update({ subject, body_markdown: markdownBody, body_html: bodyHtml })
+        .eq('id', id)
+        .eq('status', 'draft')
+        .select('id, subject')
+        .single();
+
+      if (error || !draft) {
+        console.error('[competitor-announcement-drafts] Failed to update draft', error?.message);
+        return NextResponse.json({ error: 'Failed to update draft' }, { status: 500 });
+      }
+
+      return NextResponse.json({ draft });
     }
-  } catch {
-    logger.error('Announcement draft save failed');
+
+    const { data: draft, error } = await serviceClient
+      .from('competitor_announcement_campaigns')
+      .insert({
+        subject,
+        body_markdown: markdownBody,
+        body_html: bodyHtml,
+        created_by: user.id,
+        status: 'draft',
+      })
+      .select('id, subject')
+      .single();
+
+    if (error || !draft) {
+      console.error('[competitor-announcement-drafts] Failed to create draft', error?.message);
+      return NextResponse.json({ error: 'Failed to create draft' }, { status: 500 });
+    }
+
+    return NextResponse.json({ draft });
+  } catch (error: any) {
+    console.error('[competitor-announcement-drafts] Unexpected error', error?.message);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

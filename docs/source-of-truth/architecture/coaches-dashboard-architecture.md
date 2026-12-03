@@ -346,11 +346,10 @@ export const config = {
 
 ## API Design
 
-### Admin activity and school geography
+### Admin activity and school geography reads
 
 - `GET /api/admin/activity-logs` verifies the caller with `getUser()` and checks the caller's profile for the admin role. The route uses that session to read the activity page and its embedded actor profile email. It returns stored activity metadata and actor fields to authorized admins. Filters, descending timestamp order, pagination and the exact count are applied to the session query.
 - The School Geo admin page verifies the caller and admin role before reading coach profiles through the same session. It requests the existing school and integration fields, orders coaches by full name, and normalizes location data for the editor.
-- School Geo saves verify the cookie session and current admin profile before calling a fixed `coach_admin` RPC. The routine requires the PostgREST gateway and rechecks the admin actor. It updates only `profiles.school_geo` for the requested coach and returns the coach ID and stored geography. The route reports a missing coach separately from a failed save. The profile timestamp trigger still runs on successful saves.
 - The `admins_can_view_all_activity_logs` and `admins_can_view_all_profiles` RLS policies give these admin reads their cross-coach scope. Ordinary coaches have own-row access to activity and profiles under the applicable policies. Migration `20261201200200_admin_reference_session_select.sql` restores the activity projection's authenticated SELECT privileges on replay.
 
 ### API Routes Structure
@@ -894,8 +893,6 @@ The certificate generation route checks the caller's identity and admin role, th
 
 The admin survey submissions list and CSV export use the same verified session for the survey, competitor, and profile reads. Admin RLS allows cross-coach reporting and the existing coach policies limit direct session reads to the coach's own feedback and competitors. The admin list and export preserve their respondent, school, and answer fields.
 
-The verified Fillout callback records `survey_results`, an eligible first certificate unlock and one null-actor audit in a single transaction. A competitor link requires the certificate claim token. A coach link requires the supplied profile to have the coach role. The transaction can store an unbound submission. Edits keep the stored audience and subject, and the certificate keeps its first completion timestamp and submission ID. New answer data contains the bounded reporting projection under `submission.questions`. Readers still accept historical payloads. Claim fields and raw webhook bodies are excluded from new result rows. When enrichment first binds a previously unbound competitor survey, it adds an audit naming the certificate in the same transaction.
-
 ### Security Best Practices
 ```typescript
 // Security configuration
@@ -1238,5 +1235,5 @@ For questions or clarifications during implementation, refer to this document as
 
 ---
 
-**Last verified:** 2026-12-01 for the admin activity, school geography, certificate audit and survey session reads, using route tests and a local replay based on `b465acc9`. Coach registration and Monday synchronization were also verified on 2026-12-01. The broader component map was verified on 2026-05-03 at `1c60208a`. The Vercel and local application environment names were verified on 2026-12-01 against the cutover source. On 2026-12-02, B3g verified the School Geo write admission, coach-only update and routine-only grant on disposable PostgreSQL 17 fixtures and in route tests. On 2026-12-02, B3v verified Fillout binding, first unlock, late-binding audit and survey projection on local replay and tested the existing admin list and CSV readers.
+**Last verified:** 2026-12-01 for the admin activity, school geography, certificate audit and survey session reads, using route tests and a local replay based on `b465acc9`. Coach registration and Monday synchronization were also verified on 2026-12-01. The broader component map was verified on 2026-05-03 at `1c60208a`. The Vercel and local application environment names were verified on 2026-12-01 against the cutover source. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
 **Notes:** Updated tech-stack versions (Next 14 → 15.5, React 18.2 → 18.3, Sentry 7 → 8). Switched Adobe Sign references to Zoho Sign across External Services, Phase 4, CORS, env vars, and the API routes table — actual integration lives at `app/api/zoho/**`. Patched the AuthService sample to import `createServerClient` from `@/lib/supabase/server` (not `@supabase/supabase-js`) and noted the `useToast` → Sonner toast migration. Verified `getServiceRoleSupabaseClient`, the wrapper layer, and the middleware sample match `middleware.ts`. Several samples (CompetitorForm, MAINTENANCE_TASKS, /api/health route, component-tree route groups) remain illustrative — they describe design intent, not literal current code.

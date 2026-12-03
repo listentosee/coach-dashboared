@@ -31,10 +31,9 @@ describe('/update-profile Turnstile', () => {
     vi.stubGlobal('alert', mocks.alert)
     mocks.fetch.mockResolvedValueOnce(Response.json({
       profile: {
-        first_name: 'Fixture', last_name: 'Competitor', grade: '12',
+        id: 'fixture', first_name: 'Fixture', last_name: 'Competitor', grade: '12',
         gender: 'prefer_not_to_say', race: 'other', ethnicity: 'not_hispanic', years_competing: 1,
         level_of_technology: 'pc', is_18_or_over: true, email_personal: 'participant@example.invalid',
-        parent_name: null, parent_email: null,
       },
     }))
   })

@@ -1,20 +1,14 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { CoachOnboardingQueueUnavailableError } from '@/lib/integrations/game-platform/service';
 import { PUT } from './route';
 
 const mocked = vi.hoisted(() => ({
   createServerClient: vi.fn(), cookies: vi.fn(), getUser: vi.fn(), from: vi.fn(),
-  update: vi.fn(), updateFilter: vi.fn(), sync: vi.fn(),
+  update: vi.fn(), sync: vi.fn(),
 }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: mocked.createServerClient }));
 vi.mock('next/headers', () => ({ cookies: mocked.cookies }));
-vi.mock('@/lib/jobs/queue', () => ({ enqueueRosterJob: vi.fn() }));
-vi.mock('@/lib/secrets', () => ({ readCredential: vi.fn() }));
-vi.mock('@/lib/integrations/game-platform/service', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/lib/integrations/game-platform/service')>(),
-  syncTeamWithGamePlatform: mocked.sync,
-}));
+vi.mock('@/lib/integrations/game-platform/service', () => ({ syncTeamWithGamePlatform: mocked.sync }));
 
 const coach = '10000000-0000-4000-8000-000000000001';
 const team = '10000000-0000-4000-8000-000000000003';
@@ -39,11 +33,9 @@ describe('general team update', () => {
       if (relation === 'teams') return { update: mocked.update };
       throw new Error('unexpected relation');
     });
-    const updateQuery = {
-      eq: mocked.updateFilter.mockImplementation(() => updateQuery),
-      select: () => ({ single: async () => ({ data: { id: team }, error: null }) }),
-    };
-    mocked.update.mockReturnValue(updateQuery);
+    mocked.update.mockReturnValue({
+      eq: () => ({ select: () => ({ single: async () => ({ data: { id: team }, error: null }) }) }),
+    });
     mocked.sync.mockResolvedValue({ status: 'fixture-synced' });
   });
 
@@ -60,24 +52,6 @@ describe('general team update', () => {
 
     expect(response.status).toBe(200);
     expect(mocked.update).toHaveBeenCalledExactlyOnceWith({ name: 'Fixture Team' });
-    expect(mocked.updateFilter).toHaveBeenCalledWith('coach_id', coach);
-    expect(mocked.sync).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      teamId: team, supabase, queueActor: { id: coach, coachId: coach, isAdmin: false },
-    }));
-  });
-
-  it('returns the saved team when queuing coach onboarding is unavailable', async () => {
-    mocked.sync.mockRejectedValueOnce(new CoachOnboardingQueueUnavailableError());
-
-    const response = await send({ name: 'Fixture Team' });
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      team: { id: team },
-      gamePlatformSync: {
-        error: 'Coach Game Platform connection is not ready',
-        coachOnboarding: { status: 'unavailable' },
-      },
-    });
+    expect(mocked.sync).toHaveBeenCalledWith(expect.objectContaining({ teamId: team, supabase }));
   });
 });

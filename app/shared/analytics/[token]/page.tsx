@@ -2,7 +2,11 @@ import { redirect } from 'next/navigation';
 import { DemographicCharts } from '@/components/dashboard/admin/demographic-charts';
 import { SchoolDistributionMap } from '@/components/dashboard/admin/school-distribution-map';
 import { buildSharedAnalyticsReport } from '@/lib/analytics/shared-report';
-import { redeemAnalyticsShareLink } from '@/lib/analytics/share-links';
+import {
+  getAnalyticsShareLinkByToken,
+  markAnalyticsShareLinkUsed,
+  validateAnalyticsShareLink,
+} from '@/lib/analytics/share-links';
 
 export const dynamic = 'force-dynamic';
 
@@ -61,10 +65,14 @@ function MetricBarList({
 
 export default async function SharedAnalyticsPage({ params }: SharedAnalyticsPageProps) {
   const { token } = await params;
-  const status = await redeemAnalyticsShareLink(token);
-  if (status === 'missing') redirect('/404');
+  const link = await getAnalyticsShareLinkByToken(token);
 
-  if (status !== 'valid') {
+  if (!link) {
+    redirect('/404');
+  }
+
+  const validation = validateAnalyticsShareLink(link);
+  if (!validation.valid) {
     return (
       <main className="min-h-screen bg-meta-dark px-4 py-10 text-meta-light">
         <div className="mx-auto max-w-3xl rounded-2xl border border-white/10 bg-white/5 p-8">
@@ -73,13 +81,14 @@ export default async function SharedAnalyticsPage({ params }: SharedAnalyticsPag
             This shared analytics link is no longer available.
           </p>
           <p className="mt-2 text-xs text-slate-400">
-            Reason: {status}
+            Reason: {validation.reason}
           </p>
         </div>
       </main>
     );
   }
 
+  await markAnalyticsShareLinkUsed(link.id, link.use_count);
   const report = await buildSharedAnalyticsReport();
 
   return (

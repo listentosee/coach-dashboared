@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
 import { isUserAdmin } from '@/lib/utils/admin-check';
-import { enqueueRosterJob } from '@/lib/jobs/queue';
+import { enqueueJob } from '@/lib/jobs/queue';
 import { logger } from '@/lib/logging/safe-logger';
 
 const FEATURE_ENABLED = process.env.GAME_PLATFORM_INTEGRATION_ENABLED === 'true';
@@ -52,15 +52,10 @@ export async function POST(
       return NextResponse.json({ status: 'skipped_already_synced', featureEnabled: true, dryRun: false });
     }
 
-    try {
-      await enqueueRosterJob({ id: user.id, coachId, isAdmin }, {
-        taskType: 'game_platform_onboard_competitors',
-        competitorIds: [competitor.id],
-      });
-    } catch {
-      logger.error('Could not queue competitor onboarding');
-      return NextResponse.json({ error: 'Could not queue competitor onboarding' }, { status: 503 });
-    }
+    await enqueueJob({
+      taskType: 'game_platform_onboard_competitors',
+      payload: { competitorIds: [competitor.id], coachId, initiatedByUserId: user.id, onlyActive: false, source: 'manual' },
+    });
 
     return NextResponse.json({ status: 'queued', featureEnabled: true, dryRun: false }, { status: 202 });
   } catch {

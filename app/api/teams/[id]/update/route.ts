@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
-import { CoachOnboardingQueueUnavailableError, syncTeamWithGamePlatform } from '@/lib/integrations/game-platform/service';
+import { syncTeamWithGamePlatform } from '@/lib/integrations/game-platform/service';
 
 export async function PUT(
   request: NextRequest,
@@ -31,8 +31,6 @@ export async function PUT(
       return NextResponse.json({ error: 'Select a coach context to edit' }, { status: 403 })
     }
 
-    const coachId = actingCoachId ?? user.id;
-
     // Get request body
     const body = await request.json();
     const { name, image_url, division, status } = body;
@@ -59,7 +57,6 @@ export async function PUT(
       .from('teams')
       .update(updateData)
       .eq('id', teamId)
-      .eq('coach_id', coachId)
       .select()
       .single();
 
@@ -73,16 +70,11 @@ export async function PUT(
       gamePlatformSync = await syncTeamWithGamePlatform({
         supabase,
         teamId,
-        queueActor: { id: user.id, coachId, isAdmin },
         logger: console,
       });
     } catch (syncError: any) {
-      if (syncError instanceof CoachOnboardingQueueUnavailableError) {
-        gamePlatformSync = { error: syncError.message, coachOnboarding: syncError.coachOnboarding };
-      } else {
-        console.error('Game Platform team sync failed after update', syncError);
-        gamePlatformSync = { error: syncError?.message ?? 'Unknown Game Platform sync error' };
-      }
+      console.error('Game Platform team sync failed after update', syncError);
+      gamePlatformSync = { error: syncError?.message ?? 'Unknown Game Platform sync error' };
     }
 
     return NextResponse.json({ team, gamePlatformSync });

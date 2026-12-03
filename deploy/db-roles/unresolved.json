@@ -64,12 +64,66 @@
   },
   {
     "path": "app/api/certificates/fillout/webhook/route.ts",
-    "line": 92,
+    "line": 300,
+    "column": 66,
+    "issue": "origin",
+    "owner": "Certificates and surveys maintainer",
+    "disposition": "pending",
+    "proof": "Trace the verified Fillout handler and prepared batch to the concrete supplied database client. Fix its exact grants and RLS before switching that effect to a workload role."
+  },
+  {
+    "path": "app/api/certificates/fillout/webhook/route.ts",
+    "line": 317,
+    "column": 44,
+    "issue": "origin",
+    "owner": "Certificates and surveys maintainer",
+    "disposition": "pending",
+    "proof": "Trace the verified Fillout handler and prepared batch to the concrete supplied database client. Fix its exact grants and RLS before switching that effect to a workload role."
+  },
+  {
+    "path": "app/api/certificates/fillout/webhook/route.ts",
+    "line": 334,
+    "column": 40,
+    "issue": "origin",
+    "owner": "Certificates and surveys maintainer",
+    "disposition": "pending",
+    "proof": "Trace the verified Fillout handler and prepared batch to the concrete supplied database client. Fix its exact grants and RLS before switching that effect to a workload role."
+  },
+  {
+    "path": "app/api/certificates/fillout/webhook/route.ts",
+    "line": 391,
     "column": 1,
     "issue": "ingress",
     "owner": "Certificates and surveys maintainer",
     "disposition": "pending",
-    "proof": "The route checks the Fillout proof before the fixed scoped admission call. Verify the real callback and running worker after registering the ingress issuer and provisioning the Fillout Vault credential."
+    "proof": "Review the existing Fillout header precedence and verified inbound proof before the named outbound enrichment reader or any application write. Confirm exact RLS/grants when switching the effect client."
+  },
+  {
+    "path": "app/api/coach-reports/work-based-learning-hours/export/route.ts",
+    "line": 33,
+    "column": 26,
+    "issue": "dynamic-dispatch",
+    "owner": "Work-based learning reporting maintainer",
+    "disposition": "pending",
+    "proof": "The verified WBL route forwards a cookie client and a distinct legacy stats client to loadWblReport. The downstream reports directory is outside this scanner scope. Trace the effective stats origin, relations and exact projections independently before selecting a scoped replacement."
+  },
+  {
+    "path": "app/api/coach-reports/work-based-learning-hours/route.ts",
+    "line": 25,
+    "column": 26,
+    "issue": "dynamic-dispatch",
+    "owner": "Work-based learning reporting maintainer",
+    "disposition": "pending",
+    "proof": "The verified WBL route forwards a cookie client and a distinct legacy stats client to loadWblReport. The downstream reports directory is outside this scanner scope. Trace the effective stats origin, relations and exact projections independently before selecting a scoped replacement."
+  },
+  {
+    "path": "app/api/competitors/profile/[token]/send-participation/route.ts",
+    "line": 9,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Roster and identity maintainer",
+    "disposition": "pending",
+    "proof": "Prove Turnstile hostname and send-participation action before the profile-link lookup, expiry decision and adult counterpart condition. Cover a wrong challenge, wrong link, and denied minor path."
   },
   {
     "path": "app/api/internal/notifications/unread/route.ts",
@@ -109,7 +163,7 @@
   },
   {
     "path": "app/api/jobs/run/route.ts",
-    "line": 121,
+    "line": 119,
     "column": 1,
     "issue": "ingress",
     "owner": "Job processing maintainer",
@@ -118,7 +172,7 @@
   },
   {
     "path": "app/api/jobs/run/route.ts",
-    "line": 125,
+    "line": 123,
     "column": 1,
     "issue": "ingress",
     "owner": "Job processing maintainer",
@@ -127,7 +181,7 @@
   },
   {
     "path": "app/api/sendgrid/events/route.ts",
-    "line": 91,
+    "line": 37,
     "column": 1,
     "issue": "ingress",
     "owner": "Supabase access maintainer",
@@ -199,7 +253,7 @@
   },
   {
     "path": "app/api/zoho/webhook/route.ts",
-    "line": 23,
+    "line": 11,
     "column": 1,
     "issue": "ingress",
     "owner": "Release agreements maintainer",
@@ -243,13 +297,40 @@
     "proof": "Review the public survey link admission and projected subject fields with the certificate owner. Confirm ordinary coach UUIDs alone cannot grant an expanded read, and keep the cohort pending."
   },
   {
+    "path": "app/dashboard/admin-tools/analytics/page.tsx",
+    "line": 70,
+    "column": 37,
+    "issue": "dynamic-object",
+    "owner": "Dashboard administration maintainer",
+    "disposition": "pending",
+    "proof": "Enumerate the concrete table and projection combinations passed to fetchAllRowsByIds through both analytics entry points. Verify all embedded resources, requested IDs and caller scope against the deployed catalog."
+  },
+  {
+    "path": "app/dashboard/admin-tools/analytics/page.tsx",
+    "line": 70,
+    "column": 37,
+    "issue": "dynamic-projection",
+    "owner": "Dashboard administration maintainer",
+    "disposition": "pending",
+    "proof": "Enumerate the concrete table and projection combinations passed to fetchAllRowsByIds through both analytics entry points. Verify all embedded resources, requested IDs and caller scope against the deployed catalog."
+  },
+  {
+    "path": "app/dashboard/admin-tools/analytics/page.tsx",
+    "line": 500,
+    "column": 36,
+    "issue": "embedded-relation",
+    "owner": "Dashboard administration maintainer",
+    "disposition": "pending",
+    "proof": "Resolve team_members, teams from public.competitors using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
+  },
+  {
     "path": "app/shared/analytics/[token]/page.tsx",
-    "line": 62,
+    "line": 66,
     "column": 1,
     "issue": "ingress",
     "owner": "Supabase access maintainer",
     "disposition": "pending",
-    "proof": "The server page requires successful coach_app redemption before calling the existing report builder. Verify that the scoped report replacement retains the admitted-link gate."
+    "proof": "Confirm the deployed shared analytics token validation and access disposition. Verify that the scoped replacement cannot expose the provider-wide shared report without the same admitted link."
   },
   {
     "path": "lib/analytics/shared-report.ts",
@@ -277,6 +358,15 @@
     "owner": "Supabase access maintainer",
     "disposition": "pending",
     "proof": "Resolve team_members, teams from public.competitors using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
+  },
+  {
+    "path": "lib/audit/audit-logger.ts",
+    "line": 97,
+    "column": 31,
+    "issue": "origin",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Trace each verified provider callback and existing script supplying this logger to its exact workload or session client before switching legacy application accesses."
   },
   {
     "path": "lib/certificates/generate.ts",
@@ -307,7 +397,7 @@
   },
   {
     "path": "lib/integrations/game-platform/service.ts",
-    "line": 1150,
+    "line": 1126,
     "column": 45,
     "issue": "embedded-relation",
     "owner": "Game Platform integration maintainer",
@@ -331,6 +421,42 @@
     "owner": "Job processing maintainer",
     "disposition": "pending",
     "proof": "Confirm the deployed recipient functions/v1/send-email-alert and its admission contract, the sender runtime identity and the active credential alias. Verify scope and failure behavior before replacing this legacy hop."
+  },
+  {
+    "path": "lib/jobs/queue.ts",
+    "line": 67,
+    "column": 33,
+    "issue": "origin",
+    "owner": "Job processing maintainer",
+    "disposition": "pending",
+    "proof": "The optional injected client and fallback canonical service factory meet here. Enumerate all job runner and enqueue call modes with tests for explicit injection and omitted client before narrowing either."
+  },
+  {
+    "path": "lib/jobs/queue.ts",
+    "line": 103,
+    "column": 33,
+    "issue": "origin",
+    "owner": "Job processing maintainer",
+    "disposition": "pending",
+    "proof": "The optional injected client and fallback canonical service factory meet here. Enumerate all job runner and enqueue call modes with tests for explicit injection and omitted client before narrowing either."
+  },
+  {
+    "path": "lib/jobs/queue.ts",
+    "line": 119,
+    "column": 33,
+    "issue": "origin",
+    "owner": "Job processing maintainer",
+    "disposition": "pending",
+    "proof": "The optional injected client and fallback canonical service factory meet here. Enumerate all job runner and enqueue call modes with tests for explicit injection and omitted client before narrowing either."
+  },
+  {
+    "path": "lib/jobs/queue.ts",
+    "line": 119,
+    "column": 33,
+    "issue": "routine-overload",
+    "owner": "Job processing maintainer",
+    "disposition": "pending",
+    "proof": "Check the job_queue_mark_failed function overloads against the target catalog and the exact named arguments recorded here. Do not grant the unrelated overload or infer ownership from the TypeScript return type."
   },
   {
     "path": "lib/secrets/index.ts",

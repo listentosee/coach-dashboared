@@ -13,9 +13,7 @@ import { handleGamePlatformFlashCtfSync } from './gamePlatformFlashCtfSync';
 import { handleTeamImageBulkGenerate } from './teamImageBulkGenerate';
 import { handleTeamImageGenerate } from './teamImageGenerate';
 
-type LegacyJobTaskType = Exclude<JobTaskType, 'zoho_complete_agreement' | 'fillout_enrich_survey'>;
-
-const handlers: Record<LegacyJobTaskType, JobHandler<any>> = {
+const handlers: Record<JobTaskType, JobHandler<any>> = {
   game_platform_sync: handleGamePlatformSync,
   game_platform_totals_sweep: handleGamePlatformTotalsSweep,
   game_platform_profile_refresh: handleGamePlatformProfileRefresh,
@@ -31,7 +29,7 @@ const handlers: Record<LegacyJobTaskType, JobHandler<any>> = {
   team_image_generate: handleTeamImageGenerate,
 };
 
-export function getJobHandler<T extends LegacyJobTaskType>(taskType: T): JobHandler<T> {
+export function getJobHandler<T extends JobTaskType>(taskType: T): JobHandler<T> {
   const handler = handlers[taskType] as JobHandler<T> | undefined;
   if (!handler) {
     throw new Error(`No job handler registered for task type: ${taskType}`);

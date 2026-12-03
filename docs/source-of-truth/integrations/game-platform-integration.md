@@ -4,9 +4,7 @@
 
 The existing worker and trusted server routes bind a provider user to the actual competitor UUID. An authenticated session may read its own mappings through the existing profile policies. Mapping writes belong to the integration identity. Coach reads of challenge solves, Flash CTF events, and sync state follow that canonical binding and the current competitor owner. The three activity tables admit verified admins for their existing reports and have no anonymous or browser mutation grants. PostgreSQL evaluates the coach's allowed student IDs and the admin check once per activity query.
 
-The Game Platform dashboard verifies the signed-in coach or admin and resolves linked IDs from the session's roster and server-owned mapping. The same session reads normalized activity and the category aggregate. A fixed workload RPC supplies the last global sync timestamp, four roster-scoped dashboard stats fields for both roles, and the event challenge details used by the Flash CTF view. The RPC rechecks the actor, selected coach, and student bindings against the database. It extracts the permitted event fields inside PostgreSQL and keeps the raw provider payload there. A failed session or workload read produces a dashboard error.
-
-The verified session provides the roster and server-owned bindings for both Work-Based Learning endpoints. The same session runs the existing caller-rights aggregate using the verified linked IDs. Ordinary coach reports omit activity until onboarding supplies a verified binding. The public shared analytics path uses its authorized aggregate. Internal sync requires its configured secret. Admin operators enqueue the fixed worker tasks. After admission, internal sync and the two Game Platform batch handlers use `coach_app` for sync-run bookkeeping and Flash CTF detection. Each run starts with its own database-generated handle, kept in server memory through finish. The scoped routines preserve global incremental history and verify the run and coach scope before returning an aggregate or changing the run status.
+Dashboard and work-based learning queries resolve linked IDs from the authenticated roster and the same server-owned mapping before using their existing reporting clients. Ordinary coach reports omit activity until onboarding supplies a verified binding. The public shared analytics path continues through its existing authorized aggregate. Internal sync requires its configured secret. Admin operators use the existing worker enqueue route.
 
 When a verified session syncs a team, it reads the current team owner's coach mapping. A missing or pending mapping queues the existing coach-onboarding worker for that owner and returns a fixed connection status before calling the provider or writing sync state. The existing trusted worker and secret-gated sync route explicitly enable provisioning.
 
@@ -700,22 +698,82 @@ Flash CTF events are **monthly** and **global** (if one user can participate, al
 - 22 competitors × 48 syncs/day = **1,056 Flash CTF API calls/day**
 - 99% of these calls returned the same historical data (no new events)
 
-### 22.2 Sentinel user detection
+### 22.2 Solution: Sentinel User Detection
 
-A batch fetches Flash CTF activity for its first selected competitor. MetaCTF identifies events by name. PostgreSQL checks whether any of those names is absent globally. A new name enables Flash refresh for the entire batch. If every name already exists, a competitor is eligible for refresh when their existing event count is below the sentinel's event count.
+Since Flash CTF events are global, we only need to check **one user** to detect new events:
 
-### 22.3 Scoped Flash planning
+1. **Sentinel Check** (before competitor loop):
+   - Pick first competitor as "sentinel user"
+   - Fetch their Flash CTF events
+   - Compare event IDs against known events in database
+   - If new event detected → sync Flash CTF for ALL users
+   - Otherwise → skip Flash CTF API calls entirely
 
-The worker uses `game_stats_flash_plan` with the current run handle, optional coach scope, provider event names, and the selected competitor IDs. The routine checks current competitor scope and computes the complete counts inside PostgreSQL. It returns a new-event flag and approved batch indexes. No event rows travel to the batch for counting. The incremental roster and Flash input lists have a 1,000-row bound. The wave query retains its smaller batch size.
+2. **Conditional Flash CTF Sync**:
+   - Pass `skipFlashCtfSync` flag to `syncCompetitorGameStats()`
+   - Only fetch Flash CTF data if flag is `false`
+   - Maintains backward compatibility for standalone syncs
 
-If the provider sentinel request fails, the batch continues without that optional probe. A database denial stops the batch and attempts to record a failed run. A forced Flash run skips the sentinel. An unconfirmed run finalization returns a fixed failure.
+### 22.3 Implementation
+
+**Sentinel Detection** ([lib/integrations/game-platform/service.ts](../../../lib/integrations/game-platform/service.ts#L1231-L1274)):
+
+```typescript
+// Sentinel user detection for Flash CTF events
+let hasNewFlashCtfEvent = false;
+
+if (competitors && competitors.length > 0) {
+  const sentinelUser = competitors[0];
+
+  const sentinelFlash = await resolvedClient.getFlashCtfProgress({
+    syned_user_id: sentinelUser.game_platform_id!,
+  });
+
+  const sentinelEventIds = (sentinelFlash?.flash_ctfs || [])
+    .map((e: any) => e.event_id)
+    .filter(Boolean);
+
+  if (sentinelEventIds.length > 0) {
+    const { data: knownEvents } = await statsClient
+      .from('game_platform_flash_ctf_events')
+      .select('event_id')
+      .in('event_id', sentinelEventIds);
+
+    const knownEventIds = new Set((knownEvents || []).map((e: any) => e.event_id));
+    const newEventIds = sentinelEventIds.filter((id: string) => !knownEventIds.has(id));
+
+    if (newEventIds.length > 0) {
+      hasNewFlashCtfEvent = true;
+      logger?.info?.(`✨ New Flash CTF event(s) detected: ${newEventIds.join(', ')}`);
+    }
+  }
+}
+
+// Pass flag to each competitor sync
+skipFlashCtfSync: !hasNewFlashCtfEvent
+```
+
+**Conditional API Call** ([lib/integrations/game-platform/service.ts](../../../lib/integrations/game-platform/service.ts#L805-L816)):
+
+```typescript
+let flash: any = null;
+
+// Only fetch Flash CTF data if sentinel detected new events
+if (!skipFlashCtfSync) {
+  try {
+    flash = await resolvedClient.getFlashCtfProgress({ syned_user_id: synedUserId });
+  } catch (err: any) {
+    // Handle errors...
+  }
+}
+```
 
 ### 22.4 Performance Impact
 
 **API Call Reduction**:
 - **Before**: 22 Flash CTF calls per sync
-- **After**: 1 sentinel call + 0-22 calls for a new event or missing competitor history
-- **Typical case** (complete history and no new events): 1 call instead of 22 = **95% reduction**
+- **After**: 1 sentinel call + 0-22 calls (only if new event)
+- **Typical case** (no new events): 1 call instead of 22 = **95% reduction**
 - **New event case**: 1 + 22 = 23 calls (acceptable once/month)
 
 **Example: 300 Competitors, 48 Syncs/Day**:
@@ -750,10 +808,10 @@ Coach-facing report under Coach Tools (`/dashboard/work-based-learning-hours`) t
 
 - **RPC:** `get_work_based_learning_hours(p_synced_user_ids text[], p_start timestamptz, p_end timestamptz, p_gap_minutes int=30, p_tail_minutes int=10, p_orphan_minutes int=15, p_ctf_regular_minutes int=120, p_ctf_mayors_minutes int=210, p_mayors_name text='Inland Empire Mayors Cyber Cup 2026')` → `(synced_user_id, segment, activity, solves, sessions, minutes)`. `LANGUAGE sql STABLE`, GRANTed to `authenticated, service_role`. Migration `20260703160613_work_based_learning_hours_rpc.sql` (applied to prod 2026-07-03; file re-versioned to production's recorded version on 2026-12-01).
 - **Estimation model.** On-Demand time = sessionize `source='odl'` solves per canonical challenge type: a gap > 30 min starts a new session; a session of ≥2 solves = (last − first) + 10 min; a lone solve (orphan) = 15 min. Flash CTF time = per event with `challenges_solved > 0`, credit the FULL event window (Inland Empire Mayors Cyber Cup = 3.5 h; every other/regular monthly Flash CTF = 2 h). The 2 h / 3.5 h windows are **rule-based** because `game_platform_flash_ctf_events.ended_at` is not recorded. All assumptions are RPC parameters (defaults above).
-- **Invariants.** Sessionize on `solved_at`, never `created_at` (which is sync-ingest time). Run the existing caller-rights RPC with the verified reporting session and its exact roster-bound IDs. The RPC groups solves and events inside PostgreSQL under the existing activity policies. **Coach scoping is per `coach_id` only; there is no county/`school_geo` logic anywhere in the feature.** `flash_ctf_events.challenges_solved` reconciles 1:1 with `source='flash_ctf'` solve counts.
+- **Invariants.** Sessionize on `solved_at`, never `created_at` (which is sync-ingest time). Read the solves/events tables via the service-role stats client + this RPC (RLS + PostgREST 1000-row cap) — never a broad `.select()`. **Coach scoping is per `coach_id` only; there is no county/`school_geo` logic anywhere in the feature.** `flash_ctf_events.challenges_solved` reconciles 1:1 with `source='flash_ctf'` solve counts.
 - **Surfaces.** Pure helpers `lib/integrations/game-platform/work-based-learning-hours.ts` (types, `groupWblRows`, `summarizeWbl`, `fetchWblRows`, `divisionLabel`) + period presets `lib/reports/wbl-periods.ts` (default 2025–26 school year; Fall/Spring/All-time) + shared loader `lib/reports/work-based-learning-hours.ts` (`loadWblReport`) + ExcelJS builder `lib/reports/wbl-workbook.ts` (4 sheets incl. a required **Methodology** sheet for submission legitimacy). Routes: `GET /api/coach-reports/work-based-learning-hours` (JSON) and `…/export` (xlsx). Admin act-as via the `admin_coach_id` cookie, same as the dashboard. Verified live all-time total ≈ 2,345.1 h for the Riverside + San Bernardino population (On-Demand 1,338.1 h + Flash CTF 1,007.0 h).
 
 ---
 
-**Last verified:** 2026-12-01 for the onboarding and team handoffs, game activity scope, and report projection using synthetic application tests and local replay. The verified admin roster session and exact P11 mapping and sync-state projections were checked locally. Hosted roster preview verification follows P11. Earlier verification 2026-05-03 against commit `5b49f3ef`.
+**Last verified:** 2026-12-01 for the onboarding and team handoffs, game activity scope, and report projection using synthetic application tests and local replay. The verified admin roster session and exact P11 mapping and sync-state projections were checked locally. Hosted roster preview verification follows P11. Earlier verification 2026-05-03 against commit `5b49f3ef`. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
 **Notes:** Verified client surface (10 methods), retry config (3 attempts), env vars (`GAME_PLATFORM_API_TOKEN`, `GAME_PLATFORM_API_BASE_URL`), and sync-job structure against `lib/integrations/game-platform/*` and `lib/jobs/handlers/gamePlatform*`. Updated §5 API surface to include `getUser`, `unassignMemberFromTeam`, `getFlashCtfProgress`. Added as-built note in §7 (paths live under `lib/integrations/game-platform/`, not `lib/game-platform/`). Flagged §20 (batched sync) as design-future — no `batching.ts` exists yet and `game_platform_sync_runs` lacks the proposed batch columns. Open concern: `lib/integrations/game-platform/service.ts` still uses raw `createClient` with the service-role key in several places (lines 503, 1157, 1629, 1735) rather than `getServiceRoleSupabaseClient()`; route handlers have migrated, services have not.

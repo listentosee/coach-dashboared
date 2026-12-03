@@ -44,9 +44,9 @@ CREATE TABLE public.nice_framework_work_roles (
   created_at timestamptz DEFAULT now()
 );
 
--- Signed-in sessions read this reference data
+-- Anyone can read this reference data
 ALTER TABLE public.nice_framework_work_roles ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "allow_read" ON public.nice_framework_work_roles FOR SELECT TO authenticated USING (true);
+CREATE POLICY "allow_read" ON public.nice_framework_work_roles FOR SELECT USING (true);
 ```
 
 ### Step 2: Admin Tool to Seed Data
@@ -94,7 +94,53 @@ export default function NiceFrameworkPage() {
 }
 ```
 
-The seed endpoint verifies the admin cookie session before fetching the fixed NIST v2.0.0 reference feed. It keeps the existing `-WRL-` substring filter and category prefix, validates the selected rows, and calls `admin_seed_nice_work_roles(uuid,jsonb)` through a fixed `coach_admin` client. The routine checks the PostgREST gateway and current admin actor, atomically upserts the four reference fields by `work_role_id`, and returns the affected count. The route reports a fixed failure for an unavailable feed, invalid input or failed write. Read access continues through the existing authenticated session and reference policies. [Seed route](../../../app/api/admin/nice-framework/seed/route.ts) · [NIST reference feed](https://csrc.nist.gov/csrc/media/Projects/cprt/documents/nice/v2_nf_components.json)
+**Simple API endpoint** (as-built — see [`app/api/admin/nice-framework/seed/route.ts`](../../../app/api/admin/nice-framework/seed/route.ts)):
+```typescript
+import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
+
+export async function POST() {
+  const supabase = createServerClient();
+
+  // 1. Verify admin via getUser() + profiles.role
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('role')
+    .eq('id', user.id)
+    .single();
+
+  if (profile?.role !== 'admin') {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
+
+  // 2. Fetch NIST data
+  const response = await fetch(
+    'https://csrc.nist.gov/csrc/media/Projects/cprt/documents/nice/v2_nf_components.json',
+    { cache: 'no-store' }
+  );
+  const data = await response.json();
+
+  // 3. Parse work roles
+  const workRoles = data.elements
+    .filter((e: any) => e.element_identifier.includes('-WRL-'))
+    .map((e: any) => ({
+      work_role_id: e.element_identifier,
+      title: e.title,
+      description: e.text,
+      category: e.element_identifier.split('-')[0],
+    }));
+
+  // 4. Upsert via service-role client (bypasses RLS)
+  const supabaseAdmin = getServiceRoleSupabaseClient();
+  await supabaseAdmin
+    .from('nice_framework_work_roles')
+    .upsert(workRoles, { onConflict: 'work_role_id' });
+
+  return NextResponse.json({ count: workRoles.length });
+}
+```
 
 ### Step 3: Update UI to Show Titles
 
@@ -212,6 +258,6 @@ export function WorkRoleBadge({ workRoleId }: { workRoleId: string }) {
 
 The existing `allow_read` and `allow_read_nice_work_roles` policies govern shared reference reads. Migration `20261201200200_admin_reference_session_select.sql` restores authenticated SELECT for the two statistics columns on replay.
 
-**Last verified:** 2026-12-01 for the statistics route using unit tests and a local replay based on `b465acc9`. The broader lookup and seed behavior was verified 2026-05-03 against commit `5b49f3ef`. On 2026-12-02, B3h verified the scoped seed, fixed NIST feed projection and atomic upsert on local tests and disposable PostgreSQL 17 fixtures.
+**Last verified:** 2026-12-01 for the statistics route using unit tests and a local replay based on `b465acc9`. The broader lookup and seed behavior was verified 2026-05-03 against commit `5b49f3ef`. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
 
 **Earlier verification:** Confirmed only `nice_framework_work_roles` exists in `data/db_schema_20260208.sql` (no tasks or junction tables — the full design's extra tables were never built). Updated the seed-route example to match the as-built `createServerClient` + `getServiceRoleSupabaseClient` pattern (the original `createRouteHandlerClient({ cookies })` pattern is from `@supabase/auth-helpers`, which is being phased out). The admin page also exposes a `/api/admin/nice-framework/stats` route used to display counts. Designated this LITE doc as the canonical SOT and pointed to the historical full-design doc for analytics aspirations.

@@ -1,34 +1,28 @@
-import 'server-only';
-
 import crypto from 'node:crypto';
-import { z } from 'zod';
-import { createScopedServerClient } from '@/lib/supabase/scoped-server';
+import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
 
-const shareToken = z.string().regex(/^[a-f0-9]{48}$/);
-const shareLink = z.object({
-  id: z.string().uuid(),
-  report_type: z.literal('analytics_donor'),
-  expires_at: z.string().datetime({ offset: true }),
-  max_uses: z.number().int().min(1).max(500),
-  use_count: z.number().int().nonnegative(),
-  last_used_at: z.string().nullable(),
-  revoked_at: z.string().nullable(),
-  created_by: z.string().uuid().nullable(),
-  created_at: z.string(),
-}).strict();
-const redemptionReceipt = z.discriminatedUnion('outcome', [
-  z.object({ report_type: z.null(), outcome: z.literal('missing') }).strict(),
-  z.object({
-    report_type: z.literal('analytics_donor'),
-    outcome: z.enum(['revoked', 'expired', 'exhausted', 'valid']),
-  }).strict(),
-]);
+export type AnalyticsShareLink = {
+  id: string;
+  token: string;
+  report_type: string;
+  expires_at: string | null;
+  max_uses: number | null;
+  use_count: number;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+};
 
-function tokenDigest(token: string) {
-  return crypto.createHash('sha256').update(token, 'utf8').digest('hex');
+function createShareToken() {
+  return crypto.randomBytes(24).toString('hex');
 }
 
-function buildAnalyticsShareUrl(baseUrl: string, token: string) {
+export function buildAnalyticsShareUrl(token: string) {
+  const base = process.env.NEXT_PUBLIC_APP_URL || 'https://coach.cyber-guild.org';
+  return `${base.replace(/\/$/, '')}/shared/analytics/${token}`;
+}
+
+export function buildAnalyticsShareUrlFromBase(baseUrl: string, token: string) {
   return `${baseUrl.replace(/\/$/, '')}/shared/analytics/${token}`;
 }
 
@@ -36,31 +30,73 @@ export async function createAnalyticsShareLink(options: {
   createdBy: string;
   expiresInDays?: number | null;
   maxUses?: number | null;
-  baseUrl?: string;
 }) {
-  const token = crypto.randomBytes(24).toString('hex');
-  const maxUses = options.maxUses ?? 25;
-  const admin = await createScopedServerClient('coach_admin');
-  const { data, error } = await admin.rpc('admin_create_analytics_share_link', {
-    p_actor: options.createdBy,
-    p_token_digest: tokenDigest(token),
-    p_expires_in_days: options.expiresInDays ?? 30,
-    p_max_uses: maxUses,
-  });
-  const link = shareLink.safeParse(data);
-  if (error || !link.success || link.data.created_by !== options.createdBy || link.data.max_uses !== maxUses) {
-    throw new Error('Failed to create analytics share link');
+  const supabase = getServiceRoleSupabaseClient();
+  const token = createShareToken();
+  const expiresAt =
+    options.expiresInDays && options.expiresInDays > 0
+      ? new Date(Date.now() + options.expiresInDays * 24 * 60 * 60 * 1000).toISOString()
+      : null;
+
+  const { data, error } = await supabase
+    .from('analytics_share_links')
+    .insert({
+      token,
+      report_type: 'analytics_donor',
+      expires_at: expiresAt,
+      max_uses: options.maxUses ?? null,
+      created_by: options.createdBy,
+    })
+    .select('*')
+    .single();
+
+  if (error) {
+    throw error;
   }
-  const baseUrl = options.baseUrl ?? (process.env.NEXT_PUBLIC_APP_URL || 'https://coach.cyber-guild.org');
-  return { link: link.data, url: buildAnalyticsShareUrl(baseUrl, token) };
+
+  return {
+    link: data as AnalyticsShareLink,
+    url: buildAnalyticsShareUrl(token),
+  };
 }
 
-export async function redeemAnalyticsShareLink(token: string) {
-  if (!shareToken.safeParse(token).success) return 'missing';
+export async function getAnalyticsShareLinkByToken(token: string) {
+  const supabase = getServiceRoleSupabaseClient();
+  const { data, error } = await supabase
+    .from('analytics_share_links')
+    .select('*')
+    .eq('token', token)
+    .maybeSingle();
 
-  const app = await createScopedServerClient('coach_app');
-  const { data, error } = await app.rpc('analytics_share_link_redeem', { p_token_digest: tokenDigest(token) });
-  const receipt = redemptionReceipt.safeParse(data);
-  if (error || !receipt.success) throw new Error('Failed to redeem analytics share link');
-  return receipt.data.outcome;
+  if (error) {
+    throw error;
+  }
+
+  return (data as AnalyticsShareLink | null) ?? null;
+}
+
+export function validateAnalyticsShareLink(link: AnalyticsShareLink) {
+  if (link.revoked_at) return { valid: false, reason: 'revoked' as const };
+  if (link.expires_at && new Date(link.expires_at).getTime() < Date.now()) {
+    return { valid: false, reason: 'expired' as const };
+  }
+  if (typeof link.max_uses === 'number' && link.use_count >= link.max_uses) {
+    return { valid: false, reason: 'exhausted' as const };
+  }
+  return { valid: true as const };
+}
+
+export async function markAnalyticsShareLinkUsed(id: string, currentUseCount: number) {
+  const supabase = getServiceRoleSupabaseClient();
+  const { error } = await supabase
+    .from('analytics_share_links')
+    .update({
+      use_count: currentUseCount + 1,
+      last_used_at: new Date().toISOString(),
+    })
+    .eq('id', id);
+
+  if (error) {
+    throw error;
+  }
 }

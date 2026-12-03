@@ -1,9 +1,8 @@
 import { readCredential } from '@/lib/secrets';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '@supabase/supabase-js';
-import { z } from 'zod';
 import { config } from '@/lib/config';
-import { enqueueRosterJob, type RosterQueueActor } from '@/lib/jobs/queue';
+import { enqueueJob } from '@/lib/jobs/queue';
 import { GamePlatformClient, CreateUserPayload, CreateTeamPayload } from './client';
 import { calculateCompetitorStatus } from '@/lib/utils/competitor-status';
 import {
@@ -38,18 +37,6 @@ export interface OnboardCoachParams extends ServiceOptions {
 export interface SyncTeamParams extends ServiceOptions {
   teamId: string;
   allowCoachProvisioning?: boolean;
-  queueActor?: RosterQueueActor;
-}
-
-const coachNotReady = 'Coach Game Platform connection is not ready';
-
-export class CoachOnboardingQueueUnavailableError extends Error {
-  readonly coachOnboarding = { status: 'unavailable' } as const;
-
-  constructor() {
-    super(coachNotReady);
-    this.name = 'CoachOnboardingQueueUnavailableError';
-  }
 }
 
 export interface OnboardResult {
@@ -91,7 +78,6 @@ export interface SyncCompetitorStatsParams extends ServiceOptions {
 }
 
 export interface SyncAllCompetitorStatsParams extends ServiceOptions {
-  workload: Pick<AnySupabaseClient, 'rpc'>;
   coachId?: string | null;
   forceFullSync?: boolean;
   forceFlashCtfSync?: boolean;
@@ -140,7 +126,7 @@ const GAME_PLATFORM_BASE_URL =
   process.env.META_CTF_BASE_URL ?? process.env.GAME_PLATFORM_API_BASE_URL ?? '';
 const ALLOWED_SYNC_STATUSES: GamePlatformSyncStatus[] = ['pending', 'user_created', 'approved', 'denied', 'error'];
 
-export function normalizeSyncStatus(
+function normalizeSyncStatus(
   value: any,
   fallback: GamePlatformSyncStatus = 'pending',
 ): GamePlatformSyncStatus {
@@ -191,14 +177,22 @@ function normalizeChallengeCategoryLabel(raw?: string | null): string | null {
   }
 }
 
-type GamePlatformCoachIdentity = { id: string; email?: string | null; first_name?: string | null; last_name?: string | null; full_name?: string | null; school_name?: string | null; division?: string | null };
+async function ensureCoachGamePlatformId(
+  supabase: AnySupabaseClient,
+  resolvedClient: GamePlatformClient,
+  coachProfile: { id: string; email?: string | null; first_name?: string | null; last_name?: string | null; full_name?: string | null; school_name?: string | null; division?: string | null },
+  logger?: Pick<Console, 'error' | 'warn' | 'info'>
+): Promise<string> {
+  const existingMapping = await getGamePlatformProfile(supabase, { coachId: coachProfile.id }).catch(() => null);
+  if (existingMapping && existingMapping.synced_user_id && ['approved', 'user_created'].includes(existingMapping.status)) {
+    return existingMapping.synced_user_id;
+  }
 
-export function buildCoachCreatePayload(coachProfile: GamePlatformCoachIdentity): CreateUserPayload {
   const firstName = coachProfile.first_name || coachProfile.full_name?.split(' ')[0] || 'Coach';
   const lastName = coachProfile.last_name || coachProfile.full_name?.split(' ').slice(1).join(' ') || 'User';
   const email = coachProfile.email || `${coachProfile.id}@mock.metactf.local`;
 
-  return {
+  const payload: CreateUserPayload = {
     first_name: firstName,
     last_name: lastName || 'User',
     email,
@@ -208,20 +202,6 @@ export function buildCoachCreatePayload(coachProfile: GamePlatformCoachIdentity)
     syned_school_id: coachProfile.school_name || 'Unknown School',
     syned_region_id: coachProfile.division || 'high_school',
   };
-}
-
-async function ensureCoachGamePlatformId(
-  supabase: AnySupabaseClient,
-  resolvedClient: GamePlatformClient,
-  coachProfile: GamePlatformCoachIdentity,
-  logger?: Pick<Console, 'error' | 'warn' | 'info'>
-): Promise<string> {
-  const existingMapping = await getGamePlatformProfile(supabase, { coachId: coachProfile.id }).catch(() => null);
-  if (existingMapping && existingMapping.synced_user_id && ['approved', 'user_created'].includes(existingMapping.status)) {
-    return existingMapping.synced_user_id;
-  }
-
-  const payload = buildCoachCreatePayload(coachProfile);
 
   try {
     let response: any;
@@ -285,7 +265,7 @@ async function ensureCoachGamePlatformId(
   }
 }
 
-export function isDryRunOverride(dryRun?: boolean): boolean {
+function isDryRunOverride(dryRun?: boolean): boolean {
   // Respect feature flag: when integration is disabled, always treat as dry run
   return !FEATURE_ENABLED;
 }
@@ -313,7 +293,20 @@ export async function onboardCoachToGamePlatform({
     throw new Error(`Profile ${coachId} is not a coach`);
   }
 
-  const payload = buildCoachCreatePayload(coachProfile);
+  const firstName = coachProfile.first_name || coachProfile.full_name?.split(' ')[0] || 'Coach';
+  const lastName = coachProfile.last_name || coachProfile.full_name?.split(' ').slice(1).join(' ') || 'User';
+  const email = coachProfile.email || `${coachProfile.id}@mock.metactf.local`;
+
+  const payload: CreateUserPayload = {
+    first_name: firstName,
+    last_name: lastName || 'User',
+    email,
+    preferred_username: `${firstName}.${lastName}`.toLowerCase().replace(/[^a-z0-9._-]/g, '') || coachProfile.id,
+    role: 'coach',
+    syned_user_id: coachProfile.id,
+    syned_school_id: coachProfile.school_name || 'Unknown School',
+    syned_region_id: coachProfile.division || 'high_school',
+  };
 
   if (effectiveDryRun) {
     return {
@@ -349,71 +342,6 @@ export async function onboardCoachToGamePlatform({
     coachId: coachProfile.id,
     syncedUserId,
   };
-}
-
-export async function refreshOnboardedCompetitor({
-  supabase, client, competitorId, dryRun, logger,
-}: OnboardCompetitorParams) {
-  let failures = 0;
-  try {
-    const stats = await syncCompetitorGameStats({
-      supabase,
-      client,
-      competitorId,
-      dryRun: false,
-      logger,
-    });
-    if (stats.status === 'error') failures += 1;
-  } catch (syncErr) {
-    failures += 1;
-    logger?.warn?.('Post-onboarding stats sync failed', { competitorId, error: syncErr });
-  }
-
-  try {
-    const { data: teamMemberships, error: teamMembershipsError } = await supabase
-      .from('team_members')
-      .select('team_id')
-      .eq('competitor_id', competitorId);
-
-    if (teamMembershipsError) {
-      failures += 1;
-      logger?.warn?.('Unable to load team memberships after competitor onboarding', {
-        competitorId,
-        error: teamMembershipsError,
-      });
-    } else {
-      const uniqueTeamIds = Array.from(
-        new Set((teamMemberships ?? []).map((membership) => membership.team_id).filter(Boolean))
-      ) as string[];
-
-      for (const teamId of uniqueTeamIds) {
-        try {
-          await syncTeamWithGamePlatform({
-            supabase,
-            client,
-            teamId,
-            dryRun,
-            logger,
-            allowCoachProvisioning: true,
-          });
-        } catch (teamSyncError) {
-          failures += 1;
-          logger?.warn?.('Failed to sync team after competitor onboarding', {
-            competitorId,
-            teamId,
-            error: teamSyncError,
-          });
-        }
-      }
-    }
-  } catch (membershipSyncError) {
-    failures += 1;
-    logger?.warn?.('Error during team reconciliation post onboarding', {
-      competitorId,
-      error: membershipSyncError,
-    });
-  }
-  return failures;
 }
 
 export async function onboardCompetitorToGamePlatform({
@@ -584,9 +512,59 @@ export async function onboardCompetitorToGamePlatform({
       }
     }
 
-    await refreshOnboardedCompetitor({
-      supabase, client: resolvedClient, competitorId, dryRun: effectiveDryRun, logger,
-    });
+    try {
+      await syncCompetitorGameStats({
+        supabase,
+        client: resolvedClient,
+        competitorId,
+        dryRun: false,
+        logger,
+      });
+    } catch (syncErr) {
+      logger?.warn?.('Post-onboarding stats sync failed', { competitorId, error: syncErr });
+    }
+
+    try {
+      const { data: teamMemberships, error: teamMembershipsError } = await supabase
+        .from('team_members')
+        .select('team_id')
+        .eq('competitor_id', competitorId);
+
+      if (teamMembershipsError) {
+        logger?.warn?.('Unable to load team memberships after competitor onboarding', {
+          competitorId,
+          error: teamMembershipsError,
+        });
+      } else {
+        const uniqueTeamIds = Array.from(
+          new Set((teamMemberships ?? []).map((membership) => membership.team_id).filter(Boolean))
+        ) as string[];
+
+        for (const teamId of uniqueTeamIds) {
+          try {
+            await syncTeamWithGamePlatform({
+              supabase,
+              client: resolvedClient,
+              teamId,
+              dryRun: effectiveDryRun,
+              logger,
+              allowCoachProvisioning: true,
+            });
+          } catch (teamSyncError) {
+            logger?.warn?.('Failed to sync team after competitor onboarding', {
+              competitorId,
+              teamId,
+              error: teamSyncError,
+            });
+          }
+        }
+      }
+    } catch (membershipSyncError) {
+      logger?.warn?.('Error during team reconciliation post onboarding', {
+        competitorId,
+        error: membershipSyncError,
+      });
+    }
 
     return {
       status: 'synced',
@@ -610,7 +588,6 @@ export async function syncTeamWithGamePlatform({
   dryRun,
   logger,
   allowCoachProvisioning = false,
-  queueActor,
 }: SyncTeamParams): Promise<SyncTeamResult> {
   const effectiveDryRun = isDryRunOverride(dryRun);
 
@@ -647,6 +624,7 @@ export async function syncTeamWithGamePlatform({
 
   let coachMetaId: string | null = null;
   if (!allowCoachProvisioning || effectiveDryRun) {
+    const coachNotReady = 'Coach Game Platform connection is not ready';
     const coachMapping = await getGamePlatformProfile(supabase, { coachId: coachProfile.id }).catch(() => {
       throw new Error(coachNotReady);
     });
@@ -655,15 +633,13 @@ export async function syncTeamWithGamePlatform({
     }
 
     if (!coachMetaId && !allowCoachProvisioning) {
-      if (!queueActor || queueActor.coachId !== coachProfile.id
-        || (!queueActor.isAdmin && queueActor.id !== coachProfile.id)) {
-        throw new CoachOnboardingQueueUnavailableError();
-      }
       try {
-        await enqueueRosterJob(queueActor, { taskType: 'game_platform_onboard_coaches', teamId });
+        await enqueueJob({
+          taskType: 'game_platform_onboard_coaches',
+          payload: { coachId: coachProfile.id, source: 'manual' },
+        });
       } catch {
         logger?.warn?.('Failed to enqueue Game Platform coach onboarding');
-        throw new CoachOnboardingQueueUnavailableError();
       }
       throw new Error(coachNotReady);
     }
@@ -928,7 +904,7 @@ export async function deleteTeamFromGamePlatform({
   };
 }
 
-export function buildPreferredUsername(competitor: any): string {
+function buildPreferredUsername(competitor: any): string {
   if (competitor.preferred_username) return competitor.preferred_username;
 
   // Prioritize constructing from first.last name (matches fixture behavior)
@@ -1969,7 +1945,7 @@ async function fetchCompetitorBatch(params: {
 
   const { data, error } = await query;
   if (error) {
-    throw new Error('Failed to list competitors for stats sync batch');
+    throw new Error(`Failed to list competitors for stats sync batch: ${error.message}`);
   }
 
   let rows = (data ?? []) as Array<any>;
@@ -1991,7 +1967,7 @@ async function fetchCompetitorBatch(params: {
 
     const { data: resetData, error: resetError } = await resetQuery;
     if (resetError) {
-      throw new Error('Failed to list competitors for stats sync batch (reset)');
+      throw new Error(`Failed to list competitors for stats sync batch (reset): ${resetError.message}`);
     }
     rows = (resetData ?? []) as Array<any>;
   }
@@ -2004,68 +1980,8 @@ async function fetchCompetitorBatch(params: {
   return { rows, nextCursor, wrapped };
 }
 
-const maxIncrementalBatchSize = 1000;
-const gameStatsRunReceipt = z.object({
-  handle: z.string().uuid(),
-  lastCompletedAt: z.string().datetime({ offset: true }).nullable(),
-}).strict();
-const flashSyncPlan = z.object({
-  hasNewEvent: z.boolean(),
-  missingIndexes: z.array(z.number().int().nonnegative()),
-}).strict();
-
-async function finishGameStatsRun(
-  workload: SyncAllCompetitorStatsParams['workload'],
-  handle: string,
-  coachId: string | null,
-  counts: { synced: number; failed: number } | null,
-): Promise<void> {
-  const { data, error } = await workload.rpc('game_stats_finish', {
-    p_run_handle: handle,
-    p_coach_context: coachId,
-    p_completed: counts !== null,
-    p_synced: counts?.synced ?? null,
-    p_failed: counts?.failed ?? null,
-  });
-  if (error || data !== true) throw new Error('Failed to finalize Game Platform stats sync');
-}
-
-export async function syncAllCompetitorGameStats(
-  options: SyncAllCompetitorStatsParams,
-): Promise<SyncAllCompetitorStatsSummary> {
-  const { workload, logger, forceFullSync, batchSize, wave } = options;
-  const coachId = options.coachId ?? null;
-  const useWave = wave === true || typeof batchSize === 'number';
-  const { data, error } = await workload.rpc('game_stats_begin', {
-    p_coach_context: coachId,
-    p_wave: useWave,
-    p_read_history: !forceFullSync && !useWave,
-  });
-  const receipt = gameStatsRunReceipt.safeParse(data);
-  if (error || !receipt.success) throw new Error('Failed to start Game Platform stats sync');
-
-  let summary: SyncAllCompetitorStatsSummary;
-  try {
-    summary = await runCompetitorStatsBatch(options, receipt.data, useWave);
-  } catch (batchError) {
-    try {
-      await finishGameStatsRun(workload, receipt.data.handle, coachId, null);
-    } catch {
-      logger?.error?.('Game Platform stats failure status could not be confirmed');
-    }
-    throw batchError;
-  }
-
-  await finishGameStatsRun(workload, receipt.data.handle, coachId, {
-    synced: summary.synced,
-    failed: summary.results.filter((result) => result.status === 'error').length,
-  });
-  return summary;
-}
-
-async function runCompetitorStatsBatch({
+export async function syncAllCompetitorGameStats({
   supabase,
-  workload,
   client,
   dryRun,
   logger,
@@ -2074,29 +1990,72 @@ async function runCompetitorStatsBatch({
   forceFlashCtfSync,
   batchSize,
   cursor,
-}: SyncAllCompetitorStatsParams, run: z.infer<typeof gameStatsRunReceipt>, useWave: boolean): Promise<SyncAllCompetitorStatsSummary> {
+  wave,
+}: SyncAllCompetitorStatsParams): Promise<SyncAllCompetitorStatsSummary> {
+  const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_SERVICE_ROLE_KEY)
+    ? createClient(DB_SUPABASE_URL, DB_SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } })
+    : supabase;
+
+  const useWave = wave === true || typeof batchSize === 'number';
   const resolvedBatchSize = useWave ? clampSyncWaveBatchSize(batchSize) : null;
   const parsedCursor = useWave ? parseSyncWaveCursor(cursor ?? null) : null;
 
-  let globalAfterTime: number | null | undefined;
-  if (forceFullSync) {
-    globalAfterTime = null;
-    logger?.info?.('Full Game Platform sync ignores previous timestamps');
-  } else if (useWave) {
-    logger?.info?.('Wave sync uses per-competitor timestamps');
-  } else {
-    globalAfterTime = run.lastCompletedAt
-      ? Math.floor(new Date(run.lastCompletedAt).getTime() / 1000)
-      : null;
-    logger?.info?.(globalAfterTime ? 'Using the last global sync timestamp' : 'No previous incremental sync found');
+  // Create a sync run record to track this batch
+  const { data: syncRun, error: syncRunError } = await statsClient
+    .from('game_platform_sync_runs')
+    .insert({
+      status: 'running',
+      sync_type: useWave ? 'wave' : 'incremental',
+    })
+    .select()
+    .single();
+
+  if (syncRunError || !syncRun) {
+    throw new Error(`Failed to create sync run: ${syncRunError?.message}`);
   }
 
-  let competitors: Array<{ id: string; game_platform_id: string }> = [];
+  const syncRunId = syncRun.id;
+
+  // Get the last successful sync timestamp to use as after_time_unix for all competitors
+  let globalAfterTime: number | null | undefined = undefined;
+
+  if (forceFullSync) {
+    globalAfterTime = null;
+    logger?.info?.('forceFullSync enabled - performing full sync for all competitors (ignoring last sync timestamp)');
+  } else if (!useWave) {
+    const { data: lastSync } = await statsClient
+      .from('game_platform_sync_runs')
+      .select('completed_at')
+      .eq('status', 'completed')
+      .neq('sync_type', 'wave')
+      .order('completed_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    globalAfterTime = lastSync?.completed_at
+      ? Math.floor(new Date(lastSync.completed_at).getTime() / 1000)
+      : null;
+
+    if (globalAfterTime) {
+      logger?.info?.(`Using global sync timestamp: ${new Date(globalAfterTime * 1000).toISOString()}`);
+    } else {
+      logger?.info?.('No previous sync found - performing full sync for all competitors');
+    }
+  } else {
+    logger?.info?.('Wave sync enabled - using per-competitor sync timestamps');
+  }
+
+  let competitors: Array<any> = [];
   let nextCursor: SyncWaveCursor | null = null;
   let wrapped = false;
 
   if (useWave && resolvedBatchSize) {
-    const batch = await fetchCompetitorBatch({ supabase, coachId, cursor: parsedCursor, batchSize: resolvedBatchSize });
+    const batch = await fetchCompetitorBatch({
+      supabase,
+      coachId,
+      cursor: parsedCursor,
+      batchSize: resolvedBatchSize,
+    });
     competitors = batch.rows;
     nextCursor = batch.nextCursor;
     wrapped = batch.wrapped;
@@ -2104,59 +2063,130 @@ async function runCompetitorStatsBatch({
     let competitorQuery = supabase
       .from('competitors')
       .select('id, coach_id, game_platform_id')
-      .not('game_platform_id', 'is', null)
-      .limit(maxIncrementalBatchSize);
-    if (coachId) competitorQuery = competitorQuery.eq('coach_id', coachId);
+      .not('game_platform_id', 'is', null);
+
+    if (coachId) {
+      competitorQuery = competitorQuery.eq('coach_id', coachId);
+    }
 
     const { data, error } = await competitorQuery;
-    if (error) throw new Error('Failed to list competitors for stats sync');
+
+    if (error) {
+      // Mark sync run as failed
+      await statsClient
+        .from('game_platform_sync_runs')
+        .update({ status: 'failed', error_message: error.message })
+        .eq('id', syncRunId);
+      throw new Error(`Failed to list competitors for stats sync: ${error.message}`);
+    }
+
     competitors = data ?? [];
   }
 
-  let hasNewFlashCtfEvent = Boolean(forceFlashCtfSync);
-  const competitorsNeedingFlashSync = new Set<string>();
+  // Sentinel user detection for Flash CTF events
+  // Flash CTF events are monthly and global - if one user has a new event, all users can participate
+  // We check a "sentinel" user to detect new events, and also identify competitors who
+  // are missing data for known events so they get synced too.
+  let hasNewFlashCtfEvent = false;
+  const competitorsNeedingFlashSync = new Set<string>(); // competitor IDs that need Flash CTF sync
   const resolvedClient = await resolveClient(client, logger);
 
-  if (!forceFlashCtfSync && competitors.length > 0) {
-    let eventNames: string[] = [];
+  if (!forceFlashCtfSync && competitors && competitors.length > 0) {
+    const sentinelUser = competitors[0]; // Use first competitor as sentinel
+
     try {
-      const sentinel = await resolvedClient.getFlashCtfProgress({ syned_user_id: competitors[0].game_platform_id });
-      eventNames = (sentinel?.flash_ctfs ?? [])
-        .map((event) => event.flash_ctf_name)
-        .filter((name): name is string => typeof name === 'string' && name.length > 0);
-    } catch {
-      // The provider probe has always been best effort. Database admission failures are handled below.
-      logger?.warn?.('Flash CTF sentinel lookup failed');
-    }
+      logger?.info?.(`Checking sentinel user ${sentinelUser.game_platform_id} for new Flash CTF events`);
 
-    if (eventNames.length) {
-      const competitorIds = competitors.filter((entry) => entry.game_platform_id).map((entry) => entry.id);
-      const { data, error } = await workload.rpc('game_stats_flash_plan', {
-        p_run_handle: run.handle,
-        p_coach_context: coachId ?? null,
-        p_event_names: eventNames,
-        p_competitor_ids: competitorIds,
+      const sentinelFlash = await resolvedClient.getFlashCtfProgress({
+        syned_user_id: sentinelUser.game_platform_id!,
       });
-      const plan = flashSyncPlan.safeParse(data);
-      if (error || !plan.success
-        || (plan.data.hasNewEvent && plan.data.missingIndexes.length > 0)
-        || plan.data.missingIndexes.some((index) => index >= competitorIds.length)) {
-        throw new Error('Failed to plan Flash CTF sync');
-      }
 
-      hasNewFlashCtfEvent = plan.data.hasNewEvent;
-      for (const index of plan.data.missingIndexes) {
-        competitorsNeedingFlashSync.add(competitorIds[index]);
+      // Per MetaCTF API spec, event_id doesn't exist - use flash_ctf_name for identification
+      const sentinelEventNames = (sentinelFlash?.flash_ctfs || [])
+        .map((e: any) => e.flash_ctf_name)
+        .filter(Boolean);
+
+      if (sentinelEventNames.length > 0) {
+        // Check which events we already know about by name
+        const { data: knownEvents } = await statsClient
+          .from('game_platform_flash_ctf_events')
+          .select('flash_ctf_name')
+          .in('flash_ctf_name', sentinelEventNames);
+
+        const knownEventNames = new Set((knownEvents || []).map((e: any) => e.flash_ctf_name));
+        const newEventNames = sentinelEventNames.filter((name: string) => !knownEventNames.has(name));
+
+        if (newEventNames.length > 0) {
+          hasNewFlashCtfEvent = true;
+          logger?.info?.(`New Flash CTF event(s) detected: ${newEventNames.join(', ')}`);
+        } else {
+          logger?.info?.(`No new Flash CTF events (checked ${sentinelEventNames.length} known events)`);
+        }
+
+        // Even if no new events globally, check which competitors are missing
+        // data for existing events (e.g. newly enrolled students, or students
+        // whose prior sync was skipped). Compare each competitor's synced event
+        // count against the total known events.
+        if (!hasNewFlashCtfEvent) {
+          const competitorGameIds = (competitors || [])
+            .filter(c => c.game_platform_id)
+            .map(c => ({ id: c.id, gpId: c.game_platform_id! }));
+
+          if (competitorGameIds.length > 0) {
+            const { data: eventCounts } = await statsClient
+              .from('game_platform_flash_ctf_events')
+              .select('synced_user_id')
+              .in('synced_user_id', competitorGameIds.map(c => c.gpId));
+
+            // Count events per synced user
+            const countBySyncedId = new Map<string, number>();
+            for (const row of eventCounts || []) {
+              countBySyncedId.set(row.synced_user_id, (countBySyncedId.get(row.synced_user_id) || 0) + 1);
+            }
+
+            const totalKnownEvents = sentinelEventNames.length;
+            for (const { id, gpId } of competitorGameIds) {
+              const userEventCount = countBySyncedId.get(gpId) || 0;
+              if (userEventCount < totalKnownEvents) {
+                competitorsNeedingFlashSync.add(id);
+              }
+            }
+
+            if (competitorsNeedingFlashSync.size > 0) {
+              logger?.info?.(`${competitorsNeedingFlashSync.size} competitor(s) missing Flash CTF events - will sync their Flash CTF data`);
+            }
+          }
+        }
+      } else {
+        logger?.info?.('Sentinel user has no Flash CTF events');
       }
+    } catch (err: any) {
+      // Don't fail the entire sync if sentinel check fails - just log and continue
+      logger?.warn?.(`Failed to check sentinel user for Flash CTF events: ${err.message}`);
     }
   }
 
   const ctfOnly = Boolean(forceFlashCtfSync && !forceFullSync);
+
+  if (forceFlashCtfSync) {
+    hasNewFlashCtfEvent = true;
+    logger?.info?.('forceFlashCtfSync enabled - syncing Flash CTF for all competitors');
+  }
+
   const results: SyncCompetitorStatsResult[] = [];
 
-  for (const competitor of competitors) {
-    // Isolate a single failure so the rest of the selected batch can still sync.
+  if (useWave && resolvedBatchSize) {
+    logger?.info?.(`Starting wave sync for ${competitors?.length ?? 0} competitors (batch size ${resolvedBatchSize})`);
+  } else {
+    logger?.info?.(`Starting incremental sync for ${competitors?.length ?? 0} competitors`);
+  }
+
+  for (const competitor of competitors || []) {
+    // Sync Flash CTF if: new event detected globally, or this specific competitor is missing events
     const shouldSyncFlash = hasNewFlashCtfEvent || competitorsNeedingFlashSync.has(competitor.id);
+    // Isolate per-competitor failures: a single competitor throwing must not
+    // abort the whole wave, or the run never completes and the wave cursor
+    // never advances — wedging every future run on the same poisoned batch.
     try {
       const result = await syncCompetitorGameStats({
         supabase,
@@ -2170,13 +2200,15 @@ async function runCompetitorStatsBatch({
         skipFlashCtfSync: !shouldSyncFlash,
       });
       results.push(result);
-    } catch {
-      logger?.error?.('Game Platform competitor stats sync failed');
-      results.push({ competitorId: competitor.id, status: 'error', message: 'Competitor synchronization failed' });
+    } catch (err: any) {
+      const message = err instanceof Error ? err.message : String(err);
+      logger?.error?.(`Stats sync failed for competitor ${competitor.id}`, { error: message });
+      results.push({ competitorId: competitor.id, status: 'error', message });
     }
   }
 
   const synced = results.filter((r) => r.status === 'synced').length;
+  const failed = results.filter((r) => r.status === 'error').length;
   const skipped = results.filter((r) =>
     r.status === 'skipped_no_new_data' ||
     r.status === 'skipped_no_platform_id' ||
@@ -2184,8 +2216,19 @@ async function runCompetitorStatsBatch({
     r.status === 'dry-run'
   ).length;
 
+  // Mark sync run as completed
+  await statsClient
+    .from('game_platform_sync_runs')
+    .update({
+      status: 'completed',
+      completed_at: new Date().toISOString(),
+      competitors_synced: synced,
+      competitors_failed: failed,
+    })
+    .eq('id', syncRunId);
+
   return {
-    total: competitors.length,
+    total: competitors?.length ?? 0,
     synced,
     skipped,
     results,

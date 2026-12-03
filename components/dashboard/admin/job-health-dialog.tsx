@@ -117,9 +117,9 @@ export function JobHealthDialog({ variant = 'outline' }: JobHealthDialogProps) {
       try {
         setError(null);
         const res = await fetch('/api/admin/job-queue/health');
-        const json = await res.json();
-        if (!res.ok) throw new Error(json?.error || 'Failed to load health data');
-        setData(json as HealthResponse);
+        const { data: health, error } = await res.json();
+        if (!res.ok || !health) throw new Error(error?.message || 'Failed to load health data');
+        setData(health as HealthResponse);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unknown error');
       }

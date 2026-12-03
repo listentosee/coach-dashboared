@@ -15,7 +15,7 @@ function toggle(body: unknown) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-  }));
+  }), {});
 }
 
 describe('admin queue settings session', () => {
@@ -56,8 +56,8 @@ describe('admin queue settings session', () => {
     const pause = await toggle({ enabled: false, reason: 'Fixture pause', id: 2 });
     const resume = await toggle({ enabled: true, reason: 'Fixture reason ignored on resume' });
 
-    expect(await pause.json()).toEqual({ processingEnabled: false, pausedReason: 'Fixture pause', updatedAt });
-    expect(await resume.json()).toEqual({ processingEnabled: true, pausedReason: null, updatedAt });
+    expect(await pause.json()).toEqual({ data: { processingEnabled: false, pausedReason: 'Fixture pause', updatedAt }, error: null });
+    expect(await resume.json()).toEqual({ data: { processingEnabled: true, pausedReason: null, updatedAt }, error: null });
     expect(mocks.update).toHaveBeenNthCalledWith(1, { processing_enabled: false, paused_reason: 'Fixture pause' });
     expect(mocks.update).toHaveBeenNthCalledWith(2, { processing_enabled: true, paused_reason: null });
     expect(mocks.matchSettings.mock.calls).toEqual([['id', 1], ['id', 1]]);
@@ -70,6 +70,6 @@ describe('admin queue settings session', () => {
     const response = await toggle({ enabled: false });
 
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: 'Failed to update settings' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to update settings" } });
   });
 });

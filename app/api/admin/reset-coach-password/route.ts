@@ -1,19 +1,23 @@
+import { z, ZodError } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
 import { getUserById, updateUserById } from '@/lib/supabase/auth-admin'
 import crypto from 'crypto'
 
-export async function POST(request: NextRequest) {
+const resetPasswordSchema = z.object({ coachId: z.string().uuid() });
+
+export const POST = apiHandler(async (request: NextRequest) => {
   try {
-    const { coachId } = await request.json()
-    if (!coachId) {
-      return NextResponse.json({ error: 'coachId is required' }, { status: 400 })
-    }
+    const { coachId } = resetPasswordSchema.parse(await request.json().catch(() => null))
 
     // Verify caller is an authenticated admin using cookie-bound client
     const authed = createServerClient()
     const { data: { user } } = await authed.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!user) throw new AuthError('NOT_AUTHENTICATED')
 
     const { data: profile } = await authed
       .from('profiles')
@@ -21,7 +25,7 @@ export async function POST(request: NextRequest) {
       .eq('id', user.id)
       .single()
     if (profile?.role !== 'admin') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+      throw new AuthError('INSUFFICIENT_ROLE')
     }
 
     // Create service-role client to update auth user
@@ -33,7 +37,7 @@ export async function POST(request: NextRequest) {
     // Preserve existing app_metadata and set an admin-enforced flag there
     const { data: existing, error: getErr } = await getUserById(coachId)
     if (getErr) {
-      return NextResponse.json({ error: getErr.message }, { status: 400 })
+      return apiError('INVALID_REQUEST', "Unable to load the account", 400)
     }
     const currentAppMeta = (existing?.user?.app_metadata as any) || {}
 
@@ -43,7 +47,7 @@ export async function POST(request: NextRequest) {
       app_metadata: { ...currentAppMeta, must_change_password: true }
     })
     if (updateError) {
-      return NextResponse.json({ error: updateError.message }, { status: 400 })
+      return apiError('INVALID_REQUEST', "Unable to update the record", 400)
     }
 
     // Log the admin action (best-effort)
@@ -54,9 +58,10 @@ export async function POST(request: NextRequest) {
       metadata: { coach_id: coachId }
     })
 
-    return NextResponse.json({ success: true, tempPassword })
+    return NextResponse.json(success({ success: true, tempPassword }))
   } catch (e: any) {
-    console.error('Reset coach password error', e)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (e instanceof ApiException || e instanceof ZodError) throw e;
+    logger.error('Reset coach password error')
+    return apiError('INTERNAL_ERROR', "Internal server error", 500)
   }
-}
+});

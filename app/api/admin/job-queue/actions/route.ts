@@ -1,10 +1,15 @@
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError } from '@/lib/api/response';
+import { AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 
-interface ActionPayload {
-  jobId?: string;
-  action?: 'retry' | 'cancel' | 'delete';
-}
+const actionSchema = z.object({
+  jobId: z.string().uuid(),
+  action: z.enum(['retry', 'cancel', 'delete']),
+});
 
 async function requireAdmin() {
   const supabase = createServerClient();
@@ -27,20 +32,18 @@ async function requireAdmin() {
   return { supabase, authorized: true } as const;
 }
 
-export async function POST(request: NextRequest) {
+export const POST = apiHandler(async (request: NextRequest) => {
   const { supabase, authorized } = await requireAdmin();
   if (!authorized) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    throw new AuthError('NOT_AUTHENTICATED');
   }
 
   const formData = await request.formData().catch(() => null);
 
-  const jobId = formData?.get('jobId')?.toString();
-  const action = formData?.get('action')?.toString() as ActionPayload['action'];
-
-  if (!jobId || !action) {
-    return NextResponse.json({ error: 'Missing jobId or action' }, { status: 400 });
-  }
+  const { jobId, action } = actionSchema.parse({
+    jobId: formData?.get('jobId'),
+    action: formData?.get('action'),
+  });
 
   try {
     if (action === 'retry') {
@@ -65,20 +68,18 @@ export async function POST(request: NextRequest) {
         .eq('id', jobId);
 
       if (error) throw error;
-    } else if (action === 'delete') {
+    } else {
       const { error } = await supabase
         .from('job_queue')
         .delete()
         .eq('id', jobId);
 
       if (error) throw error;
-    } else {
-      return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
     }
 
     return NextResponse.redirect(new URL('/dashboard/admin-tools/jobs', request.url), { status: 303 });
   } catch (error) {
-    console.error('[job-queue-actions] failed', error);
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Unknown error' }, { status: 500 });
+    logger.error('[job-queue-actions] failed');
+    return apiError('INTERNAL_ERROR', "Unable to change the job", 500);
   }
-}
+});

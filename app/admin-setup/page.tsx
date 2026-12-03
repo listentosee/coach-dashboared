@@ -86,9 +86,9 @@ function AdminSetupForm() {
         body: JSON.stringify({ ...formData, captchaToken: token })
       });
 
-      const data = await response.json();
+      const { data, error } = await response.json();
 
-      if (response.ok) {
+      if (response.ok && data) {
         setResult({
           type: 'success',
           message: `${data.message}\n\nAccount Details:\nEmail: ${data.user.email}\nRole: ${data.user.role}\n\nYou can now sign in with these credentials.`
@@ -105,7 +105,7 @@ function AdminSetupForm() {
       } else {
         setResult({
           type: 'error',
-          message: data.error
+          message: error?.message || 'Could not create the administrator. Please try again.'
         });
       }
     } catch {

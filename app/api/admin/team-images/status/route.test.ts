@@ -1,5 +1,8 @@
+import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from './route';
+
+const request = () => new NextRequest('https://dashboard.invalid/api/admin/team-images/status', { method: 'GET' })
 
 const mocks = vi.hoisted(() => ({
   createServerClient: vi.fn(), getUser: vi.fn(), from: vi.fn(), profileId: vi.fn(),
@@ -64,7 +67,7 @@ describe('team image status', () => {
   it('returns 401 without a verified user', async () => {
     mocks.getUser.mockResolvedValue({ data: { user: null }, error: null });
 
-    expect((await GET()).status).toBe(401);
+    expect((await GET(request(), {})).status).toBe(401);
     expect(mocks.from).not.toHaveBeenCalled();
     expect(mocks.serviceClient).not.toHaveBeenCalled();
   });
@@ -72,17 +75,17 @@ describe('team image status', () => {
   it('rejects an ordinary coach before reading another coach’s team or job counts', async () => {
     mocks.getUser.mockResolvedValue({ data: { user: { id: 'fixture-coach-b' } }, error: null });
 
-    expect((await GET()).status).toBe(403);
+    expect((await GET(request(), {})).status).toBe(403);
     expect(mocks.from).toHaveBeenCalledExactlyOnceWith('profiles');
     expect(mocks.profileId).toHaveBeenCalledExactlyOnceWith('id', 'fixture-coach-b');
     expect(mocks.serviceClient).not.toHaveBeenCalled();
   });
 
   it('counts populated imageless teams and active image jobs with the verified admin session', async () => {
-    const response = await GET();
+    const response = await GET(request(), {});
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ teams_without_image: 2, pending_candidates: 3, in_flight_jobs: 2 });
+    expect(await response.json()).toEqual({ data: { teams_without_image: 2, pending_candidates: 3, in_flight_jobs: 2 }, error: null });
     expect(mocks.profileId).toHaveBeenCalledExactlyOnceWith('id', 'fixture-admin');
     expect(mocks.memberships).toHaveBeenCalledExactlyOnceWith('team_id');
     expect(mocks.teamImage).toHaveBeenCalledExactlyOnceWith('image_url', null);
@@ -102,10 +105,10 @@ describe('team image status', () => {
       if (table === 'team_image_candidates') mocks.candidateStatus.mockResolvedValue(readError);
       if (table === 'job_queue') mocks.jobStatus.mockResolvedValue(readError);
 
-      const response = await GET();
+      const response = await GET(request(), {});
 
       expect(response.status).toBe(500);
-      expect(await response.json()).toEqual({ error: 'Failed to load team image status' });
+      expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to load team image status" } });
       expect(mocks.serviceClient).not.toHaveBeenCalled();
     },
   );

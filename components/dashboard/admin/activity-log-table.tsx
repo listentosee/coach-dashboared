@@ -212,8 +212,8 @@ export function ActivityLogTable() {
       if (dateTo) params.set('dateTo', dateTo)
 
       const res = await fetch(`/api/admin/activity-logs?${params.toString()}`)
-      if (!res.ok) throw new Error('Failed to fetch')
-      const data: ApiResponse = await res.json()
+      const { data, error } = await res.json() as { data: ApiResponse | null; error: { message: string } | null }
+      if (!res.ok || !data) throw new Error(error?.message || 'Failed to fetch')
       setLogs(data.logs)
       setTotal(data.total)
     } catch {

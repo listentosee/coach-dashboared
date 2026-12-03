@@ -123,6 +123,30 @@ export function work() { return getServiceRoleSupabaseClient().from('job_worker_
     })
   })
 
+  it('traces the verified admin ingress behind an imported apiHandler alias', () => {
+    const route = 'app/api/admin/fixture/route.ts'
+    const root = repo({
+      ...common,
+      [route]: `import { apiHandler as wrap } from '@/lib/api/handler'
+import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
+export const POST = wrap(async () => {
+  const session = createServerClient()
+  await session.auth.getUser()
+  return getServiceRoleSupabaseClient().from('teams').select('id')
+})`,
+      'lib/api/handler.ts': 'export function apiHandler(fn: Function) { return fn }',
+    })
+    const [operation] = scan(root).reachability.operations
+    expect(operation).toMatchObject({
+      object: 'public.teams',
+      ingresses: [expect.objectContaining({
+        path: route,
+        entry: 'POST',
+        evidence: [expect.objectContaining({ check: 'session-getUser' })],
+      })],
+    })
+  })
+
   it('fails closed when a tracked ingress changes and a new dynamic object has no disposition', () => {
     const route = 'app/api/sample/route.ts'
     const source = `import { getServiceRoleSupabaseClient } from '@/lib/supabase/server'

@@ -38,12 +38,12 @@ export function AnalyticsSharePanel() {
         body: JSON.stringify(payload),
       });
 
-      const json = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error((json as { error?: string }).error || `Request failed: ${response.status}`);
+      const { data, error } = await response.json().catch(() => ({}));
+      if (!response.ok || !data) {
+        throw new Error(error?.message || `Request failed: ${response.status}`);
       }
 
-      setResult(json as ShareResponse);
+      setResult(data as ShareResponse);
       setCopied(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

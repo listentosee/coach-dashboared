@@ -29,14 +29,14 @@ export default function AdminContextSwitcher() {
       const r = await fetch('/api/admin/context')
       if (!r.ok) { setVisible(false); return }
       setVisible(true)
-      const json = await r.json()
-      setCoachId(json.coach_id || null)
-      setCoachName(json.coach_name || '')
+      const { data: context } = await r.json()
+      setCoachId(context?.coach_id || null)
+      setCoachName(context?.coach_name || '')
       // Load coach options (admin-only endpoint)
       const c = await fetch('/api/users/coaches')
       if (c.ok) {
-        const data = await c.json()
-        const list: Coach[] = (data.coaches || []).map((u: any) => ({ id: u.id, name: u.name || u.email || u.id, email: u.email, competitorCount: u.competitor_count ?? 0 }))
+        const { data } = await c.json()
+        const list: Coach[] = (data?.coaches || []).map((u: any) => ({ id: u.id, name: u.name || u.email || u.id, email: u.email, competitorCount: u.competitor_count ?? 0 }))
         setCoaches(list)
       }
     } finally { setLoading(false) }

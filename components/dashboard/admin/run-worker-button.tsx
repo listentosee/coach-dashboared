@@ -17,10 +17,10 @@ export function RunWorkerButton() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
         });
-        const data = await res.json();
+        const { data, error } = await res.json();
 
-        if (!res.ok) {
-          setMessage(`Error: ${data.error || 'Failed to run worker'}`);
+        if (!res.ok || !data) {
+          setMessage(`Error: ${error?.message || 'Failed to run worker'}`);
           setTimeout(() => setMessage(null), 3000);
           return;
         }

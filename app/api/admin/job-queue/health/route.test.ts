@@ -1,6 +1,9 @@
+import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from './route';
 import { POST as runWorker } from '../../jobs/run-worker/route';
+
+const request = () => new NextRequest('https://dashboard.invalid/api/admin/job-queue/health', { method: 'GET' })
 
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(),
@@ -113,30 +116,30 @@ describe('admin queue health session', () => {
   });
 
   it('reports the five-minute private worker schedule with the existing shape', async () => {
-    const response = await GET();
+    const response = await GET(request(), {});
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    expect(await response.json()).toMatchObject({ data: {
       vercelCron: { configured: true, endpoint: '/api/jobs/run', schedule: '*/5 * * * *' },
-    });
+    }, error: null });
   });
 
   it('rejects an anonymous caller before any query', async () => {
     mocks.getUser.mockResolvedValue({ data: { user: null }, error: null });
-    expect((await GET()).status).toBe(401);
+    expect((await GET(request(), {})).status).toBe(401);
     expect(mocks.from).not.toHaveBeenCalled();
     expect(mocks.serviceClient).not.toHaveBeenCalled();
   });
 
   it('rejects a coach after the profile check and before any queue query', async () => {
     installQueries({ profile: { role: 'coach' } });
-    expect((await GET()).status).toBe(401);
+    expect((await GET(request(), {})).status).toBe(401);
     expect(mocks.from).toHaveBeenCalledExactlyOnceWith('profiles');
     expect(mocks.serviceClient).not.toHaveBeenCalled();
   });
 
   it('returns counts and run history using the admin session', async () => {
-    const response = await GET();
-    const body = await response.json();
+    const response = await GET(request(), {});
+    const { data: body } = await response.json();
 
     expect(response.status).toBe(200);
     expect(body.queueCounts).toContainEqual({ status: 'running', count: 1 });
@@ -153,7 +156,7 @@ describe('admin queue health session', () => {
     'reports returned permission errors from %s as partial data without raw errors',
     async (deniedTable) => {
       installQueries({ deniedTable });
-      const body = await (await GET()).json();
+      const { data: body } = await (await GET(request(), {})).json();
 
       expect(body.error).toBe('Partial data loaded');
       expect(JSON.stringify(body)).not.toContain('fixture-private-error');
@@ -169,7 +172,7 @@ describe('admin queue health session', () => {
     const failedSync = { ...fixtureSync, error_message: 'Fixture sync error' };
     installQueries({ recentJobs: [failedJob], workerRuns: [failedRun], syncRun: failedSync });
 
-    const body = await (await GET()).json();
+    const { data: body } = await (await GET(request(), {})).json();
 
     expect(body.recentJobs).toEqual([failedJob]);
     expect(body.worker.stuck.running).toEqual([expect.objectContaining(failedJob)]);
@@ -187,9 +190,32 @@ describe('admin queue health session', () => {
     });
     mocks.runJobs.mockResolvedValue({ status: 'paused', processed: 0 });
 
-    expect(await (await runWorker()).json()).toMatchObject({ success: true, processed: 0 });
+    const response = await runWorker(new NextRequest('https://dashboard.invalid/api/admin/jobs/run-worker', { method: 'POST' }), {});
+    expect(await response.json()).toMatchObject({ data: { success: true, processed: 0 }, error: null });
     expect(mocks.runJobs).toHaveBeenCalledExactlyOnceWith({ limit: 5, force: false });
     expect(mocks.from).toHaveBeenCalledExactlyOnceWith('profiles');
     expect(update).toHaveBeenCalledWith(expect.objectContaining({ status: 'paused' }));
+  });
+
+  it('records a fixed worker failure without returning or storing its private diagnostic message', async () => {
+    const update = vi.fn(() => ({ eq: vi.fn() }));
+    mocks.serviceClient.mockReturnValue({
+      from: vi.fn(() => ({
+        insert: () => ({ select: () => ({ single: async () => ({ data: { id: 'fixture-run' } }) }) }),
+        update,
+      })),
+    });
+    mocks.runJobs.mockRejectedValue(new Error('Synthetic backend diagnostic'));
+
+    const response = await runWorker(new NextRequest('https://dashboard.invalid/api/admin/jobs/run-worker', { method: 'POST' }), {});
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      data: null,
+      error: { code: 'INTERNAL_ERROR', message: 'Failed to run worker' },
+    });
+    expect(update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      status: 'error',
+      error_message: 'Failed to run worker',
+    }));
   });
 });

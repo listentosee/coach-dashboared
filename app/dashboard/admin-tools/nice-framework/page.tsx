@@ -23,8 +23,8 @@ export default function NiceFrameworkPage() {
     try {
       const response = await fetch('/api/admin/nice-framework/stats');
       if (response.ok) {
-        const data = await response.json();
-        setStats(data);
+        const { data } = await response.json();
+        if (data) setStats(data);
       }
     } catch (error) {
       console.error('Failed to fetch stats:', error);
@@ -41,10 +41,10 @@ export default function NiceFrameworkPage() {
         method: 'POST',
       });
 
-      const data = await response.json();
+      const { data, error } = await response.json();
 
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to seed NICE Framework data');
+      if (!response.ok || !data) {
+        throw new Error(error?.message || 'Failed to seed NICE Framework data');
       }
 
       setStatus('success');

@@ -30,9 +30,9 @@ export function useAdminCoachContext(): AdminCoachContext {
       }
       const r = await fetch('/api/admin/context')
       if (r.ok) {
-        const json = await r.json()
-        setCoachId(json.coach_id || null)
-        setCoachName(json.coach_name || null)
+        const { data: context } = await r.json()
+        setCoachId(context?.coach_id || null)
+        setCoachName(context?.coach_name || null)
       } else {
         setCoachId(null)
         setCoachName(null)

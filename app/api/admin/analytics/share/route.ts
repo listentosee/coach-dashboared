@@ -1,6 +1,10 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { z } from 'zod';
+import { z, ZodError } from 'zod';
 import { isUserAdmin } from '@/lib/utils/admin-check';
 import {
   buildAnalyticsShareUrlFromBase,
@@ -28,42 +32,37 @@ function resolvePublicBaseUrl(req: NextRequest) {
   return (process.env.NEXT_PUBLIC_APP_URL || 'https://coach.cyber-guild.org').replace(/\/$/, '');
 }
 
-export async function POST(req: NextRequest) {
+export const POST = apiHandler(async (req: NextRequest) => {
   try {
     const supabase = createServerClient();
     const { data: { user } } = await supabase.auth.getUser();
 
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError('NOT_AUTHENTICATED');
     }
 
     const admin = await isUserAdmin(supabase, user.id);
     if (!admin) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      throw new AuthError('INSUFFICIENT_ROLE');
     }
 
-    const parsed = requestBodySchema.safeParse(await req.json().catch(() => ({})));
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: 'Validation failed', details: parsed.error.flatten().fieldErrors },
-        { status: 400 }
-      );
-    }
+    const parsed = requestBodySchema.parse(await req.json().catch(() => ({})));
 
     const result = await createAnalyticsShareLink({
       createdBy: user.id,
-      expiresInDays: parsed.data.expiresInDays,
-      maxUses: parsed.data.maxUses,
+      expiresInDays: parsed.expiresInDays,
+      maxUses: parsed.maxUses,
     });
     const publicBaseUrl = resolvePublicBaseUrl(req);
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       ok: true,
       link: result.link,
       url: buildAnalyticsShareUrlFromBase(publicBaseUrl, result.link.token),
-    });
+    }));
   } catch (error) {
-    console.error('Create analytics share link error', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    if (error instanceof ApiException || error instanceof ZodError) throw error;
+    logger.error('Create analytics share link error');
+    return apiError('INTERNAL_ERROR', "Internal server error", 500);
   }
-}
+});

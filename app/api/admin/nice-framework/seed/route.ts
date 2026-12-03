@@ -1,25 +1,25 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error, success } from '@/lib/api/response';
+import { AuthError } from '@/lib/errors';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 
-interface NiceFrameworkElement {
-  element_identifier: string;
-  title: string;
-  text: string;
-  doc_identifier: string;
-}
+const nistFeedSchema = z.object({
+  elements: z.array(z.object({ element_identifier: z.string() }).passthrough()),
+});
 
-interface NiceFrameworkData {
-  elements: NiceFrameworkElement[];
-}
+const workRolesSchema = z.array(z.object({
+  work_role_id: z.string().min(1).max(64),
+  title: z.string().min(1).max(128),
+  description: z.string().max(2048).nullable(),
+  category: z.string().min(1).max(16),
+})).min(1).max(256);
 
-export async function POST() {
+export const POST = apiHandler(async () => {
   const supabase = createServerClient();
-
-  // Check authentication and admin role using regular client
   const { data: { user }, error: userError } = await supabase.auth.getUser();
-  if (userError || !user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  if (userError || !user) throw new AuthError('NOT_AUTHENTICATED');
 
   const { data: profile, error: profileError } = await supabase
     .from('profiles')
@@ -27,66 +27,36 @@ export async function POST() {
     .eq('id', user.id)
     .single();
 
-  if (profileError || profile?.role !== 'admin') {
-    return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
-  }
+  if (profileError || profile?.role !== 'admin') throw new AuthError('INSUFFICIENT_ROLE');
 
-  // Use service role client for admin operations (bypasses RLS)
+  const nistResponse = await fetch(
+    'https://csrc.nist.gov/csrc/media/Projects/cprt/documents/nice/v2_nf_components.json',
+    { cache: 'no-store' },
+  );
+  if (!nistResponse.ok) error('NICE_FETCH_FAILED', 'Failed to fetch NICE Framework data', 500);
+
+  const { elements } = nistFeedSchema.parse(await nistResponse.json());
+  const workRoles = workRolesSchema.parse(elements
+    .filter((element) => element.element_identifier.includes('-WRL-'))
+    .map((element) => ({
+      work_role_id: element.element_identifier,
+      title: element.title,
+      description: element.text,
+      category: element.element_identifier.split('-')[0],
+    })));
+
   const supabaseAdmin = getServiceRoleSupabaseClient();
+  const { error: upsertError } = await supabaseAdmin
+    .from('nice_framework_work_roles')
+    .upsert(workRoles, { onConflict: 'work_role_id' });
 
-  try {
-    // Fetch NIST NICE Framework data
-    const nistResponse = await fetch(
-      'https://csrc.nist.gov/csrc/media/Projects/cprt/documents/nice/v2_nf_components.json',
-      { cache: 'no-store' }
-    );
+  if (upsertError) error('NICE_SEED_FAILED', 'Failed to seed NICE Framework data', 500);
 
-    if (!nistResponse.ok) {
-      throw new Error(`Failed to fetch NIST data: ${nistResponse.statusText}`);
-    }
-
-    const nistData: NiceFrameworkData = await nistResponse.json();
-
-    // Filter for work roles (elements with '-WRL-' in identifier)
-    const workRoles = nistData.elements
-      .filter((element) => element.element_identifier.includes('-WRL-'))
-      .map((element) => {
-        const category = element.element_identifier.split('-')[0];
-        return {
-          work_role_id: element.element_identifier,
-          title: element.title,
-          description: element.text,
-          category,
-        };
-      });
-
-    if (workRoles.length === 0) {
-      throw new Error('No work roles found in NIST data');
-    }
-
-    // Upsert work roles into database using service role (bypasses RLS)
-    const { error: upsertError } = await supabaseAdmin
-      .from('nice_framework_work_roles')
-      .upsert(workRoles, {
-        onConflict: 'work_role_id',
-      });
-
-    if (upsertError) {
-      throw new Error(`Database error: ${upsertError.message}`);
-    }
-
-    return NextResponse.json({
-      success: true,
-      count: workRoles.length,
-      message: `Successfully loaded ${workRoles.length} NICE work roles`,
-    });
-  } catch (error) {
-    console.error('[nice-framework-seed] Failed:', error);
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to seed NICE Framework data' },
-      { status: 500 }
-    );
-  }
-}
+  return NextResponse.json(success({
+    success: true,
+    count: workRoles.length,
+    message: 'Successfully loaded ' + workRoles.length + ' NICE work roles',
+  }));
+});
 
 export const runtime = 'nodejs';

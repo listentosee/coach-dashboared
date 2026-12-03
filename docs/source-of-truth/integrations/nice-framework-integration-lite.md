@@ -1,7 +1,7 @@
 # NIST NICE Framework Integration
 
 **Status:** Shipped (2026-05-03) — this is the canonical NICE integration spec.
-**Last Updated:** 2026-05-03
+**Last Updated:** 2026-12-03
 **Owner:** Platform Team
 
 > **Reconciliation note:** A more elaborate design (extra `nice_framework_tasks` and `nice_work_role_tasks` reference tables, a `nice_work_roles text[]` column on `game_platform_challenge_solves`, a `NiceFrameworkService` class with team-coverage analytics) was drafted but never built. That design is preserved at [`docs/game-platform/historical-nice-full-design.md`](../../game-platform/historical-nice-full-design.md) for future reference, not as source of truth.
@@ -62,7 +62,7 @@ Add a page in admin tools to fetch NICE data from NIST and populate the table.
 2. Fetches https://csrc.nist.gov/csrc/media/Projects/cprt/documents/nice/v2_nf_components.json
 3. Extracts work roles (filter for `element_identifier` containing '-WRL-')
 4. Upserts into `nice_framework_work_roles` table
-5. Shows count: "Loaded 47 work roles"
+5. Shows the count returned in the API response envelope
 
 **Simple admin page:**
 ```tsx
@@ -73,7 +73,8 @@ export default function NiceFrameworkPage() {
   const handleSeed = async () => {
     setLoading(true);
     const res = await fetch('/api/admin/nice-framework/seed', { method: 'POST' });
-    const data = await res.json();
+    const { data, error } = await res.json();
+    if (!res.ok || !data) throw new Error(error?.message || 'Failed to seed NICE data');
     setCount(data.count);
     setLoading(false);
   };
@@ -94,53 +95,9 @@ export default function NiceFrameworkPage() {
 }
 ```
 
-**Simple API endpoint** (as-built — see [`app/api/admin/nice-framework/seed/route.ts`](../../../app/api/admin/nice-framework/seed/route.ts)):
-```typescript
-import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
+The [seed route](../../../app/api/admin/nice-framework/seed/route.ts) verifies the Supabase session and admin role before fetching the NIST CPRT component JSON. It reads the `elements` array, selects identifiers containing `-WRL-`, and derives `category` from the identifier prefix. It validates all rows before the upsert via the existing scoped admin client.
 
-export async function POST() {
-  const supabase = createServerClient();
-
-  // 1. Verify admin via getUser() + profiles.role
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single();
-
-  if (profile?.role !== 'admin') {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-  }
-
-  // 2. Fetch NIST data
-  const response = await fetch(
-    'https://csrc.nist.gov/csrc/media/Projects/cprt/documents/nice/v2_nf_components.json',
-    { cache: 'no-store' }
-  );
-  const data = await response.json();
-
-  // 3. Parse work roles
-  const workRoles = data.elements
-    .filter((e: any) => e.element_identifier.includes('-WRL-'))
-    .map((e: any) => ({
-      work_role_id: e.element_identifier,
-      title: e.title,
-      description: e.text,
-      category: e.element_identifier.split('-')[0],
-    }));
-
-  // 4. Upsert via service-role client (bypasses RLS)
-  const supabaseAdmin = getServiceRoleSupabaseClient();
-  await supabaseAdmin
-    .from('nice_framework_work_roles')
-    .upsert(workRoles, { onConflict: 'work_role_id' });
-
-  return NextResponse.json({ count: workRoles.length });
-}
-```
+The batch accepts 1–256 work roles. Zod caps work role IDs at 64 characters, titles at 128, descriptions at 2,048, and categories at 16. The configured feed returned 82 unique work roles with observed maxima of 12, 53, 434 and 2 characters on 2026-12-03. The batch caps allow room for growth while bounding a single write. Both the seed and stats return the standard API response envelope. A rejected seed batch returns 422 with issue codes and skips the upsert.
 
 ### Step 3: Update UI to Show Titles
 
@@ -258,6 +215,8 @@ export function WorkRoleBadge({ workRoleId }: { workRoleId: string }) {
 
 The existing `allow_read` and `allow_read_nice_work_roles` policies govern shared reference reads. Migration `20261201200200_admin_reference_session_select.sql` restores authenticated SELECT for the two statistics columns on replay.
 
-**Last verified:** 2026-12-01 for the statistics route using unit tests and a local replay based on `b465acc9`. The broader lookup and seed behavior was verified 2026-05-03 against commit `5b49f3ef`. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
+**Earlier checks:** 2026-12-01 for the statistics route using unit tests and a local replay based on `b465acc9`. The broader lookup and seed behavior was verified 2026-05-03 against commit `5b49f3ef`. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
 
 **Earlier verification:** Confirmed only `nice_framework_work_roles` exists in `data/db_schema_20260208.sql` (no tasks or junction tables — the full design's extra tables were never built). Updated the seed-route example to match the as-built `createServerClient` + `getServiceRoleSupabaseClient` pattern (the original `createRouteHandlerClient({ cookies })` pattern is from `@supabase/auth-helpers`, which is being phased out). The admin page also exposes a `/api/admin/nice-framework/stats` route used to display counts. Designated this LITE doc as the canonical SOT and pointed to the historical full-design doc for analytics aspirations.
+
+**Last verified:** 2026-12-03 for B7b. Local tests verified the seed bounds, the response envelopes and the verified-session stats read. The configured NIST JSON was checked against the bounds.

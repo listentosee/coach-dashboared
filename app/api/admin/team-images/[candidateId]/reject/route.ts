@@ -1,24 +1,29 @@
+import { z, ZodError } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isUserAdmin } from '@/lib/utils/admin-check';
 import { logTeamImageFailure } from '@/lib/team-images/log-operation-failure';
 
-export async function POST(
+const candidateParamSchema = z.object({ candidateId: z.string().uuid() });
+
+export const POST = apiHandler(async (
   _req: NextRequest,
   { params }: { params: Promise<{ candidateId: string }> },
-) {
+) => {
   let step = 'verify admin session';
   try {
-    const { candidateId } = await params;
-
     const supabase = createServerClient();
 
     const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (authError || !user) throw new AuthError('NOT_AUTHENTICATED');
     if (!(await isUserAdmin(supabase, user.id))) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      throw new AuthError('INSUFFICIENT_ROLE');
     }
 
+    const { candidateId } = candidateParamSchema.parse(await params);
     step = 'load candidate';
     const { data: candidate, error: cErr } = await supabase
       .from('team_image_candidates')
@@ -28,13 +33,13 @@ export async function POST(
 
     if (cErr && cErr.code !== 'PGRST116' && cErr.code !== '22P02') {
       logTeamImageFailure('reject', step, cErr);
-      return NextResponse.json({ error: 'Failed to load candidate' }, { status: 500 });
+      return apiError('INTERNAL_ERROR', "Failed to load candidate", 500);
     }
     if (cErr || !candidate) {
-      return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
+      return apiError('NOT_FOUND', "Candidate not found", 404);
     }
     if (candidate.status !== 'pending') {
-      return NextResponse.json({ error: `Candidate already ${candidate.status}` }, { status: 409 });
+      return apiError('CONFLICT', "Candidate has already been reviewed", 409);
     }
 
     step = 'save review';
@@ -51,7 +56,7 @@ export async function POST(
       .single();
     if (reviewErr || !reviewed) {
       logTeamImageFailure('reject', step, reviewErr);
-      return NextResponse.json({ error: 'Failed to reject candidate' }, { status: 500 });
+      return apiError('INTERNAL_ERROR', "Failed to reject candidate", 500);
     }
 
     if (candidate.candidate_path) {
@@ -65,9 +70,10 @@ export async function POST(
       }
     }
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json(success({ ok: true }));
   } catch (error) {
+    if (error instanceof ApiException || error instanceof ZodError) throw error;
     logTeamImageFailure('reject', step, error);
-    return NextResponse.json({ error: 'Failed to reject candidate' }, { status: 500 });
+    return apiError('INTERNAL_ERROR', "Failed to reject candidate", 500);
   }
-}
+});

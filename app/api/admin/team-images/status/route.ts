@@ -1,3 +1,6 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { AuthError } from '@/lib/errors';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isUserAdmin } from '@/lib/utils/admin-check';
@@ -8,13 +11,13 @@ import { isUserAdmin } from '@/lib/utils/admin-check';
  *  - pending_candidates: candidates awaiting review
  *  - in_flight_jobs: team_image_* jobs in pending/running state
  */
-export async function GET() {
+export const GET = apiHandler(async () => {
   const supabase = createServerClient();
 
   const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (authError || !user) throw new AuthError('NOT_AUTHENTICATED');
   if (!(await isUserAdmin(supabase, user.id))) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    throw new AuthError('INSUFFICIENT_ROLE');
   }
 
   // Teams-without-image excludes empty teams, matching what the UI shows.
@@ -30,15 +33,15 @@ export async function GET() {
   ]);
 
   if (memberships.error || imagelessTeams.error || pendingCandidates.error || inFlightJobs.error) {
-    return NextResponse.json({ error: 'Failed to load team image status' }, { status: 500 });
+    return apiError('INTERNAL_ERROR', "Failed to load team image status", 500);
   }
 
   const populatedSet = new Set((memberships.data ?? []).map((r: { team_id: string }) => r.team_id));
   const teamsNoImage = (imagelessTeams.data ?? []).filter((t: { id: string }) => populatedSet.has(t.id)).length;
 
-  return NextResponse.json({
+  return NextResponse.json(success({
     teams_without_image: teamsNoImage,
     pending_candidates: pendingCandidates.count ?? 0,
     in_flight_jobs: inFlightJobs.count ?? 0,
-  });
-}
+  }));
+});

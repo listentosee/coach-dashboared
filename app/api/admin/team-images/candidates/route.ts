@@ -1,10 +1,13 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isUserAdmin } from '@/lib/utils/admin-check';
 import { logTeamImageFailure } from '@/lib/team-images/log-operation-failure';
 
 function candidateListError() {
-  return NextResponse.json({ error: 'Failed to load team image candidates' }, { status: 500 });
+  return apiError('INTERNAL_ERROR', "Failed to load team image candidates", 500);
 }
 
 /**
@@ -23,15 +26,15 @@ function candidateListError() {
  * For display convenience, includes a signed URL for either the current team
  * image (complete/generated) or the pending candidate preview (pending).
  */
-export async function GET(req: NextRequest) {
+export const GET = apiHandler(async (req: NextRequest) => {
   let step = 'verify admin session';
   try {
     const supabase = createServerClient();
 
     const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (authError || !user) throw new AuthError('NOT_AUTHENTICATED');
     if (!(await isUserAdmin(supabase, user.id))) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      throw new AuthError('INSUFFICIENT_ROLE');
     }
 
     const filter = (req.nextUrl.searchParams.get('filter') ?? 'all') as 'pending' | 'all';
@@ -185,9 +188,10 @@ export async function GET(req: NextRequest) {
 
     const filtered = filter === 'pending' ? rows.filter((r) => r.status === 'pending') : rows;
 
-    return NextResponse.json({ teams: filtered });
+    return NextResponse.json(success({ teams: filtered }));
   } catch (error) {
+    if (error instanceof ApiException) throw error;
     logTeamImageFailure('candidates', step, error);
     return candidateListError();
   }
-}
+});

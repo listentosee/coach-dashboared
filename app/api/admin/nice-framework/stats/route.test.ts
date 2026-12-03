@@ -1,5 +1,8 @@
+import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { GET } from './route'
+
+const request = () => new NextRequest('https://dashboard.invalid/api/admin/nice-framework/stats', { method: 'GET' })
 
 const mocks = vi.hoisted(() => ({
   createServerClient: vi.fn(),
@@ -45,7 +48,7 @@ describe('GET /api/admin/nice-framework/stats', () => {
   it('rejects a signed-out request before reading the database', async () => {
     getUser.mockResolvedValue({ data: { user: null }, error: null })
 
-    expect((await GET()).status).toBe(401)
+    expect((await GET(request(), {})).status).toBe(401)
     expect(from).not.toHaveBeenCalled()
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
   })
@@ -53,16 +56,16 @@ describe('GET /api/admin/nice-framework/stats', () => {
   it('rejects an ordinary coach before querying reference statistics', async () => {
     profile.mockResolvedValue({ data: { role: 'coach' }, error: null })
 
-    expect((await GET()).status).toBe(403)
+    expect((await GET(request(), {})).status).toBe(403)
     expect(from).toHaveBeenCalledExactlyOnceWith('profiles')
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
   })
 
   it('counts NICE work roles as admin', async () => {
-    const response = await GET()
+    const response = await GET(request(), {})
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ count: 17, lastUpdated: createdAt })
+    expect(await response.json()).toEqual({ data: { count: 17, lastUpdated: createdAt }, error: null })
     expect(from.mock.calls).toEqual([
       ['profiles'],
       ['nice_framework_work_roles'],
@@ -83,19 +86,19 @@ describe('GET /api/admin/nice-framework/stats', () => {
       .mockReturnValueOnce({ order })
     latest.mockResolvedValue({ data: null, error: null })
 
-    const response = await GET()
+    const response = await GET(request(), {})
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ count: 0, lastUpdated: null })
+    expect(await response.json()).toEqual({ data: { count: 0, lastUpdated: null }, error: null })
   })
 
   it('returns a generic body for a failed reference query', async () => {
     latest.mockResolvedValue({ data: null, error: new Error('Synthetic upstream detail') })
 
-    const response = await GET()
+    const response = await GET(request(), {})
 
     expect(response.status).toBe(500)
-    expect(await response.json()).toEqual({ error: 'Failed to fetch stats' })
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to fetch stats" } })
     expect(latest).toHaveBeenCalledOnce()
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
   })

@@ -1,3 +1,7 @@
+import { z, ZodError } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import { isBoundedProof, matchesProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
@@ -9,9 +13,19 @@ import { requestHostnames, verifyTurnstile } from '@/lib/auth/turnstile';
 import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions';
 import { logger } from '@/lib/logging/safe-logger';
 
-export async function POST(request: NextRequest) {
+const createAdminSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(1),
+  fullName: z.string().min(1),
+  firstName: z.string().min(1),
+  lastName: z.string().min(1),
+  schoolName: z.string().min(1),
+  adminKey: z.string().refine(isBoundedProof),
+});
+
+export const POST = apiHandler(async (request: NextRequest) => {
   const invalid = rejectInvalidJsonRequest(request);
-  if (invalid) return invalid;
+  if (invalid) return apiError('INVALID_REQUEST', (await invalid.json()).error, invalid.status);
 
   try {
     const body = await request.json().catch(() => null);
@@ -20,15 +34,11 @@ export async function POST(request: NextRequest) {
       || !await verifyTurnstile(captchaToken, {
         hostnames: requestHostnames(request), action: TURNSTILE_ACTIONS.adminSetup,
       })) {
-      return NextResponse.json({ error: 'Verification failed. Please try again.' }, { status: 403 });
+      return apiError('VERIFICATION_FAILED', "Verification failed. Please try again.", 403);
     }
 
-    const { email, password, fullName, firstName, lastName, schoolName, adminKey } = body;
-    
-    // Validate required fields
-    if (!email || !password || !fullName || !firstName || !lastName || !schoolName || !isBoundedProof(adminKey)) {
-      return NextResponse.json({ error: 'All fields are required' }, { status: 400 });
-    }
+    const { email, password, fullName, firstName, lastName, schoolName, adminKey } =
+      createAdminSchema.parse(body);
 
     // Check admin key - hash the provided key and compare with stored hash
     const expectedHash = await readCredential('adminCreationHash', 'coach_ingress');
@@ -36,7 +46,7 @@ export async function POST(request: NextRequest) {
 
     const providedKeyHash = createHash('sha256').update(adminKey).digest('hex');
     if (!matchesProof(providedKeyHash, expectedHash)) {
-      return NextResponse.json({ error: 'Invalid admin key' }, { status: 401 });
+      return apiError('INVALID_PROOF', "Invalid admin key", 401);
     }
 
     // Create Supabase client with service role
@@ -49,7 +59,7 @@ export async function POST(request: NextRequest) {
       });
     } catch (error) {
       if (error instanceof EmailConflictError) {
-        return NextResponse.json({ error: 'Email already in use' }, { status: 409 });
+        return apiError('CONFLICT', "Email already in use", 409);
       }
       throw error;
     }
@@ -57,7 +67,7 @@ export async function POST(request: NextRequest) {
     // Check if user already exists
     const { data: existingUser } = await listUsers();
     if (existingUser.users.some(user => user.email === email)) {
-      return NextResponse.json({ error: 'User already exists' }, { status: 409 });
+      return apiError('CONFLICT', "User already exists", 409);
     }
 
     // Create the admin user with proper JWT claims
@@ -79,7 +89,7 @@ export async function POST(request: NextRequest) {
 
     if (createError) {
       logger.error('Admin setup user creation failed');
-      return NextResponse.json({ error: 'Failed to create user' }, { status: 500 });
+      return apiError('INTERNAL_ERROR', "Failed to create user", 500);
     }
 
     // Create profile record
@@ -102,10 +112,10 @@ export async function POST(request: NextRequest) {
       logger.error('Admin setup profile creation failed');
       // Clean up the created user
       await deleteUser(userData.user!.id);
-      return NextResponse.json({ error: 'Failed to create profile' }, { status: 500 });
+      return apiError('INTERNAL_ERROR', "Failed to create profile", 500);
     }
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       success: true,
       message: `System administrator ${fullName} created successfully`,
       user: {
@@ -113,13 +123,14 @@ export async function POST(request: NextRequest) {
         email: userData.user!.email,
         role: 'admin'
       }
-    });
+    }));
 
   } catch (error) {
+    if (error instanceof ApiException || error instanceof ZodError) throw error;
     if (error instanceof CredentialUnavailableError) {
-      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
+      return apiError('CREDENTIAL_UNAVAILABLE', "Service temporarily unavailable", 503);
     }
     logger.error('Admin setup failed');
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return apiError('INTERNAL_ERROR', "Internal server error", 500);
   }
-}
+});

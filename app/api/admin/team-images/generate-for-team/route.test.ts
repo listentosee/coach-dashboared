@@ -50,7 +50,7 @@ const generated = {
 const invoke = (body: unknown = { teamId }) => POST(new NextRequest('http://localhost', {
   method: 'POST',
   body: JSON.stringify(body),
-}));
+}), {});
 
 describe('generate image for team', () => {
   beforeEach(() => {
@@ -79,7 +79,7 @@ describe('generate image for team', () => {
     const response = await invoke();
 
     expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({ error: 'Unauthorized' });
+    expect(await response.json()).toEqual({ data: null, error: { code: 'NOT_AUTHENTICATED', message: "Authentication required" } });
     expect(mocks.logError).not.toHaveBeenCalled();
     expect(mocks.from).not.toHaveBeenCalled();
     expect(mocks.bucket).not.toHaveBeenCalled();
@@ -94,7 +94,7 @@ describe('generate image for team', () => {
     const response = await invoke();
 
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: 'Forbidden' });
+    expect(await response.json()).toEqual({ data: null, error: { code: 'INSUFFICIENT_ROLE', message: "Insufficient permissions" } });
     expect(mocks.logError).not.toHaveBeenCalled();
     expect(mocks.from.mock.calls).toEqual([['profiles']]);
     expect(mocks.profileSelect).toHaveBeenCalledExactlyOnceWith('role');
@@ -108,7 +108,7 @@ describe('generate image for team', () => {
     const response = await invoke({ teamId, instructions: 'Fixture revision', referenceLogoDataUrl: 'data:image/png;base64,AQID' });
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true, ...generated });
+    expect(await response.json()).toEqual({ data: { ok: true, ...generated }, error: null });
     expect(mocks.from.mock.calls).toEqual([['profiles'], ['team_image_candidates']]);
     expect(mocks.selectCandidate).toHaveBeenCalledExactlyOnceWith('id');
     expect(mocks.teamIdFilter).toHaveBeenCalledExactlyOnceWith('team_id', teamId);
@@ -127,17 +127,15 @@ describe('generate image for team', () => {
     const response = await invoke();
 
     expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({
-      error: 'A pending candidate already exists for this team — use Regen on that card.',
-    });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "A pending candidate already exists for this team — use Regen on that card." } });
     expect(mocks.generateForTeam).not.toHaveBeenCalled();
   });
 
   it('keeps request validation before querying candidates', async () => {
     const response = await invoke({ teamId: 'invalid-fixture-id' });
 
-    expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: 'Validation failed', details: { teamId: expect.any(Array) } });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ data: null, error: { code: 'VALIDATION_ERROR', message: "Invalid request data", details: [expect.any(String)] } });
     expect(mocks.from.mock.calls).toEqual([['profiles']]);
     expect(mocks.generateForTeam).not.toHaveBeenCalled();
   });
@@ -148,7 +146,7 @@ describe('generate image for team', () => {
     const response = await invoke();
 
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: 'Failed to check pending candidates' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to check pending candidates" } });
     expect(mocks.generateForTeam).not.toHaveBeenCalled();
   });
 
@@ -161,7 +159,7 @@ describe('generate image for team', () => {
     const response = await invoke();
 
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: 'Failed to generate team image' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to generate team image" } });
     expect(mocks.logError).toHaveBeenCalledExactlyOnceWith(
       'Team image generate-for-team: generate image failed', { errorName: 'TypeError', errorStatus: 503 },
     );

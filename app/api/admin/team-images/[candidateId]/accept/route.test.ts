@@ -45,7 +45,7 @@ const supabase = {
   storage: { from: mocks.bucket },
 };
 
-const candidateId = 'fixture-foreign-candidate';
+const candidateId = '90c0adbb-6540-4d4d-9102-6aab46951d01';
 const teamId = 'fixture-foreign-team';
 const stage = '_candidates/' + candidateId + '.jpg';
 const published = '_team_published/' + ownerId + '/' + teamId + '.jpg';
@@ -103,7 +103,7 @@ describe('accept team image candidate', () => {
     const response = await invoke();
 
     expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({ error: 'Unauthorized' });
+    expect(await response.json()).toEqual({ data: null, error: { code: 'NOT_AUTHENTICATED', message: "Authentication required" } });
     expect(mocks.logError).not.toHaveBeenCalled();
     expect(mocks.from).not.toHaveBeenCalled();
     expect(mocks.bucket).not.toHaveBeenCalled();
@@ -117,7 +117,7 @@ describe('accept team image candidate', () => {
     const response = await invoke();
 
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: 'Forbidden' });
+    expect(await response.json()).toEqual({ data: null, error: { code: 'INSUFFICIENT_ROLE', message: "Insufficient permissions" } });
     expect(mocks.logError).not.toHaveBeenCalled();
     expect(mocks.from.mock.calls).toEqual([['profiles']]);
     expect(mocks.profileSelect).toHaveBeenCalledExactlyOnceWith('role');
@@ -130,7 +130,7 @@ describe('accept team image candidate', () => {
     const response = await invoke();
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true, image_url: published });
+    expect(await response.json()).toEqual({ data: { ok: true, image_url: published }, error: null });
     expect(mocks.from.mock.calls).toEqual([['profiles'], ['team_image_candidates'], ['teams'], ['team_image_candidates']]);
     expect(mocks.selectCandidate).toHaveBeenCalledExactlyOnceWith(
       'id, team_id, candidate_path, status, teams:team_id(coach_id, image_url)',
@@ -177,7 +177,7 @@ describe('accept team image candidate', () => {
     const response = await invoke();
 
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: 'Candidate not found' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Candidate not found" } });
     expect(mocks.bucket).not.toHaveBeenCalled();
   });
 
@@ -187,7 +187,7 @@ describe('accept team image candidate', () => {
     const response = await invoke();
 
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: 'Failed to load candidate' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to load candidate" } });
     expect(mocks.bucket).not.toHaveBeenCalled();
   });
 
@@ -200,7 +200,7 @@ describe('accept team image candidate', () => {
     const response = await invoke();
 
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: 'Failed to download candidate image' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to download candidate image" } });
     expect(mocks.logError).toHaveBeenCalledExactlyOnceWith(
       'Team image accept: download staged image failed',
       { errorName: 'StorageApiError', errorStatus: 403 },
@@ -215,7 +215,7 @@ describe('accept team image candidate', () => {
     const response = await invoke();
 
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: 'Failed to accept candidate' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to accept candidate" } });
     expect(mocks.remove).not.toHaveBeenCalled();
   });
 
@@ -225,7 +225,7 @@ describe('accept team image candidate', () => {
     const response = await invoke();
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true, image_url: published });
+    expect(await response.json()).toEqual({ data: { ok: true, image_url: published }, error: null });
     expect(mocks.reviewIdFilter).toHaveBeenCalledExactlyOnceWith('id', candidateId);
     expect(mocks.remove).toHaveBeenCalledExactlyOnceWith([stage]);
     expect(mocks.logError).toHaveBeenCalledExactlyOnceWith(
@@ -239,7 +239,7 @@ describe('accept team image candidate', () => {
     const response = await invoke();
 
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: 'Failed to accept candidate' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to accept candidate" } });
     expect(mocks.remove).not.toHaveBeenCalled();
   });
 

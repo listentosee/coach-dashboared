@@ -1,3 +1,8 @@
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { isUserAdmin } from '@/lib/utils/admin-check'
@@ -7,37 +12,31 @@ export const dynamic = 'force-dynamic'
 async function requireAdmin() {
   const supabase = createServerClient()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) throw NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!user) throw new AuthError('NOT_AUTHENTICATED')
   const admin = await isUserAdmin(supabase, user.id)
-  if (!admin) throw NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  if (!admin) throw new AuthError('INSUFFICIENT_ROLE')
   return { user, supabase }
 }
 
-export async function PUT(req: Request, { params }: { params: { id: string } }) {
-  let supabase
-  try {
-    ;({ supabase } = await requireAdmin())
-  } catch (resp) {
-    return resp as NextResponse
-  }
+const documentIdSchema = z.object({ id: z.string().uuid() })
+const documentUpdateSchema = z.object({
+  description: z.string().nullish(),
+  replace: z.boolean().optional(),
+  fileName: z.string().nullish(),
+  contentType: z.string().nullish(),
+})
 
-  const id = params.id
-  const body = await req.json().catch(() => null)
-  if (!body || typeof body !== 'object') {
-    return NextResponse.json({ error: 'Invalid payload' }, { status: 400 })
-  }
-
-  const { description, replace, fileName, contentType } = body as {
-    description?: string | null
-    replace?: boolean
-    fileName?: string | null
-    contentType?: string | null
-  }
+export const PUT = apiHandler(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
+  const { supabase } = await requireAdmin()
+  const { id } = documentIdSchema.parse(await params)
+  const { description, replace, fileName, contentType } = documentUpdateSchema.parse(
+    await req.json().catch(() => null),
+  )
 
   const trimmedDescription = description?.trim()
 
   if (!replace && !trimmedDescription) {
-    return NextResponse.json({ error: 'Provide a new description or file' }, { status: 400 })
+    return apiError('INVALID_REQUEST', "Provide a new description or file", 400)
   }
 
   const { data: existing, error: fetchError } = await supabase
@@ -47,7 +46,7 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
     .single()
 
   if (fetchError || !existing) {
-    return NextResponse.json({ error: 'Document not found' }, { status: 404 })
+    return apiError('NOT_FOUND', "Document not found", 404)
   }
 
   let filePath = existing.file_path
@@ -57,19 +56,19 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
   if (replace) {
     const trimmedName = fileName?.trim()
     if (!trimmedName) {
-      return NextResponse.json({ error: 'File name is required when replacing' }, { status: 400 })
+      return apiError('INVALID_REQUEST', "File name is required when replacing", 400)
     }
     const pathName = filePath.slice(filePath.lastIndexOf('/') + 1)
 
     const folder = filePath.includes('/') ? filePath.slice(0, filePath.lastIndexOf('/')) : ''
     const { data: listed, error: listError } = await supabase.storage.from('coach-library').list(folder || undefined)
     if (listError) {
-      console.error('Coach library replace list error', listError)
-      return NextResponse.json({ error: 'Unable to verify uploaded file' }, { status: 400 })
+      logger.error('Coach library replace list error')
+      return apiError('INVALID_REQUEST', "Unable to verify uploaded file", 400)
     }
     const exists = listed?.some((entry) => entry.name === pathName)
     if (!exists) {
-      return NextResponse.json({ error: 'Replacement file not found in storage' }, { status: 409 })
+      return apiError('CONFLICT', "Replacement file not found in storage", 409)
     }
 
     nextFileName = trimmedName
@@ -89,21 +88,15 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
     .eq('id', id)
 
   if (updateError) {
-    return NextResponse.json({ error: updateError.message }, { status: 400 })
+    return apiError('INVALID_REQUEST', "Unable to update the record", 400)
   }
 
-  return NextResponse.json({ success: true })
-}
+  return NextResponse.json(success({ success: true }))
+});
 
-export async function DELETE(req: Request, { params }: { params: { id: string } }) {
-  let supabase
-  try {
-    ;({ supabase } = await requireAdmin())
-  } catch (resp) {
-    return resp as NextResponse
-  }
-
-  const id = params.id
+export const DELETE = apiHandler(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
+  const { supabase } = await requireAdmin()
+  const { id } = documentIdSchema.parse(await params)
   const { data: existing, error: fetchError } = await supabase
     .from('coach_library_documents')
     .select('*')
@@ -111,7 +104,7 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
     .single()
 
   if (fetchError || !existing) {
-    return NextResponse.json({ error: 'Document not found' }, { status: 404 })
+    return apiError('NOT_FOUND', "Document not found", 404)
   }
 
   const { error: deleteError } = await supabase
@@ -120,12 +113,12 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
     .eq('id', id)
 
   if (deleteError) {
-    return NextResponse.json({ error: deleteError.message }, { status: 400 })
+    return apiError('INVALID_REQUEST', "Unable to delete the record", 400)
   }
 
   if (existing.file_path) {
     await supabase.storage.from('coach-library').remove([existing.file_path])
   }
 
-  return NextResponse.json({ success: true })
-}
+  return NextResponse.json(success({ success: true }))
+});

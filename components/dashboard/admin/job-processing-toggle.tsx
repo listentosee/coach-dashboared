@@ -22,8 +22,8 @@ export function JobProcessingToggle({ enabled, pausedReason }: JobProcessingTogg
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ enabled: nextEnabled, reason: null }),
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data?.error || 'Failed to update');
+        const { data, error } = await res.json();
+        if (!res.ok || !data) throw new Error(error?.message || 'Failed to update');
         setProcessingEnabled(data.processingEnabled);
         router.refresh();
       } catch (error) {

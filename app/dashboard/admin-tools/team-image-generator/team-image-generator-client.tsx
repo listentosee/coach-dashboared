@@ -71,11 +71,12 @@ export function TeamImageGeneratorClient() {
         fetch('/api/admin/team-images/status'),
       ]);
       if (listRes.ok) {
-        const data = await listRes.json();
-        setTeams(data.teams ?? []);
+        const { data } = await listRes.json();
+        setTeams(data?.teams ?? []);
       }
       if (statusRes.ok) {
-        setSummary(await statusRes.json());
+        const { data } = await statusRes.json();
+        setSummary(data);
       }
     } finally {
       setLoading(false);
@@ -98,10 +99,10 @@ export function TeamImageGeneratorClient() {
     try {
       const res = await fetch('/api/admin/team-images/preload', { method: 'POST' });
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error ?? 'Preload failed');
+        const { error } = await res.json().catch(() => ({}));
+        throw new Error(error?.message ?? 'Preload failed');
       }
-      const body = await res.json();
+      const { data: body } = await res.json();
       toast.success(`Preloaded ${body.created} placeholder(s) (skipped ${body.skipped}).`);
       await refresh();
     } catch (err) {
@@ -117,8 +118,8 @@ export function TeamImageGeneratorClient() {
     try {
       const res = await fetch('/api/admin/team-images/bulk-generate', { method: 'POST' });
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error ?? 'Bulk generate failed');
+        const { error } = await res.json().catch(() => ({}));
+        throw new Error(error?.message ?? 'Bulk generate failed');
       }
       toast.success('Bulk generation started. Images will appear as they finish.');
       await refresh();
@@ -136,8 +137,8 @@ export function TeamImageGeneratorClient() {
       toast.success(`Accepted image for ${t.team_name}`);
       await refresh();
     } else {
-      const err = await res.json().catch(() => ({}));
-      toast.error(err.error ?? 'Accept failed');
+      const { error } = await res.json().catch(() => ({}));
+      toast.error(error?.message ?? 'Accept failed');
     }
   };
 
@@ -149,8 +150,8 @@ export function TeamImageGeneratorClient() {
       toast.success(`Rejected image for ${t.team_name}`);
       await refresh();
     } else {
-      const err = await res.json().catch(() => ({}));
-      toast.error(err.error ?? 'Reject failed');
+      const { error } = await res.json().catch(() => ({}));
+      toast.error(error?.message ?? 'Reject failed');
     }
   };
 
@@ -214,8 +215,8 @@ export function TeamImageGeneratorClient() {
             body: JSON.stringify({ ...commonBody, teamId: regenTarget.team_id }),
           });
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error ?? 'Regen failed');
+        const { error } = await res.json().catch(() => ({}));
+        throw new Error(error?.message ?? 'Regen failed');
       }
       toast.success(`New image generated for ${regenTarget.team_name} — review the pending candidate.`);
       setRegenTarget(null);

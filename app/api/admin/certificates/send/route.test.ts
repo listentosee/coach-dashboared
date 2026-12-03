@@ -35,7 +35,7 @@ function send(overrides = {}) {
   return POST(new NextRequest('https://coach.example.invalid/api/admin/certificates/send', {
     method: 'POST',
     body: JSON.stringify({ audience: 'competitor', ...overrides }),
-  }));
+  }), {});
 }
 
 beforeEach(() => {
@@ -71,7 +71,7 @@ describe('certificate SendGrid access', () => {
     const response = await send();
 
     expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ error: 'Certificate email is temporarily unavailable.' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Certificate email is temporarily unavailable." } });
     expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('sendgridMail', 'coach_admin');
     expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.fetch).not.toHaveBeenCalled();

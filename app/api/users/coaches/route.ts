@@ -1,22 +1,26 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 
 // Lists coaches (id, name, email) for recipient selection
-export async function GET(req: NextRequest) {
+export const GET = apiHandler(async (req: NextRequest) => {
   try {
     const supabase = createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!user) throw new AuthError('NOT_AUTHENTICATED')
 
     const { data: me } = await supabase
       .from('profiles')
       .select('role')
       .eq('id', user.id)
       .single()
-    if (me?.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    if (me?.role !== 'admin') throw new AuthError('INSUFFICIENT_ROLE')
 
     const { data, error } = await supabase.rpc('list_coaches_minimal')
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+    if (error) return apiError('INVALID_REQUEST', "Unable to load the directory", 400)
 
     // Fetch competitor counts grouped by coach
     const { data: countRows } = await supabase
@@ -42,9 +46,10 @@ export async function GET(req: NextRequest) {
       .sort((a: { _sort: string }, b: { _sort: string }) => a._sort.localeCompare(b._sort))
       .map(({ _sort, ...rest }: { _sort: string; id: string; name: string; email: string | null; competitor_count: number }) => rest)
 
-    return NextResponse.json({ coaches })
+    return NextResponse.json(success({ coaches }))
   } catch (e) {
-    console.error('List coaches error', e)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (e instanceof ApiException) throw e;
+    logger.error('List coaches error')
+    return apiError('INTERNAL_ERROR', "Internal server error", 500)
   }
-}
+});

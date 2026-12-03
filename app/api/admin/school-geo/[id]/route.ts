@@ -1,3 +1,7 @@
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isUserAdmin } from '@/lib/utils/admin-check';
@@ -13,31 +17,26 @@ async function requireAdmin() {
   } = await supabase.auth.getUser();
 
   if (!user) {
-    throw NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    throw new AuthError('NOT_AUTHENTICATED');
   }
 
   const admin = await isUserAdmin(supabase, user.id);
   if (!admin) {
-    throw NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    throw new AuthError('INSUFFICIENT_ROLE');
   }
 
   return user;
 }
 
-export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  try {
-    await requireAdmin();
-  } catch (response) {
-    return response as NextResponse;
-  }
+const schoolGeoSchema = z.object({ school_geo: z.unknown().optional() });
+const schoolIdSchema = z.object({ id: z.string().uuid() });
 
-  const body = await req.json().catch(() => null);
-  if (!body || typeof body !== 'object') {
-    return NextResponse.json({ error: 'Invalid payload' }, { status: 400 });
-  }
+export const PUT = apiHandler(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  await requireAdmin();
 
-  const { id } = await params;
-  const schoolGeo = normalizeSchoolGeo((body as { school_geo?: unknown }).school_geo);
+  const { school_geo } = schoolGeoSchema.parse(await req.json().catch(() => null));
+  const { id } = schoolIdSchema.parse(await params);
+  const schoolGeo = normalizeSchoolGeo(school_geo);
   const serviceSupabase = getServiceRoleSupabaseClient();
 
   const { data, error } = await serviceSupabase
@@ -49,12 +48,12 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     .single();
 
   if (error || !data) {
-    return NextResponse.json({ error: error?.message || 'Coach not found' }, { status: 404 });
+    return apiError('NOT_FOUND', "Coach not found", 404);
   }
 
-  return NextResponse.json({
+  return NextResponse.json(success({
     ok: true,
     id: data.id,
     school_geo: normalizeSchoolGeo(data.school_geo),
-  });
-}
+  }));
+});

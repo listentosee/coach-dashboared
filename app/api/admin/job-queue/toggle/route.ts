@@ -1,3 +1,7 @@
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 
@@ -18,16 +22,15 @@ async function requireAdmin() {
   return { supabase, authorized: true } as const;
 }
 
-export async function POST(request: NextRequest) {
+const toggleSchema = z.object({ enabled: z.boolean(), reason: z.string().nullable().optional() });
+
+export const POST = apiHandler(async (request: NextRequest) => {
   const { supabase, authorized } = await requireAdmin();
   if (!authorized) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    throw new AuthError('NOT_AUTHENTICATED');
   }
 
-  const body = await request.json().catch(() => null) as { enabled?: boolean; reason?: string | null } | null;
-  if (!body || typeof body.enabled !== 'boolean') {
-    return NextResponse.json({ error: 'Missing enabled flag' }, { status: 400 });
-  }
+  const body = toggleSchema.parse(await request.json().catch(() => null));
 
   try {
     const { data, error } = await supabase
@@ -41,15 +44,16 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (error || !data) {
-      return NextResponse.json({ error: 'Failed to update settings' }, { status: 500 });
+      return apiError('INTERNAL_ERROR', "Failed to update settings", 500);
     }
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       processingEnabled: data.processing_enabled,
       pausedReason: data.paused_reason,
       updatedAt: data.updated_at,
-    });
-  } catch {
-    return NextResponse.json({ error: 'Failed to update settings' }, { status: 500 });
+    }));
+  } catch (caught) {
+    if (caught instanceof ApiException) throw caught;
+    return apiError('INTERNAL_ERROR', "Failed to update settings", 500);
   }
-}
+});

@@ -1,6 +1,10 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { z } from 'zod';
+import { z, ZodError } from 'zod';
 import { isUserAdmin } from '@/lib/utils/admin-check';
 import {
   resolveEligibleCompetitors,
@@ -24,33 +28,27 @@ const requestBodySchema = z.object({
   dryRun: z.boolean().optional(),
 });
 
-export async function POST(req: NextRequest) {
+export const POST = apiHandler(async (req: NextRequest) => {
   try {
     const supabase = createServerClient();
     const { data: { user } } = await supabase.auth.getUser();
 
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError('NOT_AUTHENTICATED');
     }
 
     const isAdmin = await isUserAdmin(supabase, user.id);
     if (!isAdmin) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      throw new AuthError('INSUFFICIENT_ROLE');
     }
 
-    const parsed = requestBodySchema.safeParse(await req.json().catch(() => ({})));
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: 'Validation failed', details: parsed.error.flatten().fieldErrors },
-        { status: 400 }
-      );
-    }
+    const parsed = requestBodySchema.parse(await req.json().catch(() => ({})));
 
-    const { certificateYear, competitorIds, dryRun } = parsed.data;
+    const { certificateYear, competitorIds, dryRun } = parsed;
     const competitors = await resolveEligibleCompetitors({ competitorIds, certificateYear });
 
     if (dryRun) {
-      return NextResponse.json({
+      return NextResponse.json(success({
         ok: true,
         dryRun: true,
         count: competitors.length,
@@ -59,7 +57,7 @@ export async function POST(req: NextRequest) {
           name: `${competitor.first_name} ${competitor.last_name}`.trim(),
           studentId: competitor.game_platform_id || competitor.id,
         })),
-      });
+      }));
     }
 
     const results = [];
@@ -92,15 +90,14 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       ok: true,
       generated: results.length,
       results,
-    });
+    }));
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const stack = error instanceof Error ? error.stack : undefined;
-    console.error('[certificates/generate] 500', { message, stack });
-    return NextResponse.json({ error: message, stack: process.env.NODE_ENV === 'production' ? undefined : stack }, { status: 500 });
+    if (error instanceof ApiException || error instanceof ZodError) throw error;
+    logger.error('[certificates/generate] 500');
+    return apiError('INTERNAL_ERROR', "Failed to generate certificates", 500);
   }
-}
+});

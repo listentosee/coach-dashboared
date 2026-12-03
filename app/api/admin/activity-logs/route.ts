@@ -1,13 +1,16 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 
 export const dynamic = 'force-dynamic'
 
-export async function GET(req: NextRequest): Promise<NextResponse> {
+export const GET = apiHandler(async (req: NextRequest): Promise<NextResponse> => {
   try {
     const supabase = createServerClient()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
-    if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (authError || !user) throw new AuthError('NOT_AUTHENTICATED')
 
     const { data: profile, error: profileError } = await supabase
       .from('profiles')
@@ -15,7 +18,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       .eq('id', user.id)
       .single()
     if (profileError || profile?.role !== 'admin') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+      throw new AuthError('INSUFFICIENT_ROLE')
     }
 
     const url = new URL(req.url)
@@ -62,7 +65,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     const { data, count, error } = await query
 
     if (error) {
-      return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+      return apiError('INTERNAL_ERROR', "Internal server error", 500)
     }
 
     const logs = (data || []).map((row: any) => ({
@@ -77,13 +80,14 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       user_email: row.profiles?.email || null,
     }))
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       logs,
       total: count ?? 0,
       page,
       perPage,
-    })
-  } catch {
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    }))
+  } catch (caught) {
+    if (caught instanceof ApiException) throw caught;
+    return apiError('INTERNAL_ERROR', "Internal server error", 500)
   }
-}
+});

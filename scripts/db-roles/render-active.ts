@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { z } from 'zod'
+import { profileOnboardingDefinitions } from './render-profile-onboarding'
 
 const repository = resolve(__dirname, '../..')
 const manifestPath = 'deploy/db-roles/coach-role-grants.json'
@@ -22,6 +23,7 @@ const profileLinkVersion = '20261202201000'
 const profileFormReadVersion = '20261202202000'
 const profileSaveVersion = '20261202203000'
 const participationReservationVersion = '20261202204000'
+const profileOnboardingVersion = '20261202205000'
 const migrationNames = {
   [migrationVersion]: 'scope_job_worker_operations',
   [dashboardVersion]: 'scope_game_dashboard_private_rows',
@@ -40,6 +42,7 @@ const migrationNames = {
   [profileFormReadVersion]: 'scope_read_competitor_profile_for_update',
   [profileSaveVersion]: 'scope_save_competitor_profile_from_link',
   [participationReservationVersion]: 'scope_competitor_participation_reservations',
+  [profileOnboardingVersion]: 'scope_profile_update_onboarding',
 } as const
 type MigrationVersion = keyof typeof migrationNames
 
@@ -253,6 +256,36 @@ const participationReservationGrant = z.discriminatedUnion('object', [
     arguments: z.tuple([z.literal('text')]),
   }).strict(),
 ])
+const profileOnboardingGrantCommon = {
+  ...grantCommon,
+  migrationVersion: z.literal(profileOnboardingVersion),
+  role: z.literal('coach_app'),
+  kind: z.literal('routine'),
+  privilege: z.literal('EXECUTE'),
+  source: z.literal('lib/jobs/handlers/profile-update-onboarding.ts'),
+}
+const profileOnboardingGrant = z.discriminatedUnion('object', [
+  z.object({
+    ...profileOnboardingGrantCommon,
+    object: z.literal('read_profile_onboarding_job'),
+    arguments: z.tuple([z.literal('uuid'), z.literal('integer')]),
+  }).strict(),
+  z.object({
+    ...profileOnboardingGrantCommon,
+    object: z.literal('record_profile_onboarding_coach'),
+    arguments: z.tuple([z.literal('uuid'), z.literal('integer'), z.literal('integer'), z.literal('text'), z.literal('text')]),
+  }).strict(),
+  z.object({
+    ...profileOnboardingGrantCommon,
+    object: z.literal('complete_profile_onboarding_job'),
+    arguments: z.tuple([z.literal('uuid'), z.literal('integer'), z.literal('integer'), z.literal('text'), z.literal('text'), z.literal('text'), z.literal('text')]),
+  }).strict(),
+  z.object({
+    ...profileOnboardingGrantCommon,
+    object: z.literal('record_profile_onboarding_failure'),
+    arguments: z.tuple([z.literal('uuid'), z.literal('integer'), z.literal('text')]),
+  }).strict(),
+])
 const legacyPolicyRoleNarrowing = z.object({
   migrationVersion: z.literal(migrationVersion),
   schema: z.literal('public'),
@@ -261,7 +294,7 @@ const legacyPolicyRoleNarrowing = z.object({
   role: z.enum(['authenticated', 'service_role']),
 }).strict()
 const activeGrantManifest = z.object({
-  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant, analyticsShareGrant, emailConflictGrant, messageAlertQueueGrant, profileLinkGrant, profileFormReadGrant, profileSaveGrant, participationReservationGrant])),
+  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant, analyticsShareGrant, emailConflictGrant, messageAlertQueueGrant, profileLinkGrant, profileFormReadGrant, profileSaveGrant, participationReservationGrant, profileOnboardingGrant])),
   legacyPolicyRoleNarrowing: z.array(legacyPolicyRoleNarrowing),
 })
 export type ActiveGrant = z.infer<typeof activeGrantManifest>['activeObjectGrants'][number]
@@ -315,7 +348,13 @@ export function parseActiveGrantManifest(input: unknown) {
   let profileFormReadGrantCount = 0
   let profileSaveGrantCount = 0
   const participationReservationGrants = new Set<string>()
+  const profileOnboardingGrants = new Set<string>()
   for (const grant of contract.activeObjectGrants) {
+    if (grant.migrationVersion === profileOnboardingVersion) {
+      if (profileOnboardingGrants.has(grant.object)) throw new Error('Duplicate profile onboarding grant: ' + grant.object)
+      profileOnboardingGrants.add(grant.object)
+      continue
+    }
     if (grant.migrationVersion === participationReservationVersion) {
       if (participationReservationGrants.has(grant.object)) throw new Error('Duplicate participation reservation grant: ' + grant.object)
       participationReservationGrants.add(grant.object)
@@ -422,6 +461,7 @@ export function parseActiveGrantManifest(input: unknown) {
   if (profileLinkGrantCount !== 1) throw new Error('Profile link lookup requires exactly one fixed app routine grant')
   if (profileFormReadGrantCount !== 1) throw new Error('Profile form read requires exactly one fixed app routine grant')
   if (profileSaveGrantCount !== 1) throw new Error('Profile link save requires exactly one fixed app routine grant')
+  if (profileOnboardingGrants.size !== 4) throw new Error('The claimed profile onboarding grants are incomplete')
   if (participationReservationGrants.size !== 3) throw new Error('The participation reservation grants are incomplete')
   if (analyticsShareGrants.size !== 2) throw new Error('The active analytics share grants are incomplete')
   if (messageReadStatusGrantCount !== 1) throw new Error('Message read status requires exactly one fixed admin routine grant')
@@ -2645,6 +2685,77 @@ COMMIT;
 `
 }
 
+function renderProfileOnboardingGrants(grants: z.infer<typeof profileOnboardingGrant>[]) {
+  const marker = 'coach-dashboard B3s claimed profile onboarding'
+  const signature = (grant: z.infer<typeof profileOnboardingGrant>) =>
+    `public.${grant.object}(${grant.arguments.join(', ')})`
+  const roles = 'PUBLIC, anon, authenticated, authenticator, service_role, coach_ingress, coach_app, coach_admin'
+  const routineValues = grants.map((grant) => `      ('${grant.object}', '${signature(grant)}')`).join(',\n')
+  const routineSignatures = grants.map(signature).join(',\n  ')
+  const grantSql = grants.map((grant) => `GRANT EXECUTE ON FUNCTION ${signature(grant)} TO coach_app;`).join('\n')
+  const comments = grants.map((grant) => `COMMENT ON FUNCTION ${signature(grant)} IS '${marker}';`).join('\n')
+  return `BEGIN;
+
+SET LOCAL search_path = pg_catalog;
+
+DO $preflight$
+BEGIN
+  IF current_user <> 'postgres' OR EXISTS (
+    SELECT FROM (VALUES ('job_queue'), ('competitors'), ('profiles'), ('game_platform_profiles'),
+      ('game_platform_stats'), ('activity_logs')) AS expected(name)
+    LEFT JOIN pg_class c ON c.oid = to_regclass('public.' || expected.name)
+    WHERE c.oid IS NULL OR c.relowner <> 'postgres'::regrole OR c.relkind <> 'r'
+  ) OR to_regprocedure('public.derive_competitor_status(public.competitors)') IS NULL
+    OR to_regtype('public.metactf_role') IS NULL OR to_regtype('public.metactf_sync_status') IS NULL
+    OR EXISTS (
+      SELECT FROM pg_proc p JOIN (VALUES
+${routineValues}
+      ) expected(name, signature) ON expected.name = p.proname
+      WHERE p.pronamespace = 'public'::regnamespace
+        AND (p.oid IS DISTINCT FROM to_regprocedure(expected.signature)::oid
+          OR p.proowner <> 'postgres'::regrole OR obj_description(p.oid, 'pg_proc') IS DISTINCT FROM '${marker}')
+    )
+  THEN RAISE EXCEPTION 'Claimed profile onboarding prerequisites do not match'; END IF;
+END;
+$preflight$;
+
+${profileOnboardingDefinitions}
+
+REVOKE ALL ON FUNCTION ${routineSignatures} FROM ${roles};
+${grantSql}
+${comments}
+
+DO $acl$
+DECLARE
+  routine oid;
+  subject oid;
+  owner_role oid := 'postgres'::regrole;
+  app_role oid := 'coach_app'::regrole;
+BEGIN
+  FOREACH subject IN ARRAY ARRAY['anon'::regrole::oid, 'authenticated'::regrole::oid,
+    'authenticator'::regrole::oid, 'service_role'::regrole::oid, 'coach_ingress'::regrole::oid,
+    'coach_app'::regrole::oid, 'coach_admin'::regrole::oid] LOOP
+    FOREACH routine IN ARRAY ARRAY[${grants.map((grant) => `'${signature(grant)}'::regprocedure::oid`).join(', ')}] LOOP
+      IF has_function_privilege(subject, routine, 'EXECUTE') IS DISTINCT FROM (subject = app_role)
+        OR has_function_privilege(subject, routine, 'EXECUTE WITH GRANT OPTION')
+      THEN RAISE EXCEPTION 'Profile onboarding routine effective ACL differs'; END IF;
+    END LOOP;
+  END LOOP;
+  IF EXISTS (
+    SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
+    WHERE p.oid = ANY(ARRAY[${grants.map((grant) => `'${signature(grant)}'::regprocedure::oid`).join(', ')}])
+      AND (acl.grantor <> owner_role OR acl.grantee NOT IN (owner_role, app_role)
+        OR (acl.grantee = app_role AND acl.is_grantable))
+  )
+  THEN RAISE EXCEPTION 'Profile onboarding routine direct ACL differs'; END IF;
+END;
+$acl$;
+
+NOTIFY pgrst, 'reload schema';
+COMMIT;
+`
+}
+
 export function renderActiveGrantsSql(input: unknown, version: MigrationVersion = migrationVersion) {
   const { activeObjectGrants, legacyPolicyRoleNarrowing } = parseActiveGrantManifest(input)
   const projected = activeObjectGrants.filter((grant) => grant.migrationVersion === version)
@@ -2653,6 +2764,10 @@ export function renderActiveGrantsSql(input: unknown, version: MigrationVersion 
   if (version === dashboardCoachStatsVersion) return fingerprint(renderDashboardCoachStatsCorrection())
   if (version === gameStatsSyncVersion) return fingerprint(renderGameStatsSyncGrants(projected))
   if (version === announcementDraftsVersion) return fingerprint(renderAnnouncementGrants(projected))
+  if (version === profileOnboardingVersion) {
+    const grants = activeObjectGrants.filter((row) => row.migrationVersion === profileOnboardingVersion)
+    return fingerprint(renderProfileOnboardingGrants(grants))
+  }
   if (version === participationReservationVersion) {
     const grants = activeObjectGrants.filter((row) => row.migrationVersion === participationReservationVersion)
     return fingerprint(renderParticipationReservationGrants(grants))
@@ -2802,7 +2917,7 @@ function main(args: string[]) {
   for (const { source } of parseActiveGrantManifest(input).activeObjectGrants) {
     if (!existsSync(resolve(repository, source))) throw new Error('Active grant source is missing: ' + source)
   }
-  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion, emailConflictVersion, messageAlertQueueVersion, profileLinkVersion, profileFormReadVersion, profileSaveVersion, participationReservationVersion] as const) {
+  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion, emailConflictVersion, messageAlertQueueVersion, profileLinkVersion, profileFormReadVersion, profileSaveVersion, participationReservationVersion, profileOnboardingVersion] as const) {
     const { sql, sha256 } = renderActiveGrantsSql(input, version)
     const { generatedPath, migrationPath } = artifactPaths(version)
     const generated = resolve(repository, generatedPath)

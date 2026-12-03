@@ -447,3 +447,27 @@ describe('B3r participation reservation grants', () => {
     ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
   })
 })
+
+describe('B3s claimed profile onboarding grants', () => {
+  const version = '20261202205000'
+
+  it('renders only the claimed-job reads and writes for coach_app', () => {
+    const { sql } = renderActiveGrantsSql(raw, version)
+    expect(sql.match(/^GRANT .*$/gm)).toEqual([
+      'GRANT EXECUTE ON FUNCTION public.read_profile_onboarding_job(uuid, integer) TO coach_app;',
+      'GRANT EXECUTE ON FUNCTION public.record_profile_onboarding_coach(uuid, integer, integer, text, text) TO coach_app;',
+      'GRANT EXECUTE ON FUNCTION public.complete_profile_onboarding_job(uuid, integer, integer, text, text, text, text) TO coach_app;',
+      'GRANT EXECUTE ON FUNCTION public.record_profile_onboarding_failure(uuid, integer, text) TO coach_app;',
+    ])
+    expect(sql).toContain("job.attempts = p_attempt")
+    expect(sql).toContain("job.payload->>'source' = 'profile_update'")
+    expect(sql).toContain("NULL, 'data_disclosed_game_platform', 'competitor'")
+    const contract = parseActiveGrantManifest(raw)
+    const row = contract.activeObjectGrants.find((grant) => grant.migrationVersion === version)!
+    for (const activeObjectGrants of [
+      contract.activeObjectGrants.filter((grant) => grant !== row),
+      [...contract.activeObjectGrants, row],
+      contract.activeObjectGrants.map((grant) => grant === row ? { ...grant, role: 'coach_admin' } : grant),
+    ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
+  })
+})

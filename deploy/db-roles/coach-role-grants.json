@@ -633,6 +633,71 @@
       ],
       "source": "lib/competitors/participation-reservation.ts",
       "operation": "Release a participation reservation after a failed provider send"
+    },
+    {
+      "migrationVersion": "20261202205000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "read_profile_onboarding_job",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "integer"
+      ],
+      "source": "lib/jobs/handlers/profile-update-onboarding.ts",
+      "operation": "Read the provider inputs for the current claimed profile-update job"
+    },
+    {
+      "migrationVersion": "20261202205000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "record_profile_onboarding_coach",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "integer",
+        "integer",
+        "text",
+        "text"
+      ],
+      "source": "lib/jobs/handlers/profile-update-onboarding.ts",
+      "operation": "Record a provider-confirmed coach mapping for the current profile-update claim"
+    },
+    {
+      "migrationVersion": "20261202205000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "complete_profile_onboarding_job",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "integer",
+        "integer",
+        "text",
+        "text",
+        "text",
+        "text"
+      ],
+      "source": "lib/jobs/handlers/profile-update-onboarding.ts",
+      "operation": "Commit the competitor mapping, initial stats and disclosure for the current profile-update claim"
+    },
+    {
+      "migrationVersion": "20261202205000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "record_profile_onboarding_failure",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "integer",
+        "text"
+      ],
+      "source": "lib/jobs/handlers/profile-update-onboarding.ts",
+      "operation": "Record a fixed failure category for the current profile-update claim"
     }
   ],
   "legacyPolicyRoleNarrowing": [

@@ -1,10 +1,12 @@
 import * as Sentry from '@sentry/nextjs';
 import { getJobHandler } from '@/lib/jobs/handlers';
+import { handleClaimedProfileUpdateOnboarding } from '@/lib/jobs/handlers/profile-update-onboarding';
 import { claimJobs, markJobFailed, markJobSucceeded, pruneSucceededJob } from '@/lib/jobs/queue';
 import type { JobRecord, JobResult } from '@/lib/jobs/types';
 import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
 import { logger } from '@/lib/logging/safe-logger';
 import { createScopedServerClient } from '@/lib/supabase/scoped-server';
+import { refreshOnboardedCompetitor } from '@/lib/integrations/game-platform/service';
 import { CredentialUnavailableError } from '@/lib/secrets/errors';
 
 interface RunJobsOptions {
@@ -32,9 +34,14 @@ async function processJob(job: JobRecord, worker: Awaited<ReturnType<typeof crea
   let result: JobResult | void;
   try {
     // Scoped handler RPCs use the same admitted identity as the queue.
-    result = await handler(job, {
-      supabase: getServiceRoleSupabaseClient(), workload: worker, logger: console,
-    });
+    const legacyClient = () => getServiceRoleSupabaseClient();
+    if (job.taskType === 'game_platform_onboard_competitors'
+      && job.payload && typeof job.payload === 'object' && 'source' in job.payload && job.payload.source === 'profile_update') {
+      result = await handleClaimedProfileUpdateOnboarding(job, worker, ({ competitorId, client }) =>
+        refreshOnboardedCompetitor({ competitorId, client, supabase: legacyClient(), dryRun: false }));
+    } else {
+      result = await handler(job, { supabase: legacyClient(), workload: worker, logger: console });
+    }
   } catch (error) {
     if (error instanceof CredentialUnavailableError) {
       return markJobFailed({

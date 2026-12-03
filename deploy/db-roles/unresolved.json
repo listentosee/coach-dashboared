@@ -99,15 +99,6 @@
     "proof": "Review the existing Fillout header precedence and verified inbound proof before the named outbound enrichment reader or any application write. Confirm exact RLS/grants when switching the effect client."
   },
   {
-    "path": "app/api/competitors/profile/[token]/send-participation/route.ts",
-    "line": 9,
-    "column": 1,
-    "issue": "ingress",
-    "owner": "Roster and identity maintainer",
-    "disposition": "pending",
-    "proof": "Prove Turnstile hostname and send-participation action before the profile-link lookup, expiry decision and adult counterpart condition. Cover a wrong challenge, wrong link, and denied minor path."
-  },
-  {
     "path": "app/api/internal/notifications/unread/route.ts",
     "line": 103,
     "column": 26,

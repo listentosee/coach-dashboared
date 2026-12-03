@@ -6,7 +6,7 @@ import { createScopedServerClient } from '@/lib/supabase/scoped-server';
 const profileLinkToken = /^[0-9a-f]{64}$/;
 const competitorIdReceipt = z.string().uuid().nullable();
 
-function isProfileLinkToken(token: string): boolean {
+export function isProfileLinkToken(token: string): boolean {
   return token.length === 64 && profileLinkToken.test(token);
 }
 

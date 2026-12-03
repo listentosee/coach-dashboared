@@ -424,3 +424,26 @@ describe('B3q profile link save grant', () => {
     ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
   })
 })
+
+describe('B3r participation reservation grants', () => {
+  const version = '20261202204000'
+
+  it('renders only the three scoped reservation routines and rejects a broader grant', () => {
+    const { sql } = renderActiveGrantsSql(raw, version)
+    expect(sql.match(/^GRANT .*$/gm)).toEqual([
+      'GRANT EXECUTE ON FUNCTION public.reserve_competitor_participation(text, text, text) TO coach_app;',
+      'GRANT EXECUTE ON FUNCTION public.complete_competitor_participation(text, text) TO coach_app;',
+      'GRANT EXECUTE ON FUNCTION public.release_competitor_participation(text) TO coach_app;',
+    ])
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS participation_security.pending_sends')
+    expect(sql).toContain('extensions.digest(handle, ')
+    expect(sql).toContain('REVOKE ALL ON TABLE participation_security.pending_sends')
+    const contract = parseActiveGrantManifest(raw)
+    const row = contract.activeObjectGrants.find((grant) => grant.migrationVersion === version)!
+    for (const activeObjectGrants of [
+      contract.activeObjectGrants.filter((grant) => grant !== row),
+      [...contract.activeObjectGrants, row],
+      contract.activeObjectGrants.map((grant) => grant === row ? { ...grant, role: 'coach_admin' } : grant),
+    ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
+  })
+})

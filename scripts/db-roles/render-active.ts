@@ -21,6 +21,7 @@ const messageAlertQueueVersion = '20261202200000'
 const profileLinkVersion = '20261202201000'
 const profileFormReadVersion = '20261202202000'
 const profileSaveVersion = '20261202203000'
+const participationReservationVersion = '20261202204000'
 const migrationNames = {
   [migrationVersion]: 'scope_job_worker_operations',
   [dashboardVersion]: 'scope_game_dashboard_private_rows',
@@ -38,6 +39,7 @@ const migrationNames = {
   [profileLinkVersion]: 'scope_active_competitor_profile_id',
   [profileFormReadVersion]: 'scope_read_competitor_profile_for_update',
   [profileSaveVersion]: 'scope_save_competitor_profile_from_link',
+  [participationReservationVersion]: 'scope_competitor_participation_reservations',
 } as const
 type MigrationVersion = keyof typeof migrationNames
 
@@ -226,6 +228,31 @@ const profileSaveGrant = z.object({
   arguments: z.tuple([z.literal('text'), z.literal('jsonb'), z.literal('text'), z.literal('boolean')]),
   source: z.literal('lib/competitors/profile-update-token.ts'),
 }).strict()
+const participationGrantCommon = {
+  ...grantCommon,
+  migrationVersion: z.literal(participationReservationVersion),
+  role: z.literal('coach_app'),
+  kind: z.literal('routine'),
+  privilege: z.literal('EXECUTE'),
+  source: z.literal('lib/competitors/participation-reservation.ts'),
+}
+const participationReservationGrant = z.discriminatedUnion('object', [
+  z.object({
+    ...participationGrantCommon,
+    object: z.literal('reserve_competitor_participation'),
+    arguments: z.tuple([z.literal('text'), z.literal('text'), z.literal('text')]),
+  }).strict(),
+  z.object({
+    ...participationGrantCommon,
+    object: z.literal('complete_competitor_participation'),
+    arguments: z.tuple([z.literal('text'), z.literal('text')]),
+  }).strict(),
+  z.object({
+    ...participationGrantCommon,
+    object: z.literal('release_competitor_participation'),
+    arguments: z.tuple([z.literal('text')]),
+  }).strict(),
+])
 const legacyPolicyRoleNarrowing = z.object({
   migrationVersion: z.literal(migrationVersion),
   schema: z.literal('public'),
@@ -234,7 +261,7 @@ const legacyPolicyRoleNarrowing = z.object({
   role: z.enum(['authenticated', 'service_role']),
 }).strict()
 const activeGrantManifest = z.object({
-  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant, analyticsShareGrant, emailConflictGrant, messageAlertQueueGrant, profileLinkGrant, profileFormReadGrant, profileSaveGrant])),
+  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant, analyticsShareGrant, emailConflictGrant, messageAlertQueueGrant, profileLinkGrant, profileFormReadGrant, profileSaveGrant, participationReservationGrant])),
   legacyPolicyRoleNarrowing: z.array(legacyPolicyRoleNarrowing),
 })
 export type ActiveGrant = z.infer<typeof activeGrantManifest>['activeObjectGrants'][number]
@@ -287,7 +314,13 @@ export function parseActiveGrantManifest(input: unknown) {
   let profileLinkGrantCount = 0
   let profileFormReadGrantCount = 0
   let profileSaveGrantCount = 0
+  const participationReservationGrants = new Set<string>()
   for (const grant of contract.activeObjectGrants) {
+    if (grant.migrationVersion === participationReservationVersion) {
+      if (participationReservationGrants.has(grant.object)) throw new Error('Duplicate participation reservation grant: ' + grant.object)
+      participationReservationGrants.add(grant.object)
+      continue
+    }
     if (grant.migrationVersion === profileSaveVersion) {
       profileSaveGrantCount++
       continue
@@ -389,6 +422,7 @@ export function parseActiveGrantManifest(input: unknown) {
   if (profileLinkGrantCount !== 1) throw new Error('Profile link lookup requires exactly one fixed app routine grant')
   if (profileFormReadGrantCount !== 1) throw new Error('Profile form read requires exactly one fixed app routine grant')
   if (profileSaveGrantCount !== 1) throw new Error('Profile link save requires exactly one fixed app routine grant')
+  if (participationReservationGrants.size !== 3) throw new Error('The participation reservation grants are incomplete')
   if (analyticsShareGrants.size !== 2) throw new Error('The active analytics share grants are incomplete')
   if (messageReadStatusGrantCount !== 1) throw new Error('Message read status requires exactly one fixed admin routine grant')
   if (seasonArchiveGrantCount !== 1) throw new Error('Season archive requires exactly one fixed admin routine grant')
@@ -2391,6 +2425,226 @@ $save_competitor_profile_from_link$;`
   )
 }
 
+function renderParticipationReservationGrants(grants: z.infer<typeof participationReservationGrant>[]) {
+  const marker = 'coach-dashboard B3r private participation reservations'
+  const signature = (grant: z.infer<typeof participationReservationGrant>) =>
+    `public.${grant.object}(${grant.arguments.join(', ')})`
+  const roles = 'PUBLIC, anon, authenticated, authenticator, service_role, coach_ingress, coach_app, coach_admin'
+  const routineValues = grants.map((grant) => `      ('${grant.object}', '${signature(grant)}')`).join(',\n')
+  const routineSignatures = grants.map(signature).join(',\n  ')
+  const grantSql = grants.map((grant) => `GRANT EXECUTE ON FUNCTION ${signature(grant)} TO coach_app;`).join('\n')
+  const comments = grants.map((grant) => `COMMENT ON FUNCTION ${signature(grant)} IS '${marker}';`).join('\n')
+  return `BEGIN;
+
+SET LOCAL search_path = pg_catalog;
+
+DO $preflight$
+BEGIN
+  IF current_user <> 'postgres' OR NOT EXISTS (
+${activeProfileLinkRelationCheck}
+  ) OR NOT EXISTS (
+    SELECT FROM pg_class c WHERE c.oid = to_regclass('public.agreements')
+      AND c.relowner = 'postgres'::regrole AND c.relrowsecurity
+  ) OR to_regprocedure('extensions.gen_random_bytes(integer)') IS NULL
+    OR to_regprocedure('extensions.digest(text,text)') IS NULL
+    OR EXISTS (
+      SELECT FROM pg_namespace n WHERE n.nspname = 'participation_security'
+        AND (n.nspowner <> 'postgres'::regrole OR obj_description(n.oid, 'pg_namespace') IS DISTINCT FROM '${marker}')
+    ) OR EXISTS (
+      SELECT FROM pg_class c WHERE c.oid = to_regclass('participation_security.pending_sends')
+        AND (c.relkind <> 'r' OR c.relowner <> 'postgres'::regrole OR obj_description(c.oid, 'pg_class') IS DISTINCT FROM '${marker}')
+    ) OR EXISTS (
+      SELECT FROM pg_proc p JOIN (VALUES
+${routineValues}
+      ) expected(name, signature) ON expected.name = p.proname
+      WHERE p.pronamespace = 'public'::regnamespace
+        AND (p.oid IS DISTINCT FROM to_regprocedure(expected.signature)::oid
+          OR p.proowner <> 'postgres'::regrole OR obj_description(p.oid, 'pg_proc') IS DISTINCT FROM '${marker}')
+    )
+  THEN RAISE EXCEPTION 'Scoped participation reservation prerequisites do not match'; END IF;
+END;
+$preflight$;
+
+CREATE SCHEMA IF NOT EXISTS participation_security AUTHORIZATION postgres;
+REVOKE ALL ON SCHEMA participation_security FROM ${roles};
+COMMENT ON SCHEMA participation_security IS '${marker}';
+
+CREATE TABLE IF NOT EXISTS participation_security.pending_sends (
+  competitor_id uuid PRIMARY KEY REFERENCES public.competitors(id) ON DELETE CASCADE,
+  handle_digest bytea NOT NULL UNIQUE CHECK (pg_catalog.octet_length(handle_digest) = 32),
+  expires_at timestamptz NOT NULL,
+  participant_name text NOT NULL,
+  recipient_email text NOT NULL,
+  template_id text NOT NULL
+);
+ALTER TABLE participation_security.pending_sends ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE participation_security.pending_sends FROM ${roles};
+COMMENT ON TABLE participation_security.pending_sends IS '${marker}';
+
+CREATE OR REPLACE FUNCTION public.reserve_competitor_participation(
+  p_token text, p_email_override text, p_template_id text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $reserve_participation$
+DECLARE
+  competitor public.competitors;
+  school text;
+  recipient text;
+  participant text;
+  handle text;
+BEGIN
+  IF session_user IS DISTINCT FROM 'authenticator'
+    OR pg_catalog.current_setting('role', true) IS DISTINCT FROM 'coach_app'
+  THEN RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Participation reservation scope denied'; END IF;
+
+  IF p_token IS NULL OR pg_catalog.length(p_token) <> 64
+    OR p_token COLLATE pg_catalog."C" !~ '^[0-9a-f]{64}$'
+  THEN RETURN pg_catalog.jsonb_build_object('outcome', 'link_invalid'); END IF;
+
+  SELECT c.* INTO competitor FROM public.competitors c
+  WHERE c.profile_update_token = p_token AND c.profile_update_token_expires > pg_catalog.statement_timestamp()
+  FOR UPDATE;
+  IF NOT FOUND OR competitor.profile_update_token_expires <= pg_catalog.clock_timestamp()
+  THEN RETURN pg_catalog.jsonb_build_object('outcome', 'link_invalid'); END IF;
+  IF competitor.is_18_or_over IS NOT TRUE
+  THEN RETURN pg_catalog.jsonb_build_object('outcome', 'adult_required'); END IF;
+  IF NULLIF(pg_catalog.btrim(competitor.grade), '') IS NULL
+  THEN RETURN pg_catalog.jsonb_build_object('outcome', 'grade_required'); END IF;
+
+  recipient := pg_catalog.btrim(COALESCE(NULLIF(p_email_override, ''), NULLIF(competitor.email_personal, ''), competitor.email_school));
+  IF recipient IS NULL OR pg_catalog.length(recipient) > 254
+    OR recipient COLLATE pg_catalog."C" !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'
+  THEN RETURN pg_catalog.jsonb_build_object('outcome', 'email_invalid'); END IF;
+
+  SELECT pg_catalog.btrim(profile.school_name) INTO school FROM public.profiles profile WHERE profile.id = competitor.coach_id;
+  IF NULLIF(school, '') IS NULL
+  THEN RETURN pg_catalog.jsonb_build_object('outcome', 'school_required'); END IF;
+
+  IF p_template_id IS NULL OR pg_catalog.length(p_template_id) NOT BETWEEN 1 AND 128
+    OR p_template_id IS DISTINCT FROM pg_catalog.btrim(p_template_id)
+  THEN RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Invalid participation template'; END IF;
+
+  DELETE FROM participation_security.pending_sends r
+  WHERE r.competitor_id = competitor.id AND r.expires_at <= pg_catalog.clock_timestamp();
+  IF EXISTS (SELECT FROM public.agreements a
+      WHERE a.competitor_id = competitor.id AND a.status IN ('sent', 'viewed', 'print_ready'))
+    OR EXISTS (SELECT FROM participation_security.pending_sends r WHERE r.competitor_id = competitor.id)
+  THEN RETURN pg_catalog.jsonb_build_object('outcome', 'active_agreement'); END IF;
+
+  handle := pg_catalog.encode(extensions.gen_random_bytes(32), 'hex');
+  participant := competitor.first_name || ' ' || competitor.last_name;
+  INSERT INTO participation_security.pending_sends(competitor_id, handle_digest, expires_at,
+    participant_name, recipient_email, template_id)
+  VALUES (competitor.id, extensions.digest(handle, 'sha256'), pg_catalog.clock_timestamp() + interval '5 minutes',
+    participant, recipient, p_template_id);
+  RETURN pg_catalog.jsonb_build_object('outcome', 'reserved', 'handle', handle,
+    'name', participant, 'grade', competitor.grade, 'school', school, 'email', recipient);
+END;
+$reserve_participation$;
+
+CREATE OR REPLACE FUNCTION public.complete_competitor_participation(p_handle text, p_provider_request_id text)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $complete_participation$
+DECLARE
+  participant_id uuid;
+  digest bytea;
+  reservation participation_security.pending_sends;
+BEGIN
+  IF session_user IS DISTINCT FROM 'authenticator'
+    OR pg_catalog.current_setting('role', true) IS DISTINCT FROM 'coach_app'
+  THEN RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Participation reservation scope denied'; END IF;
+
+  IF p_handle IS NULL OR pg_catalog.length(p_handle) <> 64 OR p_handle COLLATE pg_catalog."C" !~ '^[0-9a-f]{64}$'
+    OR p_provider_request_id IS NULL OR pg_catalog.length(p_provider_request_id) NOT BETWEEN 1 AND 128
+    OR p_provider_request_id COLLATE pg_catalog."C" !~ '^[^[:space:][:cntrl:]]+$'
+  THEN RETURN false; END IF;
+
+  digest := extensions.digest(p_handle, 'sha256');
+  SELECT r.competitor_id INTO participant_id FROM participation_security.pending_sends r WHERE r.handle_digest = digest;
+  IF NOT FOUND THEN RETURN false; END IF;
+
+  -- Match the admission lock order before locking the reservation.
+  PERFORM FROM public.competitors c WHERE c.id = participant_id FOR KEY SHARE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  SELECT r.* INTO reservation FROM participation_security.pending_sends r WHERE r.handle_digest = digest FOR UPDATE;
+  IF NOT FOUND OR reservation.expires_at <= pg_catalog.clock_timestamp() THEN RETURN false; END IF;
+
+  INSERT INTO public.agreements(competitor_id, provider, template_kind, request_id, status, signers, metadata)
+  VALUES (reservation.competitor_id, 'zoho', 'adult', p_provider_request_id, 'sent',
+    pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+      'role', 'Participant', 'email', reservation.recipient_email, 'name', reservation.participant_name, 'status', 'sent')),
+    pg_catalog.jsonb_build_object('templateId', reservation.template_id, 'mode', 'email',
+      'notes', 'Please review and sign the Mayors Cup participation agreement.'));
+  DELETE FROM participation_security.pending_sends r WHERE r.handle_digest = digest;
+  RETURN true;
+END;
+$complete_participation$;
+
+CREATE OR REPLACE FUNCTION public.release_competitor_participation(p_handle text)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $release_participation$
+BEGIN
+  IF session_user IS DISTINCT FROM 'authenticator'
+    OR pg_catalog.current_setting('role', true) IS DISTINCT FROM 'coach_app'
+  THEN RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Participation reservation scope denied'; END IF;
+
+  IF p_handle IS NULL OR pg_catalog.length(p_handle) <> 64 OR p_handle COLLATE pg_catalog."C" !~ '^[0-9a-f]{64}$'
+  THEN RETURN false; END IF;
+
+  DELETE FROM participation_security.pending_sends r WHERE r.handle_digest = extensions.digest(p_handle, 'sha256');
+  RETURN FOUND;
+END;
+$release_participation$;
+
+REVOKE ALL ON FUNCTION ${routineSignatures} FROM ${roles};
+${grantSql}
+${comments}
+
+DO $acl$
+DECLARE
+  routine oid;
+  subject oid;
+  owner_role oid := 'postgres'::regrole;
+  app_role oid := 'coach_app'::regrole;
+BEGIN
+  FOREACH subject IN ARRAY ARRAY['anon'::regrole::oid, 'authenticated'::regrole::oid,
+    'authenticator'::regrole::oid, 'service_role'::regrole::oid, 'coach_ingress'::regrole::oid,
+    'coach_app'::regrole::oid, 'coach_admin'::regrole::oid] LOOP
+    IF has_schema_privilege(subject, 'participation_security', 'USAGE,CREATE')
+      OR has_any_column_privilege(subject, 'participation_security.pending_sends', 'SELECT,INSERT,UPDATE,REFERENCES')
+      OR has_table_privilege(subject, 'participation_security.pending_sends', 'DELETE,TRUNCATE,TRIGGER,MAINTAIN')
+    THEN RAISE EXCEPTION 'A non-owner role can reach participation reservations directly'; END IF;
+
+    FOREACH routine IN ARRAY ARRAY[${grants.map((grant) => `'${signature(grant)}'::regprocedure::oid`).join(', ')}] LOOP
+      IF has_function_privilege(subject, routine, 'EXECUTE') IS DISTINCT FROM (subject = app_role)
+        OR has_function_privilege(subject, routine, 'EXECUTE WITH GRANT OPTION')
+      THEN RAISE EXCEPTION 'Participation routine effective ACL differs'; END IF;
+    END LOOP;
+  END LOOP;
+  IF EXISTS (
+    SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
+    WHERE p.oid = ANY(ARRAY[${grants.map((grant) => `'${signature(grant)}'::regprocedure::oid`).join(', ')}])
+      AND (acl.grantor <> owner_role OR acl.grantee NOT IN (owner_role, app_role)
+        OR (acl.grantee = app_role AND acl.is_grantable))
+  ) OR EXISTS (SELECT FROM pg_policy WHERE polrelid = 'participation_security.pending_sends'::regclass)
+  THEN RAISE EXCEPTION 'Participation reservation direct ACL or policy differs'; END IF;
+END;
+$acl$;
+
+NOTIFY pgrst, 'reload schema';
+COMMIT;
+`
+}
+
 export function renderActiveGrantsSql(input: unknown, version: MigrationVersion = migrationVersion) {
   const { activeObjectGrants, legacyPolicyRoleNarrowing } = parseActiveGrantManifest(input)
   const projected = activeObjectGrants.filter((grant) => grant.migrationVersion === version)
@@ -2399,6 +2653,10 @@ export function renderActiveGrantsSql(input: unknown, version: MigrationVersion 
   if (version === dashboardCoachStatsVersion) return fingerprint(renderDashboardCoachStatsCorrection())
   if (version === gameStatsSyncVersion) return fingerprint(renderGameStatsSyncGrants(projected))
   if (version === announcementDraftsVersion) return fingerprint(renderAnnouncementGrants(projected))
+  if (version === participationReservationVersion) {
+    const grants = activeObjectGrants.filter((row) => row.migrationVersion === participationReservationVersion)
+    return fingerprint(renderParticipationReservationGrants(grants))
+  }
   if (version === profileSaveVersion) {
     const grant = activeObjectGrants.find((row) => row.migrationVersion === profileSaveVersion)!
     return fingerprint(renderProfileSaveGrant(grant))
@@ -2544,7 +2802,7 @@ function main(args: string[]) {
   for (const { source } of parseActiveGrantManifest(input).activeObjectGrants) {
     if (!existsSync(resolve(repository, source))) throw new Error('Active grant source is missing: ' + source)
   }
-  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion, emailConflictVersion, messageAlertQueueVersion, profileLinkVersion, profileFormReadVersion, profileSaveVersion] as const) {
+  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion, emailConflictVersion, messageAlertQueueVersion, profileLinkVersion, profileFormReadVersion, profileSaveVersion, participationReservationVersion] as const) {
     const { sql, sha256 } = renderActiveGrantsSql(input, version)
     const { generatedPath, migrationPath } = artifactPaths(version)
     const generated = resolve(repository, generatedPath)

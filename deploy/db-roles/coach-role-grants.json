@@ -591,6 +591,48 @@
       ],
       "source": "lib/competitors/profile-update-token.ts",
       "operation": "Lock an active profile link and atomically save allowed fields, consume the link and queue onboarding"
+    },
+    {
+      "migrationVersion": "20261202204000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "reserve_competitor_participation",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "text",
+        "text",
+        "text"
+      ],
+      "source": "lib/competitors/participation-reservation.ts",
+      "operation": "Verify the adult profile link and reserve one participation send"
+    },
+    {
+      "migrationVersion": "20261202204000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "complete_competitor_participation",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "text",
+        "text"
+      ],
+      "source": "lib/competitors/participation-reservation.ts",
+      "operation": "Record the provider request and consume the participation reservation"
+    },
+    {
+      "migrationVersion": "20261202204000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "release_competitor_participation",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "text"
+      ],
+      "source": "lib/competitors/participation-reservation.ts",
+      "operation": "Release a participation reservation after a failed provider send"
     }
   ],
   "legacyPolicyRoleNarrowing": [

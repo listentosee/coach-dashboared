@@ -46,6 +46,7 @@ const approvedScopedCallers = new Map<string, readonly string[]>([
   ['app/api/messaging/conversations/[id]/messages/route.ts', ['coach_app']],
   ['lib/analytics/share-links.ts', ['coach_admin', 'coach_app']],
   ['lib/competitors/profile-update-token.ts', ['coach_app']],
+  ['lib/competitors/participation-reservation.ts', ['coach_app']],
   ['app/api/validation/email/route.ts', ['coach_app']],
   ['app/api/game-platform/dashboard/route.ts', ['coach_app', 'coach_admin']],
   ['app/api/internal/sync/route.ts', ['coach_app']],
@@ -580,7 +581,7 @@ export function scan(root: string): Findings {
           const direct = ts.isIdentifier(child.expression) ? child.expression.text : undefined
           const check = access?.name === 'getUser' && method(access.receiver)?.name === 'auth' ? 'session-getUser'
             : direct && /^(?:isUserAdmin|requireAdmin|requireAdminUser)$/.test(direct) ? 'admin-check'
-            : direct && /^(?:isAuthorized|verifyWebhookSecret|verifyZohoHmac|findActiveProfileUpdateToken|readCompetitorProfileForUpdate)$/.test(direct) ? 'credential-check' : undefined
+            : direct && /^(?:isAuthorized|verifyWebhookSecret|verifyZohoHmac|findActiveProfileUpdateToken|readCompetitorProfileForUpdate|reserveCompetitorParticipation)$/.test(direct) ? 'credential-check' : undefined
           if (check) entry.evidence.push({ ...loc(child), check })
         })
         output.set(locationKey(entry), entry)

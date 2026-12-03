@@ -266,6 +266,8 @@ export async function POST(req: NextRequest) {
 
 ### 5.3 Webhook — verify HMAC, update status, store signed PDF, stamp competitor
 
+**Public adult participation send (B3r).** The profile-link route verifies Turnstile, then reserves a send through `coach_app` before calling Zoho. The reservation is private and valid for five minutes. A successful provider request is recorded atomically with reservation consumption, using the reserved signer and template. A failed provider step releases the reservation. The application records a fixed error when Zoho succeeds but local completion fails, so the send can be reconciled.
+
 **Current database boundary (2026-12-01).** Consent date stamps and agreement/file state are controlled by the admitted Zoho and manual completion server workflows. A human session may read the agreements allowed by RLS and edit approved roster fields. The signed webhook and verified manual completion retain their existing trusted clients. A successful parent-email delivery check is a trusted transition, while a normalized address change in an ordinary roster edit clears previous validation.
 
 `app/api/zoho/webhook/route.ts` (illustrative — see file in tree for full as-built)

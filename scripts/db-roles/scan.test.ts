@@ -107,6 +107,22 @@ client.from('fixture').select('id')`,
     ])
   })
 
+  it('traces a scheduler-wrapped POST through the worker graph', () => {
+    const root = repo({
+      ...common,
+      'app/api/jobs/run/route.ts': `import { handleSchedule as scheduled } from '@vercel/schedules'
+import { work } from '@/lib/worker'
+export const POST = scheduled(async () => { await work() })`,
+      'lib/worker.ts': `import { getServiceRoleSupabaseClient } from '@/lib/supabase/server'
+export function work() { return getServiceRoleSupabaseClient().from('job_worker_runs').update({}) }`,
+    })
+    const [operation] = scan(root).reachability.operations
+    expect(operation).toMatchObject({
+      object: 'public.job_worker_runs',
+      ingresses: [expect.objectContaining({ path: 'app/api/jobs/run/route.ts', entry: 'POST' })],
+    })
+  })
+
   it('fails closed when a tracked ingress changes and a new dynamic object has no disposition', () => {
     const route = 'app/api/sample/route.ts'
     const source = `import { getServiceRoleSupabaseClient } from '@/lib/supabase/server'

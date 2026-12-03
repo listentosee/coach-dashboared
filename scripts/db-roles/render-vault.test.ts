@@ -7,20 +7,32 @@ import { checkVaultArtifacts, renderVaultSql, vaultAllowlistPairs, vaultReaderSo
 
 const manifest = JSON.parse(readFileSync('deploy/db-roles/vault-readers.json', 'utf8'))
 
-describe('single Vault reader renderer', () => {
-  it('renders exactly 24 pairs, a single reader, and only the reviewed legacy drops', () => {
+describe('Vault allowlist retirement renderer', () => {
+  it('renders an exact and repeatable two-pair retirement from the reviewed manifest', () => {
     const { sql, sha256 } = renderVaultSql(manifest)
     expect(renderVaultSql({ ...manifest, readers: Object.fromEntries(Object.entries(manifest.readers).reverse()) }))
       .toEqual({ sql, sha256 })
     expect(sha256).toBe(createHash('sha256').update(sql.split('\n').slice(2).join('\n')).digest('hex'))
-    expect(vaultAllowlistPairs(manifest)).toHaveLength(24)
-    expect(vaultAllowlistPairs(manifest).filter(([role]) => role === 'coach_auth'))
-      .toEqual([['coach_auth', 'DB_SUPABASE_AUTH_ADMIN_KEY']])
-    expect(sql.match(/^CREATE FUNCTION .*$/gm)).toEqual(['CREATE FUNCTION public.get_coach_secret(p_name text)'])
-    expect(sql.match(/^DROP FUNCTION .* RESTRICT;$/gm)).toHaveLength(43)
-    expect(sql).toContain('DROP SCHEMA coach_secrets RESTRICT;')
-    expect(sql).toContain('DROP SCHEMA coach_vault_private RESTRICT;')
-    expect(sql).not.toMatch(/\b(?:INSERT INTO|UPDATE|DELETE FROM) vault\./)
+    const pairs = vaultAllowlistPairs(manifest)
+    expect(pairs).toHaveLength(22)
+    expect(new Set(pairs.map(([, name]) => name)).size).toBe(19)
+    expect(pairs.filter(([role]) => role === 'coach_auth')).toEqual([['coach_auth', 'DB_SUPABASE_AUTH_ADMIN_KEY']])
+    expect(pairs.map(([, name]) => name)).not.toContain('CRON_SECRET')
+    expect(pairs.map(([, name]) => name)).not.toContain('INTERNAL_SYNC_SECRET')
+    expect(sql).toContain("WHERE db_role = 'coach_ingress' AND secret_name IN ('CRON_SECRET', 'INTERNAL_SYNC_SECRET')")
+    expect(sql).not.toMatch(/(?:CREATE|ALTER|DROP) FUNCTION|\b(?:INSERT INTO|UPDATE|DELETE FROM) vault\./)
+  })
+
+  it('rejects unrelated substitutions with the same number of roles and names', () => {
+    const candidate = structuredClone(manifest)
+    candidate.readers.zohoRefreshToken.roles = ['coach_admin']
+    expect(() => renderVaultSql(candidate)).toThrow(/beyond the two approved removals/)
+  })
+
+  it('pins the existing issuer even when the proposed issuer is unique', () => {
+    const candidate = structuredClone(manifest)
+    candidate.issuers.coach_ingress.id = '11111111-1111-4111-8111-111111111111'
+    expect(() => renderVaultSql(candidate)).toThrow(/differs from the shipped reader/)
   })
 
   it('puts the shipped gateway identity check ahead of the allowlist and Vault lookup', () => {

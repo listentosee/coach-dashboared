@@ -1,8 +1,17 @@
 {
-  "crons": [
-    {
-      "path": "/api/jobs/run",
-      "schedule": "*/5 * * * *"
+  "functions": {
+    "app/api/jobs/run/route.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
     }
-  ]
+  },
+  "schedules": {
+    "job-runner": {
+      "schedule": "*/5 * * * *",
+      "function": "api/jobs/run"
+    }
+  }
 }

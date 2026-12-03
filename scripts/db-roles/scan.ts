@@ -551,6 +551,19 @@ export function scan(root: string): Findings {
     return out
   }
 
+  function scheduleExport(fn: Runnable): ts.VariableDeclaration | undefined {
+    const call = fn.parent
+    if (!ts.isCallExpression(call) || call.arguments[0] !== fn || !ts.isVariableDeclaration(call.parent)) return
+    const imports = checker.getSymbolAtLocation(call.expression)?.declarations ?? []
+    const isSchedule = imports.some((entry) => {
+      if (!ts.isImportSpecifier(entry) || (entry.propertyName ?? entry.name).text !== 'handleSchedule') return false
+      const declaration = entry.parent.parent.parent
+      return ts.isImportDeclaration(declaration) && ts.isStringLiteral(declaration.moduleSpecifier)
+        && declaration.moduleSpecifier.text === '@vercel/schedules'
+    })
+    return isSchedule ? call.parent : undefined
+  }
+
   function ingressFor(start: ts.Node): Ingress[] {
     const output = new Map<string, Ingress>()
     const seen = new Set<ts.Node>()
@@ -559,9 +572,11 @@ export function scan(root: string): Findings {
       seen.add(node)
       const path = pathOf(node)
       const fn = enclosing(node)
-      const name = fn?.name && memberName(fn.name)
-      const declaration = fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))
-        ? fn.parent.parent.parent : fn
+      const scheduled = fn && scheduleExport(fn)
+      const nameNode = scheduled?.name ?? fn?.name
+      const name = nameNode && memberName(nameNode)
+      const declaration = scheduled ? scheduled.parent.parent
+        : fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) ? fn.parent.parent.parent : fn
       const exported = declaration && ts.canHaveModifiers(declaration)
         && ts.getModifiers(declaration)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
       const nextEntry = path.startsWith('app/') && (!fn || exported)

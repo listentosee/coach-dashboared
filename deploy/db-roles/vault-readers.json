@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "migrationVersion": "20261203183300",
+  "migrationVersion": "20261203190900",
   "gatewayRole": "authenticator",
   "definerOwner": "postgres",
   "audience": "authenticated",
@@ -98,20 +98,6 @@
       "environmentVariable": "INTERNAL_AUTOMATION_SECRET",
       "roles": [
         "coach_app",
-        "coach_ingress"
-      ]
-    },
-    "internalSync": {
-      "secretName": "INTERNAL_SYNC_SECRET",
-      "environmentVariable": "INTERNAL_SYNC_SECRET",
-      "roles": [
-        "coach_ingress"
-      ]
-    },
-    "jobCronVerify": {
-      "secretName": "CRON_SECRET",
-      "environmentVariable": "CRON_SECRET",
-      "roles": [
         "coach_ingress"
       ]
     },

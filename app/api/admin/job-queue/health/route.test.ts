@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from './route';
 import { POST as runWorker } from '../../jobs/run-worker/route';
 
@@ -112,11 +112,7 @@ describe('admin queue health session', () => {
     installQueries();
   });
 
-  afterEach(() => vi.unstubAllEnvs());
-
-  it('reports tracked scheduler wiring without the platform secret', async () => {
-    vi.stubEnv('CRON_SECRET', undefined);
-
+  it('reports the five-minute private worker schedule with the existing shape', async () => {
     const response = await GET();
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({

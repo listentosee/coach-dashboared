@@ -113,6 +113,21 @@ SQL
       exit 1
     fi
   fi
+  if [[ "${migration##*/}" == 20261203190900_retire_scheduler_vault_entries.sql ]]; then
+    if vault_output="$(
+      {
+        printf '%s\n' 'BEGIN;' "DELETE FROM public.coach_secret_allowlist WHERE db_role = 'coach_ingress' AND secret_name = 'CRON_SECRET';"
+        sed '1d' "$migration"
+      } | run_sql postgres 2>&1
+    )"; then
+      printf '%s\n' 'Vault scheduler retirement accepted a partially retired allowlist' >&2
+      exit 1
+    fi
+    if [[ "$vault_output" != *'Vault allowlist differs from the 22 approved role/name pairs'* ]]; then
+      printf '%s\n' "$vault_output" >&2
+      exit 1
+    fi
+  fi
   run_sql postgres < "$migration"
 
   case "${migration##*/}" in
@@ -145,7 +160,7 @@ SQL
       run_sql supabase_admin -c "COMMENT ON DATABASE postgres IS 'codex disposable single Vault reader fixture'"
       run_sql supabase_admin < supabase/migrations/__tests__/20261203183300_single_vault_reader.assert.sql
       ;;
-    20261203160824_vault_env_secret_names.sql|20261203162316_remove_sms_notifications.sql)
+    20261203160824_vault_env_secret_names.sql|20261203162316_remove_sms_notifications.sql|20261203190900_retire_scheduler_vault_entries.sql)
       run_sql postgres < "$migration"
       ;;
     20261202211000_scope_zoho_webhook_completion.sql)

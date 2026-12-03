@@ -145,21 +145,12 @@
   },
   {
     "path": "app/api/jobs/run/route.ts",
-    "line": 119,
-    "column": 1,
+    "line": 46,
+    "column": 36,
     "issue": "ingress",
     "owner": "Job processing maintainer",
     "disposition": "pending",
-    "proof": "The exported method delegates to handleRequest, which checks the configured scheduler credential before recording or claiming work. Verify the live scheduler sender and the unset/mismatch denial, with the P8 pause contract preserved."
-  },
-  {
-    "path": "app/api/jobs/run/route.ts",
-    "line": 123,
-    "column": 1,
-    "issue": "ingress",
-    "owner": "Job processing maintainer",
-    "disposition": "pending",
-    "proof": "The exported method delegates to handleRequest, which checks the configured scheduler credential before recording or claiming work. Verify the live scheduler sender and the unset/mismatch denial, with the P8 pause contract preserved."
+    "proof": "The Vercel build emits this POST with a private schedule/v1beta trigger. Verify the hosted schedule target and the paused worker result before queue activation."
   },
   {
     "path": "app/api/sendgrid/events/route.ts",

@@ -497,7 +497,7 @@ const recipient = isAdult
 ```
 ✅ **Separate templates** for adults vs. minors (parent/guardian signs for minors)
 
-**Webhook processing and consent audit.** The Zoho Sign route verifies HMAC over the raw request before it processes a signed event. The unsigned setup callback acknowledges validation without writes. For a completed Zoho agreement, the server reserves the exact request, validates and inserts the signed PDF into private Storage. The scoped completion verifies that the object exists before marking the agreement complete, stamping the matching consent date, deriving competitor status, and recording an `agreement_signed` audit row with a null user. These database changes commit together. The approved download route remains the access path for signed files.
+**Webhook processing and consent audit.** The Zoho Sign route verifies HMAC over the raw request before it processes a signed event. The unsigned setup callback acknowledges validation without writes. For a completed Zoho agreement, the admitted callback queues one active job and returns an acknowledgment. The claimed worker reserves the exact request, validates and inserts the signed PDF into private Storage, then verifies that the object exists. The agreement completion, matching consent date, derived competitor status and null-actor `agreement_signed` audit commit together. An exhausted job leaves the agreement available for reconciliation without recording consent. The approved download route remains the access path for signed files.
 
 #### FERPA Requirements
 
@@ -1279,5 +1279,5 @@ This snapshot reflects the codebase verified on 2026-05-03 (commit `c075303a`).
 
 ---
 
-**Last verified:** 2026-05-03 against commit `c075303a`. The current competitor write-boundary note was verified on 2026-12-01 with the P9 local migration replay and synthetic tests. Older compliance observations retain their existing dates. The Vercel application environment moved to the `DB_` names on 2026-12-01. See [current authentication configuration](../architecture/authentication-standards.md#environment-keys) for the active names. B3u verified the scoped Zoho signature admission and atomic agreement consent and audit writes with synthetic fixtures.
+**Last verified:** 2026-05-03 against commit `c075303a`. The current competitor write-boundary note was verified on 2026-12-01 with the P9 local migration replay and synthetic tests. Older compliance observations retain their existing dates. The Vercel application environment moved to the `DB_` names on 2026-12-01. See [current authentication configuration](../architecture/authentication-standards.md#environment-keys) for the active names. B3u verified the scoped Zoho signature admission, claimed completion and atomic consent and audit writes with synthetic fixtures.
 **Notes:** Stale auth-helpers code snippets replaced with current `@supabase/ssr` wrapper pattern; 30-day token expiry corrected to 7 days; status updates section appended documenting PR #96 auth migration, key rotation, and remaining gaps. Body of October 2025 audit retained as historical record.

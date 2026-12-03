@@ -10,6 +10,7 @@ export type JobTaskType =
   | 'sms_digest_processor'
   | 'admin_alert_dispatch'
   | 'release_parent_email_verification'
+  | 'zoho_complete_agreement'
   | 'message_read_receipts_backfill'
   | 'competitor_announcement_dispatch'
   | 'game_platform_flash_ctf_sync'
@@ -116,6 +117,7 @@ export interface JobPayloadMap {
   sms_digest_processor: SmsDigestProcessorPayload;
   admin_alert_dispatch: AdminAlertDispatchPayload;
   release_parent_email_verification: ReleaseParentEmailVerificationPayload;
+  zoho_complete_agreement: { agreementId: string };
   message_read_receipts_backfill: MessageReadReceiptsBackfillPayload;
   competitor_announcement_dispatch: CompetitorAnnouncementDispatchPayload;
   game_platform_flash_ctf_sync: GamePlatformFlashCtfSyncPayload;

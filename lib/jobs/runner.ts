@@ -1,6 +1,7 @@
 import * as Sentry from '@sentry/nextjs';
 import { getJobHandler } from '@/lib/jobs/handlers';
 import { handleClaimedCompetitorOnboarding } from '@/lib/jobs/handlers/profile-update-onboarding';
+import { handleClaimedZohoAgreementCompletion } from '@/lib/jobs/handlers/zoho-agreement-completion';
 import { claimJobs, markJobFailed, markJobSucceeded, pruneSucceededJob } from '@/lib/jobs/queue';
 import type { JobRecord, JobResult } from '@/lib/jobs/types';
 import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
@@ -30,18 +31,20 @@ interface RunJobsResult {
 }
 
 async function processJob(job: JobRecord, worker: Awaited<ReturnType<typeof createScopedServerClient>>) {
-  const handler = getJobHandler(job.taskType);
   let result: JobResult | void;
   try {
     // Scoped handler RPCs use the same admitted identity as the queue.
     const legacyClient = () => getServiceRoleSupabaseClient();
-    if (job.taskType === 'game_platform_onboard_competitors'
+    if (job.taskType === 'zoho_complete_agreement') {
+      result = await handleClaimedZohoAgreementCompletion(job, worker);
+    } else if (job.taskType === 'game_platform_onboard_competitors'
       && job.payload && typeof job.payload === 'object' && 'source' in job.payload
       && (job.payload.source === 'profile_update' || job.payload.source === 'agreement_completed')) {
       result = await handleClaimedCompetitorOnboarding(job, worker, ({ competitorId, client }) =>
         refreshOnboardedCompetitor({ competitorId, client, supabase: legacyClient(), dryRun: false }));
     } else {
-      result = await handler(job, { supabase: legacyClient(), workload: worker, logger: console });
+      const handler = getJobHandler(job.taskType);
+      result = await handler(job as JobRecord<typeof job.taskType>, { supabase: legacyClient(), workload: worker, logger: console });
     }
   } catch (error) {
     if (error instanceof CredentialUnavailableError) {

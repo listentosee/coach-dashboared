@@ -318,18 +318,24 @@ const zohoWebhookRoutineGrant = z.discriminatedUnion('object', [
   }).strict(),
   z.object({
     ...zohoWebhookGrantCommon,
-    object: z.literal('complete_zoho_webhook_agreement'),
-    arguments: z.tuple([z.literal('text')]),
+    role: z.literal('coach_app'),
+    object: z.literal('begin_zoho_agreement_completion'),
+    arguments: z.tuple([z.literal('uuid'), z.literal('integer')]),
+    source: z.literal('lib/jobs/handlers/zoho-agreement-completion.ts'),
   }).strict(),
   z.object({
     ...zohoWebhookGrantCommon,
-    object: z.literal('release_zoho_webhook_completion'),
-    arguments: z.tuple([z.literal('text')]),
+    role: z.literal('coach_app'),
+    object: z.literal('complete_zoho_agreement_job'),
+    arguments: z.tuple([z.literal('uuid'), z.literal('integer')]),
+    source: z.literal('lib/jobs/handlers/zoho-agreement-completion.ts'),
   }).strict(),
 ])
 const zohoWebhookUploadGrant = z.object({
   ...zohoWebhookGrantCommon,
   schema: z.literal('storage'),
+  role: z.literal('coach_app'),
+  source: z.literal('lib/jobs/handlers/zoho-agreement-completion.ts'),
   kind: z.literal('storage_insert'),
   object: z.literal('objects'),
   privilege: z.literal('INSERT'),

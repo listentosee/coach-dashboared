@@ -724,45 +724,47 @@
         "text"
       ],
       "source": "app/api/zoho/webhook/route.ts",
-      "operation": "Admit one verified Zoho request and reserve its canonical PDF for completion"
+      "operation": "Admit one verified Zoho request and enqueue at most one active completion job"
     },
     {
       "migrationVersion": "20261202211000",
-      "role": "coach_ingress",
+      "role": "coach_app",
       "schema": "public",
-      "object": "complete_zoho_webhook_agreement",
+      "object": "begin_zoho_agreement_completion",
       "kind": "routine",
       "privilege": "EXECUTE",
       "arguments": [
-        "text"
+        "uuid",
+        "integer"
       ],
-      "source": "app/api/zoho/webhook/route.ts",
-      "operation": "Record a reserved signed PDF, consent, audit and optional claimed worker job"
+      "source": "lib/jobs/handlers/zoho-agreement-completion.ts",
+      "operation": "Reserve the canonical signed PDF for a running Zoho completion claim"
     },
     {
       "migrationVersion": "20261202211000",
-      "role": "coach_ingress",
+      "role": "coach_app",
       "schema": "public",
-      "object": "release_zoho_webhook_completion",
+      "object": "complete_zoho_agreement_job",
       "kind": "routine",
       "privilege": "EXECUTE",
       "arguments": [
-        "text"
+        "uuid",
+        "integer"
       ],
-      "source": "app/api/zoho/webhook/route.ts",
-      "operation": "Release a failed Zoho completion by its one-use handle"
+      "source": "lib/jobs/handlers/zoho-agreement-completion.ts",
+      "operation": "Record a claimed signed PDF, consent, audit and optional onboarding"
     },
     {
       "migrationVersion": "20261202211000",
-      "role": "coach_ingress",
+      "role": "coach_app",
       "schema": "storage",
       "object": "objects",
       "kind": "storage_insert",
       "privilege": "INSERT",
       "bucket": "signatures",
       "policy": "zoho_webhook_insert_reserved_pdf",
-      "source": "app/api/zoho/webhook/route.ts",
-      "operation": "Upload the one signed PDF admitted by the live private reservation"
+      "source": "lib/jobs/handlers/zoho-agreement-completion.ts",
+      "operation": "Upload exactly the canonical signed PDF for a live claimed completion job"
     }
   ],
   "legacyPolicyRoleNarrowing": [

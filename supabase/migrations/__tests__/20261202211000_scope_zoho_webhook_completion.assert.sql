@@ -6,19 +6,22 @@ SET LOCAL search_path = pg_catalog;
 
 DO $catalog$
 DECLARE
-  signature text;
+  expected record;
   routine oid;
   subject name;
 BEGIN
-  FOREACH signature IN ARRAY ARRAY['public.admit_zoho_webhook_event(text,text)',
-    'public.complete_zoho_webhook_agreement(text)', 'public.release_zoho_webhook_completion(text)',
-    'zoho_webhook_security.can_insert_signed_pdf(text)'] LOOP
-    routine := to_regprocedure(signature);
+  FOR expected IN SELECT * FROM (VALUES
+    ('public.admit_zoho_webhook_event(text,text)', 'coach_ingress'),
+    ('public.begin_zoho_agreement_completion(uuid,integer)', 'coach_app'),
+    ('public.complete_zoho_agreement_job(uuid,integer)', 'coach_app'),
+    ('zoho_webhook_security.can_insert_signed_pdf(text)', 'coach_app')
+  ) routines(signature, role) LOOP
+    routine := to_regprocedure(expected.signature);
     IF NOT EXISTS (SELECT FROM pg_proc p WHERE p.oid = routine AND p.proowner = 'postgres'::regrole AND p.prosecdef)
-    THEN RAISE EXCEPTION 'Zoho webhook definer identity differs: %', signature; END IF;
+    THEN RAISE EXCEPTION 'Zoho webhook definer identity differs: %', expected.signature; END IF;
     FOREACH subject IN ARRAY ARRAY['anon','authenticated','authenticator','service_role',
       'coach_ingress','coach_app','coach_admin']::name[] LOOP
-      IF has_function_privilege(subject, routine, 'EXECUTE') IS DISTINCT FROM (subject = 'coach_ingress')
+      IF has_function_privilege(subject, routine, 'EXECUTE') IS DISTINCT FROM (subject = expected.role)
         OR has_function_privilege(subject, routine, 'EXECUTE WITH GRANT OPTION')
         OR has_schema_privilege(subject, 'zoho_webhook_security', 'USAGE,CREATE')
       THEN RAISE EXCEPTION 'Zoho webhook routine or private schema ACL differs'; END IF;
@@ -27,14 +30,14 @@ BEGIN
   IF NOT EXISTS (
     SELECT FROM pg_policy policy WHERE policy.polrelid = 'storage.objects'::regclass
       AND policy.polname = 'zoho_webhook_insert_reserved_pdf' AND policy.polcmd = 'a'
-      AND policy.polroles = ARRAY['coach_ingress'::regrole::oid] AND policy.polqual IS NULL
+      AND policy.polroles = ARRAY['coach_app'::regrole::oid] AND policy.polqual IS NULL
       AND pg_get_expr(policy.polwithcheck, policy.polrelid)
         = '((bucket_id = ''signatures''::text) AND zoho_webhook_security.can_insert_signed_pdf(name))'
-  ) OR NOT has_schema_privilege('coach_ingress','storage','USAGE')
-    OR NOT has_table_privilege('coach_ingress','storage.objects','INSERT')
-    OR has_any_column_privilege('coach_ingress','storage.objects','SELECT,UPDATE,REFERENCES')
-    OR has_table_privilege('coach_ingress','storage.objects','DELETE,TRUNCATE,TRIGGER,MAINTAIN')
-    OR has_any_column_privilege('coach_ingress','storage.buckets','SELECT,INSERT,UPDATE,REFERENCES')
+  ) OR NOT has_schema_privilege('coach_app','storage','USAGE')
+    OR NOT has_table_privilege('coach_app','storage.objects','INSERT')
+    OR has_any_column_privilege('coach_app','storage.objects','SELECT,UPDATE,REFERENCES')
+    OR has_table_privilege('coach_app','storage.objects','DELETE,TRUNCATE,TRIGGER,MAINTAIN')
+    OR has_any_column_privilege('coach_app','storage.buckets','SELECT,INSERT,UPDATE,REFERENCES')
   THEN RAISE EXCEPTION 'Zoho webhook insert-only Storage boundary differs'; END IF;
 END;
 $catalog$;
@@ -113,10 +116,7 @@ RESET ROLE;
 SET LOCAL SESSION AUTHORIZATION authenticator;
 SET LOCAL ROLE coach_ingress;
 DO $admission$
-DECLARE
-  receipt jsonb;
-  release_handle text;
-  request_id text;
+DECLARE request_id text;
 BEGIN
   IF public.admit_zoho_webhook_event('104','completed')->>'outcome' IS DISTINCT FROM 'print_mode'
     OR public.admit_zoho_webhook_event('105','sent')->>'outcome' IS DISTINCT FROM 'already_completed'
@@ -132,33 +132,86 @@ BEGIN
   END;
 
   FOREACH request_id IN ARRAY ARRAY['101','102','103','109','110'] LOOP
-    receipt := public.admit_zoho_webhook_event(request_id,'completed');
-    IF receipt->>'outcome' IS DISTINCT FROM 'reserved' OR receipt->>'handle' !~ '^[a-f0-9]{64}$'
-      OR public.admit_zoho_webhook_event(request_id,'completed')->>'outcome' IS DISTINCT FROM 'busy'
-    THEN RAISE EXCEPTION 'Zoho completion reservation did not serialize initial admission'; END IF;
-    PERFORM set_config('coach_b3u.handle' || request_id, receipt->>'handle', true);
+    IF public.admit_zoho_webhook_event(request_id,'completed') IS DISTINCT FROM '{"outcome":"queued"}'::jsonb
+      OR public.admit_zoho_webhook_event(request_id,'completed') IS DISTINCT FROM '{"outcome":"duplicate"}'::jsonb
+    THEN RAISE EXCEPTION 'Zoho completion admission did not deduplicate the active job'; END IF;
   END LOOP;
-  release_handle := current_setting('coach_b3u.handle109');
-  IF public.release_zoho_webhook_completion(release_handle) IS DISTINCT FROM true
-    OR public.release_zoho_webhook_completion(release_handle) IS DISTINCT FROM false
-  THEN RAISE EXCEPTION 'Zoho release was not one-use'; END IF;
-  IF public.complete_zoho_webhook_agreement(current_setting('coach_b3u.handle101')) IS DISTINCT FROM false
-  THEN RAISE EXCEPTION 'Zoho completion accepted an absent PDF'; END IF;
 END;
 $admission$;
 RESET ROLE;
 RESET SESSION AUTHORIZATION;
 
+DO $jobs$
+DECLARE
+  ids constant uuid[] := current_setting('coach_b3u.ids')::uuid[];
+  candidate record;
+BEGIN
+  IF EXISTS (SELECT FROM zoho_webhook_security.pending_completions)
+    OR (SELECT count(*) FROM public.job_queue WHERE task_type='zoho_complete_agreement'
+      AND status='pending' AND max_attempts=5) <> 5
+  THEN RAISE EXCEPTION 'The callback reserved Storage or created the wrong number of jobs'; END IF;
+
+  FOR candidate IN SELECT job.id, a.request_id FROM public.job_queue job
+    JOIN public.agreements a ON a.id::text = job.payload->>'agreementId'
+    WHERE job.task_type='zoho_complete_agreement' LOOP
+    UPDATE public.job_queue SET status='running', attempts=1 WHERE id=candidate.id;
+    PERFORM set_config('coach_b3u.job' || candidate.request_id,candidate.id::text,true);
+  END LOOP;
+
+  UPDATE public.agreements SET status='completed_manual', completion_source='manual',
+    manual_uploaded_path='manual/109.pdf', manual_completed_at=now() WHERE id=ids[14];
+END;
+$jobs$;
+
+SET LOCAL ROLE coach_app;
+DO $without_reservation$
+BEGIN
+  BEGIN
+    INSERT INTO storage.objects(bucket_id,name) VALUES ('signatures','signed/101.pdf');
+    RAISE EXCEPTION 'A pending callback alone granted an upload';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END;
+$without_reservation$;
+RESET ROLE;
+
+SET LOCAL SESSION AUTHORIZATION authenticator;
+SET LOCAL ROLE coach_app;
+DO $begin_job$
+DECLARE request_id text;
+BEGIN
+  BEGIN
+    PERFORM public.begin_zoho_agreement_completion(current_setting('coach_b3u.job101')::uuid,2);
+    RAISE EXCEPTION 'A stale Zoho completion claim reserved an upload';
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM <> 'Zoho completion claim denied' THEN RAISE; END IF;
+  END;
+  IF public.begin_zoho_agreement_completion(current_setting('coach_b3u.job109')::uuid,1)->>'outcome'
+    IS DISTINCT FROM 'already_completed'
+  THEN RAISE EXCEPTION 'An already completed queued agreement was not skipped'; END IF;
+  FOREACH request_id IN ARRAY ARRAY['101','102','103','110'] LOOP
+    IF public.begin_zoho_agreement_completion(current_setting('coach_b3u.job' || request_id)::uuid,1)
+      IS DISTINCT FROM jsonb_build_object('outcome','ready','requestId',request_id)
+    THEN RAISE EXCEPTION 'The current Zoho completion claim did not reserve its PDF'; END IF;
+  END LOOP;
+  IF public.complete_zoho_agreement_job(current_setting('coach_b3u.job101')::uuid,1) IS DISTINCT FROM false
+  THEN RAISE EXCEPTION 'Zoho completion accepted an absent PDF'; END IF;
+END;
+$begin_job$;
+RESET ROLE;
+RESET SESSION AUTHORIZATION;
+
 UPDATE zoho_webhook_security.pending_completions
 SET expires_at = clock_timestamp() - interval '1 second' WHERE request_id = '110';
+UPDATE public.job_queue SET attempts=2 WHERE id=current_setting('coach_b3u.job103')::uuid;
 
--- These inserts exercise the role and RLS checks evaluated by Storage. No
--- service-role client or real object bytes participate in the fixture.
-SET LOCAL ROLE coach_ingress;
+-- These inserts exercise the role and RLS checks evaluated by Storage.
+SET LOCAL ROLE coach_app;
 DO $storage$
 DECLARE item record;
 BEGIN
   FOR item IN SELECT * FROM (VALUES
+    ('signatures','signed/103.pdf'),
     ('signatures','signed/104.pdf'),
     ('signatures','signed/109.pdf'),
     ('signatures','signed/110.pdf'),
@@ -173,46 +226,99 @@ BEGIN
     END;
   END LOOP;
   INSERT INTO storage.objects(bucket_id,name) VALUES
-    ('signatures','signed/101.pdf'),('signatures','signed/102.pdf'),('signatures','signed/103.pdf');
+    ('signatures','signed/101.pdf'),('signatures','signed/102.pdf');
   BEGIN
     PERFORM FROM storage.objects;
-    RAISE EXCEPTION 'Ingress read Storage directly';
+    RAISE EXCEPTION 'Worker read Storage directly';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   BEGIN
     UPDATE storage.objects SET name='signed/999.pdf';
-    RAISE EXCEPTION 'Ingress overwrote Storage directly';
+    RAISE EXCEPTION 'Worker overwrote Storage directly';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
 END;
 $storage$;
 RESET ROLE;
 
-SET LOCAL SESSION AUTHORIZATION authenticator;
 SET LOCAL ROLE coach_ingress;
+DO $ingress_storage$
+BEGIN
+  BEGIN
+    INSERT INTO storage.objects(bucket_id,name) VALUES ('signatures','signed/101.pdf');
+    RAISE EXCEPTION 'Ingress kept the worker Storage privilege';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END;
+$ingress_storage$;
+RESET ROLE;
+
+SET LOCAL SESSION AUTHORIZATION authenticator;
+SET LOCAL ROLE coach_app;
 DO $complete$
 BEGIN
-  IF public.complete_zoho_webhook_agreement(current_setting('coach_b3u.handle110')) IS DISTINCT FROM false
-  THEN RAISE EXCEPTION 'An expired Zoho handle reached completion'; END IF;
-  IF public.complete_zoho_webhook_agreement(current_setting('coach_b3u.handle101')) IS DISTINCT FROM true
-    OR public.complete_zoho_webhook_agreement(current_setting('coach_b3u.handle102')) IS DISTINCT FROM true
-  THEN RAISE EXCEPTION 'Admitted Zoho agreement did not complete'; END IF;
-  IF public.complete_zoho_webhook_agreement(current_setting('coach_b3u.handle101')) IS DISTINCT FROM false
-    OR public.admit_zoho_webhook_event('101','expired')->>'outcome' IS DISTINCT FROM 'already_completed'
-    OR public.admit_zoho_webhook_event('102','completed')->>'outcome' IS DISTINCT FROM 'already_completed'
-  THEN RAISE EXCEPTION 'Repeated or late Zoho events changed a completed agreement'; END IF;
+  IF public.complete_zoho_agreement_job(current_setting('coach_b3u.job110')::uuid,1) IS DISTINCT FROM false
+  THEN RAISE EXCEPTION 'An expired Zoho reservation reached completion'; END IF;
+  IF public.complete_zoho_agreement_job(current_setting('coach_b3u.job101')::uuid,1) IS DISTINCT FROM true
+    OR public.complete_zoho_agreement_job(current_setting('coach_b3u.job102')::uuid,1) IS DISTINCT FROM true
+    OR public.complete_zoho_agreement_job(current_setting('coach_b3u.job101')::uuid,1) IS DISTINCT FROM false
+  THEN RAISE EXCEPTION 'Zoho completion was missing or duplicated'; END IF;
 
+  IF public.begin_zoho_agreement_completion(current_setting('coach_b3u.job103')::uuid,2)->>'outcome'
+    IS DISTINCT FROM 'ready'
+  THEN RAISE EXCEPTION 'The new attempt did not replace its reservation'; END IF;
+  BEGIN
+    PERFORM public.complete_zoho_agreement_job(current_setting('coach_b3u.job103')::uuid,1);
+    RAISE EXCEPTION 'An expired Zoho job attempt reached completion';
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM <> 'Zoho completion claim denied' THEN RAISE; END IF;
+  END;
+  INSERT INTO storage.objects(bucket_id,name) VALUES ('signatures','signed/103.pdf');
   PERFORM set_config('coach_b3u.reject_enqueue','true',true);
   BEGIN
-    PERFORM public.complete_zoho_webhook_agreement(current_setting('coach_b3u.handle103'));
+    PERFORM public.complete_zoho_agreement_job(current_setting('coach_b3u.job103')::uuid,2);
     RAISE EXCEPTION 'Zoho completion ignored an enqueue failure';
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM <> 'Synthetic Zoho enqueue rejection' THEN RAISE; END IF;
   END;
-  IF public.release_zoho_webhook_completion(current_setting('coach_b3u.handle103')) IS DISTINCT FROM true
-  THEN RAISE EXCEPTION 'Failed Zoho completion lost its reservation'; END IF;
+  IF (public.job_worker_fail(current_setting('coach_b3u.job110')::uuid,1,'Zoho agreement completion failed',60000)).status
+    IS DISTINCT FROM 'pending'
+  THEN RAISE EXCEPTION 'The first failed Zoho attempt did not retry'; END IF;
 END;
 $complete$;
+RESET ROLE;
+RESET SESSION AUTHORIZATION;
+
+DO $retry_state$
+DECLARE failed_job public.job_queue;
+BEGIN
+  SELECT * INTO failed_job FROM public.job_queue WHERE id=current_setting('coach_b3u.job110')::uuid;
+  IF failed_job.run_at IS DISTINCT FROM now() + interval '60 seconds'
+    OR failed_job.last_error IS DISTINCT FROM 'Zoho agreement completion failed'
+  THEN RAISE EXCEPTION 'Zoho retry delay or fixed error differs'; END IF;
+  UPDATE public.job_queue SET attempts=5,status='running' WHERE id=failed_job.id;
+END;
+$retry_state$;
+
+SET LOCAL SESSION AUTHORIZATION authenticator;
+SET LOCAL ROLE coach_app;
+DO $exhausted$
+BEGIN
+  IF (public.job_worker_fail(current_setting('coach_b3u.job110')::uuid,5,'Zoho agreement completion failed',60000)).status
+    IS DISTINCT FROM 'failed'
+  THEN RAISE EXCEPTION 'The fifth Zoho attempt did not settle as failed'; END IF;
+END;
+$exhausted$;
+RESET ROLE;
+
+SET LOCAL ROLE coach_ingress;
+DO $late_events$
+BEGIN
+  IF public.admit_zoho_webhook_event('101','expired')->>'outcome' IS DISTINCT FROM 'already_completed'
+    OR public.admit_zoho_webhook_event('102','completed')->>'outcome' IS DISTINCT FROM 'already_completed'
+  THEN RAISE EXCEPTION 'A late callback changed a completed agreement'; END IF;
+END;
+$late_events$;
 RESET ROLE;
 RESET SESSION AUTHORIZATION;
 
@@ -233,7 +339,8 @@ BEGIN
     OR NOT EXISTS (SELECT FROM public.agreements WHERE id = ids[8] AND status = 'print_ready')
     OR NOT EXISTS (SELECT FROM public.agreements WHERE id = ids[9] AND status = 'completed_manual')
     OR NOT EXISTS (SELECT FROM public.agreements WHERE id = ids[10] AND status = 'expired')
-    OR EXISTS (SELECT FROM zoho_webhook_security.pending_completions WHERE agreement_id IN (ids[5],ids[6],ids[7],ids[14]))
+    OR EXISTS (SELECT FROM zoho_webhook_security.pending_completions WHERE agreement_id IN (ids[5],ids[6],ids[14]))
+    OR NOT EXISTS (SELECT FROM public.agreements WHERE id=ids[15] AND status='sent' AND signed_pdf_path IS NULL)
   THEN RAISE EXCEPTION 'Zoho agreement state or reservation cleanup differs'; END IF;
 
   IF (SELECT count(*) FROM public.activity_logs WHERE entity_id IN (ids[5],ids[6])

@@ -1,5 +1,5 @@
 -- Generated from deploy/db-roles/coach-role-grants.json by scripts/db-roles/render-active.ts.
--- SQL body SHA-256: 8da3d31a7f2d333fd5a25ffa49933cbd514f31da4359d1ee30f1feaf6093fffb
+-- SQL body SHA-256: a6a87b0671e3641430665cfbef19f60f24b99958f63a7e39fe4242308a788623
 BEGIN;
 
 SET LOCAL search_path = pg_catalog;
@@ -45,6 +45,10 @@ BEGIN
       ('public', 'activity_logs', 'entity_id', 'uuid'::regtype),
       ('public', 'activity_logs', 'metadata', 'jsonb'::regtype),
       ('public', 'job_queue', 'id', 'uuid'::regtype),
+      ('public', 'job_queue', 'task_type', 'text'::regtype),
+      ('public', 'job_queue', 'status', 'text'::regtype),
+      ('public', 'job_queue', 'payload', 'jsonb'::regtype),
+      ('public', 'job_queue', 'attempts', 'integer'::regtype),
       ('storage', 'objects', 'bucket_id', 'text'::regtype),
       ('storage', 'objects', 'name', 'text'::regtype),
       ('storage', 'objects', 'archived_at', 'timestamptz'::regtype),
@@ -77,8 +81,8 @@ BEGIN
     ) OR EXISTS (
       SELECT FROM pg_proc p JOIN (VALUES
       ('public', 'admit_zoho_webhook_event', 'public.admit_zoho_webhook_event(text, text)'),
-      ('public', 'complete_zoho_webhook_agreement', 'public.complete_zoho_webhook_agreement(text)'),
-      ('public', 'release_zoho_webhook_completion', 'public.release_zoho_webhook_completion(text)'),
+      ('public', 'begin_zoho_agreement_completion', 'public.begin_zoho_agreement_completion(uuid, integer)'),
+      ('public', 'complete_zoho_agreement_job', 'public.complete_zoho_agreement_job(uuid, integer)'),
       ('zoho_webhook_security', 'can_insert_signed_pdf', 'zoho_webhook_security.can_insert_signed_pdf(text)')
       ) expected(schema_name, routine_name, signature)
         ON p.pronamespace = to_regnamespace(expected.schema_name) AND p.proname = expected.routine_name
@@ -98,7 +102,7 @@ BEGIN
     ) OR EXISTS (
       SELECT FROM pg_policy policy
       WHERE policy.polrelid = 'storage.objects'::regclass AND policy.polname = 'zoho_webhook_insert_reserved_pdf'
-        AND (policy.polcmd <> 'a' OR policy.polroles <> ARRAY['coach_ingress'::regrole::oid] OR NOT policy.polpermissive
+        AND (policy.polcmd <> 'a' OR policy.polroles <> ARRAY['coach_app'::regrole::oid] OR NOT policy.polpermissive
           OR policy.polqual IS NOT NULL OR pg_get_expr(policy.polwithcheck, policy.polrelid)
             IS DISTINCT FROM '((bucket_id = ''signatures''::text) AND zoho_webhook_security.can_insert_signed_pdf(name))')
     )
@@ -114,7 +118,8 @@ COMMENT ON SCHEMA zoho_webhook_security IS 'coach-dashboard B3u private Zoho com
 CREATE TABLE IF NOT EXISTS zoho_webhook_security.pending_completions (
   agreement_id uuid PRIMARY KEY REFERENCES public.agreements(id) ON DELETE CASCADE,
   request_id text NOT NULL UNIQUE CHECK (request_id ~ '^[0-9]{1,32}$'),
-  handle_digest bytea NOT NULL UNIQUE CHECK (pg_catalog.octet_length(handle_digest) = 32),
+  job_id uuid NOT NULL UNIQUE REFERENCES public.job_queue(id) ON DELETE CASCADE,
+  attempt integer NOT NULL CHECK (attempt > 0),
   expires_at timestamptz NOT NULL
 );
 ALTER TABLE zoho_webhook_security.pending_completions ENABLE ROW LEVEL SECURITY;
@@ -128,11 +133,14 @@ LANGUAGE sql
 SECURITY DEFINER
 SET search_path = ''
 AS $can_insert_pdf$
-  SELECT pg_catalog.current_setting('role', true) = 'coach_ingress'
+  SELECT pg_catalog.current_setting('role', true) = 'coach_app'
     AND p_name ~ '^signed/[0-9]{1,32}\.pdf$'
     AND EXISTS (
       SELECT FROM zoho_webhook_security.pending_completions reservation
       JOIN public.agreements agreement ON agreement.id = reservation.agreement_id
+      JOIN public.job_queue job ON job.id = reservation.job_id AND job.attempts = reservation.attempt
+        AND job.status = 'running' AND job.task_type = 'zoho_complete_agreement'
+        AND job.payload->>'agreementId' = reservation.agreement_id::text
       JOIN storage.buckets bucket ON bucket.id = 'signatures' AND bucket.public IS FALSE
       WHERE reservation.request_id = pg_catalog.substring(p_name, '^signed/([0-9]{1,32})\.pdf$')
         AND reservation.expires_at > pg_catalog.clock_timestamp()
@@ -151,12 +159,11 @@ CREATE OR REPLACE FUNCTION public.admit_zoho_webhook_event(p_request_id text, p_
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = ''
+SET search_path = pg_catalog, public, pg_temp
 AS $admit_zoho$
 DECLARE
   agreement_ids uuid[];
   agreement public.agreements;
-  handle text;
 BEGIN
   IF session_user <> 'authenticator' OR pg_catalog.current_setting('role', true) IS DISTINCT FROM 'coach_ingress'
   THEN RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Zoho webhook scope denied'; END IF;
@@ -187,27 +194,77 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'recorded');
   END IF;
 
-  DELETE FROM zoho_webhook_security.pending_completions reservation
-  WHERE reservation.agreement_id = agreement.id AND reservation.expires_at <= pg_catalog.clock_timestamp();
-  IF EXISTS (SELECT FROM zoho_webhook_security.pending_completions reservation WHERE reservation.agreement_id = agreement.id)
-  THEN RETURN pg_catalog.jsonb_build_object('outcome', 'busy'); END IF;
+  IF EXISTS (
+    SELECT FROM public.job_queue job WHERE job.task_type = 'zoho_complete_agreement'
+      AND job.status IN ('pending','running') AND job.payload->>'agreementId' = agreement.id::text
+  ) THEN RETURN pg_catalog.jsonb_build_object('outcome', 'duplicate'); END IF;
 
-  handle := pg_catalog.encode(extensions.gen_random_bytes(32), 'hex');
-  INSERT INTO zoho_webhook_security.pending_completions(agreement_id, request_id, handle_digest, expires_at)
-  VALUES (agreement.id, agreement.request_id, extensions.digest(handle, 'sha256'),
-    pg_catalog.clock_timestamp() + interval '5 minutes');
-  RETURN pg_catalog.jsonb_build_object('outcome', 'reserved', 'handle', handle);
+  IF (public.job_queue_enqueue('zoho_complete_agreement',
+    pg_catalog.jsonb_build_object('agreementId', agreement.id), pg_catalog.transaction_timestamp(), 5)).id IS NULL
+  THEN RAISE EXCEPTION 'Zoho completion queue did not admit the agreement'; END IF;
+  RETURN pg_catalog.jsonb_build_object('outcome', 'queued');
 END;
 $admit_zoho$;
 
-CREATE OR REPLACE FUNCTION public.complete_zoho_webhook_agreement(p_handle text)
+CREATE OR REPLACE FUNCTION public.begin_zoho_agreement_completion(p_job_id uuid, p_attempt integer)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $begin_zoho$
+DECLARE
+  payload jsonb;
+  target_id uuid;
+  agreement public.agreements;
+BEGIN
+  IF session_user <> 'authenticator' OR pg_catalog.current_setting('role', true) IS DISTINCT FROM 'coach_app'
+  THEN RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Zoho completion claim denied'; END IF;
+
+  SELECT job.payload INTO payload FROM public.job_queue job
+  WHERE job.id = p_job_id AND job.attempts = p_attempt AND p_attempt > 0
+    AND job.status = 'running' AND job.task_type = 'zoho_complete_agreement'
+  FOR SHARE;
+  IF NOT FOUND OR pg_catalog.jsonb_typeof(payload) IS DISTINCT FROM 'object'
+    OR pg_catalog.jsonb_typeof(payload->'agreementId') IS DISTINCT FROM 'string'
+    OR NOT pg_catalog.pg_input_is_valid(payload->>'agreementId', 'uuid')
+  THEN RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Zoho completion claim denied'; END IF;
+  target_id := (payload->>'agreementId')::uuid;
+
+  SELECT a.* INTO agreement FROM public.agreements a
+  WHERE a.id = target_id AND a.provider = 'zoho' AND a.request_id ~ '^[0-9]{1,32}$'
+  FOR UPDATE;
+  IF NOT FOUND OR EXISTS (
+    SELECT FROM public.agreements duplicate
+    WHERE duplicate.provider = 'zoho' AND duplicate.request_id = agreement.request_id AND duplicate.id <> agreement.id
+  ) THEN RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Zoho completion claim denied'; END IF;
+  IF agreement.status IN ('completed', 'completed_manual')
+  THEN RETURN pg_catalog.jsonb_build_object('outcome', 'already_completed'); END IF;
+  IF agreement.status = 'print_ready' OR agreement.metadata->'isPrintMode' = 'true'::jsonb
+  THEN RETURN pg_catalog.jsonb_build_object('outcome', 'print_mode'); END IF;
+
+  INSERT INTO zoho_webhook_security.pending_completions AS reserved(agreement_id, request_id, job_id, attempt, expires_at)
+  VALUES (agreement.id, agreement.request_id, p_job_id, p_attempt, pg_catalog.clock_timestamp() + interval '5 minutes')
+  ON CONFLICT (agreement_id) DO UPDATE
+  SET request_id = EXCLUDED.request_id, job_id = EXCLUDED.job_id, attempt = EXCLUDED.attempt,
+      expires_at = EXCLUDED.expires_at
+  WHERE reserved.job_id = EXCLUDED.job_id OR reserved.expires_at <= pg_catalog.clock_timestamp()
+    OR NOT EXISTS (SELECT FROM public.job_queue job
+      WHERE job.id = reserved.job_id AND job.attempts = reserved.attempt AND job.status = 'running');
+  IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Zoho completion already reserved'; END IF;
+
+  RETURN pg_catalog.jsonb_build_object('outcome', 'ready', 'requestId', agreement.request_id);
+END;
+$begin_zoho$;
+
+CREATE OR REPLACE FUNCTION public.complete_zoho_agreement_job(p_job_id uuid, p_attempt integer)
 RETURNS boolean
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $complete_zoho$
 DECLARE
-  digest bytea;
+  payload jsonb;
+  target_id uuid;
   reservation zoho_webhook_security.pending_completions;
   agreement public.agreements;
   competitor public.competitors;
@@ -215,13 +272,22 @@ DECLARE
   previous_status text;
   completed_at timestamptz;
 BEGIN
-  IF session_user <> 'authenticator' OR pg_catalog.current_setting('role', true) IS DISTINCT FROM 'coach_ingress'
-  THEN RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Zoho webhook scope denied'; END IF;
-  IF p_handle IS NULL OR p_handle !~ '^[a-f0-9]{64}$' THEN RETURN false; END IF;
-  digest := extensions.digest(p_handle, 'sha256');
+  IF session_user <> 'authenticator' OR pg_catalog.current_setting('role', true) IS DISTINCT FROM 'coach_app'
+  THEN RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Zoho completion claim denied'; END IF;
+
+  SELECT job.payload INTO payload FROM public.job_queue job
+  WHERE job.id = p_job_id AND job.attempts = p_attempt AND p_attempt > 0
+    AND job.status = 'running' AND job.task_type = 'zoho_complete_agreement'
+  FOR SHARE;
+  IF NOT FOUND OR pg_catalog.jsonb_typeof(payload) IS DISTINCT FROM 'object'
+    OR pg_catalog.jsonb_typeof(payload->'agreementId') IS DISTINCT FROM 'string'
+    OR NOT pg_catalog.pg_input_is_valid(payload->>'agreementId', 'uuid')
+  THEN RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Zoho completion claim denied'; END IF;
+  target_id := (payload->>'agreementId')::uuid;
 
   SELECT r.* INTO reservation FROM zoho_webhook_security.pending_completions r
-  WHERE r.handle_digest = digest AND r.expires_at > pg_catalog.clock_timestamp();
+  WHERE r.agreement_id = target_id AND r.job_id = p_job_id AND r.attempt = p_attempt
+    AND r.expires_at > pg_catalog.clock_timestamp();
   IF NOT FOUND THEN RETURN false; END IF;
 
   -- Match the lock order used by other consent writers and revalidate after locking.
@@ -239,7 +305,8 @@ BEGIN
   ) THEN RETURN false; END IF;
 
   SELECT r.* INTO reservation FROM zoho_webhook_security.pending_completions r
-  WHERE r.handle_digest = digest AND r.agreement_id = agreement.id AND r.expires_at > pg_catalog.clock_timestamp()
+  WHERE r.agreement_id = agreement.id AND r.job_id = p_job_id AND r.attempt = p_attempt
+    AND r.expires_at > pg_catalog.clock_timestamp()
   FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
   IF agreement.status IN ('completed', 'completed_manual') THEN
@@ -292,22 +359,6 @@ BEGIN
   RETURN true;
 END;
 $complete_zoho$;
-
-CREATE OR REPLACE FUNCTION public.release_zoho_webhook_completion(p_handle text)
-RETURNS boolean
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $release_zoho$
-BEGIN
-  IF session_user <> 'authenticator' OR pg_catalog.current_setting('role', true) IS DISTINCT FROM 'coach_ingress'
-  THEN RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Zoho webhook scope denied'; END IF;
-  IF p_handle IS NULL OR p_handle !~ '^[a-f0-9]{64}$' THEN RETURN false; END IF;
-  DELETE FROM zoho_webhook_security.pending_completions reservation
-  WHERE reservation.handle_digest = extensions.digest(p_handle, 'sha256');
-  RETURN FOUND;
-END;
-$release_zoho$;
 
 CREATE OR REPLACE FUNCTION public.read_profile_onboarding_job(p_job_id uuid, p_attempt integer)
 RETURNS jsonb
@@ -596,31 +647,31 @@ END;
 $record_failure$;
 
 REVOKE ALL ON FUNCTION public.admit_zoho_webhook_event(text, text),
-  public.complete_zoho_webhook_agreement(text),
-  public.release_zoho_webhook_completion(text),
+  public.begin_zoho_agreement_completion(uuid, integer),
+  public.complete_zoho_agreement_job(uuid, integer),
   zoho_webhook_security.can_insert_signed_pdf(text) FROM PUBLIC, anon, authenticated, authenticator, service_role, coach_ingress, coach_app, coach_admin;
 GRANT EXECUTE ON FUNCTION public.admit_zoho_webhook_event(text, text) TO coach_ingress;
-GRANT EXECUTE ON FUNCTION public.complete_zoho_webhook_agreement(text) TO coach_ingress;
-GRANT EXECUTE ON FUNCTION public.release_zoho_webhook_completion(text) TO coach_ingress;
-GRANT EXECUTE ON FUNCTION zoho_webhook_security.can_insert_signed_pdf(text) TO coach_ingress;
+GRANT EXECUTE ON FUNCTION public.begin_zoho_agreement_completion(uuid, integer) TO coach_app;
+GRANT EXECUTE ON FUNCTION public.complete_zoho_agreement_job(uuid, integer) TO coach_app;
+GRANT EXECUTE ON FUNCTION zoho_webhook_security.can_insert_signed_pdf(text) TO coach_app;
 COMMENT ON FUNCTION public.admit_zoho_webhook_event(text, text) IS 'coach-dashboard B3u scoped Zoho webhook';
-COMMENT ON FUNCTION public.complete_zoho_webhook_agreement(text) IS 'coach-dashboard B3u scoped Zoho webhook';
-COMMENT ON FUNCTION public.release_zoho_webhook_completion(text) IS 'coach-dashboard B3u scoped Zoho webhook';
+COMMENT ON FUNCTION public.begin_zoho_agreement_completion(uuid, integer) IS 'coach-dashboard B3u scoped Zoho webhook';
+COMMENT ON FUNCTION public.complete_zoho_agreement_job(uuid, integer) IS 'coach-dashboard B3u scoped Zoho webhook';
 COMMENT ON FUNCTION zoho_webhook_security.can_insert_signed_pdf(text) IS 'coach-dashboard B3u scoped Zoho webhook';
 
-GRANT USAGE ON SCHEMA storage TO coach_ingress;
-GRANT INSERT ON TABLE storage.objects TO coach_ingress;
+GRANT USAGE ON SCHEMA storage TO coach_app;
+GRANT INSERT ON TABLE storage.objects TO coach_app;
 
 DROP POLICY IF EXISTS zoho_webhook_insert_reserved_pdf ON storage.objects;
-CREATE POLICY zoho_webhook_insert_reserved_pdf ON storage.objects FOR INSERT TO coach_ingress
+CREATE POLICY zoho_webhook_insert_reserved_pdf ON storage.objects FOR INSERT TO coach_app
 WITH CHECK (bucket_id = 'signatures' AND zoho_webhook_security.can_insert_signed_pdf(name));
 
 DO $acl$
 DECLARE
-  routine oid;
+  expected record;
   subject oid;
   owner_role oid := 'postgres'::regrole;
-  ingress_role oid := 'coach_ingress'::regrole;
+  worker_role oid := 'coach_app'::regrole;
 BEGIN
   FOREACH subject IN ARRAY ARRAY['anon'::regrole::oid,'authenticated'::regrole::oid,'authenticator'::regrole::oid,
     'service_role'::regrole::oid,'coach_ingress'::regrole::oid,'coach_app'::regrole::oid,'coach_admin'::regrole::oid] LOOP
@@ -629,26 +680,36 @@ BEGIN
       OR has_table_privilege(subject, 'zoho_webhook_security.pending_completions', 'DELETE,TRUNCATE,TRIGGER,MAINTAIN')
     THEN RAISE EXCEPTION 'An API role can access Zoho reservations directly'; END IF;
 
-    FOREACH routine IN ARRAY ARRAY['public.admit_zoho_webhook_event(text, text)'::regprocedure::oid, 'public.complete_zoho_webhook_agreement(text)'::regprocedure::oid, 'public.release_zoho_webhook_completion(text)'::regprocedure::oid, 'zoho_webhook_security.can_insert_signed_pdf(text)'::regprocedure::oid] LOOP
-      IF has_function_privilege(subject, routine, 'EXECUTE') IS DISTINCT FROM (subject = ingress_role)
-        OR has_function_privilege(subject, routine, 'EXECUTE WITH GRANT OPTION')
+    FOR expected IN SELECT * FROM (VALUES
+      ('public.admit_zoho_webhook_event(text, text)'::regprocedure::oid, 'coach_ingress'::regrole::oid),
+      ('public.begin_zoho_agreement_completion(uuid, integer)'::regprocedure::oid, 'coach_app'::regrole::oid),
+      ('public.complete_zoho_agreement_job(uuid, integer)'::regprocedure::oid, 'coach_app'::regrole::oid),
+      ('zoho_webhook_security.can_insert_signed_pdf(text)'::regprocedure::oid, 'coach_app'::regrole::oid)
+    ) routines(routine, role) LOOP
+      IF has_function_privilege(subject, expected.routine, 'EXECUTE') IS DISTINCT FROM (subject = expected.role)
+        OR has_function_privilege(subject, expected.routine, 'EXECUTE WITH GRANT OPTION')
       THEN RAISE EXCEPTION 'Zoho webhook effective routine ACL differs'; END IF;
     END LOOP;
   END LOOP;
 
   IF EXISTS (
-    SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
-    WHERE p.oid = ANY(ARRAY['public.admit_zoho_webhook_event(text, text)'::regprocedure::oid, 'public.complete_zoho_webhook_agreement(text)'::regprocedure::oid, 'public.release_zoho_webhook_completion(text)'::regprocedure::oid, 'zoho_webhook_security.can_insert_signed_pdf(text)'::regprocedure::oid])
-      AND (acl.grantor <> owner_role OR acl.grantee NOT IN (owner_role, ingress_role)
-        OR (acl.grantee = ingress_role AND acl.is_grantable))
+    SELECT FROM pg_proc p JOIN (VALUES
+      ('public.admit_zoho_webhook_event(text, text)'::regprocedure::oid, 'coach_ingress'::regrole::oid),
+      ('public.begin_zoho_agreement_completion(uuid, integer)'::regprocedure::oid, 'coach_app'::regrole::oid),
+      ('public.complete_zoho_agreement_job(uuid, integer)'::regprocedure::oid, 'coach_app'::regrole::oid),
+      ('zoho_webhook_security.can_insert_signed_pdf(text)'::regprocedure::oid, 'coach_app'::regrole::oid)
+    ) declared(routine, role) ON p.oid = declared.routine
+    CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
+    WHERE acl.grantor <> owner_role OR acl.grantee NOT IN (owner_role, declared.role)
+      OR (acl.grantee = declared.role AND acl.is_grantable)
   ) OR EXISTS (SELECT FROM pg_policy WHERE polrelid = 'zoho_webhook_security.pending_completions'::regclass)
   THEN RAISE EXCEPTION 'Zoho webhook direct routine ACL or reservation policy differs'; END IF;
 
   FOREACH subject IN ARRAY ARRAY['coach_ingress'::regrole::oid,'coach_app'::regrole::oid,'coach_admin'::regrole::oid] LOOP
-    IF has_schema_privilege(subject, 'storage', 'USAGE') IS DISTINCT FROM (subject = ingress_role)
+    IF has_schema_privilege(subject, 'storage', 'USAGE') IS DISTINCT FROM (subject = worker_role)
       OR has_schema_privilege(subject, 'storage', 'CREATE,USAGE WITH GRANT OPTION')
-      OR has_table_privilege(subject, 'storage.objects', 'INSERT') IS DISTINCT FROM (subject = ingress_role)
-      OR has_any_column_privilege(subject, 'storage.objects', 'INSERT') IS DISTINCT FROM (subject = ingress_role)
+      OR has_table_privilege(subject, 'storage.objects', 'INSERT') IS DISTINCT FROM (subject = worker_role)
+      OR has_any_column_privilege(subject, 'storage.objects', 'INSERT') IS DISTINCT FROM (subject = worker_role)
       OR has_any_column_privilege(subject, 'storage.objects', 'SELECT,UPDATE,REFERENCES,INSERT WITH GRANT OPTION')
       OR has_table_privilege(subject, 'storage.objects', 'DELETE,TRUNCATE,TRIGGER,MAINTAIN')
       OR has_any_column_privilege(subject, 'storage.buckets', 'SELECT,INSERT,UPDATE,REFERENCES')
@@ -660,12 +721,12 @@ BEGIN
   IF NOT EXISTS (
     SELECT FROM pg_policy policy WHERE policy.polrelid = 'storage.objects'::regclass
       AND policy.polname = 'zoho_webhook_insert_reserved_pdf' AND policy.polcmd = 'a' AND policy.polpermissive
-      AND policy.polroles = ARRAY[ingress_role] AND policy.polqual IS NULL
+      AND policy.polroles = ARRAY[worker_role] AND policy.polqual IS NULL
       AND pg_get_expr(policy.polwithcheck, policy.polrelid) = '((bucket_id = ''signatures''::text) AND zoho_webhook_security.can_insert_signed_pdf(name))'
   ) OR EXISTS (
     SELECT FROM pg_policy policy CROSS JOIN LATERAL unnest(policy.polroles) permitted(role_oid)
     WHERE policy.polrelid = 'storage.objects'::regclass AND policy.polname <> 'zoho_webhook_insert_reserved_pdf'
-      AND (CASE WHEN permitted.role_oid = 0 THEN true ELSE pg_has_role(ingress_role, permitted.role_oid, 'USAGE') END)
+      AND (CASE WHEN permitted.role_oid = 0 THEN true ELSE pg_has_role(worker_role, permitted.role_oid, 'USAGE') END)
   )
   THEN RAISE EXCEPTION 'Zoho webhook Storage policies differ'; END IF;
 END;

@@ -416,7 +416,7 @@ describe('active scoped grant drift', () => {
     const fixture = activeFixture()
     const storage = fixture.candidate.objects.find(([kind, schema, name]) =>
       kind === 'relation' && schema === 'storage' && name === 'objects')!
-    storage[7].push([activeRole, privilege.SELECT, 0])
+    storage[7].find(([role]) => role === activeRole)![1] |= privilege.SELECT
     fixture.candidate.objects.push(
       ['schema', null, 'realtime', null, 'postgres', [], [], []],
       ['relation', 'realtime', 'messages', null, 'postgres', ['r', true, false, false, false], [],
@@ -429,7 +429,7 @@ describe('active scoped grant drift', () => {
     expect(differences).toContain('Active unprojected scoped dependency')
   })
 
-  it('detects a reset Storage grant or wider ingress policy and rejects Data API exposure of Zoho reservations', () => {
+  it('detects a reset Storage grant or wider worker policy and rejects Data API exposure of Zoho reservations', () => {
     const fixture = activeFixture()
     const storage = fixture.candidate.objects.find(([kind, schema]) => kind === 'relation' && schema === 'storage')!
     storage[6].length = 0

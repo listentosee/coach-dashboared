@@ -497,18 +497,19 @@ describe('B3t SendGrid ingress grant', () => {
 describe('B3u Zoho completion grants', () => {
   const version = '20261202211000'
 
-  it('pins exact ingress routines, upload-only Storage and both admitted worker sources', () => {
+  it('pins exact ingress and worker routines, upload-only Storage and both admitted worker sources', () => {
     const { sql } = renderActiveGrantsSql(raw, version)
     expect(sql.match(/^GRANT .*$/gm)).toEqual([
       'GRANT EXECUTE ON FUNCTION public.admit_zoho_webhook_event(text, text) TO coach_ingress;',
-      'GRANT EXECUTE ON FUNCTION public.complete_zoho_webhook_agreement(text) TO coach_ingress;',
-      'GRANT EXECUTE ON FUNCTION public.release_zoho_webhook_completion(text) TO coach_ingress;',
-      'GRANT EXECUTE ON FUNCTION zoho_webhook_security.can_insert_signed_pdf(text) TO coach_ingress;',
-      'GRANT USAGE ON SCHEMA storage TO coach_ingress;',
-      'GRANT INSERT ON TABLE storage.objects TO coach_ingress;',
+      'GRANT EXECUTE ON FUNCTION public.begin_zoho_agreement_completion(uuid, integer) TO coach_app;',
+      'GRANT EXECUTE ON FUNCTION public.complete_zoho_agreement_job(uuid, integer) TO coach_app;',
+      'GRANT EXECUTE ON FUNCTION zoho_webhook_security.can_insert_signed_pdf(text) TO coach_app;',
+      'GRANT USAGE ON SCHEMA storage TO coach_app;',
+      'GRANT INSERT ON TABLE storage.objects TO coach_app;',
     ])
     expect(sql).toContain("WITH CHECK (bucket_id = 'signatures' AND zoho_webhook_security.can_insert_signed_pdf(name));")
     expect(sql.match(/job\.payload->>'source' IN \('profile_update', 'agreement_completed'\)/g)).toHaveLength(4)
+    expect(sql).toContain("job.status = 'running' AND job.task_type = 'zoho_complete_agreement'")
     expect(sql).toContain("('storage', 'objects', 'name', 'text'::regtype)")
     expect(sql).toContain("('public', 'agreements', 'signed_pdf_path', 'text'::regtype)")
     const contract = parseActiveGrantManifest(raw)

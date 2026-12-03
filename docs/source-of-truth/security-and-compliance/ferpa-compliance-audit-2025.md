@@ -497,42 +497,7 @@ const recipient = isAdult
 ```
 ✅ **Separate templates** for adults vs. minors (parent/guardian signs for minors)
 
-**Webhook Processing** ([app/api/zoho/webhook/route.ts](app/api/zoho/webhook/route.ts)):
-
-```typescript
-function verifyZohoHmac(rawBody: string, headerSig: string | null) {
-  const calc = crypto.createHmac('sha256', process.env.ZOHO_WEBHOOK_SECRET!)
-    .update(rawBody)
-    .digest('base64');
-  return crypto.timingSafeEqual(Buffer.from(headerSig), Buffer.from(calc));
-}
-
-if (!isTestRequest && !verifyZohoHmac(raw, headerSig)) {
-  return new NextResponse('invalid signature', { status: 401 });
-}
-```
-✅ **HMAC signature verification** - Prevents webhook spoofing
-
-**Completion Tracking:**
-```typescript
-if (normalized === 'completed') {
-  // Download signed PDF from Zoho
-  const pdfRes = await fetch(`${ZOHO_API}/requests/${requestId}/pdf`);
-  const pdfBuf = Buffer.from(await pdfRes.arrayBuffer());
-
-  // Store in Supabase Storage
-  await supabase.storage.from('signatures').upload(pdfPath, pdfBuf);
-
-  // Update competitor record
-  const dateField = existing.template_kind === 'adult'
-    ? 'participation_agreement_date'
-    : 'media_release_date';
-  await supabase.from('competitors')
-    .update({ [dateField]: new Date().toISOString() })
-    .eq('id', existing.competitor_id);
-}
-```
-✅ **Audit trail** - Timestamps when consent obtained
+**Webhook processing and consent audit.** The Zoho Sign route verifies HMAC over the raw request before it processes a signed event. The unsigned setup callback acknowledges validation without writes. For a completed Zoho agreement, the admitted callback queues one active job and returns an acknowledgment. The claimed worker reserves the exact request, validates and inserts the signed PDF into private Storage, then verifies that the object exists. The agreement completion, matching consent date, derived competitor status and null-actor `agreement_signed` audit commit together. An exhausted job leaves the agreement available for reconciliation without recording consent. The approved download route remains the access path for signed files.
 
 #### FERPA Requirements
 
@@ -1314,5 +1279,5 @@ This snapshot reflects the codebase verified on 2026-05-03 (commit `c075303a`).
 
 ---
 
-**Last verified:** 2026-05-03 against commit `c075303a`. The current competitor write-boundary note was verified on 2026-12-01 with the P9 local migration replay and synthetic tests. Older compliance observations retain their existing dates. The Vercel application environment moved to the `DB_` names on 2026-12-01. See [current authentication configuration](../architecture/authentication-standards.md#environment-keys) for the active names.
+**Last verified:** 2026-05-03 against commit `c075303a`. The current competitor write-boundary note was verified on 2026-12-01 with the P9 local migration replay and synthetic tests. Older compliance observations retain their existing dates. The Vercel application environment moved to the `DB_` names on 2026-12-01. See [current authentication configuration](../architecture/authentication-standards.md#environment-keys) for the active names. B3u verified the scoped Zoho signature admission, claimed completion and atomic consent and audit writes with synthetic fixtures.
 **Notes:** Stale auth-helpers code snippets replaced with current `@supabase/ssr` wrapper pattern; 30-day token expiry corrected to 7 days; status updates section appended documenting PR #96 auth migration, key rotation, and remaining gaps. Body of October 2025 audit retained as historical record.

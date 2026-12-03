@@ -7,19 +7,21 @@ import { POST } from './route';
 const mocks = vi.hoisted(() => ({
   readCredential: vi.fn(),
   service: vi.fn(),
-  getZohoAccessToken: vi.fn(),
+  scoped: vi.fn(),
+  rpc: vi.fn(),
 }));
 
 vi.mock('@/lib/secrets', () => ({
   readCredential: mocks.readCredential,
   CredentialUnavailableError: class CredentialUnavailableError extends Error {},
 }));
+vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: mocks.scoped }));
 vi.mock('@/lib/supabase/server', () => ({ getServiceRoleSupabaseClient: mocks.service }));
-vi.mock('../_lib/token', () => ({ getZohoAccessToken: mocks.getZohoAccessToken }));
 vi.mock('@/lib/integrations/game-platform/auto-onboard', () => ({ maybeAutoOnboardCompetitor: vi.fn() }));
 
 const key = 'fixture-verifier-key';
-const body = '{"requests":{"request_id":"fixture-request","request_status":"completed"}}';
+const requestId = '123456789012345678';
+const body = JSON.stringify({ requests: { request_id: requestId, request_status: 'completed' } });
 const signature = createHmac('sha256', key).update(body).digest('base64');
 
 function post(proof?: string) {
@@ -33,6 +35,8 @@ function post(proof?: string) {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.readCredential.mockResolvedValue(key);
+  mocks.scoped.mockResolvedValue({ rpc: mocks.rpc });
+  mocks.rpc.mockResolvedValue({ data: { outcome: 'queued' }, error: null });
 });
 
 describe('Zoho webhook', () => {
@@ -40,13 +44,14 @@ describe('Zoho webhook', () => {
     expect((await post()).status).toBe(200);
     expect(mocks.readCredential).not.toHaveBeenCalled();
     expect(mocks.service).not.toHaveBeenCalled();
-    expect(mocks.getZohoAccessToken).not.toHaveBeenCalled();
+    expect(mocks.scoped).not.toHaveBeenCalled();
   });
 
   it('rejects a malformed signature before the credential read', async () => {
     expect((await post('short-fixture')).status).toBe(401);
     expect(mocks.readCredential).not.toHaveBeenCalled();
     expect(mocks.service).not.toHaveBeenCalled();
+    expect(mocks.scoped).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -64,6 +69,7 @@ describe('Zoho webhook', () => {
     expect(readBody).not.toHaveBeenCalled();
     expect(mocks.readCredential).not.toHaveBeenCalled();
     expect(mocks.service).not.toHaveBeenCalled();
+    expect(mocks.scoped).not.toHaveBeenCalled();
   });
 
   it('uses the verification-only reader and does not process a request when that reader is unavailable', async () => {
@@ -72,26 +78,33 @@ describe('Zoho webhook', () => {
     expect((await post(signature)).status).toBe(503);
     expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('zohoVerify', 'coach_ingress');
     expect(mocks.service).not.toHaveBeenCalled();
-    expect(mocks.getZohoAccessToken).not.toHaveBeenCalled();
+    expect(mocks.scoped).not.toHaveBeenCalled();
   });
 
-  it('returns 503 for missing OAuth credentials on a verified completion without writing any agreement changes', async () => {
-    const update = vi.fn();
-    const storage = vi.fn();
-    mocks.service.mockReturnValue({
-      from: () => ({
-        select: () => ({ eq: () => ({ single: async () => ({
-          data: { id: 'fixture-agreement', competitor_id: 'fixture-subject', template_kind: 'adult' },
-        }) }) }),
-        update,
-      }),
-      storage: { from: storage },
-    });
-    mocks.getZohoAccessToken.mockRejectedValueOnce(new CredentialUnavailableError());
+  it.each(['queued', 'duplicate', 'already_completed', 'missing', 'print_mode', 'recorded'])(
+    'acknowledges %s with a single admission call and no provider work', async (outcome) => {
+      mocks.rpc.mockResolvedValueOnce({ data: { outcome }, error: null });
+      const provider = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Provider call in callback fixture'));
+      try {
+        expect((await post(signature)).status).toBe(200);
+        expect(mocks.scoped).toHaveBeenCalledExactlyOnceWith('coach_ingress');
+        expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('admit_zoho_webhook_event', {
+          p_request_id: requestId, p_status: 'completed',
+        });
+        expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('zohoVerify', 'coach_ingress');
+        expect(mocks.service).not.toHaveBeenCalled();
+        expect(provider).not.toHaveBeenCalled();
+      } finally {
+        provider.mockRestore();
+      }
+    },
+  );
 
-    expect((await post(signature)).status).toBe(503);
-    expect(mocks.getZohoAccessToken).toHaveBeenCalledOnce();
-    expect(update).not.toHaveBeenCalled();
-    expect(storage).not.toHaveBeenCalled();
+  it('returns a fixed 503 only if signed admission fails', async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: null, error: new Error('private fixture details') });
+    const response = await post(signature);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'Agreement service is temporarily unavailable.' });
+    expect(mocks.rpc).toHaveBeenCalledOnce();
   });
 });

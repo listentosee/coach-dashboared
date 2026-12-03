@@ -148,7 +148,8 @@ function addApprovedActiveRoutines(
   active: ActiveManifest | undefined, differences: string[],
 ) {
   for (const grant of active?.activeObjectGrants ?? []) {
-    if (grant.migrationVersion <= baseline) continue
+    // This receipt pins the public schema. The active catalog check owns Storage ACLs.
+    if (grant.migrationVersion <= baseline || grant.schema !== 'public') continue
     if (grant.kind !== 'routine') {
       differences.push('Post-capture active grant requires a new reviewed ACL baseline for ' + grant.object)
       continue

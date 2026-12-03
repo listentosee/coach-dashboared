@@ -1,7 +1,7 @@
 
 # Zoho Sign Integration — Minor vs Adult Templates (Next.js 15 + Supabase)
 
-> **Status (2026-05-03):** Shipped. Routes live at `app/api/zoho/{send,webhook,download,upload-manual,cancel}/route.ts`, with the OAuth helper at `app/api/zoho/_lib/token.ts`. Replaces a previous Adobe Sign integration; the legacy `competitors.adobe_sign_document_id` column still exists on the `competitors` table for historical records. All Zoho routes were migrated to the `getServiceRoleSupabaseClient()` wrapper in PR #99 (`bfe830f6`) — the inline code samples below have been updated to match.
+> **Status (2026-05-03):** Shipped. Routes live at `app/api/zoho/{send,webhook,download,upload-manual,cancel}/route.ts`, with the OAuth helper at `app/api/zoho/_lib/token.ts`. Replaces a previous Adobe Sign integration; the legacy `competitors.adobe_sign_document_id` column still exists on the `competitors` table for historical records. The current Zoho Sign webhook uses the scoped ingress client described below.
 
 **Goal**: Use **two Zoho Sign templates** (Adult and Minor) that contain your attached release forms. At send time, your code picks the correct template by age:
 
@@ -21,7 +21,7 @@ You’ll still get: prefill from your DB, **email or in‑person** signing, **pr
   - **Template B (Minor)**: “IE Mayors Cup 2025 **Minor** Release” — *one signer role*: `ParentGuardian`.
 
 - **/api/zoho/send** — Server route that selects the correct template by `competitor.is_18_or_over`, pre-fills fields, and sends for signature (email or **in‑person**).
-- **/api/zoho/webhook** — Verifies HMAC, updates `agreements` table and competitor status, downloads the signed PDF to Supabase Storage.
+- **/api/zoho/webhook** — Verifies HMAC, records status events and queues signed PDF completion.
 - **Supabase** schema & bucket: `agreements` table + private `signatures` bucket.
 
 ---
@@ -268,77 +268,13 @@ export async function POST(req: NextRequest) {
 
 **Public adult participation send (B3r).** The profile-link route verifies Turnstile, then reserves a send through `coach_app` before calling Zoho. The reservation is private and valid for five minutes. A successful provider request is recorded atomically with reservation consumption, using the reserved signer and template. A failed provider step releases the reservation. The application records a fixed error when Zoho succeeds but local completion fails, so the send can be reconciled.
 
-**Current database boundary (2026-12-01).** Consent date stamps and agreement/file state are controlled by the admitted Zoho and manual completion server workflows. A human session may read the agreements allowed by RLS and edit approved roster fields. The signed webhook and verified manual completion retain their existing trusted clients. A successful parent-email delivery check is a trusted transition, while a normalized address change in an ordinary roster edit clears previous validation.
+**Current database boundary (2026-12-01).** Consent date stamps and agreement/file state are controlled by the admitted Zoho and manual completion server workflows. A human session may read the agreements allowed by RLS and edit approved roster fields. The signed callback uses the ingress workload for admission. A claimed application worker handles the signed PDF and completion. Verified manual completion uses its existing server workflow. A successful parent-email delivery check is a trusted transition, while a normalized address change in an ordinary roster edit clears previous validation.
 
-`app/api/zoho/webhook/route.ts` (illustrative — see file in tree for full as-built)
-```ts
-import { NextRequest, NextResponse } from 'next/server';
-import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
-import crypto from 'crypto';
-import { getZohoAccessToken } from '../_lib/token';
+The callback verifies Zoho’s HMAC over the raw request. The unsigned setup callback returns a no-write acknowledgement. One `coach_ingress` call to `admit_zoho_webhook_event` matches the exact Zoho agreement, records print mode or non-completion status, and enqueues at most one active completion job. An admitted event returns HTTP 200. A verifier or admission failure returns a fixed 503.
 
-function verifyZohoHmac(rawBody: string, headerSig: string | null) {
-  if (!headerSig) return false;
-  const calc = crypto.createHmac('sha256', process.env.ZOHO_WEBHOOK_SECRET!).update(rawBody).digest('base64');
-  return crypto.timingSafeEqual(Buffer.from(headerSig), Buffer.from(calc));
-}
+The `zoho_complete_agreement` job uses the running `coach_app` job ID and attempt to reserve the upload for five minutes. The same role’s OAuth readers fetch the PDF. The worker checks its `%PDF-` header and 5 MiB size bound and inserts only the canonical `signed/<request_id>.pdf` object in the private `signatures` bucket. The Storage policy checks that the reservation still belongs to the running attempt. An existing key can be reused after the database verifies the object exists.
 
-export async function POST(req: NextRequest) {
-  const raw = await req.text(); // compute HMAC over raw body
-  const headerSig = req.headers.get('x-zs-webhook-signature');
-  if (!verifyZohoHmac(raw, headerSig)) return new NextResponse('invalid signature', { status: 401 });
-
-  const payload = JSON.parse(raw);
-  const requestId: string | undefined = payload?.requests?.request_id;
-  const requestStatus: string | undefined = payload?.requests?.request_status;
-
-  const supabase = getServiceRoleSupabaseClient();
-
-  if (requestId) {
-    const normalized =
-      (requestStatus || '').toLowerCase() === 'completed' ? 'completed' :
-      (requestStatus || '').toLowerCase() === 'declined' ? 'declined' :
-      (requestStatus || '').toLowerCase() === 'expired' ? 'expired' : 'sent';
-
-    const { data: agreement } = await supabase
-      .from('agreements')
-      .update({ status: normalized, updated_at: new Date().toISOString() })
-      .eq('request_id', requestId)
-      .select('competitor_id, template_kind')
-      .single();
-
-    if (normalized === 'completed' && agreement) {
-      try {
-        const accessToken = await getZohoAccessToken();
-        const pdfRes = await fetch(`${process.env.ZOHO_SIGN_BASE_URL}/api/v1/requests/${requestId}/pdf`, {
-          headers: { Authorization: `Zoho-oauthtoken ${accessToken}` },
-        });
-        const pdfBuf = Buffer.from(await pdfRes.arrayBuffer());
-        const pdfPath = `signed/${requestId}.pdf`;
-
-        await supabase.storage.from('signatures').upload(pdfPath, pdfBuf, {
-          contentType: 'application/pdf',
-          upsert: true,
-        });
-
-        // Stamp competitor row: adult -> participation_agreement_date; minor -> media_release_date
-        const dateField = agreement.template_kind === 'adult' ? 'participation_agreement_date' : 'media_release_date';
-        await supabase.from('competitors')
-          .update({ [dateField]: new Date().toISOString() })
-          .eq('id', agreement.competitor_id);
-
-        await supabase.from('agreements')
-          .update({ signed_pdf_path: pdfPath })
-          .eq('request_id', requestId);
-      } catch (e) {
-        console.error('PDF store failed', e);
-      }
-    }
-  }
-
-  return NextResponse.json({ ok: true });
-}
-```
+`complete_zoho_agreement_job` confirms the object, then atomically writes the agreement state, the consent date for its template, the competitor’s derived status and the signed-event audit with a null user. A repair into `profile` queues the distinct `agreement_completed` job in that transaction. The dashboard shows completion after the worker succeeds. Vercel schedules the worker every five minutes. A failure is eligible to retry after 60 seconds, with five attempts total. An exhausted job is marked failed and leaves a sent agreement awaiting reconciliation.
 
 ---
 
@@ -444,5 +380,5 @@ In `lib/utils/competitor-status.ts`, align `getStatusDescription()` with your co
 
 ---
 
-**Last verified:** 2026-05-03 against commit `5b49f3ef`. The P9 consent-field write boundary was verified on 2026-12-01 using synthetic local assertions. No vendor request was sent. The application Supabase environment names were verified against the shared factory on 2026-12-01. On 2026-12-02 the participation send reservation (B3r) and the SendGrid probe-event routine (B3t) were verified with route tests and PostgreSQL 17 fixtures; the hosted SendGrid webhook is verified after the ingress issuer is registered in Supabase.
-**Notes:** Verified all five Zoho routes exist (`send`, `webhook`, `download`, `upload-manual`, `cancel`) and all use `getServiceRoleSupabaseClient()` from `@/lib/supabase/server` (migrated in PR #99 / `bfe830f6`). Verified `agreements` table schema, the Zoho env-var set, and the parent-email validation layers (Abstract API + SendGrid probe + pre-send block). Updated the Next.js version in the title (15, not 14) and the Supabase env-var block to reflect the modern `SUPABASE_SECRET_KEY` priority. Inline code samples re-pointed to the wrapper helper. The two-template (Adult/Minor) design and webhook HMAC-verification flow remain accurate.
+**Last verified:** 2026-05-03 against commit `5b49f3ef`. The P9 consent-field write boundary was verified on 2026-12-01 using synthetic local assertions. No vendor request was sent. The application Supabase environment names were verified against the shared factory on 2026-12-01. On 2026-12-02 the participation send reservation (B3r) and the SendGrid probe-event routine (B3t) were verified with route tests and PostgreSQL 17 fixtures; the hosted SendGrid webhook is verified after the ingress issuer is registered in Supabase. B3u verified the single-call callback, claimed PDF worker, insert policy, terminal status checks, audit and enqueue rollback with mocks and local PostgreSQL.
+**Notes:** PR #99 (`bfe830f6`) moved the five Zoho routes to the shared server client. B3u moved the webhook to the scoped ingress client and retained the named application OAuth readers. Verified `agreements` table schema, the Zoho env-var set, and the parent-email validation layers (Abstract API + SendGrid probe + pre-send block). Updated the Next.js version in the title (15, not 14) and the Supabase env-var block to reflect the modern `SUPABASE_SECRET_KEY` priority. Inline code samples re-pointed to the wrapper helper. The two-template (Adult/Minor) design and webhook HMAC-verification flow remain accurate.

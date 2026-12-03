@@ -6,11 +6,12 @@ import { ScopedIdentityUnavailableError } from '@/lib/supabase/scoped-token';
 const mocks = vi.hoisted(() => ({
   getClient: vi.fn(), from: vi.fn(), select: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn(),
   claimJobs: vi.fn(), loggerError: vi.fn(), handler: vi.fn(), markJobFailed: vi.fn(),
-  createScopedServerClient: vi.fn(), markJobSucceeded: vi.fn(), pruneSucceededJob: vi.fn(),
+  createScopedServerClient: vi.fn(), markJobSucceeded: vi.fn(), pruneSucceededJob: vi.fn(), zohoHandler: vi.fn(),
 }));
 
 vi.mock('@sentry/nextjs', () => ({ captureMessage: vi.fn(), captureException: vi.fn() }));
 vi.mock('@/lib/jobs/handlers', () => ({ getJobHandler: () => mocks.handler }));
+vi.mock('@/lib/jobs/handlers/zoho-agreement-completion', () => ({ handleClaimedZohoAgreementCompletion: mocks.zohoHandler }));
 vi.mock('@/lib/jobs/queue', () => ({
   claimJobs: mocks.claimJobs,
   markJobFailed: mocks.markJobFailed,
@@ -165,9 +166,9 @@ describe('queue pause state', () => {
     expect(mocks.from).toHaveBeenCalledExactlyOnceWith('job_queue_settings');
   });
 
-  it('processes a claimed profile update with no legacy client when onboarding is already recorded', async () => {
+  it.each(['profile_update', 'agreement_completed'])('processes a claimed %s job without the legacy client when already synced', async (source) => {
     const job = { id: 'fixture-job', taskType: 'game_platform_onboard_competitors', status: 'running',
-      attempts: 3, payload: { source: 'profile_update' } };
+      attempts: 3, payload: { source } };
     mocks.claimJobs.mockResolvedValueOnce([job]);
     workerClient.rpc.mockResolvedValueOnce({ data: { outcome: 'already_synced' }, error: null });
     mocks.markJobSucceeded.mockResolvedValueOnce({ ...job, status: 'succeeded' });
@@ -181,6 +182,23 @@ describe('queue pause state', () => {
     expect(mocks.handler).not.toHaveBeenCalled();
     expect(mocks.markJobSucceeded).toHaveBeenCalledExactlyOnceWith({
       jobId: job.id, attempts: 3, output: { processed: 1, synced: 0, skipped: 1, followUpFailed: 0 }, client: workerClient,
+    });
+  });
+
+  it('runs a claimed Zoho completion using the scoped worker without opening a legacy client', async () => {
+    const job = { id: 'fixture-job', taskType: 'zoho_complete_agreement', status: 'running', attempts: 2 };
+    const output = { completed: 1, skipped: 0 };
+    mocks.claimJobs.mockResolvedValueOnce([job]);
+    mocks.zohoHandler.mockResolvedValueOnce({ status: 'succeeded', output });
+    mocks.markJobSucceeded.mockResolvedValueOnce({ ...job, status: 'succeeded' });
+
+    await runJobs();
+
+    expect(mocks.zohoHandler).toHaveBeenCalledExactlyOnceWith(job, workerClient);
+    expect(mocks.getClient).not.toHaveBeenCalled();
+    expect(mocks.handler).not.toHaveBeenCalled();
+    expect(mocks.markJobSucceeded).toHaveBeenCalledExactlyOnceWith({
+      jobId: job.id, attempts: 2, output, client: workerClient,
     });
   });
 

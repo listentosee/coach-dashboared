@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS storage.buckets (
   file_size_limit bigint, allowed_mime_types text[]
 );
 CREATE TABLE IF NOT EXISTS storage.objects (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bucket_id text NOT NULL, name text
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bucket_id text NOT NULL, name text,
+  archived_at timestamptz, is_delete_marker boolean NOT NULL DEFAULT false
 );
 ALTER TABLE storage.buckets OWNER TO postgres;
 ALTER TABLE storage.objects OWNER TO postgres;
@@ -81,6 +82,11 @@ SQL
     test "$(run_sql postgres -c "SELECT to_regprocedure('public.job_queue_health()') IS NOT NULL
       AND EXISTS (SELECT FROM pg_extension WHERE extname = 'pg_net')")" = t
   fi
+  if [[ "${migration##*/}" == 20261202211000_scope_zoho_webhook_completion.sql ]]; then
+    # The migration must provision signatures on a fresh database, as hosted
+    # environments do not inherit manually created production buckets.
+    test "$(run_sql postgres -c "SELECT NOT EXISTS (SELECT FROM storage.buckets WHERE id = 'signatures')")" = t
+  fi
   run_sql postgres < "$migration"
 
   case "${migration##*/}" in
@@ -92,6 +98,11 @@ CREATE UNIQUE INDEX ON storage.objects(bucket_id,name);
 SQL
       ;;
     20261202183000_lock_out_anon_in_public.sql|20261202184000_retire_pg_net_and_dormant_cron.sql)
+      run_sql postgres < "$migration"
+      ;;
+    20261202211000_scope_zoho_webhook_completion.sql)
+      test "$(run_sql postgres -c "SELECT EXISTS (SELECT FROM storage.buckets
+        WHERE id = 'signatures' AND public IS FALSE)")" = t
       run_sql postgres < "$migration"
       ;;
   esac

@@ -2,14 +2,14 @@ const scopeDenied = "RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Profile
 const staleBinding = "RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Profile onboarding inputs changed';"
 const invalidProvider = "RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Invalid profile onboarding provider result';"
 
-function admitClaim(lock: 'SHARE' | 'UPDATE') {
+function admitClaim(lock: 'SHARE' | 'UPDATE', sourceFilter: string) {
   return `  IF session_user <> 'authenticator' OR pg_catalog.current_setting('role', true) IS DISTINCT FROM 'coach_app'
   THEN ${scopeDenied} END IF;
 
   SELECT job.payload INTO payload
   FROM public.job_queue job
   WHERE job.id = p_job_id AND job.attempts = p_attempt AND job.status = 'running'
-    AND job.task_type = 'game_platform_onboard_competitors' AND job.payload->>'source' = 'profile_update'
+    AND job.task_type = 'game_platform_onboard_competitors' AND job.payload->>'source' ${sourceFilter}
   FOR SHARE;
   IF NOT FOUND OR pg_catalog.jsonb_typeof(payload) IS DISTINCT FROM 'object'
     OR pg_catalog.jsonb_typeof(payload->'competitorIds') IS DISTINCT FROM 'array'
@@ -47,7 +47,8 @@ const checkProvider = `  IF p_provider_id IS NULL OR p_provider_id <= 0 OR pg_ca
   THEN ${invalidProvider} END IF;
 `
 
-export const profileOnboardingDefinitions = `CREATE OR REPLACE FUNCTION public.read_profile_onboarding_job(p_job_id uuid, p_attempt integer)
+function renderProfileOnboardingDefinitions(sourceFilter: string) {
+  return `CREATE OR REPLACE FUNCTION public.read_profile_onboarding_job(p_job_id uuid, p_attempt integer)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -59,7 +60,7 @@ DECLARE
   coach public.profiles;
   binding text;
 BEGIN
-${admitClaim('SHARE')}
+${admitClaim('SHARE', sourceFilter)}
   IF competitor.game_platform_id = competitor.id::text
   THEN RETURN pg_catalog.jsonb_build_object('outcome', 'already_synced'); END IF;
   IF competitor.status IS NULL OR competitor.status NOT IN ('profile', 'compliance')
@@ -96,7 +97,7 @@ DECLARE
   coach public.profiles;
   saved boolean;
 BEGIN
-${admitClaim('UPDATE')}${checkProvider}
+${admitClaim('UPDATE', sourceFilter)}${checkProvider}
   IF ${ineligible} THEN RETURN false; END IF;
   IF NULLIF(competitor.syned_coach_user_id, '') IS NOT NULL
     AND competitor.syned_coach_user_id <> coach.id::text
@@ -138,7 +139,7 @@ DECLARE
   email text;
   synced_at timestamptz := pg_catalog.transaction_timestamp();
 BEGIN
-${admitClaim('UPDATE')}${checkProvider}
+${admitClaim('UPDATE', sourceFilter)}${checkProvider}
   IF ${ineligible} THEN RETURN false; END IF;
 ${coachBinding}  email := COALESCE(NULLIF(competitor.email_personal, ''), NULLIF(competitor.email_school, ''));
   IF email IS NULL OR email IS DISTINCT FROM p_observed_email
@@ -192,7 +193,7 @@ DECLARE
   coach public.profiles;
   reason text;
 BEGIN
-${admitClaim('UPDATE')}
+${admitClaim('UPDATE', sourceFilter)}
   reason := CASE p_reason
     WHEN 'missing_email' THEN 'Missing email for Game Platform onboarding'
     WHEN 'coach_unavailable' THEN 'Game Platform coach is unavailable'
@@ -211,3 +212,7 @@ ${admitClaim('UPDATE')}
   RETURN true;
 END;
 $record_failure$;`
+}
+
+export const profileOnboardingDefinitions = renderProfileOnboardingDefinitions("= 'profile_update'")
+export const signedLinkOnboardingDefinitions = renderProfileOnboardingDefinitions("IN ('profile_update', 'agreement_completed')")

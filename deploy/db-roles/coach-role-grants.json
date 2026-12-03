@@ -711,6 +711,60 @@
       ],
       "source": "app/api/sendgrid/events/route.ts",
       "operation": "Record verified SendGrid engagement, delivery and probe outcomes by exact event identity"
+    },
+    {
+      "migrationVersion": "20261202211000",
+      "role": "coach_ingress",
+      "schema": "public",
+      "object": "admit_zoho_webhook_event",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "text",
+        "text"
+      ],
+      "source": "app/api/zoho/webhook/route.ts",
+      "operation": "Admit one verified Zoho request and enqueue at most one active completion job"
+    },
+    {
+      "migrationVersion": "20261202211000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "begin_zoho_agreement_completion",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "integer"
+      ],
+      "source": "lib/jobs/handlers/zoho-agreement-completion.ts",
+      "operation": "Reserve the canonical signed PDF for a running Zoho completion claim"
+    },
+    {
+      "migrationVersion": "20261202211000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "complete_zoho_agreement_job",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "integer"
+      ],
+      "source": "lib/jobs/handlers/zoho-agreement-completion.ts",
+      "operation": "Record a claimed signed PDF, consent, audit and optional onboarding"
+    },
+    {
+      "migrationVersion": "20261202211000",
+      "role": "coach_app",
+      "schema": "storage",
+      "object": "objects",
+      "kind": "storage_insert",
+      "privilege": "INSERT",
+      "bucket": "signatures",
+      "policy": "zoho_webhook_insert_reserved_pdf",
+      "source": "lib/jobs/handlers/zoho-agreement-completion.ts",
+      "operation": "Upload exactly the canonical signed PDF for a live claimed completion job"
     }
   ],
   "legacyPolicyRoleNarrowing": [

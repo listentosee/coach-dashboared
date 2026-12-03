@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { z } from 'zod'
 import { profileOnboardingDefinitions } from './render-profile-onboarding'
 import { sendGridEventDefinition, sendGridEventRelationCheck } from './render-sendgrid-events'
+import { renderZohoWebhookGrants } from './render-zoho-webhook'
 
 const repository = resolve(__dirname, '../..')
 const manifestPath = 'deploy/db-roles/coach-role-grants.json'
@@ -26,6 +27,7 @@ const profileSaveVersion = '20261202203000'
 const participationReservationVersion = '20261202204000'
 const profileOnboardingVersion = '20261202205000'
 const sendGridEventsVersion = '20261202210000'
+const zohoWebhookVersion = '20261202211000'
 const migrationNames = {
   [migrationVersion]: 'scope_job_worker_operations',
   [dashboardVersion]: 'scope_game_dashboard_private_rows',
@@ -46,6 +48,7 @@ const migrationNames = {
   [participationReservationVersion]: 'scope_competitor_participation_reservations',
   [profileOnboardingVersion]: 'scope_profile_update_onboarding',
   [sendGridEventsVersion]: 'scope_sendgrid_email_events',
+  [zohoWebhookVersion]: 'scope_zoho_webhook_completion',
 } as const
 type MigrationVersion = keyof typeof migrationNames
 
@@ -299,6 +302,46 @@ const sendGridEventsGrant = z.object({
   arguments: z.tuple([z.literal('jsonb')]),
   source: z.literal('app/api/sendgrid/events/route.ts'),
 }).strict()
+const zohoWebhookGrantCommon = {
+  ...grantCommon,
+  migrationVersion: z.literal(zohoWebhookVersion),
+  role: z.literal('coach_ingress'),
+  kind: z.literal('routine'),
+  privilege: z.literal('EXECUTE'),
+  source: z.literal('app/api/zoho/webhook/route.ts'),
+}
+const zohoWebhookRoutineGrant = z.discriminatedUnion('object', [
+  z.object({
+    ...zohoWebhookGrantCommon,
+    object: z.literal('admit_zoho_webhook_event'),
+    arguments: z.tuple([z.literal('text'), z.literal('text')]),
+  }).strict(),
+  z.object({
+    ...zohoWebhookGrantCommon,
+    role: z.literal('coach_app'),
+    object: z.literal('begin_zoho_agreement_completion'),
+    arguments: z.tuple([z.literal('uuid'), z.literal('integer')]),
+    source: z.literal('lib/jobs/handlers/zoho-agreement-completion.ts'),
+  }).strict(),
+  z.object({
+    ...zohoWebhookGrantCommon,
+    role: z.literal('coach_app'),
+    object: z.literal('complete_zoho_agreement_job'),
+    arguments: z.tuple([z.literal('uuid'), z.literal('integer')]),
+    source: z.literal('lib/jobs/handlers/zoho-agreement-completion.ts'),
+  }).strict(),
+])
+const zohoWebhookUploadGrant = z.object({
+  ...zohoWebhookGrantCommon,
+  schema: z.literal('storage'),
+  role: z.literal('coach_app'),
+  source: z.literal('lib/jobs/handlers/zoho-agreement-completion.ts'),
+  kind: z.literal('storage_insert'),
+  object: z.literal('objects'),
+  privilege: z.literal('INSERT'),
+  bucket: z.literal('signatures'),
+  policy: z.literal('zoho_webhook_insert_reserved_pdf'),
+}).strict()
 const legacyPolicyRoleNarrowing = z.object({
   migrationVersion: z.literal(migrationVersion),
   schema: z.literal('public'),
@@ -307,7 +350,7 @@ const legacyPolicyRoleNarrowing = z.object({
   role: z.enum(['authenticated', 'service_role']),
 }).strict()
 const activeGrantManifest = z.object({
-  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant, analyticsShareGrant, emailConflictGrant, messageAlertQueueGrant, profileLinkGrant, profileFormReadGrant, profileSaveGrant, participationReservationGrant, profileOnboardingGrant, sendGridEventsGrant])),
+  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant, analyticsShareGrant, emailConflictGrant, messageAlertQueueGrant, profileLinkGrant, profileFormReadGrant, profileSaveGrant, participationReservationGrant, profileOnboardingGrant, sendGridEventsGrant, zohoWebhookRoutineGrant, zohoWebhookUploadGrant])),
   legacyPolicyRoleNarrowing: z.array(legacyPolicyRoleNarrowing),
 })
 export type ActiveGrant = z.infer<typeof activeGrantManifest>['activeObjectGrants'][number]
@@ -363,7 +406,13 @@ export function parseActiveGrantManifest(input: unknown) {
   const participationReservationGrants = new Set<string>()
   const profileOnboardingGrants = new Set<string>()
   let sendGridEventsGrantCount = 0
+  const zohoWebhookGrants = new Set<string>()
   for (const grant of contract.activeObjectGrants) {
+    if (grant.migrationVersion === zohoWebhookVersion) {
+      if (zohoWebhookGrants.has(grant.object)) throw new Error('Duplicate Zoho webhook grant: ' + grant.object)
+      zohoWebhookGrants.add(grant.object)
+      continue
+    }
     if (grant.migrationVersion === sendGridEventsVersion) {
       sendGridEventsGrantCount++
       continue
@@ -479,6 +528,7 @@ export function parseActiveGrantManifest(input: unknown) {
   if (profileLinkGrantCount !== 1) throw new Error('Profile link lookup requires exactly one fixed app routine grant')
   if (profileFormReadGrantCount !== 1) throw new Error('Profile form read requires exactly one fixed app routine grant')
   if (profileSaveGrantCount !== 1) throw new Error('Profile link save requires exactly one fixed app routine grant')
+  if (zohoWebhookGrants.size !== 4) throw new Error('The Zoho webhook routine and Storage grants are incomplete')
   if (sendGridEventsGrantCount !== 1) throw new Error('SendGrid events require exactly one fixed ingress routine grant')
   if (profileOnboardingGrants.size !== 4) throw new Error('The claimed profile onboarding grants are incomplete')
   if (participationReservationGrants.size !== 3) throw new Error('The participation reservation grants are incomplete')
@@ -587,6 +637,7 @@ function renderGrant(grant: ActiveGrant): string {
 GRANT EXECUTE ON FUNCTION ${signature} TO ${grant.role};
 COMMENT ON FUNCTION ${signature} IS 'coach-dashboard B3a scoped job worker operation';`
   }
+  if (grant.kind !== 'columns') throw new Error('This grant requires its scoped renderer')
   const { name, predicate } = grant.policy
   const condition = predicate.column === 'source'
     ? `(source = '${predicate.equals}')`
@@ -2787,6 +2838,12 @@ export function renderActiveGrantsSql(input: unknown, version: MigrationVersion 
   if (version === dashboardCoachStatsVersion) return fingerprint(renderDashboardCoachStatsCorrection())
   if (version === gameStatsSyncVersion) return fingerprint(renderGameStatsSyncGrants(projected))
   if (version === announcementDraftsVersion) return fingerprint(renderAnnouncementGrants(projected))
+  if (version === zohoWebhookVersion) {
+    const zoho = activeObjectGrants.filter((grant) => grant.migrationVersion === zohoWebhookVersion)
+    const routines = zoho.filter((grant) => grant.kind === 'routine')
+    const upload = zoho.find((grant) => grant.kind === 'storage_insert')!
+    return fingerprint(renderZohoWebhookGrants(routines, upload.policy))
+  }
   if (version === sendGridEventsVersion) {
     const grant = activeObjectGrants.find((row) => row.migrationVersion === sendGridEventsVersion)!
     return fingerprint(renderSingleWorkloadGrant(grant, 'SendGrid events', 'coach-dashboard B3t SendGrid events',
@@ -2945,7 +3002,7 @@ function main(args: string[]) {
   for (const { source } of parseActiveGrantManifest(input).activeObjectGrants) {
     if (!existsSync(resolve(repository, source))) throw new Error('Active grant source is missing: ' + source)
   }
-  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion, emailConflictVersion, messageAlertQueueVersion, profileLinkVersion, profileFormReadVersion, profileSaveVersion, participationReservationVersion, profileOnboardingVersion, sendGridEventsVersion] as const) {
+  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion, emailConflictVersion, messageAlertQueueVersion, profileLinkVersion, profileFormReadVersion, profileSaveVersion, participationReservationVersion, profileOnboardingVersion, sendGridEventsVersion, zohoWebhookVersion] as const) {
     const { sql, sha256 } = renderActiveGrantsSql(input, version)
     const { generatedPath, migrationPath } = artifactPaths(version)
     const generated = resolve(repository, generatedPath)

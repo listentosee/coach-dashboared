@@ -37,9 +37,8 @@ All files stored in Supabase Storage buckets are encrypted at rest using **AES-2
 **Retention:** 7 years per FERPA requirements (See: Issue #5 - Storage Retention)
 
 **Access Control:**
-- RLS (Row Level Security) policies enforced
-- Only authorized coaches can access their students' documents
-- Admin access with coach context
+- The claimed `coach_app` worker can insert only the exact `signed/<request_id>.pdf` object for its live Zoho completion reservation. The policy requires the private `signatures` bucket and the current running attempt. The worker has no Storage read, overwrite or delete access. The callback’s ingress role has no Storage grant. The B3u migration creates the private bucket when absent and preserves an existing private bucket’s settings.
+- The agreement download route verifies the owner or assigned admin context before serving private documents.
 
 ---
 
@@ -379,6 +378,6 @@ supabase storage download signatures/ ./backups/signatures/
 
 ---
 
-**Last verified:** 2026-12-01 on the coach-library session download change based on `b465acc9`. The route tests and local PostgreSQL replay covered the session lookup and object RLS. The hosted preview checks the Storage download API. The five inline `team-images` routes and the generator's Storage calls were verified on 2026-12-01 with local synthetic sessions and mocked Storage and provider responses; the hosted Storage API checks for them are pending. On 2026-12-01 the message attachment expansion and contract were verified with synthetic route tests and a local Storage RLS replay based on 838c2e6c. Hosted Storage byte delivery is a release check. The P10 team-image expansion and contraction were verified with synthetic PostgreSQL policy fixtures and the route tests. Hosted Storage API verification after expansion is required before contraction.
+**Last verified:** 2026-12-01 on the coach-library session download change based on `b465acc9`. The route tests and local PostgreSQL replay covered the session lookup and object RLS. The hosted preview checks the Storage download API. The five inline `team-images` routes and the generator's Storage calls were verified on 2026-12-01 with local synthetic sessions and mocked Storage and provider responses; the hosted Storage API checks for them are pending. On 2026-12-01 the message attachment expansion and contract were verified with synthetic route tests and a local Storage RLS replay based on 838c2e6c. Hosted Storage byte delivery is a release check. The P10 team-image expansion and contraction were verified with synthetic PostgreSQL policy fixtures and the route tests. Hosted Storage API verification after expansion is required before contraction. B3u verified fresh private bucket creation, preserved bucket settings, allowed and denied inserts, stale attempts and the worker-only ACL in local PostgreSQL. Hosted Storage API verification follows issuer registration.
 
 **Earlier verification** (2026-05-03, `c075303a`). Code-level claims confirmed: `signatures` bucket is uploaded to from `app/api/zoho/webhook/route.ts:101` and `scripts/recover-agreement-pdfs.ts:56`; `messages` bucket is uploaded to via `SUPABASE_MESSAGES_BUCKET` env in `app/api/messaging/upload/route.ts`. Two production buckets were missing from the doc and have been added: **`team-images`** (AI-generated team avatars) and **`coach-library`** (admin-managed coach resources). No `temp` bucket usage was found in the codebase — flagged for confirmation. **Platform-side encryption claims (AES-256 via AWS S3 SSE) are inherited from Supabase's published documentation and were not re-verified during this audit pass — re-verification requires Supabase dashboard inspection by a compliance officer.**

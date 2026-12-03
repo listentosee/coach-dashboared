@@ -264,6 +264,11 @@ function activeFixture() {
   for (const [i, policy] of manifest.legacyPolicyRoleNarrowing.entries()) {
     pinned.policies.push([policy.schema, policy.table, policy.name, 'r', true, [null], String(i + 5).repeat(64), null])
   }
+  pinned.objects.push(
+    ['schema', null, 'storage', null, 'postgres', [], [], []],
+    ['relation', 'storage', 'objects', null, 'postgres', ['r', true, false, false, false], [], []],
+    ['column', 'storage', 'objects', 'name', 'postgres', [1, 'text', true], [], []],
+  )
   const candidate = structuredClone(pinned)
   for (const grant of manifest.activeObjectGrants) {
     if (grant.kind === 'routine') {
@@ -282,6 +287,30 @@ function activeFixture() {
         candidate.routineSources.push([grant.schema, grant.object, identity, '8'.repeat(64), false, false, false])
         candidate.activeProof!.routineArguments.push([grant.schema, grant.object, identity, grant.arguments])
       }
+      continue
+    }
+    if (grant.kind === 'storage_insert') {
+      const ns = candidate.objects.find(([kind, , name]) => kind === 'schema' && name === 'storage')!
+      const objects = candidate.objects.find(([kind, schema, name]) =>
+        kind === 'relation' && schema === 'storage' && name === 'objects')!
+      const objectName = candidate.objects.find(([kind, schema, name]) =>
+        kind === 'column' && schema === 'storage' && name === 'objects')!
+      ns[6].push(['postgres', grant.role, privilege.USAGE, 0])
+      ns[7].push([grant.role, privilege.USAGE, 0])
+      objects[6].push(['postgres', grant.role, privilege.INSERT, 0])
+      objects[7].push([grant.role, privilege.INSERT, 0])
+      objectName[7].push([grant.role, privilege.INSERT, 0])
+      candidate.objects.push(
+        ['schema', null, 'zoho_webhook_security', null, 'postgres', [], [], []],
+        ['routine', 'zoho_webhook_security', 'can_insert_signed_pdf', 'p_name text', 'postgres',
+          ['f', true, 'boolean', false, 'sql', 'v', false],
+          [['postgres', grant.role, privilege.EXECUTE, 0]], [[grant.role, privilege.EXECUTE, 0]]],
+      )
+      candidate.routineSources.push(['zoho_webhook_security', 'can_insert_signed_pdf', 'p_name text',
+        '8'.repeat(64), false, false, false])
+      candidate.activeProof!.routineArguments.push(['zoho_webhook_security', 'can_insert_signed_pdf', 'p_name text', ['text']])
+      candidate.policies.push(['storage', 'objects', grant.policy, 'a', true, [grant.role], null,
+        predicateHash("((bucket_id = 'signatures'::text) AND zoho_webhook_security.can_insert_signed_pdf(name))")])
       continue
     }
     for (const col of grant.columns) {
@@ -385,18 +414,31 @@ describe('active scoped grant drift', () => {
 
   it('rejects unrelated Storage and Realtime effective rights and unprojected scoped dependencies', () => {
     const fixture = activeFixture()
-    for (const [schema, table] of [['storage', 'objects'], ['realtime', 'messages']]) {
-      fixture.candidate.objects.push(
-        ['schema', null, schema, null, 'postgres', [], [], []],
-        ['relation', schema, table, null, 'postgres', ['r', true, false, false, false], [],
-          [[activeRole, privilege.SELECT, 0]]],
-      )
-    }
+    const storage = fixture.candidate.objects.find(([kind, schema, name]) =>
+      kind === 'relation' && schema === 'storage' && name === 'objects')!
+    storage[7].find(([role]) => role === activeRole)![1] |= privilege.SELECT
+    fixture.candidate.objects.push(
+      ['schema', null, 'realtime', null, 'postgres', [], [], []],
+      ['relation', 'realtime', 'messages', null, 'postgres', ['r', true, false, false, false], [],
+        [[activeRole, privilege.SELECT, 0]]],
+    )
     fixture.candidate.activeProof!.unprojectedScopedDependencies.push(['coach_app', 'pg_language', 'a', 'shared', 1])
     const differences = fixture.inspect()
     expect(differences).toContain('Active effective ACL differs for coach_app on "relation" "storage" "objects"')
     expect(differences).toContain('Active effective ACL differs for coach_app on "relation" "realtime" "messages"')
     expect(differences).toContain('Active unprojected scoped dependency')
+  })
+
+  it('detects a reset Storage grant or wider worker policy and rejects Data API exposure of Zoho reservations', () => {
+    const fixture = activeFixture()
+    const storage = fixture.candidate.objects.find(([kind, schema]) => kind === 'relation' && schema === 'storage')!
+    storage[6].length = 0
+    fixture.candidate.policies.find(([, , name]) => name === 'zoho_webhook_insert_reserved_pdf')![7] = predicateHash('true')
+    const differences = compareActiveCatalogs(parseCatalog(fixture.pinned), parseCatalog(fixture.candidate),
+      [...documentedSchemas, 'zoho_webhook_security'], fixture.manifest).differences.join('\n')
+    expect(differences).toContain('Active direct ACL differs on "relation" "storage" "objects"')
+    expect(differences).toContain('Active policy changed ["storage","objects","zoho_webhook_insert_reserved_pdf"]')
+    expect(differences).toContain('PostgREST exposes the private Zoho reservation schema')
   })
 
   it('rejects widened policy predicates, unexpected permissive policies, and disabled RLS', () => {

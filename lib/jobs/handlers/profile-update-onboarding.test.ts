@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { handleClaimedProfileUpdateOnboarding } from './profile-update-onboarding';
+import { handleClaimedCompetitorOnboarding } from './profile-update-onboarding';
 import type { JobContext } from '../types';
 
 const mocks = vi.hoisted(() => ({
@@ -37,7 +37,7 @@ const provider = (id = competitorId) => ({
 });
 const fixedFailure = { status: 'failed', error: 'Profile Game Platform onboarding failed', retryInMs: 60_000 };
 
-const run = () => handleClaimedProfileUpdateOnboarding(
+const run = () => handleClaimedCompetitorOnboarding(
   job, { rpc: mocks.rpc } as NonNullable<JobContext['workload']>, mocks.followUp,
 );
 

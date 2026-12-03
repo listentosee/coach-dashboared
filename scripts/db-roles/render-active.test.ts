@@ -493,3 +493,32 @@ describe('B3t SendGrid ingress grant', () => {
     ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
   })
 })
+
+describe('B3u Zoho completion grants', () => {
+  const version = '20261202211000'
+
+  it('pins exact ingress routines, upload-only Storage and both admitted worker sources', () => {
+    const { sql } = renderActiveGrantsSql(raw, version)
+    expect(sql.match(/^GRANT .*$/gm)).toEqual([
+      'GRANT EXECUTE ON FUNCTION public.admit_zoho_webhook_event(text, text) TO coach_ingress;',
+      'GRANT EXECUTE ON FUNCTION public.complete_zoho_webhook_agreement(text) TO coach_ingress;',
+      'GRANT EXECUTE ON FUNCTION public.release_zoho_webhook_completion(text) TO coach_ingress;',
+      'GRANT EXECUTE ON FUNCTION zoho_webhook_security.can_insert_signed_pdf(text) TO coach_ingress;',
+      'GRANT USAGE ON SCHEMA storage TO coach_ingress;',
+      'GRANT INSERT ON TABLE storage.objects TO coach_ingress;',
+    ])
+    expect(sql).toContain("WITH CHECK (bucket_id = 'signatures' AND zoho_webhook_security.can_insert_signed_pdf(name));")
+    expect(sql.match(/job\.payload->>'source' IN \('profile_update', 'agreement_completed'\)/g)).toHaveLength(4)
+    expect(sql).toContain("('storage', 'objects', 'name', 'text'::regtype)")
+    expect(sql).toContain("('public', 'agreements', 'signed_pdf_path', 'text'::regtype)")
+    const contract = parseActiveGrantManifest(raw)
+    const rows = contract.activeObjectGrants.filter((grant) => grant.migrationVersion === version)
+    expect(rows).toHaveLength(4)
+    for (const row of rows) {
+      expect(() => parseActiveGrantManifest({
+        ...contract,
+        activeObjectGrants: contract.activeObjectGrants.filter((grant) => grant !== row),
+      })).toThrow()
+    }
+  })
+})

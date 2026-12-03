@@ -165,9 +165,9 @@ describe('queue pause state', () => {
     expect(mocks.from).toHaveBeenCalledExactlyOnceWith('job_queue_settings');
   });
 
-  it('processes a claimed profile update with no legacy client when onboarding is already recorded', async () => {
+  it.each(['profile_update', 'agreement_completed'])('processes a claimed %s job without the legacy client when already synced', async (source) => {
     const job = { id: 'fixture-job', taskType: 'game_platform_onboard_competitors', status: 'running',
-      attempts: 3, payload: { source: 'profile_update' } };
+      attempts: 3, payload: { source } };
     mocks.claimJobs.mockResolvedValueOnce([job]);
     workerClient.rpc.mockResolvedValueOnce({ data: { outcome: 'already_synced' }, error: null });
     mocks.markJobSucceeded.mockResolvedValueOnce({ ...job, status: 'succeeded' });

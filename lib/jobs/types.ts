@@ -46,7 +46,7 @@ export interface GamePlatformOnboardCompetitorsPayload {
   batchSize?: number;
   coachId?: string | null;
   onlyActive?: boolean;
-  source?: 'bulk_import' | 'backfill' | 'manual' | 'profile_update';
+  source?: 'bulk_import' | 'backfill' | 'manual' | 'profile_update' | 'agreement_completed';
   forceReonboard?: boolean;
 }
 

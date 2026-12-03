@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { parseActiveGrantManifest } from './render-active'
+import { zohoStoragePolicyExpression, zohoStoragePolicyRoutine } from './render-zoho-webhook'
 
 const subjectRoles = ['anon', 'authenticated', 'authenticator', 'service_role', 'postgres', 'supabase_admin'] as const
 const workloadRoles = ['coach_app', 'coach_admin'] as const
@@ -552,6 +553,7 @@ export function compareCatalogs(
 type ActiveManifest = ReturnType<typeof parseActiveGrantManifest>
 type ActiveGrant = ActiveManifest['activeObjectGrants'][number]
 type ActiveColumnGrant = Extract<ActiveGrant, { kind: 'columns' }>
+type ActiveStorageGrant = Extract<ActiveGrant, { kind: 'storage_insert' }>
 type ActiveDirectGrants = Map<string, Map<string, number>>
 
 function requireActiveRoleGraph(expected: CatalogSnapshot, candidate: CatalogSnapshot, creator: string, differences: string[]) {
@@ -586,7 +588,10 @@ function requireActiveRoleGraph(expected: CatalogSnapshot, candidate: CatalogSna
 const policyCommand = { SELECT: 'r', INSERT: 'a', UPDATE: 'w', DELETE: 'd' } as const
 const hashSql = (sql: string) => createHash('sha256').update(sql, 'utf8').digest('hex')
 
-function expectedActivePolicy(grant: ActiveColumnGrant): Policy {
+function expectedActivePolicy(grant: ActiveColumnGrant | ActiveStorageGrant): Policy {
+  if (grant.kind === 'storage_insert') {
+    return [grant.schema, grant.object, grant.policy, 'a', true, [grant.role], null, hashSql(zohoStoragePolicyExpression)]
+  }
   const { column, equals } = grant.policy.predicate
   // Match pg_get_expr with pg_catalog-only search path. The renderer's
   // approved predicate is an equality against an integer or a text literal.
@@ -611,7 +616,8 @@ function activePolicies(
     reviewed.set(key, [policy[0], policy[1], policy[2], policy[3], policy[4], [role], policy[6], policy[7]])
   }
   const scopedPolicyKeys = new Set<string>()
-  const policyRows = manifest.activeObjectGrants.filter((grant): grant is ActiveColumnGrant => grant.kind === 'columns')
+  const policyRows = manifest.activeObjectGrants.filter((grant) =>
+    grant.kind === 'columns' || grant.kind === 'storage_insert')
   for (const grant of policyRows) {
     const policy = expectedActivePolicy(grant)
     const key = firstThree(policy)
@@ -646,25 +652,38 @@ function manifestDirectGrants(candidate: CatalogSnapshot, manifest: ActiveManife
     grants.set(role, (grants.get(role) ?? 0) | mask)
     direct.set(key, grants)
   }
+  function addRoutine(schema: string, object: string, args: readonly string[], role: string) {
+    const signature = keyOf([schema, object, args])
+    const key = routineTypes.get(signature)
+    const routine = key === undefined ? undefined : index.get(key)
+    if (!key || !routine) {
+      differences.push('Active manifest routine missing ' + signature)
+      return
+    }
+    if (routine[4] !== creator || routine[5][0] !== 'f' || routine[5][1] !== true) {
+      differences.push('Active manifest routine must be a reviewed owner SECURITY DEFINER ' + signature)
+    }
+    add(key, role, privilege.EXECUTE)
+  }
   for (const grant of manifest.activeObjectGrants) {
     const { schema, object, role } = grant
     if (grant.kind === 'routine') {
-      const signature = keyOf([schema, object, grant.arguments])
-      const key = routineTypes.get(signature)
-      const routine = key === undefined ? undefined : index.get(key)
-      if (!key || !routine) {
-        differences.push('Active manifest routine missing ' + signature)
-        continue
-      }
-      if (routine[4] !== creator || routine[5][0] !== 'f' || routine[5][1] !== true) {
-        differences.push('Active manifest routine must be a reviewed owner SECURITY DEFINER ' + signature)
-      }
-      add(key, role, privilege.EXECUTE)
+      addRoutine(schema, object, grant.arguments, role)
       continue
     }
-    const relation = index.get(objectKey('relation', schema, object, null))
+    const relationKey = objectKey('relation', schema, object, null)
+    const relation = index.get(relationKey)
     if (!relation || !['r', 'p'].includes(String(relation[5][0])) || relation[5][1] !== true) {
       differences.push('Active scoped policy requires enabled RLS on ' + keyOf([schema, object]))
+    }
+    if (grant.kind === 'storage_insert') {
+      const storageSchema = objectKey('schema', null, schema, null)
+      if (!index.has(storageSchema)) differences.push('Active manifest Storage schema missing ' + schema)
+      add(storageSchema, role, privilege.USAGE)
+      add(relationKey, role, privilege.INSERT)
+      const helper = zohoStoragePolicyRoutine
+      addRoutine(helper.schema, helper.name, helper.arguments, role)
+      continue
     }
     for (const column of grant.columns) {
       const key = objectKey('column', schema, object, column)
@@ -718,9 +737,10 @@ function scopedObjectAcls(
       differences.push('Active direct ACL differs on ' + objectLabel(row))
     }
     const ambient = previous ? expectedPublic(previous, before) : [0, 0]
+    const tableGrants = row[0] === 'column' ? direct.get(objectKey('relation', row[1], row[2], null)) : undefined
     for (const role of activeRoles) {
       const [allowed, grantable] = roleMasks(candidate, row, role, after)
-      const expectedAllowed = ambient[0] | (declared?.get(role) ?? 0)
+      const expectedAllowed = ambient[0] | (declared?.get(role) ?? 0) | ((tableGrants?.get(role) ?? 0) & masks.column)
       if (allowed !== expectedAllowed || grantable !== ambient[1]) {
         differences.push('Active effective ACL differs for ' + role + ' on ' + objectLabel(row)
           + '; expected ' + privilegeNames(expectedAllowed) + ', observed ' + privilegeNames(allowed)
@@ -755,6 +775,9 @@ export function compareActiveCatalogs(
   baselineVaultUnchanged(expected, candidate, differences)
   for (const schema of ['vault', 'coach_vault_private']) {
     if (exposedSchemas.includes(schema)) differences.push('PostgREST exposes a private Vault schema: ' + schema)
+  }
+  if (exposedSchemas.includes(zohoStoragePolicyRoutine.schema)) {
+    differences.push('PostgREST exposes the private Zoho reservation schema')
   }
   activePolicies(expected.policies, candidate.policies, manifest, differences)
 

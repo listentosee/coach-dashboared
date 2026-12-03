@@ -196,6 +196,18 @@ describe('production-based anonymous lockout drift', () => {
     expect(check()).toContain('Missing post-capture active routine')
   })
 
+  it('keeps the public lockout check independent of a manifest-declared private Storage ACL', () => {
+    const { candidate, production, policyTargets } = fixture()
+    const grant = parseActiveGrantManifest(activeManifest).activeObjectGrants.find((row) => row.kind === 'storage_insert')!
+    const overlay = { activeObjectGrants: [grant], legacyPolicyRoleNarrowing: [] }
+    const compare = () => compareAnonLockout(parseCatalog(candidate), production, policyTargets, overlay).differences
+    expect(compare()).toEqual([])
+    const relation = candidate.objects.find(([kind, schema, name]) =>
+      kind === 'relation' && schema === 'public' && name === 'synthetic_rows')!
+    relation[6].push(['postgres', 'anon', privilege.SELECT, 0])
+    expect(compare().join('\n')).toContain('Forbidden direct anon/PUBLIC privilege')
+  })
+
   it('cannot use a candidate as its own expected input and verifies independent pins', () => {
     const directory = mkdtempSync(join(tmpdir(), 'anon-lockout-drift-'))
     try {

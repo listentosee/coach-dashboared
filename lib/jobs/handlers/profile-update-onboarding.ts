@@ -64,7 +64,7 @@ function confirmedIdentity(
   };
 }
 
-export async function handleClaimedProfileUpdateOnboarding(
+export async function handleClaimedCompetitorOnboarding(
   job: Pick<JobRecord, 'id' | 'attempts'>,
   workload: NonNullable<JobContext['workload']>,
   runFollowUp: (input: { competitorId: string; client: GamePlatformClient }) => Promise<number>,

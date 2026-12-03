@@ -711,6 +711,58 @@
       ],
       "source": "app/api/sendgrid/events/route.ts",
       "operation": "Record verified SendGrid engagement, delivery and probe outcomes by exact event identity"
+    },
+    {
+      "migrationVersion": "20261202211000",
+      "role": "coach_ingress",
+      "schema": "public",
+      "object": "admit_zoho_webhook_event",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "text",
+        "text"
+      ],
+      "source": "app/api/zoho/webhook/route.ts",
+      "operation": "Admit one verified Zoho request and reserve its canonical PDF for completion"
+    },
+    {
+      "migrationVersion": "20261202211000",
+      "role": "coach_ingress",
+      "schema": "public",
+      "object": "complete_zoho_webhook_agreement",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "text"
+      ],
+      "source": "app/api/zoho/webhook/route.ts",
+      "operation": "Record a reserved signed PDF, consent, audit and optional claimed worker job"
+    },
+    {
+      "migrationVersion": "20261202211000",
+      "role": "coach_ingress",
+      "schema": "public",
+      "object": "release_zoho_webhook_completion",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "text"
+      ],
+      "source": "app/api/zoho/webhook/route.ts",
+      "operation": "Release a failed Zoho completion by its one-use handle"
+    },
+    {
+      "migrationVersion": "20261202211000",
+      "role": "coach_ingress",
+      "schema": "storage",
+      "object": "objects",
+      "kind": "storage_insert",
+      "privilege": "INSERT",
+      "bucket": "signatures",
+      "policy": "zoho_webhook_insert_reserved_pdf",
+      "source": "app/api/zoho/webhook/route.ts",
+      "operation": "Upload the one signed PDF admitted by the live private reservation"
     }
   ],
   "legacyPolicyRoleNarrowing": [

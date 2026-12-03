@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { centralGrantRows } from './render-central-workload'
 import activeManifest from '../../deploy/db-roles/coach-role-grants.json'
 import { parseActiveGrantManifest } from './render-active'
+import vaultReaders from '../../deploy/db-roles/vault-readers.json'
 import { compareActiveCatalogs, compareCatalogs, parseCatalog, privilege, runCatalogDrift, type CatalogSnapshot } from './drift'
 
 const baselineRoles = ['anon', 'authenticated', 'authenticator', 'postgres', 'service_role', 'supabase_admin'] as const
@@ -42,7 +43,7 @@ function before(): CatalogSnapshot {
     triggers: [['public', 'synthetic_table', 'native', 'public', 'native_trigger', '', 'O', 3, false]],
     storageRelations: [],
     scopedDependencies: [],
-    vaultNameContract: ['coach_dashboard_auth_admin_key'],
+    vaultNameContract: [vaultReaders.readers.authAdminKey.secretName],
   }
 }
 

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { centralGrantRows } from './render-central-workload'
+import vaultReaders from '../../deploy/db-roles/vault-readers.json'
 import { parseActiveGrantManifest } from './render-active'
 
 const subjectRoles = ['anon', 'authenticated', 'authenticator', 'service_role', 'postgres', 'supabase_admin'] as const
@@ -95,7 +96,7 @@ const fields = [
   'policies', 'triggers', 'storageRelations', 'scopedDependencies', 'vaultNameContract', 'routineSources', 'postgrestSettings',
 ]
 const sha256 = /^[0-9a-f]{64}$/
-const vaultNameContract = ['coach_dashboard_auth_admin_key']
+const vaultNameContract = [vaultReaders.readers.authAdminKey.secretName]
 const schemaIdentifier = /^[a-zA-Z_][a-zA-Z_0-9]{0,62}$/
 // Entries must bind [schema, name, identity arguments, definer owner, source SHA-256].
 const reviewedNetDefiners: ReadonlySet<string> = new Set()

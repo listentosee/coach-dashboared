@@ -99,7 +99,7 @@ B2, B3, and B4 merge with production Vault slots vacant. After B4 is live, the o
 1. Disconnect the Supabase store from the Vercel project. Keep the Marketplace integration installed. The disconnect removes the integration-provided database variables together.
 2. Restore `NEXT_PUBLIC_DB_SUPABASE_URL` and `NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY` as plain public values, plus their `DB_` equivalents if a remaining caller needs them. Redeploy and confirm the direct SQL credentials and role keys are absent. Before enrollment, verify that active and eligible rollback deployments and SQL proxies have no direct SQL access to the decrypted Vault view.
 3. Register the four Production issuers in the [named reader manifest](../../../deploy/db-roles/vault-readers.json) in Supabase Third-Party Auth and expose `coach_secrets` through the Data API. Keep `coach_vault_private` and `vault` unexposed.
-4. Enroll provider credentials and the Auth Admin key under the 21 fixed names in the named reader manifest. Enroll the Auth Admin key as `coach_dashboard_auth_admin_key` for the `coach_auth` reader.
+4. Enroll the credentials under the 21 fixed names in the named reader manifest. Provider and verifier names match their environment variable names. Use `authAdminKey.secretName` from that manifest for the `coach_auth` reader.
 5. Remove the old provider variables from Vercel and rotate the Supabase keys and database password. Retain the matching Production `CRON_SECRET` sender value for native Cron through B5.
 
 The application paths that read Vault credentials remain unavailable between the B2 deployment and enrollment. B5 through B8 follow the owner session.

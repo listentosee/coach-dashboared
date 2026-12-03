@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { compareAnonLockout, runAnonLockoutDrift } from './anon-lockout-drift'
 import { parseCatalog, privilege, type CatalogSnapshot } from './drift'
+import vaultReaders from '../../deploy/db-roles/vault-readers.json'
 import { parseActiveGrantManifest } from './render-active'
 
 const roles = ['anon', 'authenticated', 'authenticator', 'service_role', 'postgres', 'supabase_admin',
@@ -82,7 +83,7 @@ function fixture() {
     triggers: [],
     storageRelations: [],
     scopedDependencies: [],
-    vaultNameContract: ['coach_dashboard_auth_admin_key'],
+    vaultNameContract: [vaultReaders.readers.authAdminKey.secretName],
     activeProof: { routineArguments: [['public', 'approved_helper', '', []]],
       unprojectedScopedDependencies: [], scopedRoleSettings: [] },
   }

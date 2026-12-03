@@ -285,8 +285,8 @@ SELECT jsonb_build_object(
   'scopedDependencies', (SELECT coalesce(jsonb_agg(jsonb_build_array(name, catalog, deptype, scope, occurrences)
     ORDER BY name COLLATE "C", catalog COLLATE "C", deptype, scope COLLATE "C"), '[]'::jsonb)
     FROM scoped_dependencies),
-  -- This approved name is a source contract, not a query, existence claim, or enabled reader.
-  'vaultNameContract', jsonb_build_array('coach_dashboard_auth_admin_key'),
+  -- Generated from the reader manifest. This field does not query Vault or assert enrollment.
+  'vaultNameContract', jsonb_build_array('DB_SUPABASE_AUTH_ADMIN_KEY'),
   'activeProof', jsonb_build_object(
     'routineArguments', (SELECT coalesce(jsonb_agg(jsonb_build_array(
       schema_name, proname, identity_arguments, to_jsonb(ARRAY(

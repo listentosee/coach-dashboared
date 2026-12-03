@@ -119,6 +119,15 @@ SQL
         WHERE id = 'monday-cache' AND public IS FALSE)")" = t
       run_sql postgres < "$migration"
       ;;
+    20261203145911_auth_admin_workload.sql)
+      # Exercise the fourth workload before the later migration changes the lookup names.
+      run_sql postgres < "$migration"
+      run_sql supabase_admin -c "COMMENT ON DATABASE postgres IS 'codex disposable Auth Admin fixture'"
+      run_sql supabase_admin < supabase/migrations/__tests__/20261203145911_auth_admin_workload.assert.sql
+      ;;
+    20261203160824_vault_env_secret_names.sql)
+      run_sql postgres < "$migration"
+      ;;
     20261202211000_scope_zoho_webhook_completion.sql)
       test "$(run_sql postgres -c "SELECT EXISTS (SELECT FROM storage.buckets
         WHERE id = 'signatures' AND public IS FALSE)")" = t
@@ -144,8 +153,3 @@ test "$(run_sql postgres < deploy/db-roles/anon-lockout-production-probe.sql)" =
 # Exercise the central roles with rollback-only fixtures.
 run_sql supabase_admin -c "COMMENT ON DATABASE postgres IS 'codex disposable central workload fixture'"
 run_sql supabase_admin < supabase/migrations/__tests__/20261202213000_central_workload_access.assert.sql
-
-# Check idempotence and exercise the fourth Vault workload with rollback-only fixtures.
-run_sql postgres < supabase/migrations/20261203145911_auth_admin_workload.sql
-run_sql supabase_admin -c "COMMENT ON DATABASE postgres IS 'codex disposable Auth Admin fixture'"
-run_sql supabase_admin < supabase/migrations/__tests__/20261203145911_auth_admin_workload.assert.sql

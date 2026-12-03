@@ -3043,8 +3043,17 @@ function main(args: string[]) {
     throw new Error('Usage: render-active.ts [--check]')
   }
   const input: unknown = JSON.parse(readFileSync(resolve(repository, manifestPath), 'utf8'))
+  // Phase A removed these callers. Their deployed grants remain in the manifest until Phase C.
+  const sourcesPendingPhaseC = new Set([
+    'lib/competitors/participation-reservation.ts',
+    'lib/jobs/handlers/fillout-survey-enrichment.ts',
+    'lib/jobs/handlers/profile-update-onboarding.ts',
+    'lib/jobs/handlers/zoho-agreement-completion.ts',
+  ])
   for (const { source } of parseActiveGrantManifest(input).activeObjectGrants) {
-    if (!existsSync(resolve(repository, source))) throw new Error('Active grant source is missing: ' + source)
+    if (!sourcesPendingPhaseC.has(source) && !existsSync(resolve(repository, source))) {
+      throw new Error('Active grant source is missing: ' + source)
+    }
   }
   for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion, emailConflictVersion, messageAlertQueueVersion, profileLinkVersion, profileFormReadVersion, profileSaveVersion, participationReservationVersion, profileOnboardingVersion, sendGridEventsVersion, zohoWebhookVersion, filloutSurveysVersion] as const) {
     const { sql, sha256 } = renderActiveGrantsSql(input, version)

@@ -368,8 +368,6 @@ const checkDuplicates = async () => {
 
 **Profile Update Workflow** ([app/update-profile/[token]/page.tsx](app/update-profile/[token]/page.tsx)):
 
-The public profile GET uses a server-only scoped routine to verify the exact unexpired link and return only these form fields. The response contains `first_name`, `last_name`, `grade`, `gender`, `race`, `ethnicity`, `years_competing`, `level_of_technology`, `is_18_or_over`, `email_personal`, `parent_name` and `parent_email`. Responses use `Cache-Control: no-store`. The route logs only a generic failure message. The profile save PUT verifies Turnstile first. The scoped transaction rechecks the link and writes only the editable profile, consent-contact verification and workflow fields. It consumes the link and queues onboarding together when the profile first reaches `profile` status. Its response carries only the success message or an error and uses `Cache-Control: no-store`. The worker reads the provider inputs through a routine bound to the running profile-update job and attempt. After the provider confirms the subject identity, the worker commits the competitor mapping, derived status and Game Platform disclosure in one database transaction. The disclosure uses a null user ID and names the selected email field without storing its value in the audit metadata. The participation send POST verifies Turnstile and the valid adult profile link before giving the server the participant name, grade, school and recipient address for Zoho. The five-minute reservation stores a digest of its one-use handle in a private schema. The browser receives only success or an error with `Cache-Control: no-store`.
-
 ```typescript
 // Token-based access - NO login required
 const response = await fetch(`/api/competitors/profile/${params.token}`);
@@ -497,7 +495,42 @@ const recipient = isAdult
 ```
 ✅ **Separate templates** for adults vs. minors (parent/guardian signs for minors)
 
-**Webhook processing and consent audit.** The Zoho Sign route verifies HMAC over the raw request before it processes a signed event. The unsigned setup callback acknowledges validation without writes. For a completed Zoho agreement, the admitted callback queues one active job and returns an acknowledgment. The claimed worker reserves the exact request, validates and inserts the signed PDF into private Storage, then verifies that the object exists. The agreement completion, matching consent date, derived competitor status and null-actor `agreement_signed` audit commit together. An exhausted job leaves the agreement available for reconciliation without recording consent. The approved download route remains the access path for signed files.
+**Webhook Processing** ([app/api/zoho/webhook/route.ts](app/api/zoho/webhook/route.ts)):
+
+```typescript
+function verifyZohoHmac(rawBody: string, headerSig: string | null) {
+  const calc = crypto.createHmac('sha256', process.env.ZOHO_WEBHOOK_SECRET!)
+    .update(rawBody)
+    .digest('base64');
+  return crypto.timingSafeEqual(Buffer.from(headerSig), Buffer.from(calc));
+}
+
+if (!isTestRequest && !verifyZohoHmac(raw, headerSig)) {
+  return new NextResponse('invalid signature', { status: 401 });
+}
+```
+✅ **HMAC signature verification** - Prevents webhook spoofing
+
+**Completion Tracking:**
+```typescript
+if (normalized === 'completed') {
+  // Download signed PDF from Zoho
+  const pdfRes = await fetch(`${ZOHO_API}/requests/${requestId}/pdf`);
+  const pdfBuf = Buffer.from(await pdfRes.arrayBuffer());
+
+  // Store in Supabase Storage
+  await supabase.storage.from('signatures').upload(pdfPath, pdfBuf);
+
+  // Update competitor record
+  const dateField = existing.template_kind === 'adult'
+    ? 'participation_agreement_date'
+    : 'media_release_date';
+  await supabase.from('competitors')
+    .update({ [dateField]: new Date().toISOString() })
+    .eq('id', existing.competitor_id);
+}
+```
+✅ **Audit trail** - Timestamps when consent obtained
 
 #### FERPA Requirements
 
@@ -1279,5 +1312,5 @@ This snapshot reflects the codebase verified on 2026-05-03 (commit `c075303a`).
 
 ---
 
-**Last verified:** 2026-05-03 against commit `c075303a`. The current competitor write-boundary note was verified on 2026-12-01 with the P9 local migration replay and synthetic tests. Older compliance observations retain their existing dates. The Vercel application environment moved to the `DB_` names on 2026-12-01. See [current authentication configuration](../architecture/authentication-standards.md#environment-keys) for the active names. B3u verified the scoped Zoho signature admission, claimed completion and atomic consent and audit writes with synthetic fixtures.
+**Last verified:** 2026-05-03 against commit `c075303a`. The current competitor write-boundary note was verified on 2026-12-01 with the P9 local migration replay and synthetic tests. Older compliance observations retain their existing dates. The Vercel application environment moved to the `DB_` names on 2026-12-01. See [current authentication configuration](../architecture/authentication-standards.md#environment-keys) for the active names. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
 **Notes:** Stale auth-helpers code snippets replaced with current `@supabase/ssr` wrapper pattern; 30-day token expiry corrected to 7 days; status updates section appended documenting PR #96 auth migration, key rotation, and remaining gaps. Body of October 2025 audit retained as historical record.

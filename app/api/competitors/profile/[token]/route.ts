@@ -1,22 +1,41 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { readCompetitorProfileForUpdate } from '@/lib/competitors/profile-update-token';
+import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
+import { findActiveProfileUpdateToken } from '@/lib/competitors/profile-update-token';
 import { logger } from '@/lib/logging/safe-logger';
 
-const headers = { 'Cache-Control': 'no-store' };
-
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ token: string }> }
 ) {
   try {
     const { token } = await context.params;
-    const profile = await readCompetitorProfileForUpdate(token);
-    if (!profile) {
-      return NextResponse.json({ error: 'Profile not found or token expired' }, { status: 404, headers });
+    const competitorId = await findActiveProfileUpdateToken(token);
+    if (!competitorId) {
+      return NextResponse.json({ error: 'Profile not found or token expired' }, { status: 404 });
     }
-    return NextResponse.json({ profile }, { headers });
+
+    const supabase = getServiceRoleSupabaseClient();
+    const { data: competitor, error } = await supabase
+      .from('competitors')
+      .select('*')
+      .eq('id', competitorId)
+      .eq('profile_update_token', token)
+      .gt('profile_update_token_expires', new Date().toISOString())
+      .maybeSingle();
+    if (error) throw error;
+    if (!competitor) {
+      return NextResponse.json({ error: 'Profile not found or token expired' }, { status: 404 });
+    }
+
+    return NextResponse.json({
+      profile: competitor
+    });
+
   } catch {
     logger.error('Profile lookup failed');
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500, headers });
+    return NextResponse.json(
+      { error: 'Internal server error' },
+      { status: 500 }
+    );
   }
 }

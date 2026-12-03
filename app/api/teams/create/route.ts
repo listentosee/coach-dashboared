@@ -3,7 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
 import { isUserAdmin } from '@/lib/utils/admin-check';
 import { z } from 'zod';
-import { CoachOnboardingQueueUnavailableError, syncTeamWithGamePlatform } from '@/lib/integrations/game-platform/service';
+import { syncTeamWithGamePlatform } from '@/lib/integrations/game-platform/service';
 
 const CreateTeamSchema = z.object({
   name: z.string().min(2, 'Team name must be at least 2 characters'),
@@ -89,16 +89,11 @@ export async function POST(request: NextRequest) {
       gamePlatformSync = await syncTeamWithGamePlatform({
         supabase,
         teamId: team.id,
-        queueActor: { id: user.id, coachId, isAdmin },
         logger: console,
       });
     } catch (syncError: any) {
-      if (syncError instanceof CoachOnboardingQueueUnavailableError) {
-        gamePlatformSync = { error: syncError.message, coachOnboarding: syncError.coachOnboarding };
-      } else {
-        console.error('Game Platform team sync failed after create', syncError);
-        gamePlatformSync = { error: syncError?.message ?? 'Unknown Game Platform sync error' };
-      }
+      console.error('Game Platform team sync failed after create', syncError);
+      gamePlatformSync = { error: syncError?.message ?? 'Unknown Game Platform sync error' };
     }
 
     return NextResponse.json({

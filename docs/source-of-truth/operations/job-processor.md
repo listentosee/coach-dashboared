@@ -19,7 +19,7 @@ The job processor evolved across three eras as constraints surfaced.
 ## Architecture at a glance
 
 ```
-Vercel Cron  ──*/5 * * * *──▶  /api/jobs/run  ──runJobs()──▶  job_worker_claim()
+Vercel Cron  ──*/5 * * * *──▶  /api/jobs/run  ──runJobs()──▶  job_queue_claim()
                                      │                             │
                                      │                             ▼
                                      │                       (up to 5 jobs
@@ -134,14 +134,10 @@ A row in `job_queue` represents one unit of work. Key columns:
 
 **Database functions:**
 
-- `job_enqueue_roster` accepts the verified actor and coach context. It checks the current team or all submitted competitors and constructs the existing onboarding job payload.
-- `job_enqueue_admin` accepts the verified admin and a fixed sync, totals, image or campaign command. It constructs the payload from permitted inputs and verifies ownership of a pending campaign before dispatch.
-- `job_enqueue_alert` checks the saved sender-bound priority message and an eligible admin recipient before scheduling the existing dispatch job.
-- `job_enqueue_child` accepts the currently running parent ID and attempt. It admits only an eligible image fanout child or the next page of a forced totals sweep.
-- `job_queue_enqueue(task_type, payload, run_at, max_attempts)` inserts a new pending job. The scoped routines call this existing invoker with the current time and five attempts.
-- `job_worker_claim(p_limit)` checks the singleton pause in the database and accepts 1–10 jobs. It uses the existing stale-reclaim and lock ordering with a fixed 30-minute lease. Each returned row has its attempt count incremented.
-- `job_worker_succeed(p_job_id, p_attempts, p_output)` and `job_worker_fail(p_job_id, p_attempts, p_error, p_retry_in_ms)` settle only a running row with the same claimed attempt. Successful recurring jobs return to pending at the next scheduled time.
-- `job_worker_prune_succeeded(p_job_id)` removes only the matching nonrecurring success. A repeated prune call is safe.
+- `job_queue_enqueue(task_type, payload, run_at, max_attempts)` — insert a new pending job
+- `job_queue_claim(p_limit, p_stale_after)` — service-role RPC. Defaults are five jobs and 30 minutes. Locks eligible rows with `FOR UPDATE SKIP LOCKED`. Reclaims retryable running rows older than the cutoff and marks exhausted one-time rows failed. Fills remaining slots with due pending recurring jobs first, then due pending one-time jobs. Each returned row is marked running with its attempts incremented. The worker supplies only `p_limit`.
+- `job_queue_mark_succeeded(id, output)` — service-role RPC. Transition `running` → `succeeded` (and, for recurring rows, immediately back to `pending` with new `run_at`)
+- `job_queue_mark_failed(id, error, retry_in)` — service-role RPC. Transition with retry-or-terminal logic
 - `job_queue_cleanup(interval)` — legacy bulk cleanup of old `succeeded`/`cancelled` rows; mostly superseded by per-job auto-delete
 
 The remaining recurring-job scheduling RPCs use the existing verified admin or trusted worker paths. The retired SQL cron management routes, their five public routines, and the historical `job_queue_health()` RPC are gone. Cron Health uses the existing Vercel worker-run and Game Platform telemetry.
@@ -155,11 +151,9 @@ A small `job_queue_settings` table (single row, `id = 1`) holds the global kill 
 
 Migration `20261201200400` provisions the singleton at `id = 1` on a fresh replay and restores the worker's SELECT grant. The seed preserves an existing enabled or paused row and its saved reason. Verify the row and worker read on production after the migration applies, then roll out the strict runner check.
 
-### Scoped queue access
+### Scoped role preparation
 
-The runner uses `coach_app` for pause, claim, settlement and pruning. Roster enqueue uses `coach_app` for a verified coach and `coach_admin` for a verified admin acting for a selected coach. State-changing admin commands use `coach_admin`. Message dispatch and worker continuations use `coach_app` after their originating operation succeeds. The enqueue routines return a job ID and status. A team-image continuation can return an empty receipt when the team becomes ineligible before insertion.
-
-The remaining legacy admin queue routes and handler data access follow their current authorization paths. An unavailable enqueue returns a fixed error or an explicit follow-up status with the already saved message, roster change or campaign. [Scope verification](./db-migration-runbook.md#scoped-workload-roles-and-catalog-drift).
+The P2.1 role migration adds no grants to the job queue, worker run tables, or job-control RPCs. The existing runner retains its established credential and queue admission path. Proposed scoped worker operations require proof of job-type admission and exact claim and settlement signatures before any grant. [Scope verification](./db-migration-runbook.md#scoped-workload-roles-and-catalog-drift).
 
 ## Job lifecycle
 
@@ -255,13 +249,13 @@ Out-of-use (Era 2 leftovers):
 
 ## Monitoring
 
-**Logs.** The queue runner reports unexpected handler failures by task type. HTTP worker diagnostics record fixed error names and reason codes. Worker run results omit raw job error details.
+**Logs.** Each job run emits structured `console.log`/`console.warn`/`console.error` lines tagged with `[job-runner]`, `jobId`, and `taskType`. Visible in Vercel function logs.
 
-**Sentry.** The queue runner reports terminal failures and unexpected handler exceptions as fixed messages tagged with the task type. It does not include exception payloads or job errors in these events.
+**Sentry.** Permanent failures (terminal `failed` state, no more retries) call `Sentry.captureMessage('Job permanently failed', ...)` with `level: 'error'`. Unexpected exceptions call `Sentry.captureException(...)`. Both attach `jobId` and `taskType` as tags.
 
 **Admin UI.** `/dashboard/admin-tools/jobs` shows queue metrics, the global pause toggle, recent Vercel Cron HTTP responses (Cron Health modal), and per-job retry/cancel/delete actions. See [`job-queue-playbook.md`](./job-queue-playbook.md) for the operational walkthrough.
 
-**Admin session access.** The jobs page, health endpoint, and pause toggle check `getUser()` and the caller's admin profile. They reuse the authenticated session for their queries. Existing admin RLS policies authorize reads of `job_queue`, `job_queue_settings`, `job_worker_runs`, and `game_platform_sync_runs`. The pause toggle only writes `processing_enabled` and `paused_reason` for settings row `id = 1`. The settings trigger generates `updated_at`. Both worker entry points use the fixed `coach_app` queue lifecycle. The scheduled route records only scheduler telemetry as `coach_app`, and the manual route records only admin-manual telemetry as `coach_admin`. A failed initial record prevents a claim. A failed final record returns a fixed failure after processing.
+**Admin session access.** The jobs page, health endpoint, and pause toggle check `getUser()` and the caller's admin profile. They reuse the authenticated session for their queries. Existing admin RLS policies authorize reads of `job_queue`, `job_queue_settings`, `job_worker_runs`, and `game_platform_sync_runs`. The pause toggle only writes `processing_enabled` and `paused_reason` for settings row `id = 1`. The settings trigger generates `updated_at`. Scheduler and manual worker execution use the existing worker client and claim RPC.
 
 **Health endpoint.** `GET /api/admin/job-queue/health` returns:
 
@@ -314,25 +308,9 @@ If a worker dies mid-handler, the next enabled claim after the stale window can 
 
 ---
 
-### Zoho agreement completion
-
-The verified Zoho webhook enqueues one `zoho_complete_agreement` job for the agreement when none is pending or running. The callback acknowledges the event after enqueue. The job reserves the canonical private signed PDF using its running ID and attempt, then downloads, validates and uploads the PDF without an overwrite grant. It confirms the object before committing agreement status, consent, audit and any onboarding job.
-
-The dashboard shows completed after this job succeeds. Vercel invokes the worker every five minutes. This task has five attempts and becomes eligible 60 seconds after a failed attempt if another attempt remains. Once attempts are exhausted, the job is failed and the agreement stays at its previous status, typically `sent`. Reconciliation uses the provider’s completed request and the failed job.
-
-### Fillout survey enrichment
-
-After proof verification, the Fillout callback records the survey, any claim-backed unlock and one audit. If the body contains no usable answers, the same database transaction queues `fillout_enrich_survey`. The callback makes no provider request. Fillout sends the webhook once and offers manual retry for a submission. [Fillout webhook documentation](https://www.fillout.com/help/webhook)
-
-The `coach_app` worker reads the submission ID and audience through the running job ID and attempt, then fetches that submission using `filloutEnrichment`. The handler derives the form from the audience and bounds the fetch to eight seconds and 256 KiB. The completion routine checks the same running claim and current enrichment job before replacing answers. A hidden claim from the provider can bind and unlock a previously unbound competitor survey and adds a certificate audit in the same transaction. For an already bound survey, a hidden claim that fails to resolve to the same certificate causes the job to skip the update and discard the fetched answers without retry. An answer-bearing webhook supersedes an outstanding enrichment job. The worker records fixed counts and fixed failure text.
-
-The five-attempt job retries after 60 seconds of eligibility, subject to the worker schedule. If attempts are exhausted, the survey and any unlock remain available and the existing answer data is preserved. A later delivery can queue enrichment again.
-
 ### Competitor onboarding queue contract
 
-The `game_platform_onboard_competitors` job processes the approved coach scope and explicit competitor IDs. Pruning all IDs leaves an empty job rather than starting a scope-wide backfill. Successful onboarding records a disclosure with the initiating actor, when available, or the coach from the queued scope. A profile-link save queues `profile_update` when the competitor first reaches `profile`. A valid Zoho completion queues `agreement_completed` when recalculation repairs a stored status to `profile`. Each enqueue commits with the triggering change. For both sources, four `coach_app` routines require the same running job ID and attempt as the queue worker. The routines derive one competitor ID and its coach from the stored payload. The worker uses the scoped projection and the stable Game Platform subject ID to look for a previously created user before provisioning. Once the provider confirms the identity, a single transaction records the competitor mapping, derived status, initial stats if absent and the disclosure with no user ID. The worker rechecks the selected email and coach binding before that transaction can commit. Job output carries counts, and errors use fixed strings.
+The `game_platform_onboard_competitors` job processes the approved coach scope and explicit competitor IDs. Pruning all IDs leaves an empty job rather than starting a scope-wide backfill. Successful onboarding records a disclosure with the initiating actor, when available, or the coach from the queued scope. The worker resynchronizes team memberships through the established onboarding service after the provider state is ready.
 
-Detailed stats refresh and team reconciliation still run immediately after successful provisioning through the established service client. Bulk-import, manual, backfill and older jobs without a source continue through the existing handler.
-
-**Last verified:** 2026-12-01 for the strict runner pause tests, queue pause readiness on local replay and for admin queue session access and the two settings columns on `phase1/p5-admin-jobs-session` using local migration replay, synthetic role assertions, and route/page tests. Scheduler authorization was verified on 2026-12-01. The broader job processor review was recorded on 2026-05-03 at `84d367e8`. The P9 scoped competitor job and disclosure were verified on 2026-12-01 by synthetic worker and route tests. The Vercel worker environment names were verified against the config source on 2026-12-01. On 2026-12-01 the role-only migration was replayed in disposable PostgreSQL 17 and verified to deny scoped queue access. On 2026-12-02, the retirement replay verified removal of the dormant SQL cron controls and pg_net while preserving the job queue, settings and worker-run relations. B3u verified callback deduplication, the five-attempt completion job and its separate scoped onboarding handoff, and rollback when onboarding enqueue fails. On 2026-12-02, B3v verified claimed Fillout enrichment, the additional audit for late binding, stale and superseded claims, and exhausted jobs with local replay and worker tests.
+**Last verified:** 2026-12-01 for the strict runner pause tests, queue pause readiness on local replay and for admin queue session access and the two settings columns on `phase1/p5-admin-jobs-session` using local migration replay, synthetic role assertions, and route/page tests. Scheduler authorization was verified on 2026-12-01. The broader job processor review was recorded on 2026-05-03 at `84d367e8`. The P9 scoped competitor job and disclosure were verified on 2026-12-01 by synthetic worker and route tests. The Vercel worker environment names were verified against the config source on 2026-12-01. On 2026-12-01 the role-only migration was replayed in disposable PostgreSQL 17 and verified to deny scoped queue access. On 2026-12-02, the retirement replay verified removal of the dormant SQL cron controls and pg_net while preserving the job queue, settings and worker-run relations. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
 **Notes:** Comprehensive rewrite consolidating the previous `vercel-job-processing-setup.md` and `supabase-cron-spec.md`. Captures the 3-era evolution (Vercel Cron direct → Supabase pg_cron + Edge Function → current Vercel-Cron-triggered Postgres queue). The pg_cron design is preserved at `docs/operations/historical-supabase-cron-spec.md` as historical record.

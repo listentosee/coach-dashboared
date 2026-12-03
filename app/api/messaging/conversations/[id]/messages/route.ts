@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { logMessagingFailure } from '@/lib/coach-messaging/log-operation-failure'
-import { createScopedServerClient } from '@/lib/supabase/scoped-server'
-import { createServerClient } from '@/lib/supabase/server'
-import { enqueueMessageAlert } from '@/lib/jobs/queue'
+import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
+import { enqueueJob } from '@/lib/jobs/queue'
 
 // Fetch messages for a conversation (RLS enforced)
 export async function GET(
@@ -137,35 +136,54 @@ export async function POST(
       .select('id, created_at')
       .single()
 
-    if (error || !inserted) {
+    if (error) {
       logMessagingFailure('message insert', error)
       return NextResponse.json({ error: 'Failed to send message' }, { status: 403 })
     }
 
-    let alertDispatchUnavailable = false
+    // Enqueue admin alerts for this conversation (exclude sender). Use service-role client because RLS on queue is service-only.
     try {
-      const app = await createScopedServerClient('coach_app')
-      const { data: hasRecipients, error: queueError } = await app.rpc('message_queue_admin_alerts', {
-        p_actor: user.id,
-        p_message_id: inserted.id,
-      })
-      if (queueError) throw queueError
-      if (typeof hasRecipients !== 'boolean') throw new Error('Invalid message alert queue receipt')
+      const serviceClient = getServiceRoleSupabaseClient();
 
-      if (hasRecipients && highPriority === true) {
-        await enqueueMessageAlert(user.id, inserted.id)
+      const { data: members } = await serviceClient
+        .from('conversation_members')
+        .select('user_id')
+        .eq('conversation_id', id)
+        .neq('user_id', user.id);
+
+      const memberIds = (members || []).map((m: any) => m.user_id);
+      if (memberIds.length > 0) {
+        const { data: admins } = await serviceClient
+          .from('profiles')
+          .select('id, role')
+          .in('id', memberIds)
+          .eq('role', 'admin');
+
+        const adminRows = (admins || []).map((admin: any) => ({
+          recipient_id: admin.id,
+          message_id: inserted.id,
+        }));
+
+        if (adminRows.length > 0) {
+          // Use upsert to avoid duplicates if retried
+          await serviceClient
+            .from('admin_alert_queue')
+            .upsert(adminRows, { onConflict: 'recipient_id,message_id' });
+
+          if (highPriority === true) {
+            await enqueueJob({
+              taskType: 'admin_alert_dispatch',
+              payload: { roles: ['admin'], allowSms: false, force: true, windowMinutes: 5 },
+            });
+          }
+        }
       }
-    } catch (queueError) {
-      logMessagingFailure('message alert queue', queueError)
-      alertDispatchUnavailable = true
+    } catch (queueErr) {
+      logMessagingFailure('message alert queue', queueErr)
+      // Do not block message send on alert queue
     }
 
-    return NextResponse.json({
-      ok: true,
-      id: inserted.id,
-      created_at: inserted.created_at,
-      ...(alertDispatchUnavailable ? { alertDispatch: 'unavailable' } : {}),
-    })
+    return NextResponse.json({ ok: true, id: inserted.id, created_at: inserted.created_at })
   } catch (error) {
     logMessagingFailure('message unexpected', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

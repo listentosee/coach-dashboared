@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { z } from 'zod';
 import { isUserAdmin } from '@/lib/utils/admin-check';
-import { createAnalyticsShareLink } from '@/lib/analytics/share-links';
+import {
+  buildAnalyticsShareUrlFromBase,
+  createAnalyticsShareLink,
+} from '@/lib/analytics/share-links';
 
 const requestBodySchema = z.object({
   expiresInDays: z.number().int().min(1).max(365).optional(),
@@ -28,9 +31,9 @@ function resolvePublicBaseUrl(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const supabase = createServerClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    const { data: { user } } = await supabase.auth.getUser();
 
-    if (authError || !user) {
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -51,15 +54,16 @@ export async function POST(req: NextRequest) {
       createdBy: user.id,
       expiresInDays: parsed.data.expiresInDays,
       maxUses: parsed.data.maxUses,
-      baseUrl: resolvePublicBaseUrl(req),
     });
+    const publicBaseUrl = resolvePublicBaseUrl(req);
 
     return NextResponse.json({
       ok: true,
       link: result.link,
-      url: result.url,
-    }, { headers: { 'Cache-Control': 'no-store' } });
-  } catch {
+      url: buildAnalyticsShareUrlFromBase(publicBaseUrl, result.link.token),
+    });
+  } catch (error) {
+    console.error('Create analytics share link error', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

@@ -1,62 +1,91 @@
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
-import { createScopedServerClient } from '@/lib/supabase/scoped-server';
-import { createServerClient } from '@/lib/supabase/server';
+import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 
-const nistFeedUrl = 'https://csrc.nist.gov/csrc/media/Projects/cprt/documents/nice/v2_nf_components.json';
-const nistFeed = z.object({
-  elements: z.array(z.object({ element_identifier: z.string() }).passthrough()),
-});
-const nistWorkRoles = z.array(z.object({
-  element_identifier: z.string(),
-  title: z.string(),
-  text: z.string().nullish(),
-})).min(1);
+interface NiceFrameworkElement {
+  element_identifier: string;
+  title: string;
+  text: string;
+  doc_identifier: string;
+}
+
+interface NiceFrameworkData {
+  elements: NiceFrameworkElement[];
+}
 
 export async function POST() {
+  const supabase = createServerClient();
+
+  // Check authentication and admin role using regular client
+  const { data: { user }, error: userError } = await supabase.auth.getUser();
+  if (userError || !user) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const { data: profile, error: profileError } = await supabase
+    .from('profiles')
+    .select('role')
+    .eq('id', user.id)
+    .single();
+
+  if (profileError || profile?.role !== 'admin') {
+    return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
+  }
+
+  // Use service role client for admin operations (bypasses RLS)
+  const supabaseAdmin = getServiceRoleSupabaseClient();
+
   try {
-    const supabase = createServerClient();
-    const { data: { user }, error: userError } = await supabase.auth.getUser();
-    if (userError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    // Fetch NIST NICE Framework data
+    const nistResponse = await fetch(
+      'https://csrc.nist.gov/csrc/media/Projects/cprt/documents/nice/v2_nf_components.json',
+      { cache: 'no-store' }
+    );
+
+    if (!nistResponse.ok) {
+      throw new Error(`Failed to fetch NIST data: ${nistResponse.statusText}`);
     }
 
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single();
-    if (profileError || profile?.role !== 'admin') {
-      return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
+    const nistData: NiceFrameworkData = await nistResponse.json();
+
+    // Filter for work roles (elements with '-WRL-' in identifier)
+    const workRoles = nistData.elements
+      .filter((element) => element.element_identifier.includes('-WRL-'))
+      .map((element) => {
+        const category = element.element_identifier.split('-')[0];
+        return {
+          work_role_id: element.element_identifier,
+          title: element.title,
+          description: element.text,
+          category,
+        };
+      });
+
+    if (workRoles.length === 0) {
+      throw new Error('No work roles found in NIST data');
     }
 
-    const response = await fetch(nistFeedUrl, { cache: 'no-store' });
-    if (!response.ok) throw new Error('NIST reference unavailable');
-    const feed = nistFeed.parse(await response.json());
-    const source = nistWorkRoles.parse(feed.elements.filter((item) => item.element_identifier.includes('-WRL-')));
-    const workRoles = source.map((item) => ({
-      work_role_id: item.element_identifier,
-      title: item.title,
-      description: item.text ?? null,
-      category: item.element_identifier.split('-')[0],
-    }));
-    if (new Set(workRoles.map((item) => item.work_role_id)).size !== workRoles.length) {
-      throw new Error('NIST reference contains duplicate work role IDs');
+    // Upsert work roles into database using service role (bypasses RLS)
+    const { error: upsertError } = await supabaseAdmin
+      .from('nice_framework_work_roles')
+      .upsert(workRoles, {
+        onConflict: 'work_role_id',
+      });
+
+    if (upsertError) {
+      throw new Error(`Database error: ${upsertError.message}`);
     }
 
-    const admin = await createScopedServerClient('coach_admin');
-    const { data, error } = await admin.rpc('admin_seed_nice_work_roles', {
-      p_actor: user.id,
-      p_roles: workRoles,
-    });
-    if (error || data !== workRoles.length) throw new Error('NICE seed failed');
     return NextResponse.json({
       success: true,
       count: workRoles.length,
       message: `Successfully loaded ${workRoles.length} NICE work roles`,
     });
-  } catch {
-    return NextResponse.json({ error: 'Failed to seed NICE Framework data' }, { status: 500 });
+  } catch (error) {
+    console.error('[nice-framework-seed] Failed:', error);
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Failed to seed NICE Framework data' },
+      { status: 500 }
+    );
   }
 }
 

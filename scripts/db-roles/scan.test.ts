@@ -160,37 +160,6 @@ export async function GET() { const scoped = createScopedServerClient; return sc
     expect(checkSnapshots(root)).toEqual(expect.arrayContaining([expect.stringContaining('scoped factory')]))
   })
 
-  it.each(['coach_app', 'coach_admin', 'expression'])('binds the scheduled worker to coach_app when source requests %s', (selected) => {
-    const source = selected === 'expression' ? 'requestRole()' : JSON.stringify(selected)
-    const root = repo({
-      'lib/supabase/scoped-server.ts': 'export function createScopedServerClient(_role: string): any { throw new Error() }',
-      'app/api/jobs/run/route.ts': `import { createScopedServerClient as getClient } from '@/lib/supabase/scoped-server'
-export async function GET() { return await getClient(${source}) }`,
-    })
-    baseline(root)
-
-    if (selected === 'coach_app') expect(checkSnapshots(root)).toEqual([])
-    else expect(checkSnapshots(root)).toEqual(expect.arrayContaining([expect.stringContaining('scoped factory')]))
-  })
-
-  it('admits exactly the two explicitly selected dashboard workload roles', () => {
-    const route = 'app/api/game-platform/dashboard/route.ts'
-    const root = repo({
-      'lib/supabase/scoped-server.ts': 'export function createScopedServerClient(_role: string): any { throw new Error() }',
-      [route]: `import { createScopedServerClient } from '@/lib/supabase/scoped-server'
-export async function GET() {
-  const verifiedAdmin = await checkedAdmin();
-  return verifiedAdmin ? createScopedServerClient('coach_admin') : createScopedServerClient('coach_app');
-}`,
-    })
-    baseline(root)
-    expect(checkSnapshots(root)).toEqual([])
-    put(root, route, `import { createScopedServerClient } from '@/lib/supabase/scoped-server'
-export async function GET(request: Request) { return createScopedServerClient(request.headers.get('role')) }`)
-    baseline(root)
-    expect(checkSnapshots(root)).toEqual([expect.stringContaining('Unexpected scoped factory caller or role')])
-  })
-
   it('rejects a new legacy factory when the reachability and pending snapshots are regenerated', () => {
     const root = repo(common)
     baseline(root)

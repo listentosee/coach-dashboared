@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import { isBoundedProof, matchesProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
-import { createScopedServerClient } from '@/lib/supabase/scoped-server';
-import { ScopedIdentityUnavailableError } from '@/lib/supabase/scoped-token';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { logger } from '@/lib/logging/safe-logger';
 import { syncAllCompetitorGameStats, syncAllTeamsWithGamePlatform } from '@/lib/integrations/game-platform/service';
@@ -22,11 +20,9 @@ async function handleSync({
   coachId: string | null;
   dryRun: boolean;
 }) {
-  const workload = await createScopedServerClient('coach_app');
   const supabase = getServiceRoleSupabaseClient();
   const competitorSummary = await syncAllCompetitorGameStats({
     supabase,
-    workload,
     dryRun,
     logger: console,
     coachId,
@@ -67,7 +63,7 @@ async function handleRequest(request: NextRequest) {
       dryRun: request.nextUrl.searchParams.get('dryRun') === 'true',
     });
   } catch (error) {
-    if (error instanceof CredentialUnavailableError || error instanceof ScopedIdentityUnavailableError) {
+    if (error instanceof CredentialUnavailableError) {
       return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
     }
     logger.error('Internal game platform sync failed');

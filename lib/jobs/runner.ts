@@ -1,14 +1,9 @@
 import * as Sentry from '@sentry/nextjs';
 import { getJobHandler } from '@/lib/jobs/handlers';
-import { handleClaimedFilloutSurveyEnrichment } from '@/lib/jobs/handlers/fillout-survey-enrichment';
-import { handleClaimedCompetitorOnboarding } from '@/lib/jobs/handlers/profile-update-onboarding';
-import { handleClaimedZohoAgreementCompletion } from '@/lib/jobs/handlers/zoho-agreement-completion';
-import { claimJobs, markJobFailed, markJobSucceeded, pruneSucceededJob } from '@/lib/jobs/queue';
+import { claimJobs, markJobFailed, markJobSucceeded } from '@/lib/jobs/queue';
 import type { JobRecord, JobResult } from '@/lib/jobs/types';
 import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
 import { logger } from '@/lib/logging/safe-logger';
-import { createScopedServerClient } from '@/lib/supabase/scoped-server';
-import { refreshOnboardedCompetitor } from '@/lib/integrations/game-platform/service';
 import { CredentialUnavailableError } from '@/lib/secrets/errors';
 
 interface RunJobsOptions {
@@ -31,53 +26,66 @@ interface RunJobsResult {
   }>;
 }
 
-async function processJob(job: JobRecord, worker: Awaited<ReturnType<typeof createScopedServerClient>>) {
-  let result: JobResult | void;
+async function processJob(job: JobRecord) {
+  const supabase = getServiceRoleSupabaseClient();
+  const handler = getJobHandler(job.taskType);
+
   try {
-    // Scoped handler RPCs use the same admitted identity as the queue.
-    const legacyClient = () => getServiceRoleSupabaseClient();
-    if (job.taskType === 'zoho_complete_agreement') {
-      result = await handleClaimedZohoAgreementCompletion(job, worker);
-    } else if (job.taskType === 'fillout_enrich_survey') {
-      result = await handleClaimedFilloutSurveyEnrichment(job, worker);
-    } else if (job.taskType === 'game_platform_onboard_competitors'
-      && job.payload && typeof job.payload === 'object' && 'source' in job.payload
-      && (job.payload.source === 'profile_update' || job.payload.source === 'agreement_completed')) {
-      result = await handleClaimedCompetitorOnboarding(job, worker, ({ competitorId, client }) =>
-        refreshOnboardedCompetitor({ competitorId, client, supabase: legacyClient(), dryRun: false }));
-    } else {
-      const handler = getJobHandler(job.taskType);
-      result = await handler(job as JobRecord<typeof job.taskType>, { supabase: legacyClient(), workload: worker, logger: console });
-    }
-  } catch (error) {
-    if (error instanceof CredentialUnavailableError) {
-      return markJobFailed({
-        jobId: job.id, attempts: job.attempts, error: 'Credential unavailable', retryInMs: 60_000, client: worker,
+    const result = (await handler(job, { supabase, logger: console })) as JobResult | void;
+    if (result && result.status === 'failed') {
+      console.warn('[job-runner] handler reported failure', {
+        jobId: job.id,
+        taskType: job.taskType,
+        error: result.error,
+        retryInMs: result.retryInMs,
+      });
+      if (result.retryInMs === undefined) {
+        Sentry.captureMessage('Job permanently failed', {
+          level: 'error',
+          tags: { jobId: job.id, taskType: job.taskType },
+          extra: { error: result.error, attempts: job.attempts, maxAttempts: job.maxAttempts },
+        });
+      }
+      return await markJobFailed({
+        jobId: job.id,
+        error: result.error,
+        retryInMs: result.retryInMs,
+        client: supabase,
       });
     }
-    logger.error('Job handler failed', { taskType: job.taskType });
-    Sentry.captureMessage('Job handler failed', { level: 'error', tags: { taskType: job.taskType } });
-    return markJobFailed({ jobId: job.id, attempts: job.attempts, error: 'Job handler failed', client: worker });
-  }
 
-  if (result?.status === 'failed') {
-    if (result.retryInMs === undefined) {
-      Sentry.captureMessage('Job permanently failed', { level: 'error', tags: { taskType: job.taskType } });
-    }
-    return markJobFailed({
+    const updatedJob = await markJobSucceeded({
       jobId: job.id,
-      attempts: job.attempts,
-      error: result.error,
-      retryInMs: result.retryInMs,
-      client: worker,
+      output: result?.output,
+      client: supabase,
+    });
+
+    // Auto-delete non-recurring jobs after success (recurring jobs return as 'pending')
+    if (updatedJob.status === 'succeeded') {
+      await supabase.from('job_queue').delete().eq('id', job.id);
+    }
+
+    return updatedJob;
+  } catch (error) {
+    if (error instanceof CredentialUnavailableError) {
+      return markJobFailed({ jobId: job.id, error: 'Credential unavailable', retryInMs: 60_000, client: supabase });
+    }
+    console.error('[job-runner] job failed unexpectedly', {
+      jobId: job.id,
+      error,
+    });
+    Sentry.captureException(error, {
+      tags: { jobId: job.id, taskType: job.taskType },
+      extra: { attempts: job.attempts, maxAttempts: job.maxAttempts },
+    });
+
+    return await markJobFailed({
+      jobId: job.id,
+      error: error instanceof Error ? error.message : String(error),
+      retryInMs: undefined,
+      client: supabase,
     });
   }
-
-  const updatedJob = await markJobSucceeded({
-    jobId: job.id, attempts: job.attempts, output: result?.output, client: worker,
-  });
-  if (updatedJob.status === 'succeeded') await pruneSucceededJob(job.id, worker);
-  return updatedJob;
 }
 
 function logPauseReadError(error: unknown) {
@@ -94,10 +102,8 @@ function logPauseReadError(error: unknown) {
 }
 
 export async function runJobs(options: RunJobsOptions = {}): Promise<RunJobsResult> {
-  const limit = typeof options.limit === 'number' && Number.isFinite(options.limit) && options.limit >= 1
-    ? Math.min(Math.floor(options.limit), 10)
-    : 5;
-  const supabase = await createScopedServerClient('coach_app');
+  const limit = options.limit && options.limit > 0 ? Math.min(options.limit, 10) : 5;
+  const supabase = getServiceRoleSupabaseClient();
   const unavailable: RunJobsResult = {
     status: 'paused',
     processed: 0,
@@ -112,7 +118,10 @@ export async function runJobs(options: RunJobsOptions = {}): Promise<RunJobsResu
       .eq('id', 1)
       .maybeSingle();
 
-    if (error) throw error;
+    if (error) {
+      logPauseReadError(error);
+      return unavailable;
+    }
     if (typeof settings?.processing_enabled !== 'boolean') {
       logger.error(settings ? 'Job queue pause state is malformed' : 'Job queue pause state row is missing');
       return unavailable;
@@ -120,9 +129,6 @@ export async function runJobs(options: RunJobsOptions = {}): Promise<RunJobsResu
     processingEnabled = settings.processing_enabled;
   } catch (error) {
     logPauseReadError(error);
-    if (typeof error === 'object' && error !== null && 'code' in error && error.code === '42501') {
-      throw Object.assign(new Error('Worker queue settings access denied'), { code: '42501' });
-    }
     return unavailable;
   }
 
@@ -142,12 +148,12 @@ export async function runJobs(options: RunJobsOptions = {}): Promise<RunJobsResu
 
   const results = [] as Array<{ id: string; status: string; attempts: number; lastError: string | null }>;
   for (const job of jobs) {
-    const updatedJob = await processJob(job, supabase);
+    const updatedJob = await processJob(job);
     results.push({
       id: updatedJob.id,
       status: updatedJob.status,
       attempts: updatedJob.attempts,
-      lastError: updatedJob.lastError ?? null,
+      lastError: updatedJob.last_error ?? null,
     });
   }
 

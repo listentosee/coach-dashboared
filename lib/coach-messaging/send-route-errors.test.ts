@@ -7,18 +7,17 @@ import { logMessagingFailure } from './log-operation-failure'
 
 const mocks = vi.hoisted(() => ({
   createServerClient: vi.fn(),
-  createScopedServerClient: vi.fn(),
+  getServiceRoleSupabaseClient: vi.fn(),
   getUser: vi.fn(),
   insert: vi.fn(),
   isUserAdmin: vi.fn(),
   rpc: vi.fn(),
   logError: vi.fn(),
 }))
-vi.mock('@/lib/supabase/server', () => ({ createServerClient: mocks.createServerClient }))
-vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: mocks.createScopedServerClient }))
+vi.mock('@/lib/supabase/server', () => mocks)
 vi.mock('@/lib/utils/admin-check', () => ({ isUserAdmin: mocks.isUserAdmin }))
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: mocks.logError } }))
-vi.mock('@/lib/jobs/queue', () => ({ enqueueMessageAlert: vi.fn() }))
+vi.mock('@/lib/jobs/queue', () => ({ enqueueJob: vi.fn() }))
 
 function request(path: string) {
   return new NextRequest('https://dashboard.invalid' + path, {
@@ -105,7 +104,7 @@ describe('messaging send failure diagnostics', () => {
     expect(mocks.logError).toHaveBeenCalledExactlyOnceWith('Messaging message insert failed', {
       errorName: 'PostgrestError', errorCode: '22023',
     })
-    expect(mocks.createScopedServerClient).not.toHaveBeenCalled()
+    expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
   })
 
   it('logs only the allowlisted name and code for rejected announcement sends', async () => {
@@ -122,16 +121,12 @@ describe('messaging send failure diagnostics', () => {
 
   it('keeps alert failure diagnostics separate from a successful send', async () => {
     mocks.insert.mockResolvedValue({ data: { id: 'fixture-message', created_at: 'fixture-date' }, error: null })
-    mocks.createScopedServerClient.mockResolvedValue({
-      rpc: vi.fn().mockResolvedValue({ data: null, error: privateError }),
-    })
+    mocks.getServiceRoleSupabaseClient.mockImplementation(() => { throw privateError })
 
     const response = await send()
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({
-      ok: true, id: 'fixture-message', created_at: 'fixture-date', alertDispatch: 'unavailable',
-    })
+    expect(await response.json()).toEqual({ ok: true, id: 'fixture-message', created_at: 'fixture-date' })
     expect(mocks.logError).toHaveBeenCalledExactlyOnceWith('Messaging message alert queue failed', {
       errorName: 'PostgrestError', errorCode: '22023',
     })

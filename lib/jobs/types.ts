@@ -10,8 +10,6 @@ export type JobTaskType =
   | 'sms_digest_processor'
   | 'admin_alert_dispatch'
   | 'release_parent_email_verification'
-  | 'zoho_complete_agreement'
-  | 'fillout_enrich_survey'
   | 'message_read_receipts_backfill'
   | 'competitor_announcement_dispatch'
   | 'game_platform_flash_ctf_sync'
@@ -48,7 +46,7 @@ export interface GamePlatformOnboardCompetitorsPayload {
   batchSize?: number;
   coachId?: string | null;
   onlyActive?: boolean;
-  source?: 'bulk_import' | 'backfill' | 'manual' | 'profile_update' | 'agreement_completed';
+  source?: 'bulk_import' | 'backfill' | 'manual';
   forceReonboard?: boolean;
 }
 
@@ -118,8 +116,6 @@ export interface JobPayloadMap {
   sms_digest_processor: SmsDigestProcessorPayload;
   admin_alert_dispatch: AdminAlertDispatchPayload;
   release_parent_email_verification: ReleaseParentEmailVerificationPayload;
-  zoho_complete_agreement: { agreementId: string };
-  fillout_enrich_survey: { surveyId: string };
   message_read_receipts_backfill: MessageReadReceiptsBackfillPayload;
   competitor_announcement_dispatch: CompetitorAnnouncementDispatchPayload;
   game_platform_flash_ctf_sync: GamePlatformFlashCtfSyncPayload;
@@ -146,7 +142,6 @@ export interface JobRecord<T extends JobTaskType = JobTaskType> {
 
 export interface JobContext {
   supabase: SupabaseClient<any, any, any>;
-  workload?: Pick<SupabaseClient<any, any, any>, 'rpc'>;
   logger?: Pick<Console, 'info' | 'warn' | 'error' | 'debug'>;
 }
 

@@ -38,30 +38,9 @@ const excluded = new Set(['data', 'reports', '__tests__', 'node_modules', 'db-ro
 const sourceExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/
 const credential = /^(?:DB_)?SUPABASE_(?:SERVICE_ROLE_KEY|SECRET_KEY)$|^SERVICE_ROLE_KEY$/
 const publicKey = /^(?:NEXT_PUBLIC_)?(?:DB_)?SUPABASE_(?:PUBLISHABLE|ANON)_KEY$/
-const approvedScopedCallers = new Map<string, readonly string[]>([
-  ['app/api/admin/school-geo/[id]/route.ts', ['coach_admin']],
-  ['app/api/admin/nice-framework/seed/route.ts', ['coach_admin']],
-  ['app/api/admin/archive/run-season/route.ts', ['coach_admin']],
-  ['app/api/messaging/read-status/route.ts', ['coach_admin']],
-  ['app/api/sendgrid/events/route.ts', ['coach_ingress']],
-  ['app/api/zoho/webhook/route.ts', ['coach_ingress']],
-  ['app/api/certificates/fillout/webhook/route.ts', ['coach_ingress']],
-  ['app/api/messaging/conversations/[id]/messages/route.ts', ['coach_app']],
-  ['lib/analytics/share-links.ts', ['coach_admin', 'coach_app']],
-  ['lib/competitors/profile-update-token.ts', ['coach_app']],
-  ['lib/competitors/participation-reservation.ts', ['coach_app']],
-  ['app/api/validation/email/route.ts', ['coach_app']],
-  ['app/api/game-platform/dashboard/route.ts', ['coach_app', 'coach_admin']],
-  ['app/api/internal/sync/route.ts', ['coach_app']],
-  ['app/api/messaging/announcements/competitors/drafts/route.ts', ['coach_admin']],
-  ['app/api/messaging/announcements/competitors/drafts/[id]/route.ts', ['coach_admin']],
-  ['app/dashboard/admin-tools/analytics/page.tsx', ['coach_admin']],
-  ['app/dashboard/admin-tools/mailer/page.tsx', ['coach_admin']],
-  ['app/api/jobs/run/route.ts', ['coach_app']],
-  ['app/api/admin/jobs/run-worker/route.ts', ['coach_admin']],
-  ['lib/jobs/queue.ts', ['coach_app', 'coach_admin']],
-  ['lib/jobs/runner.ts', ['coach_app']],
-])
+// The Vault reader has its own role manifest. The restored application has
+// no direct scoped database client callers outside that reader.
+const approvedScopedCallers = new Map<string, readonly string[]>()
 const verbs = new Set(['select', 'insert', 'update', 'upsert', 'delete'])
 const httpMethods = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/
 const proofByIssue: Record<string, string> = {

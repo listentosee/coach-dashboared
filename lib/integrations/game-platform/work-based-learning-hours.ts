@@ -129,15 +129,15 @@ export function summarizeWbl(students: WblStudent[]): WblSummary {
   };
 }
 
-/** Calls the invoker aggregate with the verified cookie session and resolved roster IDs. */
+/** Calls the SQL RPC. Pass a service-role client (RLS + row-cap on the solves table). */
 export async function fetchWblRows(
-  sessionClient: SupabaseClient,
+  statsClient: SupabaseClient,
   syncedUserIds: string[],
   period: WblPeriod,
   params: WblParams = DEFAULT_WBL_PARAMS,
 ): Promise<WblRpcRow[]> {
   if (!syncedUserIds.length) return [];
-  const { data, error } = await sessionClient.rpc('get_work_based_learning_hours', {
+  const { data, error } = await statsClient.rpc('get_work_based_learning_hours', {
     p_synced_user_ids: syncedUserIds,
     p_start: period.start,
     p_end: period.end,

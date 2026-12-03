@@ -1,8 +1,6 @@
-import { z } from 'zod'
-import { createScopedServerClient } from '@/lib/supabase/scoped-server'
 import { createServerClient } from '@/lib/supabase/server'
-import { isUserAdmin } from '@/lib/utils/admin-check'
 import { DemographicCharts, DemographicChartConfig } from '@/components/dashboard/admin/demographic-charts'
+import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase'
 import { CoachSummaryTable, CoachSummaryRow } from '@/components/dashboard/admin/coach-summary-table'
 import { TeamSummaryTable, TeamSummaryRow } from '@/components/dashboard/admin/team-summary-table'
 import { SchoolDistributionMap } from '@/components/dashboard/admin/school-distribution-map'
@@ -27,33 +25,14 @@ interface SchoolMapPoint {
   lon: number
 }
 
-const analyticsStatsProjection = z.object({
-  stats: z.array(z.object({
-    competitor_id: z.string().uuid(),
-    challenges_completed: z.number().int().nullable(),
-  })).max(1000),
-})
-type AnalyticsStat = z.infer<typeof analyticsStatsProjection>['stats'][number]
-
-async function readAnalyticsStats(actorId: string, competitorIds: string[]): Promise<AnalyticsStat[]> {
-  try {
-    const admin = await createScopedServerClient('coach_admin')
-    const { data, error } = await admin.rpc('game_dashboard_private_rows', {
-      p_actor: actorId,
-      p_coach_context: null,
-      p_competitor_ids: competitorIds,
-      p_synced_ids: [],
-    })
-    const receipt = analyticsStatsProjection.safeParse(data)
-    const admittedIds = new Set(competitorIds)
-    if (!error && receipt.success && receipt.data.stats.every(row => admittedIds.has(row.competitor_id))) {
-      return receipt.data.stats
+interface ServiceSupabaseLike {
+  from: (table: string) => {
+    select: (columns: string) => {
+      in: (column: string, values: string[]) => {
+        range: (from: number, to: number) => Promise<{ data: any[] | null; error: any }>
+      }
     }
-  } catch {
-    // Keep the existing fallback to session-visible solve rows.
   }
-  console.error('Admin analytics Game Platform stats unavailable')
-  return []
 }
 
 const numberFormatter = new Intl.NumberFormat('en-US')
@@ -71,7 +50,7 @@ async function fetchAllRowsByIds<T>({
   chunkSize = 50,
   pageSize = 1000,
 }: {
-  client: ReturnType<typeof createServerClient>
+  client: ServiceSupabaseLike
   table: string
   columns: string
   idColumn: string
@@ -90,7 +69,7 @@ async function fetchAllRowsByIds<T>({
     while (true) {
       const { data, error } = await client
         .from(table)
-        .select<string, T>(columns)
+        .select(columns)
         .in(idColumn, chunk)
         .range(from, from + pageSize - 1)
 
@@ -98,7 +77,7 @@ async function fetchAllRowsByIds<T>({
         throw error
       }
 
-      const page = data ?? []
+      const page = (data || []) as T[]
       rows.push(...page)
 
       if (page.length < pageSize) {
@@ -202,13 +181,16 @@ function MetricBarList({
 
 export default async function AdminAnalyticsPage({ searchParams }: { searchParams?: Promise<{ coach_id?: string }> }) {
   const supabase = createServerClient()
-  const { data: { user }, error: authError } = await supabase.auth.getUser()
-  if (authError || !user || !await isUserAdmin(supabase, user.id)) {
-    return <div className="p-6 text-meta-light">Unauthorized</div>
-  }
+  const serviceSupabase = getServiceRoleSupabaseClient()
 
   const resolvedParams = searchParams ? await searchParams : undefined
   const coachId = resolvedParams?.coach_id
+
+  // Auth check
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) {
+    return <div className="p-6 text-meta-light">Unauthorized</div>
+  }
 
   // Coach list for selector
   const { data: coaches } = await supabase
@@ -217,7 +199,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
     .eq('role', 'coach')
     .order('full_name')
 
-  const { data: coachCounts } = await supabase
+  const { data: coachCounts } = await serviceSupabase
     .from('coach_competitor_counts')
     .select('coach_id, competitor_count')
 
@@ -294,10 +276,10 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
     { data: allGameProfiles },
     { data: allTeams },
   ] = await Promise.all([
-    supabase.from('competitors').select('id, coach_id, status, years_competing, game_platform_id'),
-    supabase.from('team_members').select('competitor_id, team_id'),
-    supabase.from('game_platform_profiles').select('competitor_id, status').in('status', ['approved', 'user_created']),
-    supabase.from('teams').select('id, name, division, coach_id, image_url'),
+    serviceSupabase.from('competitors').select('id, coach_id, status, years_competing, game_platform_id'),
+    serviceSupabase.from('team_members').select('competitor_id, team_id'),
+    serviceSupabase.from('game_platform_profiles').select('competitor_id, status').in('status', ['approved', 'user_created']),
+    serviceSupabase.from('teams').select('id, name, division, coach_id, image_url'),
   ])
 
   // Build lookup sets
@@ -515,9 +497,9 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   }> = []
 
   {
-    let platformCompetitorsQuery = supabase
+    let platformCompetitorsQuery = serviceSupabase
       .from('competitors')
-      .select<string, (typeof platformCompetitors)[number]>(`
+      .select(`
         id,
         division,
         program_track,
@@ -531,26 +513,29 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
 
     const { data } = await platformCompetitorsQuery
     if (data) {
-      platformCompetitors = data
+      platformCompetitors = data as typeof platformCompetitors
     }
   }
 
   const platformCompetitorIds = platformCompetitors.map((competitor) => competitor.id)
 
   let platformMappings: Array<{ competitor_id: string | null; synced_user_id: string | null }> = []
-  let platformStatsRows: AnalyticsStat[] = []
+  let platformStatsRows: Array<{ competitor_id: string; challenges_completed: number | null }> = []
 
   if (platformCompetitorIds.length) {
-    const [{ data: mappingData }, stats] = await Promise.all([
-      supabase
+    const [{ data: mappingData }, { data: statsData }] = await Promise.all([
+      serviceSupabase
         .from('game_platform_profiles')
         .select('competitor_id, synced_user_id')
         .in('competitor_id', platformCompetitorIds),
-      readAnalyticsStats(user.id, platformCompetitorIds),
+      serviceSupabase
+        .from('game_platform_stats')
+        .select('competitor_id, challenges_completed')
+        .in('competitor_id', platformCompetitorIds),
     ])
 
     platformMappings = (mappingData || []) as typeof platformMappings
-    platformStatsRows = stats
+    platformStatsRows = (statsData || []) as typeof platformStatsRows
   }
 
   const syncedUserIdByCompetitorId = new Map<string, string>()
@@ -601,14 +586,14 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   if (syncedUserIds.length) {
     const [solvesData, flashData] = await Promise.all([
       fetchAllRowsByIds<typeof platformChallengeSolves[number]>({
-        client: supabase,
+        client: serviceSupabase as ServiceSupabaseLike,
         table: 'game_platform_challenge_solves',
         columns: 'synced_user_id, challenge_category, challenge_points, solved_at, source',
         idColumn: 'synced_user_id',
         ids: syncedUserIds,
       }),
       fetchAllRowsByIds<typeof platformFlashEvents[number]>({
-        client: supabase,
+        client: serviceSupabase as ServiceSupabaseLike,
         table: 'game_platform_flash_ctf_events',
         columns: 'synced_user_id, event_id, started_at',
         idColumn: 'synced_user_id',
@@ -823,7 +808,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
     { key: '2026-04', label: 'Apr 2026' },
     { key: '2026-05', label: 'May 2026' },
   ]
-  const { data: activityRpcRows } = await supabase.rpc('get_analytics_challenge_activity_monthly')
+  const { data: activityRpcRows } = await serviceSupabase.rpc('get_analytics_challenge_activity_monthly')
   const activityByKey = new Map<string, { nonCtf: number; ctf: number }>()
   for (const m of ACTIVITY_MONTHS) activityByKey.set(m.key, { nonCtf: 0, ctf: 0 })
   for (const row of (activityRpcRows || []) as Array<{ month: string; source: string; solves: number }>) {

@@ -362,3 +362,23 @@ describe('B3m message admin alert grant', () => {
     ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
   })
 })
+
+describe('B3o profile link validation grant', () => {
+  const version = '20261202201000'
+
+  it('renders only the scalar app lookup and rejects a broader grant', () => {
+    const { sql } = renderActiveGrantsSql(raw, version)
+    expect(sql.match(/^GRANT .*$/gm)).toEqual([
+      'GRANT EXECUTE ON FUNCTION public.active_competitor_profile_id(text) TO coach_app;',
+    ])
+    expect(sql).toContain('RETURNS uuid')
+    expect(sql).toContain('profile_update_token_expires > pg_catalog.statement_timestamp()')
+    const contract = parseActiveGrantManifest(raw)
+    const row = contract.activeObjectGrants.find((grant) => grant.migrationVersion === version)!
+    for (const activeObjectGrants of [
+      contract.activeObjectGrants.filter((grant) => grant !== row),
+      [...contract.activeObjectGrants, row],
+      contract.activeObjectGrants.map((grant) => grant === row ? { ...grant, role: 'coach_admin' } : grant),
+    ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
+  })
+})

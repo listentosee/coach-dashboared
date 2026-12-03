@@ -549,6 +549,19 @@
       ],
       "source": "app/api/messaging/conversations/[id]/messages/route.ts",
       "operation": "Queue alerts for current admin recipients of an admitted message and return whether any qualify"
+    },
+    {
+      "migrationVersion": "20261202201000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "active_competitor_profile_id",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "text"
+      ],
+      "source": "lib/competitors/profile-update-token.ts",
+      "operation": "Verify one exact active profile link and return only its competitor ID"
     }
   ],
   "legacyPolicyRoleNarrowing": [

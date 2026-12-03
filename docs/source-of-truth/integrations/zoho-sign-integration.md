@@ -364,7 +364,9 @@ On successful validation, the competitor record is updated with `parent_email_is
 
 ### Layer 2 — SendGrid probe email (fallback)
 
-A recurring job (`release_parent_email_verification`, runs hourly via job queue) sends a lightweight probe email to parent addresses for minor agreements that have been in `sent` status for 4+ hours without activity. If the email bounces, SendGrid fires a webhook to `/api/sendgrid/events` which marks `parent_email_is_valid = false` on the competitor record.
+The hourly `release_parent_email_verification` job sends a lightweight probe to the parent address for a minor agreement after four hours in `sent` status. It places the agreement and competitor IDs in the SendGrid custom arguments.
+
+The `/api/sendgrid/events` handler verifies the inbound proof before applying events through one `coach_ingress` routine. A parent event must resolve to a Zoho minor agreement for the supplied competitor, and the webhook recipient must match the competitor’s current normalized parent address. Bounce, drop and block events atomically update the agreement’s probe status and mark the current address invalid. A delivery updates the agreement without overriding a recorded failure or changing the competitor’s validity. The receipt counts rows changed. Failure columns hold fixed messages based on the event type and the allowlisted provider classification. [SendGrid Event Webhook reference](https://www.twilio.com/docs/sendgrid/for-developers/tracking-events/event)
 
 ### Layer 3 — Pre-send block (safety net)
 
@@ -442,5 +444,5 @@ In `lib/utils/competitor-status.ts`, align `getStatusDescription()` with your co
 
 ---
 
-**Last verified:** 2026-05-03 against commit `5b49f3ef`. The P9 consent-field write boundary was verified on 2026-12-01 using synthetic local assertions. No vendor request was sent. The application Supabase environment names were verified against the shared factory on 2026-12-01.
+**Last verified:** 2026-05-03 against commit `5b49f3ef`. The P9 consent-field write boundary was verified on 2026-12-01 using synthetic local assertions. No vendor request was sent. The application Supabase environment names were verified against the shared factory on 2026-12-01. On 2026-12-02 the participation send reservation (B3r) and the SendGrid probe-event routine (B3t) were verified with route tests and PostgreSQL 17 fixtures; the hosted SendGrid webhook is verified after the ingress issuer is registered in Supabase.
 **Notes:** Verified all five Zoho routes exist (`send`, `webhook`, `download`, `upload-manual`, `cancel`) and all use `getServiceRoleSupabaseClient()` from `@/lib/supabase/server` (migrated in PR #99 / `bfe830f6`). Verified `agreements` table schema, the Zoho env-var set, and the parent-email validation layers (Abstract API + SendGrid probe + pre-send block). Updated the Next.js version in the title (15, not 14) and the Supabase env-var block to reflect the modern `SUPABASE_SECRET_KEY` priority. Inline code samples re-pointed to the wrapper helper. The two-template (Adult/Minor) design and webhook HMAC-verification flow remain accurate.

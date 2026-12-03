@@ -154,7 +154,7 @@
   },
   {
     "path": "app/api/sendgrid/events/route.ts",
-    "line": 37,
+    "line": 91,
     "column": 1,
     "issue": "ingress",
     "owner": "Supabase access maintainer",

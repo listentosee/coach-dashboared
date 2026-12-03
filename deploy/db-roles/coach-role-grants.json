@@ -698,6 +698,19 @@
       ],
       "source": "lib/jobs/handlers/profile-update-onboarding.ts",
       "operation": "Record a fixed failure category for the current profile-update claim"
+    },
+    {
+      "migrationVersion": "20261202210000",
+      "role": "coach_ingress",
+      "schema": "public",
+      "object": "record_sendgrid_email_events",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "jsonb"
+      ],
+      "source": "app/api/sendgrid/events/route.ts",
+      "operation": "Record verified SendGrid engagement, delivery and probe outcomes by exact event identity"
     }
   ],
   "legacyPolicyRoleNarrowing": [

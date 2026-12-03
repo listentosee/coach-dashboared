@@ -281,3 +281,24 @@ describe('B3i season archive grant', () => {
     ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
   })
 })
+
+describe('B3j message read status grant', () => {
+  const version = '20261202193000'
+
+  it('renders exactly the fixed admin projection grant and rejects a broader contract', () => {
+    const { sql } = renderActiveGrantsSql(raw, version)
+    expect(sql.match(/^GRANT .*$/gm)).toEqual([
+      'GRANT EXECUTE ON FUNCTION public.admin_message_read_status(uuid, uuid) TO coach_admin;',
+    ])
+    expect(sql).toContain('WHERE receipt.message_id = p_message')
+    expect(sql).toContain('ORDER BY receipt.read_at DESC')
+    const contract = parseActiveGrantManifest(raw)
+    const row = contract.activeObjectGrants.find((grant) => grant.migrationVersion === version)!
+    for (const activeObjectGrants of [
+      contract.activeObjectGrants.filter((grant) => grant !== row),
+      [...contract.activeObjectGrants, row],
+      contract.activeObjectGrants.map((grant) => grant === row ? { ...grant, role: 'coach_app' } : grant),
+      contract.activeObjectGrants.map((grant) => grant === row ? { ...grant, arguments: ['uuid'] } : grant),
+    ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
+  })
+})

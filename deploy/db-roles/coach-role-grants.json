@@ -476,6 +476,20 @@
       ],
       "source": "app/api/admin/archive/run-season/route.ts",
       "operation": "Run the existing guarded season archive and record the admitted admin and aggregate counts atomically"
+    },
+    {
+      "migrationVersion": "20261202193000",
+      "role": "coach_admin",
+      "schema": "public",
+      "object": "admin_message_read_status",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "uuid"
+      ],
+      "source": "app/api/messaging/read-status/route.ts",
+      "operation": "Read the display projection for receipts on one message after a verified admin session"
     }
   ],
   "legacyPolicyRoleNarrowing": [

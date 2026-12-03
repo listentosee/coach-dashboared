@@ -18,6 +18,7 @@ const messageReadStatusVersion = '20261202193000'
 const analyticsShareVersion = '20261202194000'
 const emailConflictVersion = '20261202195000'
 const messageAlertQueueVersion = '20261202200000'
+const profileLinkVersion = '20261202201000'
 const migrationNames = {
   [migrationVersion]: 'scope_job_worker_operations',
   [dashboardVersion]: 'scope_game_dashboard_private_rows',
@@ -32,6 +33,7 @@ const migrationNames = {
   [analyticsShareVersion]: 'scope_analytics_share_links',
   [emailConflictVersion]: 'scope_email_conflict_indexes',
   [messageAlertQueueVersion]: 'scope_message_admin_alert_queue',
+  [profileLinkVersion]: 'scope_active_competitor_profile_id',
 } as const
 type MigrationVersion = keyof typeof migrationNames
 
@@ -190,6 +192,16 @@ const messageAlertQueueGrant = z.object({
   arguments: z.tuple([z.literal('uuid'), z.literal('uuid')]),
   source: z.literal('app/api/messaging/conversations/[id]/messages/route.ts'),
 }).strict()
+const profileLinkGrant = z.object({
+  ...grantCommon,
+  migrationVersion: z.literal(profileLinkVersion),
+  role: z.literal('coach_app'),
+  kind: z.literal('routine'),
+  object: z.literal('active_competitor_profile_id'),
+  privilege: z.literal('EXECUTE'),
+  arguments: z.tuple([z.literal('text')]),
+  source: z.literal('lib/competitors/profile-update-token.ts'),
+}).strict()
 const legacyPolicyRoleNarrowing = z.object({
   migrationVersion: z.literal(migrationVersion),
   schema: z.literal('public'),
@@ -198,7 +210,7 @@ const legacyPolicyRoleNarrowing = z.object({
   role: z.enum(['authenticated', 'service_role']),
 }).strict()
 const activeGrantManifest = z.object({
-  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant, analyticsShareGrant, emailConflictGrant, messageAlertQueueGrant])),
+  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant, analyticsShareGrant, emailConflictGrant, messageAlertQueueGrant, profileLinkGrant])),
   legacyPolicyRoleNarrowing: z.array(legacyPolicyRoleNarrowing),
 })
 export type ActiveGrant = z.infer<typeof activeGrantManifest>['activeObjectGrants'][number]
@@ -248,7 +260,12 @@ export function parseActiveGrantManifest(input: unknown) {
   const analyticsShareGrants = new Set<string>()
   let emailConflictGrantCount = 0
   let messageAlertQueueGrantCount = 0
+  let profileLinkGrantCount = 0
   for (const grant of contract.activeObjectGrants) {
+    if (grant.migrationVersion === profileLinkVersion) {
+      profileLinkGrantCount++
+      continue
+    }
     if (grant.migrationVersion === messageAlertQueueVersion) {
       messageAlertQueueGrantCount++
       continue
@@ -335,6 +352,7 @@ export function parseActiveGrantManifest(input: unknown) {
   if (gameStatsGrants.size !== 3) throw new Error('The active Game Platform stats grants are incomplete')
   if (emailConflictGrantCount !== 1) throw new Error('Email conflict indexes require exactly one fixed app routine grant')
   if (messageAlertQueueGrantCount !== 1) throw new Error('Message alert queue requires exactly one fixed app routine grant')
+  if (profileLinkGrantCount !== 1) throw new Error('Profile link lookup requires exactly one fixed app routine grant')
   if (analyticsShareGrants.size !== 2) throw new Error('The active analytics share grants are incomplete')
   if (messageReadStatusGrantCount !== 1) throw new Error('Message read status requires exactly one fixed admin routine grant')
   if (seasonArchiveGrantCount !== 1) throw new Error('Season archive requires exactly one fixed admin routine grant')
@@ -1516,7 +1534,7 @@ COMMIT;
 
 function renderSingleWorkloadGrant(
   grant: z.infer<typeof schoolGeoGrant> | z.infer<typeof niceSeedGrant> | z.infer<typeof seasonArchiveGrant>
-    | z.infer<typeof messageReadStatusGrant> | z.infer<typeof emailConflictGrant> | z.infer<typeof messageAlertQueueGrant>,
+    | z.infer<typeof messageReadStatusGrant> | z.infer<typeof emailConflictGrant> | z.infer<typeof messageAlertQueueGrant> | z.infer<typeof profileLinkGrant>,
   label: string,
   marker: string,
   relationCheck: string,
@@ -2097,6 +2115,54 @@ $message_queue_admin_alerts$;`
   )
 }
 
+function renderProfileLinkGrant(grant: z.infer<typeof profileLinkGrant>) {
+  const relationCheck = `    SELECT FROM pg_class competitors
+    WHERE competitors.oid = to_regclass('public.competitors')
+      AND competitors.relowner = 'postgres'::regrole AND competitors.relrowsecurity
+      AND (SELECT count(*) FROM pg_attribute a
+        WHERE a.attrelid = competitors.oid AND a.attnum > 0 AND NOT a.attisdropped
+          AND (a.attname, a.atttypid) IN (('id', 'uuid'::regtype), ('profile_update_token', 'text'::regtype),
+            ('profile_update_token_expires', 'timestamptz'::regtype))) = 3
+      AND EXISTS (
+        SELECT FROM pg_constraint token_key
+        JOIN pg_attribute token_column ON token_column.attrelid = competitors.oid
+          AND token_column.attname = 'profile_update_token' AND NOT token_column.attisdropped
+        JOIN pg_collation token_collation ON token_collation.oid = token_column.attcollation
+        WHERE token_key.conrelid = competitors.oid AND token_key.contype = 'u'
+          AND token_key.convalidated AND NOT token_key.condeferrable
+          AND token_key.conkey = ARRAY[token_column.attnum] AND token_collation.collisdeterministic
+      )`
+  const definition = `CREATE OR REPLACE FUNCTION public.${grant.object}(p_token text)
+RETURNS uuid
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $active_competitor_profile_id$
+DECLARE
+  competitor_id uuid;
+BEGIN
+  IF session_user IS DISTINCT FROM 'authenticator'
+    OR pg_catalog.current_setting('role', true) IS DISTINCT FROM 'coach_app'
+  THEN RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Profile link lookup scope denied'; END IF;
+
+  IF p_token IS NULL OR pg_catalog.length(p_token) <> 64
+    OR p_token COLLATE pg_catalog."C" !~ '^[0-9a-f]{64}$'
+  THEN RETURN NULL; END IF;
+
+  SELECT competitor.id INTO competitor_id
+  FROM public.competitors competitor
+  WHERE competitor.profile_update_token = p_token
+    AND competitor.profile_update_token_expires > pg_catalog.statement_timestamp();
+
+  RETURN competitor_id;
+END;
+$active_competitor_profile_id$;`
+  return renderSingleWorkloadGrant(
+    grant, 'profile link lookup', 'coach-dashboard B3o scoped active profile link lookup', relationCheck, definition,
+  )
+}
+
 export function renderActiveGrantsSql(input: unknown, version: MigrationVersion = migrationVersion) {
   const { activeObjectGrants, legacyPolicyRoleNarrowing } = parseActiveGrantManifest(input)
   const projected = activeObjectGrants.filter((grant) => grant.migrationVersion === version)
@@ -2105,6 +2171,10 @@ export function renderActiveGrantsSql(input: unknown, version: MigrationVersion 
   if (version === dashboardCoachStatsVersion) return fingerprint(renderDashboardCoachStatsCorrection())
   if (version === gameStatsSyncVersion) return fingerprint(renderGameStatsSyncGrants(projected))
   if (version === announcementDraftsVersion) return fingerprint(renderAnnouncementGrants(projected))
+  if (version === profileLinkVersion) {
+    const grant = activeObjectGrants.find((row) => row.migrationVersion === profileLinkVersion)!
+    return fingerprint(renderProfileLinkGrant(grant))
+  }
   if (version === messageAlertQueueVersion) {
     const grant = activeObjectGrants.find((row) => row.migrationVersion === messageAlertQueueVersion)!
     return fingerprint(renderMessageAlertQueueGrant(grant))
@@ -2238,7 +2308,7 @@ function main(args: string[]) {
   for (const { source } of parseActiveGrantManifest(input).activeObjectGrants) {
     if (!existsSync(resolve(repository, source))) throw new Error('Active grant source is missing: ' + source)
   }
-  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion, emailConflictVersion, messageAlertQueueVersion] as const) {
+  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion, emailConflictVersion, messageAlertQueueVersion, profileLinkVersion] as const) {
     const { sql, sha256 } = renderActiveGrantsSql(input, version)
     const { generatedPath, migrationPath } = artifactPaths(version)
     const generated = resolve(repository, generatedPath)

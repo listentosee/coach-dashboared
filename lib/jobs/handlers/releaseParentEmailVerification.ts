@@ -1,5 +1,5 @@
 import type { JobHandler, JobPayloadMap } from '../types';
-import { readEnv } from '../env';
+import { sendEmailAlert } from '@/lib/integrations/sendgrid/send-email-alert';
 
 const DEFAULT_STALE_HOURS = 4;
 const DEFAULT_LIMIT = 50;
@@ -64,19 +64,6 @@ export const handleReleaseParentEmailVerification: JobHandler<'release_parent_em
       competitorsById.set(competitor.id, competitor);
     }
 
-    const supabaseUrl = readEnv('DB_SUPABASE_URL') ?? readEnv('NEXT_PUBLIC_DB_SUPABASE_URL');
-    // Modern sb_secret_* preferred; legacy service_role JWT remains as a no-op
-    // safety net (revoked in Supabase 2026-05-03).
-    const serviceRoleKey =
-      readEnv('DB_SUPABASE_SECRET_KEY') ??
-      readEnv('DB_SUPABASE_SERVICE_ROLE_KEY') ??
-      readEnv('SERVICE_ROLE_KEY');
-    if (!supabaseUrl || !serviceRoleKey) {
-      throw new Error('Missing Supabase service role configuration for SendGrid verification email');
-    }
-
-    const functionUrl = `${supabaseUrl.replace(/\/+$/, '')}/functions/v1/send-email-alert`;
-
     const subject = 'Email check: Mayors Cup release form';
     const text = [
       'Hello',
@@ -130,23 +117,16 @@ export const handleReleaseParentEmailVerification: JobHandler<'release_parent_em
       }
 
       if (!dryRun) {
-        const emailResponse = await fetch(functionUrl, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${serviceRoleKey}`,
-            'Content-Type': 'application/json',
+        const emailResponse = await sendEmailAlert({
+          to: parentEmail,
+          subject,
+          text,
+          coachId: competitor.coach_id ?? undefined,
+          customArgs: {
+            email_type: 'release_parent_email_verification',
+            agreement_id: String(agreement.id),
+            competitor_id: String(competitor.id),
           },
-          body: JSON.stringify({
-            to: parentEmail,
-            subject,
-            text,
-            coachId: competitor.coach_id ?? undefined,
-            customArgs: {
-              email_type: 'release_parent_email_verification',
-              agreement_id: String(agreement.id),
-              competitor_id: String(competitor.id),
-            },
-          }),
         });
 
         if (!emailResponse.ok) {

@@ -1,5 +1,5 @@
 import type { JobHandler, JobPayloadMap } from '../types';
-import { config } from '@/lib/config';
+import { sendEmailAlert } from '@/lib/integrations/sendgrid/send-email-alert';
 
 export const handleAdminAlertDispatch: JobHandler<'admin_alert_dispatch'> = async (job, { logger, supabase }) => {
   const payload: JobPayloadMap['admin_alert_dispatch'] = job.payload ?? {};
@@ -11,12 +11,6 @@ export const handleAdminAlertDispatch: JobHandler<'admin_alert_dispatch'> = asyn
     const force = payload.force ?? false;
     // Honor a window passed in by the job payload; fall back to a conservative default (60m) if none supplied.
     const windowMinutes = payload.windowMinutes ?? 60;
-
-    const supabaseUrl = process.env.NEXT_PUBLIC_DB_SUPABASE_URL;
-    const serviceRoleKey = config.supabase.secretKey;
-    if (!supabaseUrl) {
-      throw new Error('Missing Supabase configuration for admin alert dispatch');
-    }
 
     // Fetch pending admin alerts grouped by recipient
     const { data: queueRows, error: queueError } = await supabase
@@ -57,20 +51,13 @@ export const handleAdminAlertDispatch: JobHandler<'admin_alert_dispatch'> = asyn
         continue;
       }
 
-      const emailResponse = await fetch(`${supabaseUrl}/functions/v1/send-email-alert`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${serviceRoleKey}`,
-          'Content-Type': 'application/json',
+      const emailResponse = await sendEmailAlert({
+        to,
+        templateData: {
+          name: recipient.full_name || recipient.first_name || 'Admin',
+          messages: pendingMessages.length,
         },
-        body: JSON.stringify({
-          to,
-          templateData: {
-            name: recipient.full_name || recipient.first_name || 'Admin',
-            messages: pendingMessages.length,
-          },
-          coachId: recipient.id,
-        }),
+        coachId: recipient.id,
       });
 
       const ok = emailResponse.ok;

@@ -3,6 +3,7 @@ import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import { isBoundedProof, matchesProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { config } from '@/lib/config';
+import { sendEmailAlert as sendGridEmailAlert } from '@/lib/integrations/sendgrid/send-email-alert';
 
 const DB_SUPABASE_URL = process.env.NEXT_PUBLIC_DB_SUPABASE_URL;
 const DB_SUPABASE_SERVICE_ROLE_KEY = config.supabase.secretKey;
@@ -95,26 +96,14 @@ async function sendEmailAlert({
   messagesCount?: number;
   displayName?: string;
 }) {
-  ensureSupabaseConfig();
-  if (!SUPABASE_FUNCTION_BASE) {
-    throw new Error('Supabase function base URL is not configured');
-  }
-
-  const response = await fetch(`${SUPABASE_FUNCTION_BASE}/send-email-alert`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${DB_SUPABASE_SERVICE_ROLE_KEY}`,
-      'Content-Type': 'application/json',
+  const response = await sendGridEmailAlert({
+    to,
+    templateData: {
+      name: displayName || firstName || 'Coach',
+      dashboard_url: dashboardUrl,
+      messages: typeof messagesCount === 'number' ? messagesCount : unreadCount,
     },
-    body: JSON.stringify({
-      to,
-      templateData: {
-        name: displayName || firstName || 'Coach',
-        dashboard_url: dashboardUrl,
-        messages: typeof messagesCount === 'number' ? messagesCount : unreadCount,
-      },
-      coachId,
-    }),
+    coachId,
   });
 
   let payload: any = null;
@@ -187,7 +176,8 @@ async function processNotifications({
   roles: Array<'coach' | 'admin'> | null;
   allowSms: boolean;
 }) {
-  ensureSupabaseConfig();
+  // Keep the legacy SMS preflight before any sends in an SMS-enabled batch.
+  if (allowSms) ensureSupabaseConfig();
   const supabase = getServiceRoleSupabaseClient();
 
   const { data: candidates, error } = await supabase.rpc('fetch_unread_alert_candidates', {

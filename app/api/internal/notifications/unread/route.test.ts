@@ -5,14 +5,15 @@ import { GET, POST } from './route';
 
 const mocks = vi.hoisted(() => {
   vi.stubEnv('NEXT_PUBLIC_DB_SUPABASE_URL', 'https://supabase-fixture.invalid');
-  return { readCredential: vi.fn(), service: vi.fn(), rpc: vi.fn() };
+  return { readCredential: vi.fn(), service: vi.fn(), rpc: vi.fn(), from: vi.fn(), insert: vi.fn(), sendEmailAlert: vi.fn() };
 });
 vi.mock('@/lib/secrets', () => ({
   readCredential: mocks.readCredential,
   CredentialUnavailableError: class CredentialUnavailableError extends Error {},
 }));
 vi.mock('@/lib/supabase/server', () => ({ getServiceRoleSupabaseClient: mocks.service }));
-vi.mock('@/lib/config', () => ({ config: { supabase: { secretKey: 'fixture-only-supabase-key' } } }));
+vi.mock('@/lib/config', () => ({ config: { supabase: { secretKey: '' } } }));
+vi.mock('@/lib/integrations/sendgrid/send-email-alert', () => ({ sendEmailAlert: mocks.sendEmailAlert }));
 
 const token = 'fixture-automation-secret';
 function request(method: 'GET' | 'POST', headers: HeadersInit = {}) {
@@ -24,7 +25,9 @@ function request(method: 'GET' | 'POST', headers: HeadersInit = {}) {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.rpc.mockResolvedValue({ data: [], error: null });
-  mocks.service.mockReturnValue({ rpc: mocks.rpc });
+  mocks.service.mockReturnValue({ rpc: mocks.rpc, from: mocks.from });
+  mocks.from.mockReturnValue({ insert: mocks.insert });
+  mocks.insert.mockResolvedValue({ error: null });
 });
 afterAll(() => vi.unstubAllEnvs());
 
@@ -57,4 +60,48 @@ it.each(['GET', 'POST'] as const)('%s preserves the no-role-filter path without 
   expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('fetch_unread_alert_candidates', {
     p_window_minutes: 1_440, p_coach_id: null, p_force: false, p_roles: null,
   });
+});
+
+it.each([true, false])('processes email without the SMS key and retains delivery tracking (accepted=%s)', async accepted => {
+  mocks.readCredential.mockResolvedValueOnce(token);
+  mocks.rpc.mockResolvedValueOnce({ data: [{
+    coach_id: 'fixture-coach', full_name: 'Fixture Coach', email_alert_address: 'alerts@example.invalid',
+    email: 'coach@example.invalid', unread_count: 3, email_alerts_enabled: true,
+  }], error: null });
+  const payload = accepted ? { success: true } : { success: false, error: 'SendGrid API error: 429', details: 'fixture' };
+  mocks.sendEmailAlert.mockResolvedValueOnce(Response.json(payload, { status: accepted ? 200 : 429 }));
+
+  const response = await POST(request('POST', { 'x-internal-automation-secret': token }));
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ emailSent: Number(accepted), failures: Number(!accepted) });
+  expect(mocks.sendEmailAlert).toHaveBeenCalledExactlyOnceWith({
+    to: 'alerts@example.invalid', coachId: 'fixture-coach',
+    templateData: { name: 'Fixture Coach', dashboard_url: expect.stringContaining('/dashboard/messages'), messages: 3 },
+  });
+  expect(mocks.insert).toHaveBeenCalledExactlyOnceWith({
+    coach_id: 'fixture-coach', channel: 'email', unread_count: 3,
+    error_text: accepted ? null : JSON.stringify(payload),
+  });
+  expect(mocks.rpc.mock.calls.slice(1)).toEqual(accepted
+    ? [['mark_unread_alert_sent', { p_coach_id: 'fixture-coach', p_unread_count: 3 }]]
+    : []);
+});
+
+it('keeps SMS-enabled batches fail-closed before sending any email when the SMS key is absent', async () => {
+  mocks.readCredential.mockResolvedValueOnce(token);
+  const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const response = await GET(new NextRequest(
+      'https://dashboard.invalid/api/internal/notifications/unread?allowSms=true',
+      { headers: { 'x-internal-automation-secret': token } },
+    ));
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: 'Missing Supabase configuration for unread notifications route' });
+    expect(mocks.service).not.toHaveBeenCalled();
+    expect(mocks.sendEmailAlert).not.toHaveBeenCalled();
+  } finally {
+    errorLog.mockRestore();
+  }
 });

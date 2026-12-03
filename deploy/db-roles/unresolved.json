@@ -127,16 +127,7 @@
   },
   {
     "path": "app/api/internal/notifications/unread/route.ts",
-    "line": 103,
-    "column": 26,
-    "issue": "credential-forwarding",
-    "owner": "Messaging and notifications maintainer",
-    "disposition": "pending",
-    "proof": "Confirm the deployed recipient functions/v1/send-email-alert and its admission contract, the sender runtime identity and the active credential alias. Verify scope and failure behavior before replacing this legacy hop."
-  },
-  {
-    "path": "app/api/internal/notifications/unread/route.ts",
-    "line": 148,
+    "line": 137,
     "column": 26,
     "issue": "credential-forwarding",
     "owner": "Messaging and notifications maintainer",
@@ -145,7 +136,7 @@
   },
   {
     "path": "app/api/internal/notifications/unread/route.ts",
-    "line": 340,
+    "line": 330,
     "column": 1,
     "issue": "ingress",
     "owner": "Messaging and notifications maintainer",
@@ -154,7 +145,7 @@
   },
   {
     "path": "app/api/internal/notifications/unread/route.ts",
-    "line": 365,
+    "line": 355,
     "column": 1,
     "issue": "ingress",
     "owner": "Messaging and notifications maintainer",
@@ -403,24 +394,6 @@
     "owner": "Game Platform integration maintainer",
     "disposition": "pending",
     "proof": "Resolve aliases and foreign-key hints against pg_constraint and the deployed PostgREST schema, then verify only the selected fields and RLS are granted."
-  },
-  {
-    "path": "lib/jobs/handlers/adminAlertDispatch.ts",
-    "line": 60,
-    "column": 35,
-    "issue": "credential-forwarding",
-    "owner": "Job processing maintainer",
-    "disposition": "pending",
-    "proof": "Confirm the deployed recipient functions/v1/send-email-alert and its admission contract, the sender runtime identity and the active credential alias. Verify scope and failure behavior before replacing this legacy hop."
-  },
-  {
-    "path": "lib/jobs/handlers/releaseParentEmailVerification.ts",
-    "line": 133,
-    "column": 37,
-    "issue": "credential-forwarding",
-    "owner": "Job processing maintainer",
-    "disposition": "pending",
-    "proof": "Confirm the deployed recipient functions/v1/send-email-alert and its admission contract, the sender runtime identity and the active credential alias. Verify scope and failure behavior before replacing this legacy hop."
   },
   {
     "path": "lib/jobs/queue.ts",

@@ -23,14 +23,14 @@
   - Groups by `recipient_id`, counts messages.
   - Fetches recipients from `profiles` with `email_alert_address`, `email`, `full_name`, `first_name`.
   - Target email: `to = email_alert_address || email` (override honored).
-  - Sends one email per admin via `send-email-alert` Edge Function with `templateData.messages = pendingMessages.length`.
+  - Sends one email per admin via the app’s SendGrid `sendEmailAlert` module with `templateData.messages = pendingMessages.length`.
   - On success, deletes processed queue rows for that recipient/message_ids to avoid resends.
   - Summary output includes per-recipient results.
 - Scheduling: create a recurring job (`admin_alert_dispatch`) via Admin Tools → Job Queue; recommend every 5 minutes.
 - High-priority bypass: when `POST /api/messaging/conversations/[id]/messages` is called with `highPriority: true`, the route enqueues an immediate `admin_alert_dispatch` job (`force: true`, `windowMinutes: 5`, `allowSms: false`) in addition to writing to the queue, so latency-sensitive notifications do not wait for the recurring tick.
 
-## Edge Functions
-- **send-email-alert**: same function used by coach flow; called with service-role bearer.
+## Email sender
+- `lib/integrations/sendgrid/send-email-alert.ts` also serves the coach unread route and the parent-email verification job. The module reads `sendgridMail` through the `coach_app` Vault reader and calls SendGrid directly.
 - SMS is disabled for admins in this flow (`allowSms` unused); emails only.
 
 ## Behavior Summary
@@ -41,8 +41,7 @@
 ## Deployment/Config
 - Ensure migration `20251120180000_admin_alert_queue.sql` applied (table, index, RLS).
 - Admin alert job must be scheduled in the job queue.
-- Service-role env vars required for enqueue (message route) and job handler: `DB_SUPABASE_SECRET_KEY` (preferred, Phase A) with legacy `DB_SUPABASE_SERVICE_ROLE_KEY` still honored as fallback via `lib/config`, plus `NEXT_PUBLIC_DB_SUPABASE_URL`.
-- Edge function `send-email-alert` must be deployed and reachable by service-role.
+- The Vercel runtime uses the central Supabase workload client for job data. Configure `SENDGRID_FROM_EMAIL` and `SENDGRID_TEMPLATE_ID` for admin alerts. `SENDGRID_FROM_NAME` defaults to `Coach Dashboard`, and `SENDGRID_SANDBOX_MODE=true` validates the payload without delivery. The SendGrid credential is enrolled in Vault.
 
 ## Flow Diagram (Messaging + Job Queue)
 ```
@@ -60,7 +59,7 @@ job_queue (admin_alert_dispatch)
    read queue rows
           ↓ group by recipient_id, count messages
    fetch profiles (email_alert_address || email)
-          ↓ one email per admin (send-email-alert)
+          ↓ one email per admin (app SendGrid sender)
    delete processed queue rows
           ↓
       job success
@@ -68,5 +67,5 @@ job_queue (admin_alert_dispatch)
 
 ---
 
-**Last verified:** 2026-05-03 against commit `e5b937b9`. The Vercel worker environment names were verified against the handler and config source on 2026-12-01. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
-**Notes:** Verified `admin_alert_queue` table + RLS, `admin_alert_dispatch` handler, send-email-alert Edge Function, and the `highPriority` immediate-enqueue path in the messages route. Refreshed env-var guidance to mention the new `SUPABASE_SECRET_KEY` (Phase A) with legacy fallback. Note: doc says "name is admin alert job — recommend every 5 minutes" — actual cadence is admin-configured and not enforced in code.
+**Last verified:** 2026-05-03 against commit `e5b937b9`. The Vercel worker environment names were verified against the handler and config source on 2026-12-01. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md). The direct SendGrid request and response contract was verified locally on 2026-12-03. Hosted delivery remains a release check.
+**Notes:** Verified `admin_alert_queue` table + RLS, `admin_alert_dispatch` handler, the original Edge sender, and the `highPriority` immediate-enqueue path in the messages route. Refreshed env-var guidance to mention the new `SUPABASE_SECRET_KEY` (Phase A) with legacy fallback. Note: doc says "name is admin alert job — recommend every 5 minutes" — actual cadence is admin-configured and not enforced in code.

@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { CredentialUnavailableError, readCredential } from '@/lib/secrets'
 import { isBoundedProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof'
-import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
+import { createScopedServerClient } from '@/lib/supabase/scoped-server'
+import { createServerClient } from '@/lib/supabase/server'
 
 export const runtime = 'nodejs'
 
@@ -11,6 +12,13 @@ const archiveRequest = z.object({
   seasonLabel: z.string().trim().min(1),
   dryRun: z.boolean().default(true),
 })
+
+const archiveReceipt = z.object({
+  season_label: z.string(),
+  dry_run: z.boolean(),
+  counts: z.record(z.string(), z.number().int().nonnegative()),
+  snapshot_id: z.string().uuid().optional(),
+}).strict()
 
 export async function POST(request: NextRequest) {
   try {
@@ -54,29 +62,20 @@ export async function POST(request: NextRequest) {
     }
     const { seasonLabel, dryRun } = input.data
 
-    const service = getServiceRoleSupabaseClient()
-    const { data, error } = await service.rpc('run_season_archive', {
+    const admin = await createScopedServerClient('coach_admin')
+    const { data, error } = await admin.rpc('admin_run_season_archive', {
+      p_actor: user.id,
       p_season_label: seasonLabel,
       p_dry_run: dryRun,
     })
-    if (error) {
+    const summary = archiveReceipt.safeParse(data)
+    if (error || !summary.success
+      || summary.data.season_label !== seasonLabel || summary.data.dry_run !== dryRun
+      || (summary.data.snapshot_id === undefined) !== dryRun) {
       return NextResponse.json({ error: 'Failed to run season archive' }, { status: 500 })
     }
 
-    const { error: auditError } = await service.from('activity_logs').insert({
-      user_id: user.id,
-      action: 'student_archive_run',
-      entity_type: 'student_archive',
-      metadata: { seasonLabel, dryRun },
-    })
-    if (auditError) {
-      return NextResponse.json(
-        { error: 'Archive request completed, but its audit record could not be written' },
-        { status: 500 },
-      )
-    }
-
-    return NextResponse.json(data)
+    return NextResponse.json(summary.data)
   } catch (error) {
     if (error instanceof CredentialUnavailableError) {
       return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 })

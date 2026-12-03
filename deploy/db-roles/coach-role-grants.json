@@ -461,6 +461,21 @@
       ],
       "source": "app/api/admin/nice-framework/seed/route.ts",
       "operation": "Atomic administrator upsert of the four NICE work-role reference fields"
+    },
+    {
+      "migrationVersion": "20261202192000",
+      "role": "coach_admin",
+      "schema": "public",
+      "object": "admin_run_season_archive",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "text",
+        "boolean"
+      ],
+      "source": "app/api/admin/archive/run-season/route.ts",
+      "operation": "Run the existing guarded season archive and record the admitted admin and aggregate counts atomically"
     }
   ],
   "legacyPolicyRoleNarrowing": [

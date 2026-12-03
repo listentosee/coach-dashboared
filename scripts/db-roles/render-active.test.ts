@@ -259,3 +259,25 @@ describe('B3h NICE Framework seed grant', () => {
     ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
   })
 })
+
+describe('B3i season archive grant', () => {
+  const version = '20261202192000'
+
+  it('renders one admin archive wrapper and preserves the old function', () => {
+    const { sql } = renderActiveGrantsSql(raw, version)
+    expect(sql.match(/^GRANT .*$/gm)).toEqual([
+      'GRANT EXECUTE ON FUNCTION public.admin_run_season_archive(uuid, text, boolean) TO coach_admin;',
+    ])
+    expect(sql).toContain('p_dry_run boolean DEFAULT true')
+    expect(sql).toContain('public.run_season_archive(p_season_label, dry_run)')
+    expect(sql).not.toMatch(/(ALTER FUNCTION|CREATE OR REPLACE FUNCTION|REVOKE ALL ON FUNCTION) public\.run_season_archive\(/)
+    const contract = parseActiveGrantManifest(raw)
+    const row = contract.activeObjectGrants.find((grant) => grant.migrationVersion === version)!
+    for (const activeObjectGrants of [
+      contract.activeObjectGrants.filter((grant) => grant !== row),
+      [...contract.activeObjectGrants, row],
+      contract.activeObjectGrants.map((grant) => grant === row ? { ...grant, role: 'coach_app' } : grant),
+      contract.activeObjectGrants.map((grant) => grant === row ? { ...grant, arguments: ['text', 'boolean'] } : grant),
+    ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
+  })
+})

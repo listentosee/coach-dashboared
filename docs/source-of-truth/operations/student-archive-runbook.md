@@ -15,7 +15,7 @@ The season-end archive moves the live student roster and related records into on
    unset archive_key
    ```
 
-3. In Vercel project settings, set the server-only `ARCHIVE_EXECUTION_KEY_HASH` in **Production** as a Secret. Set the local test hash in your ignored local `.env` when testing locally. Store only the hash in these settings and keep both values out of Git. The route requires a 64-character hexadecimal digest and uses a timing-safe comparison. Deploy with the updated environment before using the route. [Vercel environment variables](https://vercel.com/docs/environment-variables)
+3. During the authorized owner enrollment, store the digest in Supabase Vault as `coach_dashboard_archive_execution_key_hash`. The verified admin route reads it through the fixed `coach_admin` credential reader and uses a timing-safe comparison. Keep the plaintext key in the password manager and both values out of Git and operational logs. Use a synthetic key and a disposable database for tests. [Supabase Vault](https://supabase.com/docs/guides/database/vault)
 4. In the Supabase project's API settings, confirm that **Exposed schemas** excludes `student_archive`. Keep the schema off the Data API so the app reads through the admin-gated RPCs. The migration also revokes schema and table access from `anon` and `authenticated`. [Supabase custom schema settings](https://supabase.com/docs/guides/api/using-custom-schemas)
 
 ## Run the season-end archive
@@ -57,8 +57,10 @@ UNION ALL SELECT 'game_platform_stats_raw_data_backup', count(*) FROM public.gam
 
 The sweep is a single database transaction. A count mismatch aborts the transaction and rolls back the snapshot and any live data changes. Leave the queue paused until the outcome is verified. The sweep retains signed-agreement and certificate PDFs in Storage.
 
-The audit write follows the database transaction. If the response says the archive request completed but the audit record could not be written, or if a request times out, use the reporting RPCs to establish the snapshot status before retrying. Resolve any missing audit record before resuming processing.
+The archive and its audit row commit in a single database transaction. An audit insert failure rolls back the sweep and its snapshot. If a request times out, use the reporting RPCs to establish the snapshot status before retrying. Leave processing paused until the archive outcome is verified.
 
-Archived student PII is stored in the private `student_archive` schema. App users can access it through the admin-gated reporting RPCs. The route records successful dry-run and sweep requests in `activity_logs` with the admin ID, season label, mode, and timestamp. Keep student details and the key out of logs and handoff notes.
+Archived student PII is stored in the private `student_archive` schema. App users can access it through the admin-gated reporting RPCs. The archive routine records successful dry-run and sweep requests in `activity_logs` with the admin ID, season label, mode, aggregate counts and timestamp. Keep student details and the key out of logs and handoff notes.
 
-**Last verified:** 2026-12-01. The P9 migration and existing season archive assertion passed on an isolated local replay with synthetic fixtures.
+The route verifies the archive key before minting the fixed `coach_admin` credential. The database wrapper rechecks the admin actor and calls the existing queue-gated archive implementation. To record the authenticated admin in the snapshot, the wrapper temporarily sets only `request.jwt.claim.sub`. It checks that `auth.uid()` prefers that setting before the call and verifies the previous identity after restoring it. B6 replaces this compatibility step with an explicit actor argument to the archive implementation.
+
+**Last verified:** 2026-12-01. The P9 migration and existing season archive assertion passed on an isolated local replay with synthetic fixtures. On 2026-12-02, B3i verified scoped access, actor binding, dry-run behavior and atomic audit rollback on disposable PostgreSQL 17 fixtures.

@@ -342,3 +342,23 @@ describe('B3l email conflict index grant', () => {
     ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
   })
 })
+
+describe('B3m message admin alert grant', () => {
+  const version = '20261202200000'
+
+  it('renders only the boolean message alert queue capability and rejects a broader grant', () => {
+    const { sql } = renderActiveGrantsSql(raw, version)
+    expect(sql.match(/^GRANT .*$/gm)).toEqual([
+      'GRANT EXECUTE ON FUNCTION public.message_queue_admin_alerts(uuid, uuid) TO coach_app;',
+    ])
+    expect(sql).toContain('RETURNS boolean')
+    expect(sql).toContain('ON CONFLICT (recipient_id, message_id) DO NOTHING')
+    const contract = parseActiveGrantManifest(raw)
+    const row = contract.activeObjectGrants.find((grant) => grant.migrationVersion === version)!
+    for (const activeObjectGrants of [
+      contract.activeObjectGrants.filter((grant) => grant !== row),
+      [...contract.activeObjectGrants, row],
+      contract.activeObjectGrants.map((grant) => grant === row ? { ...grant, role: 'coach_admin' } : grant),
+    ]) expect(() => parseActiveGrantManifest({ ...contract, activeObjectGrants })).toThrow()
+  })
+})

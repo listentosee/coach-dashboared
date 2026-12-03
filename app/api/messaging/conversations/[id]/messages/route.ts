@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { logMessagingFailure } from '@/lib/coach-messaging/log-operation-failure'
-import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
+import { createScopedServerClient } from '@/lib/supabase/scoped-server'
+import { createServerClient } from '@/lib/supabase/server'
 import { enqueueMessageAlert } from '@/lib/jobs/queue'
 
 // Fetch messages for a conversation (RLS enforced)
@@ -141,42 +142,18 @@ export async function POST(
       return NextResponse.json({ error: 'Failed to send message' }, { status: 403 })
     }
 
-    // Existing recipient lookup and persistence still use the admitted legacy client.
     let alertDispatchUnavailable = false
     try {
-      const serviceClient = getServiceRoleSupabaseClient()
+      const app = await createScopedServerClient('coach_app')
+      const { data: hasRecipients, error: queueError } = await app.rpc('message_queue_admin_alerts', {
+        p_actor: user.id,
+        p_message_id: inserted.id,
+      })
+      if (queueError) throw queueError
+      if (typeof hasRecipients !== 'boolean') throw new Error('Invalid message alert queue receipt')
 
-      const { data: members, error: membersError } = await serviceClient
-        .from('conversation_members')
-        .select('user_id')
-        .eq('conversation_id', id)
-        .neq('user_id', user.id)
-      if (membersError) throw membersError
-
-      const memberIds = (members || []).map((m: { user_id: string }) => m.user_id)
-      if (memberIds.length > 0) {
-        const { data: admins, error: adminsError } = await serviceClient
-          .from('profiles')
-          .select('id, role')
-          .in('id', memberIds)
-          .eq('role', 'admin')
-        if (adminsError) throw adminsError
-
-        const adminRows = (admins || []).map((admin: { id: string }) => ({
-          recipient_id: admin.id,
-          message_id: inserted.id,
-        }))
-
-        if (adminRows.length > 0) {
-          const { error: queueError } = await serviceClient
-            .from('admin_alert_queue')
-            .upsert(adminRows, { onConflict: 'recipient_id,message_id' })
-          if (queueError) throw queueError
-
-          if (highPriority === true) {
-            await enqueueMessageAlert(user.id, inserted.id)
-          }
-        }
+      if (hasRecipients && highPriority === true) {
+        await enqueueMessageAlert(user.id, inserted.id)
       }
     } catch (queueError) {
       logMessagingFailure('message alert queue', queueError)

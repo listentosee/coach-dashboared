@@ -11,11 +11,9 @@
 
 ## Enqueue Flow (per-message)
 - Route: `POST /api/messaging/conversations/[id]/messages`
-  - After inserting a message, uses **service-role** client to:
-    - Select `conversation_members` for the conversation (excluding sender).
-    - Filter members with `profiles.role = 'admin'`.
-    - Upsert rows into `admin_alert_queue` for each admin recipient and the new `message_id`.
-  - Message send is not blocked if enqueue fails (errors logged).
+  - Verifies the cookie session and inserts the message through that session. The message policy and sender trigger enforce conversation access and bind the sender to the actor.
+  - Calls `message_queue_admin_alerts(uuid,uuid)` through `coach_app` with the verified actor and persisted message ID. The routine checks the stored sender, selects current conversation members with an admin profile, excludes the sender, and inserts missing recipient/message pairs.
+  - The routine returns only whether any admin recipients are eligible. If queueing or immediate dispatch fails, the route logs the failure and returns the saved message with `alertDispatch: 'unavailable'`.
 
 ## Job/Processor
 - Job: `admin_alert_dispatch` (registered in `lib/jobs/handlers/adminAlertDispatch.ts`)
@@ -27,7 +25,7 @@
   - On success, deletes processed queue rows for that recipient/message_ids to avoid resends.
   - Summary output includes per-recipient results.
 - Scheduling: create a recurring job (`admin_alert_dispatch`) via Admin Tools → Job Queue; recommend every 5 minutes.
-- High-priority bypass: when `POST /api/messaging/conversations/[id]/messages` is called with `highPriority: true`, the route enqueues an immediate `admin_alert_dispatch` job (`force: true`, `windowMinutes: 5`, `allowSms: false`) in addition to writing to the queue, so latency-sensitive notifications do not wait for the recurring tick.
+- High-priority bypass: after the queue routine confirms an eligible admin and the request sets `highPriority: true`, the route calls the scoped `job_enqueue_alert` routine to enqueue an immediate `admin_alert_dispatch` job (`force: true`, `windowMinutes: 5`, `allowSms: false`) in addition to writing to the queue, so latency-sensitive notifications do not wait for the recurring tick.
 
 ## Edge Functions
 - **send-email-alert**: same function used by coach flow; called with service-role bearer.
@@ -41,7 +39,7 @@
 ## Deployment/Config
 - Ensure migration `20251120180000_admin_alert_queue.sql` applied (table, index, RLS).
 - Admin alert job must be scheduled in the job queue.
-- Service-role env vars required for enqueue (message route) and job handler: `DB_SUPABASE_SECRET_KEY` (preferred, Phase A) with legacy `DB_SUPABASE_SERVICE_ROLE_KEY` still honored as fallback via `lib/config`, plus `NEXT_PUBLIC_DB_SUPABASE_URL`.
+- Service-role env vars required for the job handler: `DB_SUPABASE_SECRET_KEY` (preferred, Phase A) with legacy `DB_SUPABASE_SERVICE_ROLE_KEY` still honored as fallback via `lib/config`, plus `NEXT_PUBLIC_DB_SUPABASE_URL`.
 - Edge function `send-email-alert` must be deployed and reachable by service-role.
 
 ## Flow Diagram (Messaging + Job Queue)
@@ -49,9 +47,9 @@
 POST /conversations/{id}/messages
           ↓ insert
       messages
-          ↓ service role
-  conversation_members
-          ↓ admins only
+          ↓ scoped coach_app routine
+  current admin members (excluding the sender)
+          ↓ insert missing pairs
   admin_alert_queue (recipient_id, message_id)
           ↓ dedup by unique idx
 
@@ -68,5 +66,5 @@ job_queue (admin_alert_dispatch)
 
 ---
 
-**Last verified:** 2026-05-03 against commit `e5b937b9`. The Vercel worker environment names were verified against the handler and config source on 2026-12-01.
+**Last verified:** 2026-05-03 against commit `e5b937b9`. The Vercel worker environment names were verified against the handler and config source on 2026-12-01. B3m verified the scoped enqueue, recipient selection, and high-priority handoff in route tests and PostgreSQL 17 replays.
 **Notes:** Verified `admin_alert_queue` table + RLS, `admin_alert_dispatch` handler, send-email-alert Edge Function, and the `highPriority` immediate-enqueue path in the messages route. Refreshed env-var guidance to mention the new `SUPABASE_SECRET_KEY` (Phase A) with legacy fallback. Note: doc says "name is admin alert job — recommend every 5 minutes" — actual cadence is admin-configured and not enforced in code.

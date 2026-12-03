@@ -7,14 +7,15 @@ import { logMessagingFailure } from './log-operation-failure'
 
 const mocks = vi.hoisted(() => ({
   createServerClient: vi.fn(),
-  getServiceRoleSupabaseClient: vi.fn(),
+  createScopedServerClient: vi.fn(),
   getUser: vi.fn(),
   insert: vi.fn(),
   isUserAdmin: vi.fn(),
   rpc: vi.fn(),
   logError: vi.fn(),
 }))
-vi.mock('@/lib/supabase/server', () => mocks)
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: mocks.createServerClient }))
+vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: mocks.createScopedServerClient }))
 vi.mock('@/lib/utils/admin-check', () => ({ isUserAdmin: mocks.isUserAdmin }))
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: mocks.logError } }))
 vi.mock('@/lib/jobs/queue', () => ({ enqueueMessageAlert: vi.fn() }))
@@ -104,7 +105,7 @@ describe('messaging send failure diagnostics', () => {
     expect(mocks.logError).toHaveBeenCalledExactlyOnceWith('Messaging message insert failed', {
       errorName: 'PostgrestError', errorCode: '22023',
     })
-    expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
+    expect(mocks.createScopedServerClient).not.toHaveBeenCalled()
   })
 
   it('logs only the allowlisted name and code for rejected announcement sends', async () => {
@@ -121,7 +122,9 @@ describe('messaging send failure diagnostics', () => {
 
   it('keeps alert failure diagnostics separate from a successful send', async () => {
     mocks.insert.mockResolvedValue({ data: { id: 'fixture-message', created_at: 'fixture-date' }, error: null })
-    mocks.getServiceRoleSupabaseClient.mockImplementation(() => { throw privateError })
+    mocks.createScopedServerClient.mockResolvedValue({
+      rpc: vi.fn().mockResolvedValue({ data: null, error: privateError }),
+    })
 
     const response = await send()
 

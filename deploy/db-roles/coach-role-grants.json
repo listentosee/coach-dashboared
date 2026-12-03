@@ -535,6 +535,20 @@
       ],
       "source": "app/api/validation/email/route.ts",
       "operation": "Check at most two addresses and return only positions after validating actor and exclusions"
+    },
+    {
+      "migrationVersion": "20261202200000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "message_queue_admin_alerts",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "uuid"
+      ],
+      "source": "app/api/messaging/conversations/[id]/messages/route.ts",
+      "operation": "Queue alerts for current admin recipients of an admitted message and return whether any qualify"
     }
   ],
   "legacyPolicyRoleNarrowing": [

@@ -121,11 +121,13 @@ function main(args: string[]) {
   }
   const input: unknown = JSON.parse(readFileSync(resolve(repository, manifestPath), 'utf8'))
   // The original migration only creates roles. Later grants have their own versioned renderer.
-  const { legacyPolicyRoleNarrowing: _policyOverlay, centralWorkloadAccess: _centralOverlay, ...current } =
+  const { legacyPolicyRoleNarrowing: _policyOverlay, centralWorkloadAccess: _centralOverlay,
+    retainedColumnGrants: _columnOverlay, ...current } =
     z.object({
       activeObjectGrants: z.array(z.unknown()),
       legacyPolicyRoleNarrowing: z.array(z.unknown()).optional(),
       centralWorkloadAccess: z.unknown().optional(),
+      retainedColumnGrants: z.unknown().optional(),
     })
       .passthrough().parse(input)
   const manifest = manifestSchema.parse({ ...current, activeObjectGrants: [] })

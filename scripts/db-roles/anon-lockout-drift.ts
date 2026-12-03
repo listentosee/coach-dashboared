@@ -34,7 +34,28 @@ type PgNetRetirement = { exposedSchemas: readonly string[] }
 type CatalogObject = CatalogSnapshot['objects'][number]
 type Acl = CatalogObject[6][number]
 type Mask = [privileges: number, grantOptions: number]
-type ActiveManifest = ReturnType<typeof parseActiveGrantManifest>
+type ActiveManifest = Pick<ReturnType<typeof parseActiveGrantManifest>, 'activeObjectGrants' | 'centralWorkloadAccess'>
+type PhaseCCleanup = {
+  publicRoutines: Map<string, string[]>
+  publicPolicies: Set<string>
+  privateSchemas: Set<string>
+}
+
+function readPhaseCCleanup(): PhaseCCleanup {
+  const sql = readFileSync(new URL(
+    '../../supabase/migrations/20261202214000_cleanup_retired_workload_objects.sql', import.meta.url,
+  ), 'utf8')
+  const publicRoutines = new Map([...sql.matchAll(/^DROP FUNCTION IF EXISTS public\.(\w+)\(([^)]+)\) RESTRICT;$/gm)]
+    .map(([, routine, types]) => [routine, types.split(',')]))
+  const publicPolicies = new Set([...sql.matchAll(/^DROP POLICY IF EXISTS (\w+) ON public\.(\w+) RESTRICT;$/gm)]
+    .map(([, policy, table]) => policyKey(table, policy)))
+  const privateSchemas = new Set([...sql.matchAll(/^DROP SCHEMA IF EXISTS (\w+) RESTRICT;$/gm)]
+    .map(([, schema]) => schema))
+  if (publicRoutines.size !== 40 || publicPolicies.size !== 7 || privateSchemas.size !== 3) {
+    throw new Error('Unexpected Phase C cleanup identities')
+  }
+  return { publicRoutines, publicPolicies, privateSchemas }
+}
 
 const name = z.string().min(1).max(256).regex(/^[^\x00-\x1f\x7f]+$/)
 const argumentsText = z.string().max(4096).regex(/^[^\x00-\x1f\x7f]*$/)
@@ -299,7 +320,7 @@ function inspectDefaults(
 
 function inspectPolicies(
   snapshot: CatalogSnapshot, production: Production, review: ReviewedPolicy[], differences: string[],
-  central?: ActiveManifest['centralWorkloadAccess'],
+  central?: ActiveManifest['centralWorkloadAccess'], cleanup?: PhaseCCleanup,
 ) {
   const targets = new Map<string, ReviewedPolicy>()
   for (const row of review) {
@@ -322,6 +343,8 @@ function inspectPolicies(
     targets.delete(id)
   }
   if (targets.size) throw new Error('Reviewed policy target lacks a production policy ' + [...targets.keys()][0])
+
+  for (const id of cleanup?.publicPolicies ?? []) expected.delete(id)
 
   const centralPolicies = new Map<string, [string | null, string | null]>()
   if (central) {
@@ -396,9 +419,32 @@ function inspectPgNetRetirement(
   }
 }
 
+function inspectPhaseCCleanup(
+  snapshot: CatalogSnapshot, production: Production, objects: Map<string, ExpectedObject>,
+  retirement: PgNetRetirement | undefined, cleanup: PhaseCCleanup, differences: string[],
+) {
+  for (const { routine, arguments: identity } of production.catalog.routine_acl) {
+    const types = cleanup.publicRoutines.get(routine)
+    // The production pin records the same identity with published argument names.
+    const simpleTypes = identity.split(', ').map(argument => argument.split(' ').at(-1))
+    if (types && key(types) === key(simpleTypes)) objects.delete(key(['routine', routine, identity]))
+  }
+  for (const row of snapshot.objects) {
+    const [kind, schema, name] = row
+    if ((schema === 'public' && kind === 'routine' && cleanup.publicRoutines.has(name))
+      || (schema !== null && cleanup.privateSchemas.has(schema))
+      || (kind === 'schema' && cleanup.privateSchemas.has(name))) {
+      differences.push('Phase C cleanup object remains ' + objectKey(row))
+    }
+  }
+  for (const schema of retirement?.exposedSchemas ?? []) {
+    if (cleanup.privateSchemas.has(schema)) differences.push('Phase C private schema appears in API evidence: ' + schema)
+  }
+}
+
 export function compareAnonLockout(
   candidate: CatalogSnapshot, productionInput: unknown, policyReviewInput: unknown, active?: ActiveManifest,
-  retirement?: PgNetRetirement,
+  retirement?: PgNetRetirement, cleanup?: PhaseCCleanup,
 ): { differences: string[]; managedDefaultExceptions: string[] } {
   const production = productionSchema.parse(productionInput)
   const policies = policyReviewSchema.parse(policyReviewInput)
@@ -408,11 +454,12 @@ export function compareAnonLockout(
   }
   const objects = compileObjects(production, Boolean(retirement))
   if (retirement) inspectPgNetRetirement(candidate, objects, retirement, differences)
+  if (cleanup) inspectPhaseCCleanup(candidate, production, objects, retirement, cleanup, differences)
   addApprovedActiveRoutines(candidate, objects, production.ledger_head, active, differences)
   const central = active?.centralWorkloadAccess
   if (central) addCentralPublicGrants(candidate, objects, central, differences)
   inspectObjects(candidate, objects, differences)
-  inspectPolicies(candidate, production, policies, differences, central)
+  inspectPolicies(candidate, production, policies, differences, central, cleanup)
   const managedDefaultExceptions = inspectDefaults(candidate, production, differences, Boolean(retirement))
   return { differences, managedDefaultExceptions }
 }
@@ -420,7 +467,7 @@ export function compareAnonLockout(
 const usage = 'Usage: tsx scripts/db-roles/anon-lockout-drift.ts --catalog <candidate.json>'
   + ' --production <reviewed-catalog.json> --production-sha256 <digest>'
   + ' --policies <reviewed-policy-targets.json> --policies-sha256 <digest>'
-  + ' [--pg-net-retired --exposed-schemas <operator-verified,csv> [--central-workload]]'
+  + ' [--pg-net-retired --exposed-schemas <operator-verified,csv> [--central-workload [--phase-c-cleanup]]]'
 
 function readJson(path: string, kind: string, expectedDigest?: string): unknown {
   const stats = statSync(path)
@@ -444,6 +491,7 @@ export function runAnonLockoutDrift(args: string[]) {
   const flags = new Map<string, string>()
   let pgNetRetired = false
   let centralWorkload = false
+  let phaseCCleanup = false
   for (let i = 0; i < input.length; i++) {
     const flag = input[i]
     if (flag === '--pg-net-retired') {
@@ -454,6 +502,11 @@ export function runAnonLockoutDrift(args: string[]) {
     if (flag === '--central-workload') {
       if (centralWorkload) throw new Error(usage)
       centralWorkload = true
+      continue
+    }
+    if (flag === '--phase-c-cleanup') {
+      if (phaseCCleanup) throw new Error(usage)
+      phaseCCleanup = true
       continue
     }
     const value = input[++i]
@@ -468,6 +521,7 @@ export function runAnonLockoutDrift(args: string[]) {
   }
   if (!pgNetRetired && exposedSchemas) throw new Error('--exposed-schemas is only accepted with --pg-net-retired')
   if (centralWorkload && !pgNetRetired) throw new Error('--central-workload requires --pg-net-retired')
+  if (phaseCCleanup && !centralWorkload) throw new Error('--phase-c-cleanup requires --central-workload')
   const files = ['--catalog', '--production', '--policies'].map((flag) => realpathSync(flags.get(flag)!))
   const identities = files.map((file) => {
     const { dev, ino } = statSync(file)
@@ -484,7 +538,7 @@ export function runAnonLockoutDrift(args: string[]) {
   return compareAnonLockout(
     parseCatalog(readJson(catalog, 'Candidate catalog')), productionInput, policyInput,
     { ...active, centralWorkloadAccess: centralWorkload ? active.centralWorkloadAccess : undefined },
-    exposedSchemas ? { exposedSchemas } : undefined,
+    exposedSchemas ? { exposedSchemas } : undefined, phaseCCleanup ? readPhaseCCleanup() : undefined,
   )
 }
 

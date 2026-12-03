@@ -253,12 +253,41 @@ function activeFixture(includeCentral = false) {
     unprojectedScopedDependencies: [],
     scopedRoleSettings: [],
   }
-  const manifest = parseActiveGrantManifest({
-    ...activeManifest, centralWorkloadAccess: includeCentral ? activeManifest.centralWorkloadAccess : undefined,
+  const historicalColumns = activeManifest.retainedColumnGrants.map(grant => ({
+    ...grant,
+    kind: 'columns',
+    migrationVersion: '20261202174000',
+    policy: grant.object === 'job_queue_settings'
+      ? { name: 'job_queue_settings_coach_app_select', predicate: { column: 'id', equals: 1 } }
+      : {
+        name: `job_worker_runs_${grant.role}_${grant.privilege.toLowerCase()}`,
+        predicate: { column: 'source', equals: grant.role === 'coach_admin' ? 'admin_manual' : 'vercel_cron_secret' },
+      },
+  }))
+  const historicalRoutines = [
+    ['coach_app', 'job_worker_claim', ['integer']],
+    ['coach_app', 'game_dashboard_private_rows', ['uuid', 'uuid', 'uuid[]', 'text[]']],
+    ['coach_admin', 'game_dashboard_private_rows', ['uuid', 'uuid', 'uuid[]', 'text[]']],
+  ].map(([role, object, args]) => ({
+    kind: 'routine', migrationVersion: '20261202175000', schema: 'public', object, role, arguments: args, privilege: 'EXECUTE',
+  }))
+  const historicalStorage = {
+    kind: 'storage_insert', migrationVersion: '20261202211000', schema: 'storage', object: 'objects',
+    role: 'coach_app', privilege: 'INSERT', policy: 'zoho_webhook_insert_reserved_pdf',
+  }
+  const manifest = parseActiveGrantManifest(includeCentral ? activeManifest : {
+    ...activeManifest,
+    activeObjectGrants: [...historicalColumns, ...historicalRoutines, historicalStorage],
+    retainedColumnGrants: [],
+    centralWorkloadAccess: undefined,
   })
+  const grants = [
+    ...manifest.activeObjectGrants,
+    ...manifest.retainedColumnGrants.map(grant => ({ ...grant, kind: 'columns' as const, policy: undefined })),
+  ]
   for (const table of ['job_queue_settings', 'job_worker_runs']) {
     pinned.objects.push(['relation', 'public', table, null, 'postgres', ['r', true, false, false, false], [], []])
-    const columns = new Set(manifest.activeObjectGrants.flatMap((grant) =>
+    const columns = new Set(grants.flatMap((grant) =>
       grant.kind === 'columns' && grant.object === table ? grant.columns : []))
     for (const [i, column] of [...columns].entries()) {
       pinned.objects.push(['column', 'public', table, column, 'postgres', [i + 1, 'text', false], [], []])
@@ -273,7 +302,7 @@ function activeFixture(includeCentral = false) {
     ['column', 'storage', 'objects', 'name', 'postgres', [1, 'text', true], [], []],
   )
   const candidate = structuredClone(pinned)
-  for (const grant of manifest.activeObjectGrants) {
+  for (const grant of grants) {
     if (grant.kind === 'routine') {
       const identity = grant.arguments.map((type, i) => 'p_arg_' + i + ' ' + type).join(', ')
       const existing = candidate.objects.find(([kind, schema, object, detail]) =>
@@ -326,6 +355,7 @@ function activeFixture(includeCentral = false) {
       if (effective) effective[1] |= privilege[grant.privilege]
       else column[7].push([grant.role, privilege[grant.privilege], 0])
     }
+    if (!grant.policy) continue
     const { column, equals } = grant.policy.predicate
     const hash = predicateHash(typeof equals === 'number' ? `(${column} = ${equals})` : `(${column} = '${equals}'::text)`)
     candidate.policies.push([

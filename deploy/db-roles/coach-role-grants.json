@@ -6,135 +6,44 @@
     "coach_admin",
     "coach_app"
   ],
-  "activeObjectGrants": [
+  "activeObjectGrants": [],
+  "retainedColumnGrants": [
     {
-      "migrationVersion": "20261202174000",
-      "role": "coach_app",
       "schema": "public",
       "object": "job_queue_settings",
-      "kind": "columns",
+      "role": "coach_app",
       "privilege": "SELECT",
       "columns": [
         "id",
         "processing_enabled",
         "paused_reason"
-      ],
-      "policy": {
-        "name": "job_queue_settings_coach_app_select",
-        "predicate": {
-          "column": "id",
-          "equals": 1
-        }
-      },
-      "source": "lib/jobs/runner.ts",
-      "operation": "Read the singleton worker pause state"
+      ]
     },
     {
-      "migrationVersion": "20261202174000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "job_worker_claim",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "integer"
-      ],
-      "source": "lib/jobs/queue.ts",
-      "operation": "Claim a bounded worker batch with the fixed reclaim lease"
-    },
-    {
-      "migrationVersion": "20261202174000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "job_worker_succeed",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "integer",
-        "jsonb"
-      ],
-      "source": "lib/jobs/queue.ts",
-      "operation": "Settle the running job at the claimed attempt as successful"
-    },
-    {
-      "migrationVersion": "20261202174000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "job_worker_fail",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "integer",
-        "text",
-        "integer"
-      ],
-      "source": "lib/jobs/queue.ts",
-      "operation": "Settle the running job at the claimed attempt as retryable or terminal"
-    },
-    {
-      "migrationVersion": "20261202174000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "job_worker_prune_succeeded",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid"
-      ],
-      "source": "lib/jobs/queue.ts",
-      "operation": "Remove the matching successful nonrecurring job"
-    },
-    {
-      "migrationVersion": "20261202174000",
-      "role": "coach_app",
       "schema": "public",
       "object": "job_worker_runs",
-      "kind": "columns",
+      "role": "coach_app",
       "privilege": "INSERT",
       "columns": [
         "source",
         "started_at",
         "http_method",
         "user_agent"
-      ],
-      "policy": {
-        "name": "job_worker_runs_coach_app_insert",
-        "predicate": {
-          "column": "source",
-          "equals": "vercel_cron_secret"
-        }
-      },
-      "source": "app/api/jobs/run/route.ts",
-      "operation": "Start a worker-run diagnostic record"
+      ]
     },
     {
-      "migrationVersion": "20261202174000",
-      "role": "coach_app",
       "schema": "public",
       "object": "job_worker_runs",
-      "kind": "columns",
+      "role": "coach_app",
       "privilege": "SELECT",
       "columns": [
         "id"
-      ],
-      "policy": {
-        "name": "job_worker_runs_coach_app_select",
-        "predicate": {
-          "column": "source",
-          "equals": "vercel_cron_secret"
-        }
-      },
-      "source": "app/api/jobs/run/route.ts",
-      "operation": "Return the worker-run id from diagnostic writes"
+      ]
     },
     {
-      "migrationVersion": "20261202174000",
-      "role": "coach_app",
       "schema": "public",
       "object": "job_worker_runs",
-      "kind": "columns",
+      "role": "coach_app",
       "privilege": "UPDATE",
       "columns": [
         "completed_at",
@@ -145,66 +54,33 @@
         "message",
         "results",
         "error_message"
-      ],
-      "policy": {
-        "name": "job_worker_runs_coach_app_update",
-        "predicate": {
-          "column": "source",
-          "equals": "vercel_cron_secret"
-        }
-      },
-      "source": "app/api/jobs/run/route.ts",
-      "operation": "Complete the worker-run diagnostic record"
+      ]
     },
     {
-      "migrationVersion": "20261202174000",
-      "role": "coach_admin",
       "schema": "public",
       "object": "job_worker_runs",
-      "kind": "columns",
+      "role": "coach_admin",
       "privilege": "INSERT",
       "columns": [
         "source",
         "started_at",
         "http_method",
         "user_agent"
-      ],
-      "policy": {
-        "name": "job_worker_runs_coach_admin_insert",
-        "predicate": {
-          "column": "source",
-          "equals": "admin_manual"
-        }
-      },
-      "source": "app/api/admin/jobs/run-worker/route.ts",
-      "operation": "Start a worker-run diagnostic record"
+      ]
     },
     {
-      "migrationVersion": "20261202174000",
-      "role": "coach_admin",
       "schema": "public",
       "object": "job_worker_runs",
-      "kind": "columns",
+      "role": "coach_admin",
       "privilege": "SELECT",
       "columns": [
         "id"
-      ],
-      "policy": {
-        "name": "job_worker_runs_coach_admin_select",
-        "predicate": {
-          "column": "source",
-          "equals": "admin_manual"
-        }
-      },
-      "source": "app/api/admin/jobs/run-worker/route.ts",
-      "operation": "Return the worker-run id from diagnostic writes"
+      ]
     },
     {
-      "migrationVersion": "20261202174000",
-      "role": "coach_admin",
       "schema": "public",
       "object": "job_worker_runs",
-      "kind": "columns",
+      "role": "coach_admin",
       "privilege": "UPDATE",
       "columns": [
         "completed_at",
@@ -215,601 +91,7 @@
         "message",
         "results",
         "error_message"
-      ],
-      "policy": {
-        "name": "job_worker_runs_coach_admin_update",
-        "predicate": {
-          "column": "source",
-          "equals": "admin_manual"
-        }
-      },
-      "source": "app/api/admin/jobs/run-worker/route.ts",
-      "operation": "Complete the worker-run diagnostic record"
-    },
-    {
-      "migrationVersion": "20261202175000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "game_dashboard_private_rows",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "uuid",
-        "uuid[]",
-        "text[]"
-      ],
-      "source": "app/api/game-platform/dashboard/route.ts",
-      "operation": "Read the verified coach roster Flash details and global sync timestamp"
-    },
-    {
-      "migrationVersion": "20261202175000",
-      "role": "coach_admin",
-      "schema": "public",
-      "object": "game_dashboard_private_rows",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "uuid",
-        "uuid[]",
-        "text[]"
-      ],
-      "source": "app/api/game-platform/dashboard/route.ts",
-      "operation": "Read the admitted dashboard roster statistics, Flash details, and global sync timestamp"
-    },
-    {
-      "migrationVersion": "20261202180000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "job_enqueue_roster",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "uuid",
-        "uuid",
-        "uuid[]",
-        "boolean"
-      ],
-      "source": "lib/jobs/queue.ts",
-      "operation": "Queue the verified roster onboarding action"
-    },
-    {
-      "migrationVersion": "20261202180000",
-      "role": "coach_admin",
-      "schema": "public",
-      "object": "job_enqueue_roster",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "uuid",
-        "uuid",
-        "uuid[]",
-        "boolean"
-      ],
-      "source": "lib/jobs/queue.ts",
-      "operation": "Queue the verified roster onboarding action"
-    },
-    {
-      "migrationVersion": "20261202180000",
-      "role": "coach_admin",
-      "schema": "public",
-      "object": "job_enqueue_admin",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "text",
-        "uuid",
-        "boolean",
-        "integer",
-        "boolean",
-        "uuid"
-      ],
-      "source": "lib/jobs/queue.ts",
-      "operation": "Queue a fixed verified admin action"
-    },
-    {
-      "migrationVersion": "20261202180000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "job_enqueue_alert",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "uuid"
-      ],
-      "source": "app/api/messaging/conversations/[id]/messages/route.ts",
-      "operation": "Queue an alert for a persisted high-priority message"
-    },
-    {
-      "migrationVersion": "20261202180000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "job_enqueue_child",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "integer",
-        "uuid"
-      ],
-      "source": "lib/jobs/queue.ts",
-      "operation": "Queue an admitted worker child from the current parent attempt"
-    },
-    {
-      "migrationVersion": "20261202182000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "game_stats_begin",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "boolean",
-        "boolean"
-      ],
-      "source": "lib/integrations/game-platform/service.ts",
-      "operation": "Open a keyed stats sync run and get the optional global completion marker"
-    },
-    {
-      "migrationVersion": "20261202182000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "game_stats_finish",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "uuid",
-        "boolean",
-        "integer",
-        "integer"
-      ],
-      "source": "lib/integrations/game-platform/service.ts",
-      "operation": "Settle a keyed running stats sync exactly once"
-    },
-    {
-      "migrationVersion": "20261202182000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "game_stats_flash_plan",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "uuid",
-        "text[]",
-        "uuid[]"
-      ],
-      "source": "lib/integrations/game-platform/service.ts",
-      "operation": "Read only scoped Flash novelty and missing competitor indexes for a running stats sync"
-    },
-    {
-      "migrationVersion": "20261202185000",
-      "role": "coach_admin",
-      "schema": "public",
-      "object": "announcement_admin_save_draft",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "uuid",
-        "text",
-        "text",
-        "text"
-      ],
-      "source": "app/api/messaging/announcements/competitors/drafts/route.ts",
-      "operation": "Create or edit a competitor announcement draft"
-    },
-    {
-      "migrationVersion": "20261202185000",
-      "role": "coach_admin",
-      "schema": "public",
-      "object": "announcement_admin_delete_draft",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "uuid"
-      ],
-      "source": "app/api/messaging/announcements/competitors/drafts/[id]/route.ts",
-      "operation": "Delete an existing competitor announcement draft"
-    },
-    {
-      "migrationVersion": "20261202185000",
-      "role": "coach_admin",
-      "schema": "public",
-      "object": "announcement_admin_history_stats",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "uuid[]"
-      ],
-      "source": "app/dashboard/admin-tools/mailer/page.tsx",
-      "operation": "Read aggregate counts for verified non-draft campaigns in the displayed history"
-    },
-    {
-      "migrationVersion": "20261202190000",
-      "role": "coach_admin",
-      "schema": "public",
-      "object": "admin_set_coach_school_geo",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "uuid",
-        "jsonb"
-      ],
-      "source": "app/api/admin/school-geo/[id]/route.ts",
-      "operation": "Update only school geography for one coach after authenticating an admin actor"
-    },
-    {
-      "migrationVersion": "20261202191000",
-      "role": "coach_admin",
-      "schema": "public",
-      "object": "admin_seed_nice_work_roles",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "jsonb"
-      ],
-      "source": "app/api/admin/nice-framework/seed/route.ts",
-      "operation": "Atomic administrator upsert of the four NICE work-role reference fields"
-    },
-    {
-      "migrationVersion": "20261202192000",
-      "role": "coach_admin",
-      "schema": "public",
-      "object": "admin_run_season_archive",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "text",
-        "boolean"
-      ],
-      "source": "app/api/admin/archive/run-season/route.ts",
-      "operation": "Run the existing guarded season archive and record the admitted admin and aggregate counts atomically"
-    },
-    {
-      "migrationVersion": "20261202193000",
-      "role": "coach_admin",
-      "schema": "public",
-      "object": "admin_message_read_status",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "uuid"
-      ],
-      "source": "app/api/messaging/read-status/route.ts",
-      "operation": "Read the display projection for receipts on one message after a verified admin session"
-    },
-    {
-      "migrationVersion": "20261202194000",
-      "role": "coach_admin",
-      "schema": "public",
-      "object": "admin_create_analytics_share_link",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "text",
-        "integer",
-        "integer"
-      ],
-      "source": "lib/analytics/share-links.ts",
-      "operation": "Create one donor analytics link after an admitted admin session"
-    },
-    {
-      "migrationVersion": "20261202194000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "analytics_share_link_redeem",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "text"
-      ],
-      "source": "lib/analytics/share-links.ts",
-      "operation": "Validate and consume one analytics link by the presented opaque token"
-    },
-    {
-      "migrationVersion": "20261202195000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "email_conflict_indexes",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "text[]",
-        "uuid[]",
-        "uuid[]"
-      ],
-      "source": "app/api/validation/email/route.ts",
-      "operation": "Check at most two addresses and return only positions after validating actor and exclusions"
-    },
-    {
-      "migrationVersion": "20261202200000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "message_queue_admin_alerts",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "uuid"
-      ],
-      "source": "app/api/messaging/conversations/[id]/messages/route.ts",
-      "operation": "Queue alerts for current admin recipients of an admitted message and return whether any qualify"
-    },
-    {
-      "migrationVersion": "20261202201000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "active_competitor_profile_id",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "text"
-      ],
-      "source": "lib/competitors/profile-update-token.ts",
-      "operation": "Verify one exact active profile link and return only its competitor ID"
-    },
-    {
-      "migrationVersion": "20261202202000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "read_competitor_profile_for_update",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "text"
-      ],
-      "source": "lib/competitors/profile-update-token.ts",
-      "operation": "Verify an exact active profile link and project only the twelve fields used by the form"
-    },
-    {
-      "migrationVersion": "20261202203000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "save_competitor_profile_from_link",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "text",
-        "jsonb",
-        "text",
-        "boolean"
-      ],
-      "source": "lib/competitors/profile-update-token.ts",
-      "operation": "Lock an active profile link and atomically save allowed fields, consume the link and queue onboarding"
-    },
-    {
-      "migrationVersion": "20261202204000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "reserve_competitor_participation",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "text",
-        "text",
-        "text"
-      ],
-      "source": "lib/competitors/participation-reservation.ts",
-      "operation": "Verify the adult profile link and reserve one participation send"
-    },
-    {
-      "migrationVersion": "20261202204000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "complete_competitor_participation",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "text",
-        "text"
-      ],
-      "source": "lib/competitors/participation-reservation.ts",
-      "operation": "Record the provider request and consume the participation reservation"
-    },
-    {
-      "migrationVersion": "20261202204000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "release_competitor_participation",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "text"
-      ],
-      "source": "lib/competitors/participation-reservation.ts",
-      "operation": "Release a participation reservation after a failed provider send"
-    },
-    {
-      "migrationVersion": "20261202205000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "read_profile_onboarding_job",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "integer"
-      ],
-      "source": "lib/jobs/handlers/profile-update-onboarding.ts",
-      "operation": "Read the provider inputs for the current claimed profile-update job"
-    },
-    {
-      "migrationVersion": "20261202205000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "record_profile_onboarding_coach",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "integer",
-        "integer",
-        "text",
-        "text"
-      ],
-      "source": "lib/jobs/handlers/profile-update-onboarding.ts",
-      "operation": "Record a provider-confirmed coach mapping for the current profile-update claim"
-    },
-    {
-      "migrationVersion": "20261202205000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "complete_profile_onboarding_job",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "integer",
-        "integer",
-        "text",
-        "text",
-        "text",
-        "text"
-      ],
-      "source": "lib/jobs/handlers/profile-update-onboarding.ts",
-      "operation": "Commit the competitor mapping, initial stats and disclosure for the current profile-update claim"
-    },
-    {
-      "migrationVersion": "20261202205000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "record_profile_onboarding_failure",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "integer",
-        "text"
-      ],
-      "source": "lib/jobs/handlers/profile-update-onboarding.ts",
-      "operation": "Record a fixed failure category for the current profile-update claim"
-    },
-    {
-      "migrationVersion": "20261202210000",
-      "role": "coach_ingress",
-      "schema": "public",
-      "object": "record_sendgrid_email_events",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "jsonb"
-      ],
-      "source": "app/api/sendgrid/events/route.ts",
-      "operation": "Record verified SendGrid engagement, delivery and probe outcomes by exact event identity"
-    },
-    {
-      "migrationVersion": "20261202211000",
-      "role": "coach_ingress",
-      "schema": "public",
-      "object": "admit_zoho_webhook_event",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "text",
-        "text"
-      ],
-      "source": "app/api/zoho/webhook/route.ts",
-      "operation": "Admit one verified Zoho request and enqueue at most one active completion job"
-    },
-    {
-      "migrationVersion": "20261202211000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "begin_zoho_agreement_completion",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "integer"
-      ],
-      "source": "lib/jobs/handlers/zoho-agreement-completion.ts",
-      "operation": "Reserve the canonical signed PDF for a running Zoho completion claim"
-    },
-    {
-      "migrationVersion": "20261202211000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "complete_zoho_agreement_job",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "integer"
-      ],
-      "source": "lib/jobs/handlers/zoho-agreement-completion.ts",
-      "operation": "Record a claimed signed PDF, consent, audit and optional onboarding"
-    },
-    {
-      "migrationVersion": "20261202211000",
-      "role": "coach_app",
-      "schema": "storage",
-      "object": "objects",
-      "kind": "storage_insert",
-      "privilege": "INSERT",
-      "bucket": "signatures",
-      "policy": "zoho_webhook_insert_reserved_pdf",
-      "source": "lib/jobs/handlers/zoho-agreement-completion.ts",
-      "operation": "Upload exactly the canonical signed PDF for a live claimed completion job"
-    },
-    {
-      "migrationVersion": "20261202212000",
-      "role": "coach_ingress",
-      "schema": "public",
-      "object": "record_fillout_surveys",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "jsonb"
-      ],
-      "source": "app/api/certificates/fillout/webhook/route.ts",
-      "operation": "Atomically admit verified Fillout survey records, certificate unlocks, audits and enrichment jobs"
-    },
-    {
-      "migrationVersion": "20261202212000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "begin_fillout_survey_enrichment",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "integer"
-      ],
-      "source": "lib/jobs/handlers/fillout-survey-enrichment.ts",
-      "operation": "Read the provider target of one current running Fillout survey claim"
-    },
-    {
-      "migrationVersion": "20261202212000",
-      "role": "coach_app",
-      "schema": "public",
-      "object": "complete_fillout_survey_enrichment",
-      "kind": "routine",
-      "privilege": "EXECUTE",
-      "arguments": [
-        "uuid",
-        "integer",
-        "text",
-        "text",
-        "jsonb",
-        "text"
-      ],
-      "source": "lib/jobs/handlers/fillout-survey-enrichment.ts",
-      "operation": "Store projected answers and any late certificate unlock for one current running Fillout survey claim"
+      ]
     }
   ],
   "legacyPolicyRoleNarrowing": [

@@ -180,6 +180,18 @@ An unavailable reader gives a fixed service error or a retryable job result. Pub
 - For dynamic routes, destructure params via `context: { params: Promise<...> }` and `await context.params` before use.
 - After server-side metadata changes that affect middleware decisions, refresh the session so the JWT in cookies reflects the update.
 
+## API route patterns
+
+The [API route inventory](api-route-inventory.md) records each exported method under `app/api` and `app/auth`. Review the admission, validation, response, rate limit and logging for each method when changing a route.
+
+- **PAT-AUTH-01** requires verified admission before protected data, external calls or expensive work. Call `supabase.auth.getUser()` for a human session and enforce the required role or ownership. Private Vercel schedules use `handleSchedule`. Internal and provider calls verify proof through `matchesProof` or the provider's documented signature check. Public routes verify their capability and use Turnstile as required by the flow. Document an approved alternate capability in the exact method entry in the pattern gate. Session reads through `auth.getSession()` remain prohibited by ESLint.
+- **PAT-VAL-01** validates request data where it enters the route. Use Zod to parse input to POST, PUT and PATCH before performing the operation. Validate query, path and multipart input in the shape the handler reads. Record any approved validation exemption by exact route and method with its reason.
+- **PAT-API-01** wraps JSON REST handlers with `apiHandler` from `lib/api/handler.ts`. Return `success(data)` or `paginated(data, page, pageSize, total)` from `lib/api/response.ts`. Clients consume `{ data, error, meta? }`. A successful response has `error: null`. An error response has `data: null` and an error with a stable code, a public message and, when appropriate, safe structured details. The inventory names response exemptions and the client or provider contract each preserves.
+- **PAT-ERR-01** maps typed errors to their public status and response. `AuthError` produces 401 or 403. `NotFoundError` names the resource without an identifier. An unavailable workload credential produces 503 `CREDENTIAL_UNAVAILABLE`. A Zod error produces 422 `VALIDATION_ERROR` with only issue code strings in `error.details`. Use fixed public messages and safe structured details. Keep input values, names, emails, tokens, SQL, provider messages and stacks out of the response. The wrapper logs unexpected failures as a fixed event through the safe logger and returns generic HTTP 500.
+- **Rate limiting** uses the LearningNuggets `checkRateLimit` sliding window in `lib/rate-limit.ts`. The B7 public route rollout applies the limit per IP in addition to the route's challenge and capability checks. Record each applied limit and scope in the inventory. The counter is local to the running process.
+
+Run `pnpm lint:patterns --check` in CI to verify that the checked-in inventory matches the route exports and to report PAT-AUTH-01 and PAT-VAL-01 findings. During B7a through B7c the existing pattern findings are reported for remediation. The inventory freshness check already fails CI when the generated file differs. Run `pnpm lint:patterns --write` after route changes, then review the diff. B7d enables failing mode for pattern findings.
+
 ## Lint enforcement
 
 - `.eslintrc.json` uses `no-restricted-properties` for `auth.getSession()` and `no-restricted-syntax` for calls such as `supabase.auth.getSession()`. Use `getUser()` to verify the user in server routes and middleware.

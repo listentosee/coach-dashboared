@@ -427,6 +427,13 @@ BEGIN
     SET survey_completed_at = survey.submitted_at,
       fillout_submission_id = COALESCE(c.fillout_submission_id, survey.fillout_submission_id)
     WHERE c.id = certificate.id AND c.survey_completed_at IS NULL;
+
+    INSERT INTO public.activity_logs(user_id, action, entity_type, entity_id, metadata)
+    VALUES (NULL, 'certificate_survey_submitted', 'competitor_certificate', certificate.id,
+      pg_catalog.jsonb_build_object(
+        'fillout_submission_id', survey.fillout_submission_id, 'fillout_form_id', survey.fillout_form_id,
+        'competitor_id', certificate.competitor_id, 'coach_profile_id', NULL
+      ));
   END IF;
   IF pg_catalog.jsonb_array_length(p_questions) > 0
     OR COALESCE(pg_catalog.jsonb_array_length(

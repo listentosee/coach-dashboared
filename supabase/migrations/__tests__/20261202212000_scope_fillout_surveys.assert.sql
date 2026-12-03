@@ -153,6 +153,9 @@ BEGIN
     OR (SELECT count(*) FROM public.activity_logs WHERE user_id IS NULL
       AND metadata->>'fillout_submission_id' = 'b3v-first' AND metadata->>'competitor_id' =
         'b3b00000-0000-4000-8000-000000000003') <> 1
+    OR (SELECT count(*) FROM public.activity_logs WHERE metadata->>'fillout_submission_id' = 'b3v-late') <> 1
+    OR NOT EXISTS (SELECT FROM public.activity_logs WHERE metadata->>'fillout_submission_id' = 'b3v-late'
+      AND user_id IS NULL AND entity_id IS NULL AND metadata->'competitor_id' = 'null'::jsonb)
   THEN RAISE EXCEPTION 'Fillout bindings, first timestamps or audit differ'; END IF;
   IF (SELECT count(*) FROM public.job_queue WHERE task_type = 'fillout_enrich_survey'
     AND max_attempts = 5 AND status = 'pending') <> 3
@@ -213,8 +216,15 @@ BEGIN
     AND results_jsonb->'enriched_from_api' = 'true'::jsonb)
     OR NOT EXISTS (SELECT FROM public.competitor_certificates WHERE certificate_year = 2100
       AND fillout_submission_id = 'b3v-late' AND survey_completed_at = '2026-12-02T17:00:00Z')
+    OR (SELECT count(*) FROM public.activity_logs WHERE metadata->>'fillout_submission_id' = 'b3v-late') <> 2
     OR (SELECT count(*) FROM public.activity_logs WHERE metadata->>'fillout_submission_id' = 'b3v-late'
-      AND entity_id IS NULL AND user_id IS NULL) <> 1
+      AND entity_id IS NULL AND user_id IS NULL AND metadata->'competitor_id' = 'null'::jsonb) <> 1
+    OR NOT EXISTS (SELECT FROM public.activity_logs WHERE action = 'certificate_survey_submitted'
+      AND entity_type = 'competitor_certificate' AND user_id IS NULL
+      AND entity_id = 'b3b00000-0000-4000-8000-000000000006' AND metadata = '{
+        "fillout_submission_id":"b3v-late","fillout_form_id":null,
+        "competitor_id":"b3b00000-0000-4000-8000-000000000003","coach_profile_id":null
+      }'::jsonb)
     OR NOT EXISTS (SELECT FROM public.survey_results WHERE fillout_submission_id = 'b3v-edit'
       AND results_jsonb #>> '{submission,questions,0,value}' = 'inline wins')
     OR NOT EXISTS (SELECT FROM public.survey_results WHERE fillout_submission_id = 'b3v-exhausted'

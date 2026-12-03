@@ -16,6 +16,7 @@ import { Switch } from '@/components/ui/switch';
 import { X, Loader2, CheckCircle2 } from 'lucide-react';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '@/components/auth/turnstile-widget';
 import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions';
+import type { CompetitorProfileForm } from '@/lib/competitors/profile-update-token';
 
 // Dynamic schema based on user age
 const createProfileUpdateSchema = (is18OrOver: boolean) => {
@@ -43,28 +44,10 @@ const createProfileUpdateSchema = (is18OrOver: boolean) => {
   return z.object(baseSchema);
 };
 
-interface CompetitorProfile {
-  id: string;
-  first_name: string;
-  last_name: string;
-  grade?: string;
-  gender?: string;
-  race?: string;
-  ethnicity?: string;
-  years_competing?: number | null;
-  level_of_technology?: string;
-  is_18_or_over?: boolean;
-  email_personal?: string;
-  parent_name?: string;
-  parent_email?: string;
-  profile_update_token: string;
-  profile_update_token_expires: string;
-}
-
 export default function UpdateProfilePage() {
   const params = useParams();
   const router = useRouter();
-  const [profile, setProfile] = useState<CompetitorProfile | null>(null);
+  const [profile, setProfile] = useState<CompetitorProfileForm | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);

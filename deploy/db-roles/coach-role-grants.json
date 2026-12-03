@@ -562,6 +562,19 @@
       ],
       "source": "lib/competitors/profile-update-token.ts",
       "operation": "Verify one exact active profile link and return only its competitor ID"
+    },
+    {
+      "migrationVersion": "20261202202000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "read_competitor_profile_for_update",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "text"
+      ],
+      "source": "lib/competitors/profile-update-token.ts",
+      "operation": "Verify an exact active profile link and project only the twelve fields used by the form"
     }
   ],
   "legacyPolicyRoleNarrowing": [

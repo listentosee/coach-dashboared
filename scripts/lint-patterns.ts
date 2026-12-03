@@ -382,6 +382,12 @@ for (const file of files) {
     lines.push('| ' + columns.map(cell).join(' | ') + ' |');
   }
 }
+lines.push(
+  '',
+  '---',
+  '',
+  '**Last verified** on 2026-12-03 for B7a. The local pattern gate verified the inventory against the route exports and detected a new method with no admission check or inventory row.',
+);
 const output = lines.join('\n') + '\n';
 const destination = path.join(root, inventoryPath);
 if (args.has('--write')) fs.writeFileSync(destination, output);

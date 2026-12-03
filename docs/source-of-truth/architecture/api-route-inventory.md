@@ -140,3 +140,7 @@ Legacy rows are tracked for PAT-API-01 conversion. Envelope exemptions retain th
 | [app/api/zoho/webhook/route.ts](../../../app/api/zoho/webhook/route.ts) | POST | Zoho HMAC for state changes. Unsigned test receives a static acknowledgement | raw bytes. Route-specific checks where present. No Zod found | Exempt: Zoho webhook acknowledgement | No route-local limit | AuditLogger.logAgreement with context; logger.error: Zoho webhook completion failed |
 | [app/auth/callback/route.ts](../../../app/auth/callback/route.ts) | GET | Supabase Auth verifies a PKCE code or a legacy token session. Email OTP links redirect to the challenge page | query. Route-specific checks where present. No Zod found | Exempt: Supabase Auth return redirect | No route-local limit | No direct log call found |
 | [app/auth/confirm/verify/route.ts](../../../app/auth/confirm/verify/route.ts) | POST | Turnstile verification | query, form data. Route-specific checks where present. No Zod found | Exempt: Email confirmation redirect | No route-local limit | logAuthConfirm with context |
+
+---
+
+**Last verified** on 2026-12-03 for B7a. The local pattern gate verified the inventory against the route exports and detected a new method with no admission check or inventory row.

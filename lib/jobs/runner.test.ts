@@ -33,6 +33,7 @@ const unavailable = {
 describe('queue pause state', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    workerClient.rpc.mockReset();
     mocks.getClient.mockReturnValue(handlerClient);
     mocks.createScopedServerClient.mockResolvedValue(workerClient);
     mocks.from.mockReturnValue({ select: mocks.select });
@@ -162,6 +163,25 @@ describe('queue pause state', () => {
     });
     expect(mocks.pruneSucceededJob).toHaveBeenCalledExactlyOnceWith(job.id, workerClient);
     expect(mocks.from).toHaveBeenCalledExactlyOnceWith('job_queue_settings');
+  });
+
+  it('processes a claimed profile update with no legacy client when onboarding is already recorded', async () => {
+    const job = { id: 'fixture-job', taskType: 'game_platform_onboard_competitors', status: 'running',
+      attempts: 3, payload: { source: 'profile_update' } };
+    mocks.claimJobs.mockResolvedValueOnce([job]);
+    workerClient.rpc.mockResolvedValueOnce({ data: { outcome: 'already_synced' }, error: null });
+    mocks.markJobSucceeded.mockResolvedValueOnce({ ...job, status: 'succeeded' });
+
+    await runJobs();
+
+    expect(workerClient.rpc).toHaveBeenCalledExactlyOnceWith('read_profile_onboarding_job', {
+      p_job_id: job.id, p_attempt: 3,
+    });
+    expect(mocks.getClient).not.toHaveBeenCalled();
+    expect(mocks.handler).not.toHaveBeenCalled();
+    expect(mocks.markJobSucceeded).toHaveBeenCalledExactlyOnceWith({
+      jobId: job.id, attempts: 3, output: { processed: 1, synced: 0, skipped: 1, followUpFailed: 0 }, client: workerClient,
+    });
   });
 
   it('records a fixed job failure and omits success when the handler workload is denied', async () => {

@@ -140,7 +140,7 @@ const GAME_PLATFORM_BASE_URL =
   process.env.META_CTF_BASE_URL ?? process.env.GAME_PLATFORM_API_BASE_URL ?? '';
 const ALLOWED_SYNC_STATUSES: GamePlatformSyncStatus[] = ['pending', 'user_created', 'approved', 'denied', 'error'];
 
-function normalizeSyncStatus(
+export function normalizeSyncStatus(
   value: any,
   fallback: GamePlatformSyncStatus = 'pending',
 ): GamePlatformSyncStatus {
@@ -191,22 +191,14 @@ function normalizeChallengeCategoryLabel(raw?: string | null): string | null {
   }
 }
 
-async function ensureCoachGamePlatformId(
-  supabase: AnySupabaseClient,
-  resolvedClient: GamePlatformClient,
-  coachProfile: { id: string; email?: string | null; first_name?: string | null; last_name?: string | null; full_name?: string | null; school_name?: string | null; division?: string | null },
-  logger?: Pick<Console, 'error' | 'warn' | 'info'>
-): Promise<string> {
-  const existingMapping = await getGamePlatformProfile(supabase, { coachId: coachProfile.id }).catch(() => null);
-  if (existingMapping && existingMapping.synced_user_id && ['approved', 'user_created'].includes(existingMapping.status)) {
-    return existingMapping.synced_user_id;
-  }
+type GamePlatformCoachIdentity = { id: string; email?: string | null; first_name?: string | null; last_name?: string | null; full_name?: string | null; school_name?: string | null; division?: string | null };
 
+export function buildCoachCreatePayload(coachProfile: GamePlatformCoachIdentity): CreateUserPayload {
   const firstName = coachProfile.first_name || coachProfile.full_name?.split(' ')[0] || 'Coach';
   const lastName = coachProfile.last_name || coachProfile.full_name?.split(' ').slice(1).join(' ') || 'User';
   const email = coachProfile.email || `${coachProfile.id}@mock.metactf.local`;
 
-  const payload: CreateUserPayload = {
+  return {
     first_name: firstName,
     last_name: lastName || 'User',
     email,
@@ -216,6 +208,20 @@ async function ensureCoachGamePlatformId(
     syned_school_id: coachProfile.school_name || 'Unknown School',
     syned_region_id: coachProfile.division || 'high_school',
   };
+}
+
+async function ensureCoachGamePlatformId(
+  supabase: AnySupabaseClient,
+  resolvedClient: GamePlatformClient,
+  coachProfile: GamePlatformCoachIdentity,
+  logger?: Pick<Console, 'error' | 'warn' | 'info'>
+): Promise<string> {
+  const existingMapping = await getGamePlatformProfile(supabase, { coachId: coachProfile.id }).catch(() => null);
+  if (existingMapping && existingMapping.synced_user_id && ['approved', 'user_created'].includes(existingMapping.status)) {
+    return existingMapping.synced_user_id;
+  }
+
+  const payload = buildCoachCreatePayload(coachProfile);
 
   try {
     let response: any;
@@ -279,7 +285,7 @@ async function ensureCoachGamePlatformId(
   }
 }
 
-function isDryRunOverride(dryRun?: boolean): boolean {
+export function isDryRunOverride(dryRun?: boolean): boolean {
   // Respect feature flag: when integration is disabled, always treat as dry run
   return !FEATURE_ENABLED;
 }
@@ -307,20 +313,7 @@ export async function onboardCoachToGamePlatform({
     throw new Error(`Profile ${coachId} is not a coach`);
   }
 
-  const firstName = coachProfile.first_name || coachProfile.full_name?.split(' ')[0] || 'Coach';
-  const lastName = coachProfile.last_name || coachProfile.full_name?.split(' ').slice(1).join(' ') || 'User';
-  const email = coachProfile.email || `${coachProfile.id}@mock.metactf.local`;
-
-  const payload: CreateUserPayload = {
-    first_name: firstName,
-    last_name: lastName || 'User',
-    email,
-    preferred_username: `${firstName}.${lastName}`.toLowerCase().replace(/[^a-z0-9._-]/g, '') || coachProfile.id,
-    role: 'coach',
-    syned_user_id: coachProfile.id,
-    syned_school_id: coachProfile.school_name || 'Unknown School',
-    syned_region_id: coachProfile.division || 'high_school',
-  };
+  const payload = buildCoachCreatePayload(coachProfile);
 
   if (effectiveDryRun) {
     return {
@@ -356,6 +349,71 @@ export async function onboardCoachToGamePlatform({
     coachId: coachProfile.id,
     syncedUserId,
   };
+}
+
+export async function refreshOnboardedCompetitor({
+  supabase, client, competitorId, dryRun, logger,
+}: OnboardCompetitorParams) {
+  let failures = 0;
+  try {
+    const stats = await syncCompetitorGameStats({
+      supabase,
+      client,
+      competitorId,
+      dryRun: false,
+      logger,
+    });
+    if (stats.status === 'error') failures += 1;
+  } catch (syncErr) {
+    failures += 1;
+    logger?.warn?.('Post-onboarding stats sync failed', { competitorId, error: syncErr });
+  }
+
+  try {
+    const { data: teamMemberships, error: teamMembershipsError } = await supabase
+      .from('team_members')
+      .select('team_id')
+      .eq('competitor_id', competitorId);
+
+    if (teamMembershipsError) {
+      failures += 1;
+      logger?.warn?.('Unable to load team memberships after competitor onboarding', {
+        competitorId,
+        error: teamMembershipsError,
+      });
+    } else {
+      const uniqueTeamIds = Array.from(
+        new Set((teamMemberships ?? []).map((membership) => membership.team_id).filter(Boolean))
+      ) as string[];
+
+      for (const teamId of uniqueTeamIds) {
+        try {
+          await syncTeamWithGamePlatform({
+            supabase,
+            client,
+            teamId,
+            dryRun,
+            logger,
+            allowCoachProvisioning: true,
+          });
+        } catch (teamSyncError) {
+          failures += 1;
+          logger?.warn?.('Failed to sync team after competitor onboarding', {
+            competitorId,
+            teamId,
+            error: teamSyncError,
+          });
+        }
+      }
+    }
+  } catch (membershipSyncError) {
+    failures += 1;
+    logger?.warn?.('Error during team reconciliation post onboarding', {
+      competitorId,
+      error: membershipSyncError,
+    });
+  }
+  return failures;
 }
 
 export async function onboardCompetitorToGamePlatform({
@@ -526,59 +584,9 @@ export async function onboardCompetitorToGamePlatform({
       }
     }
 
-    try {
-      await syncCompetitorGameStats({
-        supabase,
-        client: resolvedClient,
-        competitorId,
-        dryRun: false,
-        logger,
-      });
-    } catch (syncErr) {
-      logger?.warn?.('Post-onboarding stats sync failed', { competitorId, error: syncErr });
-    }
-
-    try {
-      const { data: teamMemberships, error: teamMembershipsError } = await supabase
-        .from('team_members')
-        .select('team_id')
-        .eq('competitor_id', competitorId);
-
-      if (teamMembershipsError) {
-        logger?.warn?.('Unable to load team memberships after competitor onboarding', {
-          competitorId,
-          error: teamMembershipsError,
-        });
-      } else {
-        const uniqueTeamIds = Array.from(
-          new Set((teamMemberships ?? []).map((membership) => membership.team_id).filter(Boolean))
-        ) as string[];
-
-        for (const teamId of uniqueTeamIds) {
-          try {
-            await syncTeamWithGamePlatform({
-              supabase,
-              client: resolvedClient,
-              teamId,
-              dryRun: effectiveDryRun,
-              logger,
-              allowCoachProvisioning: true,
-            });
-          } catch (teamSyncError) {
-            logger?.warn?.('Failed to sync team after competitor onboarding', {
-              competitorId,
-              teamId,
-              error: teamSyncError,
-            });
-          }
-        }
-      }
-    } catch (membershipSyncError) {
-      logger?.warn?.('Error during team reconciliation post onboarding', {
-        competitorId,
-        error: membershipSyncError,
-      });
-    }
+    await refreshOnboardedCompetitor({
+      supabase, client: resolvedClient, competitorId, dryRun: effectiveDryRun, logger,
+    });
 
     return {
       status: 'synced',
@@ -920,7 +928,7 @@ export async function deleteTeamFromGamePlatform({
   };
 }
 
-function buildPreferredUsername(competitor: any): string {
+export function buildPreferredUsername(competitor: any): string {
   if (competitor.preferred_username) return competitor.preferred_username;
 
   // Prioritize constructing from first.last name (matches fixture behavior)

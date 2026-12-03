@@ -19,6 +19,7 @@ const analyticsShareVersion = '20261202194000'
 const emailConflictVersion = '20261202195000'
 const messageAlertQueueVersion = '20261202200000'
 const profileLinkVersion = '20261202201000'
+const profileFormReadVersion = '20261202202000'
 const migrationNames = {
   [migrationVersion]: 'scope_job_worker_operations',
   [dashboardVersion]: 'scope_game_dashboard_private_rows',
@@ -34,6 +35,7 @@ const migrationNames = {
   [emailConflictVersion]: 'scope_email_conflict_indexes',
   [messageAlertQueueVersion]: 'scope_message_admin_alert_queue',
   [profileLinkVersion]: 'scope_active_competitor_profile_id',
+  [profileFormReadVersion]: 'scope_read_competitor_profile_for_update',
 } as const
 type MigrationVersion = keyof typeof migrationNames
 
@@ -202,6 +204,16 @@ const profileLinkGrant = z.object({
   arguments: z.tuple([z.literal('text')]),
   source: z.literal('lib/competitors/profile-update-token.ts'),
 }).strict()
+const profileFormReadGrant = z.object({
+  ...grantCommon,
+  migrationVersion: z.literal(profileFormReadVersion),
+  role: z.literal('coach_app'),
+  kind: z.literal('routine'),
+  object: z.literal('read_competitor_profile_for_update'),
+  privilege: z.literal('EXECUTE'),
+  arguments: z.tuple([z.literal('text')]),
+  source: z.literal('lib/competitors/profile-update-token.ts'),
+}).strict()
 const legacyPolicyRoleNarrowing = z.object({
   migrationVersion: z.literal(migrationVersion),
   schema: z.literal('public'),
@@ -210,7 +222,7 @@ const legacyPolicyRoleNarrowing = z.object({
   role: z.enum(['authenticated', 'service_role']),
 }).strict()
 const activeGrantManifest = z.object({
-  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant, analyticsShareGrant, emailConflictGrant, messageAlertQueueGrant, profileLinkGrant])),
+  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant, analyticsShareGrant, emailConflictGrant, messageAlertQueueGrant, profileLinkGrant, profileFormReadGrant])),
   legacyPolicyRoleNarrowing: z.array(legacyPolicyRoleNarrowing),
 })
 export type ActiveGrant = z.infer<typeof activeGrantManifest>['activeObjectGrants'][number]
@@ -261,7 +273,12 @@ export function parseActiveGrantManifest(input: unknown) {
   let emailConflictGrantCount = 0
   let messageAlertQueueGrantCount = 0
   let profileLinkGrantCount = 0
+  let profileFormReadGrantCount = 0
   for (const grant of contract.activeObjectGrants) {
+    if (grant.migrationVersion === profileFormReadVersion) {
+      profileFormReadGrantCount++
+      continue
+    }
     if (grant.migrationVersion === profileLinkVersion) {
       profileLinkGrantCount++
       continue
@@ -353,6 +370,7 @@ export function parseActiveGrantManifest(input: unknown) {
   if (emailConflictGrantCount !== 1) throw new Error('Email conflict indexes require exactly one fixed app routine grant')
   if (messageAlertQueueGrantCount !== 1) throw new Error('Message alert queue requires exactly one fixed app routine grant')
   if (profileLinkGrantCount !== 1) throw new Error('Profile link lookup requires exactly one fixed app routine grant')
+  if (profileFormReadGrantCount !== 1) throw new Error('Profile form read requires exactly one fixed app routine grant')
   if (analyticsShareGrants.size !== 2) throw new Error('The active analytics share grants are incomplete')
   if (messageReadStatusGrantCount !== 1) throw new Error('Message read status requires exactly one fixed admin routine grant')
   if (seasonArchiveGrantCount !== 1) throw new Error('Season archive requires exactly one fixed admin routine grant')
@@ -1534,7 +1552,7 @@ COMMIT;
 
 function renderSingleWorkloadGrant(
   grant: z.infer<typeof schoolGeoGrant> | z.infer<typeof niceSeedGrant> | z.infer<typeof seasonArchiveGrant>
-    | z.infer<typeof messageReadStatusGrant> | z.infer<typeof emailConflictGrant> | z.infer<typeof messageAlertQueueGrant> | z.infer<typeof profileLinkGrant>,
+    | z.infer<typeof messageReadStatusGrant> | z.infer<typeof emailConflictGrant> | z.infer<typeof messageAlertQueueGrant> | z.infer<typeof profileLinkGrant> | z.infer<typeof profileFormReadGrant>,
   label: string,
   marker: string,
   relationCheck: string,
@@ -2115,8 +2133,7 @@ $message_queue_admin_alerts$;`
   )
 }
 
-function renderProfileLinkGrant(grant: z.infer<typeof profileLinkGrant>) {
-  const relationCheck = `    SELECT FROM pg_class competitors
+const activeProfileLinkRelationCheck = `    SELECT FROM pg_class competitors
     WHERE competitors.oid = to_regclass('public.competitors')
       AND competitors.relowner = 'postgres'::regrole AND competitors.relrowsecurity
       AND (SELECT count(*) FROM pg_attribute a
@@ -2132,6 +2149,8 @@ function renderProfileLinkGrant(grant: z.infer<typeof profileLinkGrant>) {
           AND token_key.convalidated AND NOT token_key.condeferrable
           AND token_key.conkey = ARRAY[token_column.attnum] AND token_collation.collisdeterministic
       )`
+
+function renderProfileLinkGrant(grant: z.infer<typeof profileLinkGrant>) {
   const definition = `CREATE OR REPLACE FUNCTION public.${grant.object}(p_token text)
 RETURNS uuid
 LANGUAGE plpgsql
@@ -2159,7 +2178,62 @@ BEGIN
 END;
 $active_competitor_profile_id$;`
   return renderSingleWorkloadGrant(
-    grant, 'profile link lookup', 'coach-dashboard B3o scoped active profile link lookup', relationCheck, definition,
+    grant, 'profile link lookup', 'coach-dashboard B3o scoped active profile link lookup', activeProfileLinkRelationCheck, definition,
+  )
+}
+
+function renderProfileFormReadGrant(grant: z.infer<typeof profileFormReadGrant>) {
+  const relationCheck = `${activeProfileLinkRelationCheck}
+      AND (SELECT count(*) FROM pg_attribute a
+        WHERE a.attrelid = competitors.oid AND a.attnum > 0 AND NOT a.attisdropped
+          AND (a.attname, a.atttypid, a.attnotnull) IN (
+            ('first_name', 'text'::regtype, true), ('last_name', 'text'::regtype, true),
+            ('grade', 'text'::regtype, false), ('gender', 'text'::regtype, false),
+            ('race', 'text'::regtype, false), ('ethnicity', 'text'::regtype, false),
+            ('years_competing', 'integer'::regtype, false), ('level_of_technology', 'text'::regtype, false),
+            ('is_18_or_over', 'boolean'::regtype, false), ('email_personal', 'text'::regtype, false),
+            ('parent_name', 'text'::regtype, false), ('parent_email', 'text'::regtype, false))) = 12`
+  const definition = `CREATE OR REPLACE FUNCTION public.${grant.object}(p_token text)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $read_competitor_profile_for_update$
+DECLARE
+  profile jsonb;
+BEGIN
+  IF session_user IS DISTINCT FROM 'authenticator'
+    OR pg_catalog.current_setting('role', true) IS DISTINCT FROM 'coach_app'
+  THEN RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Profile form read scope denied'; END IF;
+
+  IF p_token IS NULL OR pg_catalog.length(p_token) <> 64
+    OR p_token COLLATE pg_catalog."C" !~ '^[0-9a-f]{64}$'
+  THEN RETURN NULL; END IF;
+
+  SELECT pg_catalog.jsonb_build_object(
+    'first_name', competitor.first_name,
+    'last_name', competitor.last_name,
+    'grade', competitor.grade,
+    'gender', competitor.gender,
+    'race', competitor.race,
+    'ethnicity', competitor.ethnicity,
+    'years_competing', competitor.years_competing,
+    'level_of_technology', competitor.level_of_technology,
+    'is_18_or_over', competitor.is_18_or_over,
+    'email_personal', competitor.email_personal,
+    'parent_name', competitor.parent_name,
+    'parent_email', competitor.parent_email
+  ) INTO profile
+  FROM public.competitors competitor
+  WHERE competitor.profile_update_token = p_token
+    AND competitor.profile_update_token_expires > pg_catalog.statement_timestamp();
+
+  RETURN profile;
+END;
+$read_competitor_profile_for_update$;`
+  return renderSingleWorkloadGrant(
+    grant, 'profile form read', 'coach-dashboard B3p scoped profile form projection', relationCheck, definition,
   )
 }
 
@@ -2171,6 +2245,10 @@ export function renderActiveGrantsSql(input: unknown, version: MigrationVersion 
   if (version === dashboardCoachStatsVersion) return fingerprint(renderDashboardCoachStatsCorrection())
   if (version === gameStatsSyncVersion) return fingerprint(renderGameStatsSyncGrants(projected))
   if (version === announcementDraftsVersion) return fingerprint(renderAnnouncementGrants(projected))
+  if (version === profileFormReadVersion) {
+    const grant = activeObjectGrants.find((row) => row.migrationVersion === profileFormReadVersion)!
+    return fingerprint(renderProfileFormReadGrant(grant))
+  }
   if (version === profileLinkVersion) {
     const grant = activeObjectGrants.find((row) => row.migrationVersion === profileLinkVersion)!
     return fingerprint(renderProfileLinkGrant(grant))
@@ -2308,7 +2386,7 @@ function main(args: string[]) {
   for (const { source } of parseActiveGrantManifest(input).activeObjectGrants) {
     if (!existsSync(resolve(repository, source))) throw new Error('Active grant source is missing: ' + source)
   }
-  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion, emailConflictVersion, messageAlertQueueVersion, profileLinkVersion] as const) {
+  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion, emailConflictVersion, messageAlertQueueVersion, profileLinkVersion, profileFormReadVersion] as const) {
     const { sql, sha256 } = renderActiveGrantsSql(input, version)
     const { generatedPath, migrationPath } = artifactPaths(version)
     const generated = resolve(repository, generatedPath)

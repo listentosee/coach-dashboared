@@ -580,7 +580,7 @@ export function scan(root: string): Findings {
           const direct = ts.isIdentifier(child.expression) ? child.expression.text : undefined
           const check = access?.name === 'getUser' && method(access.receiver)?.name === 'auth' ? 'session-getUser'
             : direct && /^(?:isUserAdmin|requireAdmin|requireAdminUser)$/.test(direct) ? 'admin-check'
-            : direct && /^(?:isAuthorized|verifyWebhookSecret|verifyZohoHmac|findActiveProfileUpdateToken)$/.test(direct) ? 'credential-check' : undefined
+            : direct && /^(?:isAuthorized|verifyWebhookSecret|verifyZohoHmac|findActiveProfileUpdateToken|readCompetitorProfileForUpdate)$/.test(direct) ? 'credential-check' : undefined
           if (check) entry.evidence.push({ ...loc(child), check })
         })
         output.set(locationKey(entry), entry)

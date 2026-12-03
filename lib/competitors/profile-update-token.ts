@@ -6,8 +6,12 @@ import { createScopedServerClient } from '@/lib/supabase/scoped-server';
 const profileLinkToken = /^[0-9a-f]{64}$/;
 const competitorIdReceipt = z.string().uuid().nullable();
 
+function isProfileLinkToken(token: string): boolean {
+  return token.length === 64 && profileLinkToken.test(token);
+}
+
 export async function findActiveProfileUpdateToken(token: string): Promise<string | null> {
-  if (token.length !== 64 || !profileLinkToken.test(token)) return null;
+  if (!isProfileLinkToken(token)) return null;
 
   const app = await createScopedServerClient('coach_app');
   const { data, error } = await app.rpc('active_competitor_profile_id', { p_token: token });
@@ -15,5 +19,35 @@ export async function findActiveProfileUpdateToken(token: string): Promise<strin
 
   const receipt = competitorIdReceipt.safeParse(data);
   if (!receipt.success) throw new Error('Invalid profile lookup receipt');
+  return receipt.data;
+}
+
+const profileForm = z.object({
+  first_name: z.string(),
+  last_name: z.string(),
+  grade: z.string().nullable(),
+  gender: z.string().nullable(),
+  race: z.string().nullable(),
+  ethnicity: z.string().nullable(),
+  years_competing: z.number().int().nullable(),
+  level_of_technology: z.string().nullable(),
+  is_18_or_over: z.boolean().nullable(),
+  email_personal: z.string().nullable(),
+  parent_name: z.string().nullable(),
+  parent_email: z.string().nullable(),
+}).strict();
+const profileFormReceipt = profileForm.nullable();
+
+export type CompetitorProfileForm = z.infer<typeof profileForm>;
+
+export async function readCompetitorProfileForUpdate(token: string): Promise<CompetitorProfileForm | null> {
+  if (!isProfileLinkToken(token)) return null;
+
+  const app = await createScopedServerClient('coach_app');
+  const { data, error } = await app.rpc('read_competitor_profile_for_update', { p_token: token });
+  if (error) throw error;
+
+  const receipt = profileFormReceipt.safeParse(data);
+  if (!receipt.success) throw new Error('Invalid profile form receipt');
   return receipt.data;
 }

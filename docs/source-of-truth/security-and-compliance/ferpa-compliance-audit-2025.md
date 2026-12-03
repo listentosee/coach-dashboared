@@ -368,6 +368,8 @@ const checkDuplicates = async () => {
 
 **Profile Update Workflow** ([app/update-profile/[token]/page.tsx](app/update-profile/[token]/page.tsx)):
 
+The public profile GET uses a server-only scoped routine to verify the exact unexpired link and return only these form fields. The response contains `first_name`, `last_name`, `grade`, `gender`, `race`, `ethnicity`, `years_competing`, `level_of_technology`, `is_18_or_over`, `email_personal`, `parent_name` and `parent_email`. Responses use `Cache-Control: no-store`. The route logs only a generic failure message.
+
 ```typescript
 // Token-based access - NO login required
 const response = await fetch(`/api/competitors/profile/${params.token}`);

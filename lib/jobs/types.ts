@@ -7,7 +7,7 @@ export type JobTaskType =
   | 'game_platform_profile_refresh'
   | 'game_platform_onboard_competitors'
   | 'game_platform_onboard_coaches'
-  | 'sms_digest_processor'
+  | 'coach_alert_digest'
   | 'admin_alert_dispatch'
   | 'release_parent_email_verification'
   | 'message_read_receipts_backfill'
@@ -63,10 +63,9 @@ export interface NotificationJobPayload {
   windowMinutes?: number;
   force?: boolean;
   roles?: Array<'coach' | 'admin'>;
-  allowSms?: boolean;
 }
 
-export type SmsDigestProcessorPayload = NotificationJobPayload;
+export type CoachAlertDigestPayload = NotificationJobPayload;
 export type AdminAlertDispatchPayload = NotificationJobPayload;
 
 export interface ReleaseParentEmailVerificationPayload {
@@ -113,7 +112,7 @@ export interface JobPayloadMap {
   game_platform_profile_refresh: GamePlatformProfileRefreshPayload;
   game_platform_onboard_competitors: GamePlatformOnboardCompetitorsPayload;
   game_platform_onboard_coaches: GamePlatformOnboardCoachesPayload;
-  sms_digest_processor: SmsDigestProcessorPayload;
+  coach_alert_digest: CoachAlertDigestPayload;
   admin_alert_dispatch: AdminAlertDispatchPayload;
   release_parent_email_verification: ReleaseParentEmailVerificationPayload;
   message_read_receipts_backfill: MessageReadReceiptsBackfillPayload;

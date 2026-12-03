@@ -418,7 +418,7 @@ The releases page shows a single red **"Parent Email Invalid"** badge when `pare
 ## 10) Notes & options
 
 - If you later need a **second guardian**, make a separate **Minor (2‑signer)** template and switch which Minor template ID you use at runtime.
-- To reduce paper, combine **pre‑send email/SMS** + **kiosk** at check‑in.
+- To reduce paper, combine **pre‑send email** + **kiosk** at check‑in.
 - For bulk sends, create a simple admin action that iterates competitors and calls `/api/zoho/send`.
 
 ---

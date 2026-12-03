@@ -3,16 +3,14 @@ import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { CredentialUnavailableError } from '@/lib/secrets';
 import { GET, POST } from './route';
 
-const mocks = vi.hoisted(() => {
-  vi.stubEnv('NEXT_PUBLIC_DB_SUPABASE_URL', 'https://supabase-fixture.invalid');
-  return { readCredential: vi.fn(), service: vi.fn(), rpc: vi.fn(), from: vi.fn(), insert: vi.fn(), sendEmailAlert: vi.fn() };
-});
+const mocks = vi.hoisted(() => ({
+  readCredential: vi.fn(), service: vi.fn(), rpc: vi.fn(), from: vi.fn(), insert: vi.fn(), sendEmailAlert: vi.fn(),
+}));
 vi.mock('@/lib/secrets', () => ({
   readCredential: mocks.readCredential,
   CredentialUnavailableError: class CredentialUnavailableError extends Error {},
 }));
 vi.mock('@/lib/supabase/server', () => ({ getServiceRoleSupabaseClient: mocks.service }));
-vi.mock('@/lib/config', () => ({ config: { supabase: { secretKey: '' } } }));
 vi.mock('@/lib/integrations/sendgrid/send-email-alert', () => ({ sendEmailAlert: mocks.sendEmailAlert }));
 
 const token = 'fixture-automation-secret';
@@ -48,7 +46,7 @@ it.each(['GET', 'POST'] as const)('%s returns fixed 503 on verifier failure', as
   expect(mocks.service).not.toHaveBeenCalled();
 });
 
-it.each(['GET', 'POST'] as const)('%s preserves the no-role-filter path without implicitly enabling SMS', async (method) => {
+it.each(['GET', 'POST'] as const)('%s preserves the no-role-filter path', async (method) => {
   const handler = method === 'GET' ? GET : POST;
   mocks.readCredential.mockResolvedValueOnce(token);
   const response = await handler(request(method, {
@@ -56,13 +54,13 @@ it.each(['GET', 'POST'] as const)('%s preserves the no-role-filter path without 
     'x-internal-sync-secret': 'wrong-lower-priority-fixture',
   }));
   expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ roles: null, candidates: 0, allowSms: false });
+  expect(await response.json()).toMatchObject({ roles: null, candidates: 0 });
   expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('fetch_unread_alert_candidates', {
     p_window_minutes: 1_440, p_coach_id: null, p_force: false, p_roles: null,
   });
 });
 
-it.each([true, false])('processes email without the SMS key and retains delivery tracking (accepted=%s)', async accepted => {
+it.each([true, false])('processes coach email and retains delivery tracking (accepted=%s)', async accepted => {
   mocks.readCredential.mockResolvedValueOnce(token);
   mocks.rpc.mockResolvedValueOnce({ data: [{
     coach_id: 'fixture-coach', full_name: 'Fixture Coach', email_alert_address: 'alerts@example.invalid',
@@ -71,7 +69,10 @@ it.each([true, false])('processes email without the SMS key and retains delivery
   const payload = accepted ? { success: true } : { success: false, error: 'SendGrid API error: 429', details: 'fixture' };
   mocks.sendEmailAlert.mockResolvedValueOnce(Response.json(payload, { status: accepted ? 200 : 429 }));
 
-  const response = await POST(request('POST', { 'x-internal-automation-secret': token }));
+  const response = await GET(new NextRequest(
+    'https://dashboard.invalid/api/internal/notifications/unread?role=coach',
+    { headers: { 'x-internal-automation-secret': token } },
+  ));
 
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ emailSent: Number(accepted), failures: Number(!accepted) });
@@ -88,20 +89,20 @@ it.each([true, false])('processes email without the SMS key and retains delivery
     : []);
 });
 
-it('keeps SMS-enabled batches fail-closed before sending any email when the SMS key is absent', async () => {
+it('keeps an opted-out coach out of delivery and alert logging', async () => {
   mocks.readCredential.mockResolvedValueOnce(token);
-  const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
-  try {
-    const response = await GET(new NextRequest(
-      'https://dashboard.invalid/api/internal/notifications/unread?allowSms=true',
-      { headers: { 'x-internal-automation-secret': token } },
-    ));
+  mocks.rpc.mockResolvedValueOnce({ data: [{
+    coach_id: 'fixture-coach', email: 'coach@example.invalid', unread_count: 3, email_alerts_enabled: false,
+  }], error: null });
 
-    expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: 'Missing Supabase configuration for unread notifications route' });
-    expect(mocks.service).not.toHaveBeenCalled();
-    expect(mocks.sendEmailAlert).not.toHaveBeenCalled();
-  } finally {
-    errorLog.mockRestore();
-  }
+  const response = await GET(new NextRequest(
+    'https://dashboard.invalid/api/internal/notifications/unread?role=coach',
+    { headers: { 'x-internal-automation-secret': token } },
+  ));
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ emailSent: 0, failures: 1 });
+  expect(mocks.sendEmailAlert).not.toHaveBeenCalled();
+  expect(mocks.from).not.toHaveBeenCalled();
+  expect(mocks.rpc).toHaveBeenCalledOnce();
 });

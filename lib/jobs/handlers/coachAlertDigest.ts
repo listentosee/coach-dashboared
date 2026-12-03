@@ -41,8 +41,8 @@ const unavailableResult = {
   retryInMs: 60_000,
 } as const;
 
-export const handleSmsDigestProcessor: JobHandler<'sms_digest_processor'> = async (job, { logger }) => {
-  const payload: JobPayloadMap['sms_digest_processor'] = job.payload ?? {};
+export const handleCoachAlertDigest: JobHandler<'coach_alert_digest'> = async (job, { logger }) => {
+  const payload: JobPayloadMap['coach_alert_digest'] = job.payload ?? {};
   const log = logger ?? console;
 
   try {
@@ -66,7 +66,6 @@ export const handleSmsDigestProcessor: JobHandler<'sms_digest_processor'> = asyn
         windowMinutes: payload.windowMinutes ?? undefined,
         force: payload.force ?? false,
         roles: payload.roles ?? ['coach'],
-        allowSms: payload.allowSms ?? true,
       }),
     });
 

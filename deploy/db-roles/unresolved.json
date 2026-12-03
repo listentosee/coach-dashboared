@@ -127,16 +127,7 @@
   },
   {
     "path": "app/api/internal/notifications/unread/route.ts",
-    "line": 137,
-    "column": 26,
-    "issue": "credential-forwarding",
-    "owner": "Messaging and notifications maintainer",
-    "disposition": "pending",
-    "proof": "Confirm the deployed recipient functions/v1/send-sms-notification and its admission contract, the sender runtime identity and the active credential alias. Verify scope and failure behavior before replacing this legacy hop."
-  },
-  {
-    "path": "app/api/internal/notifications/unread/route.ts",
-    "line": 330,
+    "line": 229,
     "column": 1,
     "issue": "ingress",
     "owner": "Messaging and notifications maintainer",
@@ -145,7 +136,7 @@
   },
   {
     "path": "app/api/internal/notifications/unread/route.ts",
-    "line": 355,
+    "line": 253,
     "column": 1,
     "issue": "ingress",
     "owner": "Messaging and notifications maintainer",
@@ -502,14 +493,5 @@
     "owner": "Messaging and notifications maintainer",
     "disposition": "pending",
     "proof": "Confirm the deployed Deno function revision, gateway JWT settings and authorization secret variant against all three Node email forwards. Do not infer an Edge deployment from Vercel environment settings."
-  },
-  {
-    "path": "supabase/functions/send-sms-notification/index.ts",
-    "line": 22,
-    "column": 28,
-    "issue": "credential-admission",
-    "owner": "Messaging and notifications maintainer",
-    "disposition": "pending",
-    "proof": "Confirm the deployed Deno function revision, gateway JWT settings and incoming unread-route service credential. Prove unsupported callers stop before reaching the SMS provider."
   }
 ]

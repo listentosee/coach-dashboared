@@ -24,7 +24,7 @@ const TASK_TYPES = [
   { value: 'game_platform_profile_refresh', label: 'Profile Refresh (game_platform_profile_refresh)' },
   { value: 'game_platform_onboard_competitors', label: 'Onboard Competitors (game_platform_onboard_competitors)' },
   { value: 'game_platform_onboard_coaches', label: 'Onboard Coaches (game_platform_onboard_coaches)' },
-  { value: 'sms_digest_processor', label: 'Coach Alert Digest (sms_digest_processor)' },
+  { value: 'coach_alert_digest', label: 'Coach Alert Digest (coach_alert_digest)' },
   { value: 'admin_alert_dispatch', label: 'Admin Instant Alerts (admin_alert_dispatch)' },
   { value: 'release_parent_email_verification', label: 'Release Parent Email Verification (release_parent_email_verification)' },
   { value: 'message_read_receipts_backfill', label: 'Message Read Receipt Backfill (message_read_receipts_backfill)' },
@@ -37,7 +37,7 @@ const TASKS_WITH_COACH_FILTER = new Set([
   'game_platform_profile_refresh',
   'game_platform_onboard_competitors',
   'game_platform_onboard_coaches',
-  'sms_digest_processor',
+  'coach_alert_digest',
   'game_platform_flash_ctf_sync',
 ]);
 
@@ -168,13 +168,12 @@ export function CreateJobDialog() {
               staleHours: 24,
               limit: 50,
             };
-          case 'sms_digest_processor':
+          case 'coach_alert_digest':
             return {
               dryRun: false,
               coachId: formData.coachId || null,
               force: formData.forceNotifications,
               roles: ['coach'],
-              allowSms: true,
             };
           case 'admin_alert_dispatch':
             return {
@@ -182,7 +181,6 @@ export function CreateJobDialog() {
               coachId: null,
               force: false,
               roles: ['admin'],
-              allowSms: false,
               windowMinutes: formData.recurrence_interval_minutes || 60,
             };
           case 'message_read_receipts_backfill':
@@ -435,7 +433,7 @@ export function CreateJobDialog() {
             </div>
           )}
 
-          {formData.task_type === 'sms_digest_processor' && (
+          {formData.task_type === 'coach_alert_digest' && (
             <div className="flex items-center gap-3 p-3 border rounded bg-gray-50">
               <Switch
                 checked={formData.forceNotifications}

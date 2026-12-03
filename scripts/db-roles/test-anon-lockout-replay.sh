@@ -125,7 +125,7 @@ SQL
       run_sql supabase_admin -c "COMMENT ON DATABASE postgres IS 'codex disposable Auth Admin fixture'"
       run_sql supabase_admin < supabase/migrations/__tests__/20261203145911_auth_admin_workload.assert.sql
       ;;
-    20261203160824_vault_env_secret_names.sql)
+    20261203160824_vault_env_secret_names.sql|20261203162316_remove_sms_notifications.sql)
       run_sql postgres < "$migration"
       ;;
     20261202211000_scope_zoho_webhook_completion.sql)

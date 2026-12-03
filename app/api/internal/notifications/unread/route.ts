@@ -2,12 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import { isBoundedProof, matchesProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
-import { config } from '@/lib/config';
 import { sendEmailAlert as sendGridEmailAlert } from '@/lib/integrations/sendgrid/send-email-alert';
 
-const DB_SUPABASE_URL = process.env.NEXT_PUBLIC_DB_SUPABASE_URL;
-const DB_SUPABASE_SERVICE_ROLE_KEY = config.supabase.secretKey;
-const SUPABASE_FUNCTION_BASE = DB_SUPABASE_URL ? `${DB_SUPABASE_URL}/functions/v1` : null;
 const VALID_ALERT_ROLES = new Set(['coach', 'admin']);
 
 async function rejectUnauthorizedRequest(request: NextRequest) {
@@ -52,12 +48,6 @@ function normalizeRoles(roles: unknown): Array<'coach' | 'admin'> | null {
   return normalized.length > 0 ? normalized : null;
 }
 
-function ensureSupabaseConfig() {
-  if (!DB_SUPABASE_URL || !DB_SUPABASE_SERVICE_ROLE_KEY) {
-    throw new Error('Missing Supabase configuration for unread notifications route');
-  }
-}
-
 function getBaseSiteUrl() {
   const explicit =
     process.env.NEXT_PUBLIC_APP_URL ||
@@ -71,12 +61,6 @@ function getBaseSiteUrl() {
   }
 
   return 'http://localhost:3000';
-}
-
-function buildAlertMessage(firstName: string, count: number) {
-  const safeName = firstName || 'Coach';
-  const plural = count === 1 ? 'message' : 'messages';
-  return `Hi ${safeName}, you have ${count} unread ${plural} in your Coach Dashboard. Please log in to read and reply.`;
 }
 
 async function sendEmailAlert({
@@ -120,64 +104,19 @@ async function sendEmailAlert({
   };
 }
 
-async function sendSmsAlert({
-  phoneNumber,
-  message,
-  coachId,
-}: {
-  phoneNumber: string;
-  message: string;
-  coachId: string;
-}) {
-  ensureSupabaseConfig();
-  if (!SUPABASE_FUNCTION_BASE) {
-    throw new Error('Supabase function base URL is not configured');
-  }
-
-  const response = await fetch(`${SUPABASE_FUNCTION_BASE}/send-sms-notification`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${DB_SUPABASE_SERVICE_ROLE_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      phoneNumber,
-      message,
-      coachId,
-    }),
-  });
-
-  let payload: any = null;
-  try {
-    payload = await response.json();
-  } catch (error) {
-    payload = { error: 'Failed to parse SMS response body' };
-  }
-
-  return {
-    ok: response.ok && !!payload?.success,
-    status: response.status,
-    payload,
-  };
-}
-
 async function processNotifications({
   dryRun,
   coachId,
   windowMinutes,
   force,
   roles,
-  allowSms,
 }: {
   dryRun: boolean;
   coachId: string | null;
   windowMinutes: number;
   force: boolean;
   roles: Array<'coach' | 'admin'> | null;
-  allowSms: boolean;
 }) {
-  // Keep the legacy SMS preflight before any sends in an SMS-enabled batch.
-  if (allowSms) ensureSupabaseConfig();
   const supabase = getServiceRoleSupabaseClient();
 
   const { data: candidates, error } = await supabase.rpc('fetch_unread_alert_candidates', {
@@ -197,12 +136,10 @@ async function processNotifications({
     candidates: candidates?.length ?? 0,
     alertsAttempted: 0,
     emailSent: 0,
-    smsSent: 0,
     successes: 0,
     failures: 0,
     roles,
-    allowSms,
-    results: [] as Array<any>,
+      results: [] as Array<any>,
   };
 
   if (!candidates || candidates.length === 0) {
@@ -216,9 +153,7 @@ async function processNotifications({
       coachId: candidate.coach_id,
       unreadCount: candidate.unread_count,
       emailAttempted: false,
-      smsAttempted: false,
       emailSuccess: false,
-      smsSuccess: false,
       errors: [] as string[],
     };
 
@@ -231,8 +166,6 @@ async function processNotifications({
 
     const firstName = candidate.first_name || candidate.full_name?.split(' ')?.[0] || 'Coach';
     const alertEmail = candidate.email_alert_address || candidate.email;
-    const message = buildAlertMessage(firstName, candidate.unread_count);
-    const channelResults: Array<{ channel: 'email' | 'sms'; ok: boolean; error?: string }> = [];
 
     const wantsEmailAlerts = candidate.email_alerts_enabled !== false;
 
@@ -257,59 +190,25 @@ async function processNotifications({
           }`,
         );
       }
-      channelResults.push({
-        channel: 'email',
-        ok: emailResponse.ok,
-        error: emailResponse.ok ? undefined : JSON.stringify(emailResponse.payload),
-      });
-    }
-
-    const wantsSmsAlerts = allowSms && candidate.sms_notifications_enabled && candidate.mobile_number;
-
-    if (wantsSmsAlerts) {
-      details.smsAttempted = true;
-      const smsResponse = await sendSmsAlert({
-        phoneNumber: candidate.mobile_number,
-        message,
-        coachId: candidate.coach_id,
-      });
-      if (smsResponse.ok) {
-        summary.smsSent += 1;
-        details.smsSuccess = true;
-      } else {
-        details.errors.push(
-          `SMS failed (${smsResponse.status}): ${
-            smsResponse.payload?.error || smsResponse.payload?.details || 'Unknown error'
-          }`,
-        );
-      }
-      channelResults.push({
-        channel: 'sms',
-        ok: smsResponse.ok,
-        error: smsResponse.ok ? undefined : JSON.stringify(smsResponse.payload),
-      });
-    }
-
-    if (!candidate.email_alerts_enabled && !wantsSmsAlerts) {
-      details.errors.push('Coach has all notifications disabled');
-    }
-
-    if (channelResults.length === 0) {
-      details.errors.push('No eligible channels found for this coach');
-    }
-
-    for (const result of channelResults) {
       await supabase
         .from('alert_log')
         .insert({
           coach_id: candidate.coach_id,
-          channel: result.channel,
+          channel: 'email',
           unread_count: candidate.unread_count,
-          error_text: result.ok ? null : result.error || 'Unknown error',
+          error_text: emailResponse.ok ? null : JSON.stringify(emailResponse.payload) || 'Unknown error',
         });
     }
 
-    const succeeded = channelResults.some((r) => r.ok);
+    if (!candidate.email_alerts_enabled) {
+      details.errors.push('Coach has all notifications disabled');
+    }
+
+    if (!details.emailAttempted) {
+      details.errors.push('No eligible channels found for this coach');
+    }
+
+    const succeeded = details.emailSuccess;
     if (succeeded) {
       await supabase.rpc('mark_unread_alert_sent', {
         p_coach_id: candidate.coach_id,
@@ -338,9 +237,8 @@ export async function POST(request: NextRequest) {
     const windowMinutes = Number(body.windowMinutes ?? 1440) || 1440;
     const force = !!body.force;
     const roles = normalizeRoles(body.roles ?? body.audience);
-    const allowSms = typeof body.allowSms === 'boolean' ? body.allowSms : (roles?.includes('coach') ?? false);
 
-    const summary = await processNotifications({ dryRun, coachId, windowMinutes, force, roles, allowSms });
+    const summary = await processNotifications({ dryRun, coachId, windowMinutes, force, roles });
 
     return NextResponse.json(summary);
   } catch (error: any) {
@@ -363,8 +261,6 @@ export async function GET(request: NextRequest) {
   const roleParams = request.nextUrl.searchParams.getAll('role');
   const audienceParam = request.nextUrl.searchParams.get('audience');
   const roles = normalizeRoles(roleParams.length > 0 ? roleParams : audienceParam ? [audienceParam] : undefined);
-  const allowSmsParam = request.nextUrl.searchParams.get('allowSms');
-  const allowSms = allowSmsParam ? allowSmsParam === 'true' : (roles?.includes('coach') ?? false);
 
   try {
     const summary = await processNotifications({
@@ -373,8 +269,7 @@ export async function GET(request: NextRequest) {
       windowMinutes,
       force,
       roles,
-      allowSms,
-    });
+        });
     return NextResponse.json(summary);
   } catch (error: any) {
     console.error('[internal/notifications/unread] failed', error);

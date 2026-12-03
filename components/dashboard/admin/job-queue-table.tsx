@@ -331,7 +331,7 @@ function formatTaskLabel(taskType: string) {
       return 'Onboard Competitors';
     case 'game_platform_onboard_coaches':
       return 'Onboard Coaches';
-    case 'sms_digest_processor':
+    case 'coach_alert_digest':
       return 'Coach Alert Digest';
     case 'admin_alert_dispatch':
       return 'Admin Instant Alerts';

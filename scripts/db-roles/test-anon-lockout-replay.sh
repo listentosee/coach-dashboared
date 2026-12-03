@@ -87,6 +87,12 @@ SQL
     # environments do not inherit manually created production buckets.
     test "$(run_sql postgres -c "SELECT NOT EXISTS (SELECT FROM storage.buckets WHERE id = 'signatures')")" = t
   fi
+  if [[ "${migration##*/}" == 20261202213000_central_workload_access.sql ]]; then
+    # Verify the historical retirement ACLs before the reviewed central
+    # manifest grants specific existing RPCs to the application workloads.
+    run_sql postgres < supabase/migrations/__tests__/20261202184000_retire_pg_net_and_dormant_cron.assert.sql
+    test "$(run_sql postgres -c "SELECT NOT EXISTS (SELECT FROM storage.buckets WHERE id = 'monday-cache')")" = t
+  fi
   run_sql postgres < "$migration"
 
   case "${migration##*/}" in
@@ -100,6 +106,11 @@ SQL
     20261202183000_lock_out_anon_in_public.sql|20261202184000_retire_pg_net_and_dormant_cron.sql|20261202212000_scope_fillout_surveys.sql)
       run_sql postgres < "$migration"
       ;;
+    20261202213000_central_workload_access.sql)
+      test "$(run_sql postgres -c "SELECT EXISTS (SELECT FROM storage.buckets
+        WHERE id = 'monday-cache' AND public IS FALSE)")" = t
+      run_sql postgres < "$migration"
+      ;;
     20261202211000_scope_zoho_webhook_completion.sql)
       test "$(run_sql postgres -c "SELECT EXISTS (SELECT FROM storage.buckets
         WHERE id = 'signatures' AND public IS FALSE)")" = t
@@ -110,7 +121,13 @@ done
 
 # Run the invariant after the final migration so a later grant also fails CI.
 run_sql postgres < supabase/migrations/__tests__/20261202183000_lock_out_anon_in_public.assert.sql
-run_sql postgres < supabase/migrations/__tests__/20261202184000_retire_pg_net_and_dormant_cron.assert.sql
+test "$(run_sql postgres -c "
+  SELECT to_regnamespace('net') IS NULL
+    AND NOT EXISTS (SELECT FROM pg_extension WHERE extname IN ('pg_net', 'pg_cron'))
+    AND NOT EXISTS (SELECT FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
+      AND p.proname IN ('job_queue_health','create_cron_job','get_cron_job_runs',
+        'get_cron_jobs','toggle_cron_job','update_cron_schedule'))
+")" = t
 test "$(run_sql postgres -c "SELECT to_regprocedure('supabase_functions.http_request()') IS NOT NULL")" = t
 
 # Exercise the same catalog-only query used for the hosted post-merge check.
@@ -119,3 +136,7 @@ test "$(run_sql postgres < deploy/db-roles/anon-lockout-production-probe.sql)" =
 # Verify scoped Fillout behavior with marked synthetic fixtures.
 run_sql supabase_admin -c "COMMENT ON DATABASE postgres IS 'codex disposable B3v Fillout survey fixture'"
 run_sql supabase_admin -v b3v_local_fixture=1 < supabase/migrations/__tests__/20261202212000_scope_fillout_surveys.assert.sql
+
+# Exercise the central roles with rollback-only fixtures.
+run_sql supabase_admin -c "COMMENT ON DATABASE postgres IS 'codex disposable central workload fixture'"
+run_sql supabase_admin < supabase/migrations/__tests__/20261202213000_central_workload_access.assert.sql

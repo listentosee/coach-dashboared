@@ -1,5 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
-import { config } from '@/lib/config';
+import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { MondayError, mondayGraphqlReason } from './errors';
 
 interface MondayColumn {
@@ -21,10 +20,7 @@ export class MondayBoardMapper {
   private readonly CACHE_DURATION = 24 * 60 * 60 * 1000; // 1 day
 
   private constructor() {
-    this.supabase = createClient(
-      process.env.NEXT_PUBLIC_DB_SUPABASE_URL!,
-      config.supabase.secretKey
-    );
+    this.supabase = getServiceRoleSupabaseClient();
   }
 
   static getInstance(): MondayBoardMapper {

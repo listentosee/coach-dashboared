@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { centralGrantRows } from './render-central-workload'
 import activeManifest from '../../deploy/db-roles/coach-role-grants.json'
 import { parseActiveGrantManifest } from './render-active'
 import { compareActiveCatalogs, compareCatalogs, parseCatalog, privilege, runCatalogDrift, type CatalogSnapshot } from './drift'
@@ -227,7 +228,7 @@ describe('normalized catalog drift', () => {
 const activeRole = 'coach_app'
 const predicateHash = (sql: string) => createHash('sha256').update(sql).digest('hex')
 
-function activeFixture() {
+function activeFixture(includeCentral = false) {
   const pinned = after()
   pinned.roles.push(['coach_ingress', false, false, false, false, false, false, false, -1, null])
   pinned.memberships.push(['coach_ingress', 'authenticator', 'postgres', false, false, true])
@@ -252,7 +253,9 @@ function activeFixture() {
     unprojectedScopedDependencies: [],
     scopedRoleSettings: [],
   }
-  const manifest = parseActiveGrantManifest(activeManifest)
+  const manifest = parseActiveGrantManifest({
+    ...activeManifest, centralWorkloadAccess: includeCentral ? activeManifest.centralWorkloadAccess : undefined,
+  })
   for (const table of ['job_queue_settings', 'job_worker_runs']) {
     pinned.objects.push(['relation', 'public', table, null, 'postgres', ['r', true, false, false, false], [], []])
     const columns = new Set(manifest.activeObjectGrants.flatMap((grant) =>
@@ -332,6 +335,50 @@ function activeFixture() {
   }
   for (const narrowing of manifest.legacyPolicyRoleNarrowing) {
     candidate.policies.find(([, , name]) => name === narrowing.name)![5] = [narrowing.role]
+  }
+  if (manifest.centralWorkloadAccess) {
+    for (const grant of centralGrantRows(manifest.centralWorkloadAccess)) {
+      const kind = grant.kind === 'routine' || grant.kind === 'schema' ? grant.kind : 'relation'
+      const types = grant.arguments.map(type => type === 'timestamptz' ? 'timestamp with time zone' : type)
+      const identity = kind === 'routine' ? types.map((type, i) => `p_arg_${i} ${type}`).join(', ') : null
+      let object = candidate.objects.find(row => row[0] === kind && row[1] === grant.schema
+        && row[2] === grant.object && row[3] === identity)
+      if (!object) {
+        const data = kind === 'routine' ? ['f', false, 'text', false, 'sql', 'v', false]
+          : grant.kind === 'view' ? ['v', false, false, true, false] : ['r', true, false, false, false]
+        object = [kind, grant.schema, grant.object, identity, 'postgres', data, [], []]
+        pinned.objects.push(structuredClone(object))
+        candidate.objects.push(object)
+        if (kind === 'routine') {
+          for (const snapshot of [pinned, candidate]) {
+            snapshot.routineSources.push(['public', grant.object, identity!, '8'.repeat(64), false, false, false])
+            snapshot.activeProof!.routineArguments.push(['public', grant.object, identity!, types])
+          }
+        }
+      }
+      const mask = privilege[grant.privilege as keyof typeof privilege]
+      const acl = object[6].find(([, role]) => role === grant.role)
+      if (acl) acl[2] |= mask
+      else object[6].push(['postgres', grant.role, mask, 0])
+
+      const effective = object[7].find(([role]) => role === grant.role)
+      if (effective) effective[1] |= mask
+      else object[7].push([grant.role, mask, 0])
+
+      if (kind === 'relation' && ['SELECT','INSERT','UPDATE'].includes(grant.privilege)) {
+        for (const column of candidate.objects.filter(row => row[0] === 'column'
+          && row[1] === grant.schema && row[2] === grant.object)) {
+          const inherited = column[7].find(([role]) => role === grant.role)
+          if (inherited) inherited[1] |= mask
+          else column[7].push([grant.role, mask, 0])
+        }
+      }
+      if (grant.policy && grant.schema && grant.command) {
+        const hash = predicateHash(grant.bucket ? `(bucket_id = '${grant.bucket}'::text)` : 'true')
+        candidate.policies.push([grant.schema, grant.object, grant.policy, grant.command, true, [grant.role],
+          grant.command === 'a' ? null : hash, ['a','w'].includes(grant.command) ? hash : null])
+      }
+    }
   }
 
   return {
@@ -509,7 +556,7 @@ it('loads the checked-in manifest for --mode active and fails without an indepen
   const directory = mkdtempSync(join(tmpdir(), 'active-catalog-test-'))
   const previous = join(directory, 'review.json')
   const observed = join(directory, 'candidate.json')
-  const { pinned, candidate } = activeFixture()
+  const { pinned, candidate } = activeFixture(true)
   const reviewedBytes = JSON.stringify(pinned)
   const digest = createHash('sha256').update(reviewedBytes).digest('hex')
   writeFileSync(previous, reviewedBytes)

@@ -397,12 +397,12 @@
   },
   {
     "path": "lib/integrations/game-platform/service.ts",
-    "line": 1126,
+    "line": 1125,
     "column": 45,
     "issue": "embedded-relation",
     "owner": "Game Platform integration maintainer",
     "disposition": "pending",
-    "proof": "Resolve team_members, teams from public.competitors using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
+    "proof": "Resolve aliases and foreign-key hints against pg_constraint and the deployed PostgREST schema, then verify only the selected fields and RLS are granted."
   },
   {
     "path": "lib/jobs/handlers/adminAlertDispatch.ts",

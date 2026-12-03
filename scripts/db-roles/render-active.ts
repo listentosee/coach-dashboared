@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { z } from 'zod'
 import { profileOnboardingDefinitions } from './render-profile-onboarding'
 import { sendGridEventDefinition, sendGridEventRelationCheck } from './render-sendgrid-events'
+import { centralWorkloadAccessSchema, renderCentralWorkloadAccess } from './render-central-workload'
 import { renderFilloutSurveyGrants } from './render-fillout-surveys'
 import { renderZohoWebhookGrants } from './render-zoho-webhook'
 
@@ -30,6 +31,7 @@ const profileOnboardingVersion = '20261202205000'
 const sendGridEventsVersion = '20261202210000'
 const zohoWebhookVersion = '20261202211000'
 const filloutSurveysVersion = '20261202212000'
+const centralWorkloadVersion = '20261202213000'
 const migrationNames = {
   [migrationVersion]: 'scope_job_worker_operations',
   [dashboardVersion]: 'scope_game_dashboard_private_rows',
@@ -52,6 +54,7 @@ const migrationNames = {
   [sendGridEventsVersion]: 'scope_sendgrid_email_events',
   [zohoWebhookVersion]: 'scope_zoho_webhook_completion',
   [filloutSurveysVersion]: 'scope_fillout_surveys',
+  [centralWorkloadVersion]: 'central_workload_access',
 } as const
 type MigrationVersion = keyof typeof migrationNames
 
@@ -385,6 +388,7 @@ const legacyPolicyRoleNarrowing = z.object({
 const activeGrantManifest = z.object({
   activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant, analyticsShareGrant, emailConflictGrant, messageAlertQueueGrant, profileLinkGrant, profileFormReadGrant, profileSaveGrant, participationReservationGrant, profileOnboardingGrant, sendGridEventsGrant, zohoWebhookRoutineGrant, zohoWebhookUploadGrant, filloutSurveysGrant])),
   legacyPolicyRoleNarrowing: z.array(legacyPolicyRoleNarrowing),
+  centralWorkloadAccess: centralWorkloadAccessSchema.optional(),
 })
 export type ActiveGrant = z.infer<typeof activeGrantManifest>['activeObjectGrants'][number]
 export type LegacyPolicyRoleNarrowing = z.infer<typeof legacyPolicyRoleNarrowing>
@@ -2871,7 +2875,11 @@ COMMIT;
 }
 
 export function renderActiveGrantsSql(input: unknown, version: MigrationVersion = migrationVersion) {
-  const { activeObjectGrants, legacyPolicyRoleNarrowing } = parseActiveGrantManifest(input)
+  const { activeObjectGrants, legacyPolicyRoleNarrowing, centralWorkloadAccess } = parseActiveGrantManifest(input)
+  if (version === centralWorkloadVersion) {
+    if (!centralWorkloadAccess) throw new Error('Central workload grants are missing')
+    return fingerprint(renderCentralWorkloadAccess(centralWorkloadAccess))
+  }
   const projected = activeObjectGrants.filter((grant) => grant.migrationVersion === version)
   if (version === dashboardVersion) return fingerprint(renderDashboardGrants(projected))
   if (version === enqueueVersion) return fingerprint(renderEnqueueGrants(projected))
@@ -3055,7 +3063,7 @@ function main(args: string[]) {
       throw new Error('Active grant source is missing: ' + source)
     }
   }
-  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion, emailConflictVersion, messageAlertQueueVersion, profileLinkVersion, profileFormReadVersion, profileSaveVersion, participationReservationVersion, profileOnboardingVersion, sendGridEventsVersion, zohoWebhookVersion, filloutSurveysVersion] as const) {
+  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion, emailConflictVersion, messageAlertQueueVersion, profileLinkVersion, profileFormReadVersion, profileSaveVersion, participationReservationVersion, profileOnboardingVersion, sendGridEventsVersion, zohoWebhookVersion, filloutSurveysVersion, centralWorkloadVersion] as const) {
     const { sql, sha256 } = renderActiveGrantsSql(input, version)
     const { generatedPath, migrationPath } = artifactPaths(version)
     const generated = resolve(repository, generatedPath)

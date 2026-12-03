@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { centralGrantRows } from './render-central-workload'
 import { parseActiveGrantManifest } from './render-active'
 import { filloutSurveyPrivateSchema } from './render-fillout-surveys'
 import { zohoStoragePolicyExpression, zohoStoragePolicyRoutine } from './render-zoho-webhook'
@@ -619,8 +620,16 @@ function activePolicies(
   const scopedPolicyKeys = new Set<string>()
   const policyRows = manifest.activeObjectGrants.filter((grant) =>
     grant.kind === 'columns' || grant.kind === 'storage_insert')
-  for (const grant of policyRows) {
-    const policy = expectedActivePolicy(grant)
+  const policies = policyRows.map(expectedActivePolicy)
+  if (manifest.centralWorkloadAccess) {
+    for (const grant of centralGrantRows(manifest.centralWorkloadAccess)) {
+      if (!grant.policy || !grant.schema || !grant.command) continue
+      const check = hashSql(grant.bucket ? `(bucket_id = '${grant.bucket}'::text)` : 'true')
+      policies.push([grant.schema, grant.object, grant.policy, grant.command, true, [grant.role],
+        grant.command === 'a' ? null : check, grant.command === 'a' || grant.command === 'w' ? check : null])
+    }
+  }
+  for (const policy of policies) {
     const key = firstThree(policy)
     if (reviewed.has(key)) {
       differences.push('Active manifest scoped policy collides with a pinned policy ' + key)
@@ -635,9 +644,10 @@ function activePolicies(
   // operation. Unknown memberships have already been rejected independently.
   for (const policy of candidate) {
     const [schema, table, , command, , roles] = policy
-    if (!scopedPolicyKeys.has(firstThree(policy)) && policyRows.some((grant) => grant.schema === schema
-      && grant.object === table && (command === '*' || command === policyCommand[grant.privilege])
-      && (roles.includes(null) || roles.includes(grant.role)))) {
+    if (!scopedPolicyKeys.has(firstThree(policy)) && policies.some(([expectedSchema, expectedTable, ,
+      expectedCommand, , expectedRoles]) => expectedSchema === schema && expectedTable === table
+      && (command === '*' || command === expectedCommand)
+      && (roles.includes(null) || expectedRoles.some(role => roles.includes(role))))) {
       differences.push('Active extra applicable policy for a manifest operation ' + firstThree(policy))
     }
   }
@@ -653,7 +663,7 @@ function manifestDirectGrants(candidate: CatalogSnapshot, manifest: ActiveManife
     grants.set(role, (grants.get(role) ?? 0) | mask)
     direct.set(key, grants)
   }
-  function addRoutine(schema: string, object: string, args: readonly string[], role: string) {
+  function addRoutine(schema: string, object: string, args: readonly string[], role: string, requireDefiner = true) {
     const signature = keyOf([schema, object, args])
     const key = routineTypes.get(signature)
     const routine = key === undefined ? undefined : index.get(key)
@@ -661,8 +671,9 @@ function manifestDirectGrants(candidate: CatalogSnapshot, manifest: ActiveManife
       differences.push('Active manifest routine missing ' + signature)
       return
     }
-    if (routine[4] !== creator || routine[5][0] !== 'f' || routine[5][1] !== true) {
-      differences.push('Active manifest routine must be a reviewed owner SECURITY DEFINER ' + signature)
+    if (routine[4] !== creator || routine[5][0] !== 'f' || (requireDefiner && routine[5][1] !== true)) {
+      differences.push('Active manifest routine must be a reviewed owner function'
+        + (requireDefiner ? ' with SECURITY DEFINER ' : ' ') + signature)
     }
     add(key, role, privilege.EXECUTE)
   }
@@ -690,6 +701,29 @@ function manifestDirectGrants(candidate: CatalogSnapshot, manifest: ActiveManife
       const key = objectKey('column', schema, object, column)
       if (!index.has(key)) differences.push('Active manifest column missing ' + key)
       else add(key, role, privilege[grant.privilege])
+    }
+  }
+  if (manifest.centralWorkloadAccess) {
+    for (const grant of centralGrantRows(manifest.centralWorkloadAccess)) {
+      const { schema, object, role } = grant
+      if (grant.kind === 'routine') {
+        const args = grant.arguments.map(type => type === 'timestamptz' ? 'timestamp with time zone' : type)
+        addRoutine('public', object, args, role, false)
+        continue
+      }
+      const key = objectKey(grant.kind === 'schema' ? 'schema' : 'relation', schema, object, null)
+      const row = index.get(key)
+      if (!row) {
+        differences.push('Central workload grant target missing ' + key)
+        continue
+      }
+      if (grant.kind === 'view' && (row[5][0] !== 'v' || row[5][3] !== true)) {
+        differences.push('Central workload view must use security_invoker ' + key)
+      } else if ((grant.kind === 'table' || grant.kind === 'storage')
+        && (!['r', 'p'].includes(String(row[5][0])) || row[5][1] !== true)) {
+        differences.push('Central workload table requires enabled RLS ' + key)
+      }
+      add(key, role, privilege[grant.privilege as keyof typeof privilege])
     }
   }
   return direct

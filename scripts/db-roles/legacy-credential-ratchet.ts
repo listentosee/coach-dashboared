@@ -36,7 +36,9 @@ function isCredential(text: string): boolean {
   }
 }
 
-export function collectLegacyCredentialReferences(root: string, directClientPaths: string[] = []): LegacyCredentialReferences {
+export function collectLegacyCredentialReferences(
+  root: string, directClientPaths: string[] = [], countLegacyFactory = true,
+): LegacyCredentialReferences {
   const references: LegacyCredentialReferences = Object.create(null)
   function add(path: string, kind: ReferenceKind) {
     const row = references[path] ??= {}
@@ -63,7 +65,7 @@ export function collectLegacyCredentialReferences(root: string, directClientPath
       const source = ts.createSourceFile(path, content, ts.ScriptTarget.Latest, false)
       function inspect(node: ts.Node) {
         const text = ts.isIdentifier(node) ? node.text : staticText(node)
-        if (text === factoryName) add(path, 'factory')
+        if (countLegacyFactory && text === factoryName) add(path, 'factory')
         else if (text && isCredential(text)) add(path, 'credential')
         else ts.forEachChild(node, inspect)
       }

@@ -1,7 +1,6 @@
 import { readCredential } from '@/lib/secrets';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { createClient } from '@supabase/supabase-js';
-import { config } from '@/lib/config';
+import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { enqueueJob } from '@/lib/jobs/queue';
 import { GamePlatformClient, CreateUserPayload, CreateTeamPayload } from './client';
 import { calculateCompetitorStatus } from '@/lib/utils/competitor-status';
@@ -121,7 +120,7 @@ export interface SyncAllCompetitorStatsSummary {
 
 const FEATURE_ENABLED = process.env.GAME_PLATFORM_INTEGRATION_ENABLED === 'true';
 const DB_SUPABASE_URL = process.env.NEXT_PUBLIC_DB_SUPABASE_URL;
-const DB_SUPABASE_SERVICE_ROLE_KEY = config.supabase.secretKey;
+const DB_SUPABASE_PUBLISHABLE_KEY = process.env.NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY;
 const GAME_PLATFORM_BASE_URL =
   process.env.META_CTF_BASE_URL ?? process.env.GAME_PLATFORM_API_BASE_URL ?? '';
 const ALLOWED_SYNC_STATUSES: GamePlatformSyncStatus[] = ['pending', 'user_created', 'approved', 'denied', 'error'];
@@ -491,8 +490,8 @@ export async function onboardCompetitorToGamePlatform({
     );
 
     // Create initial stats row immediately after onboarding
-    const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_SERVICE_ROLE_KEY)
-      ? createClient(DB_SUPABASE_URL, DB_SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } })
+    const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_PUBLISHABLE_KEY)
+      ? getServiceRoleSupabaseClient()
       : supabase;
 
     try {
@@ -1154,8 +1153,8 @@ export async function syncCompetitorGameStats({
 
   const resolvedClient = await resolveClient(client, logger);
 
-  const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_SERVICE_ROLE_KEY)
-    ? createClient(DB_SUPABASE_URL, DB_SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } })
+  const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_PUBLISHABLE_KEY)
+    ? getServiceRoleSupabaseClient()
     : supabase;
 
   // Use global sync timestamp if provided, otherwise fall back to per-user timestamp
@@ -1633,8 +1632,8 @@ export async function refreshCompetitorTotals({
     return;
   }
 
-  const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_SERVICE_ROLE_KEY)
-    ? createClient(DB_SUPABASE_URL, DB_SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } })
+  const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_PUBLISHABLE_KEY)
+    ? getServiceRoleSupabaseClient()
     : supabase;
 
   const { data: solveRows, error: solveError } = await statsClient
@@ -1739,8 +1738,8 @@ export async function sweepPendingTotalsRefresh({
   cursor = null,
 }: SweepPendingTotalsRefreshParams) {
   const effectiveDryRun = isDryRunOverride(dryRun);
-  const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_SERVICE_ROLE_KEY)
-    ? createClient(DB_SUPABASE_URL, DB_SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } })
+  const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_PUBLISHABLE_KEY)
+    ? getServiceRoleSupabaseClient()
     : supabase;
 
   if (forceAll) {
@@ -1992,8 +1991,8 @@ export async function syncAllCompetitorGameStats({
   cursor,
   wave,
 }: SyncAllCompetitorStatsParams): Promise<SyncAllCompetitorStatsSummary> {
-  const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_SERVICE_ROLE_KEY)
-    ? createClient(DB_SUPABASE_URL, DB_SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } })
+  const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_PUBLISHABLE_KEY)
+    ? getServiceRoleSupabaseClient()
     : supabase;
 
   const useWave = wave === true || typeof batchSize === 'number';
@@ -2323,8 +2322,8 @@ export async function refreshGamePlatformProfiles({
 }: RefreshGamePlatformProfilesParams): Promise<RefreshGamePlatformProfilesSummary> {
   const effectiveDryRun = isDryRunOverride(dryRun);
   const resolvedClient = await resolveClient(client, logger);
-  const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_SERVICE_ROLE_KEY)
-    ? createClient(DB_SUPABASE_URL, DB_SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } })
+  const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_PUBLISHABLE_KEY)
+    ? getServiceRoleSupabaseClient()
     : supabase;
 
   let competitorQuery = supabase

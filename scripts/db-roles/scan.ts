@@ -8,7 +8,7 @@ import {
 } from './legacy-credential-ratchet'
 
 type Location = { path: string; line: number; column: number }
-type OriginKind = 'legacy-service' | 'session' | 'scoped' | 'unknown'
+type OriginKind = 'legacy-service' | 'session' | 'scoped' | 'auth-vault' | 'unknown'
 type Origin = Location & { origin: OriginKind; factory: string; role?: string }
 type OperationKind = 'table' | 'rpc' | 'bucket' | 'auth-admin' | 'forward'
 type Embed = { relation: string; alias: string | null; hints: string[]; projection: string; parent: string | null }
@@ -40,6 +40,8 @@ const credential = /^(?:DB_)?SUPABASE_(?:SERVICE_ROLE_KEY|SECRET_KEY)$|^SERVICE_
 const publicKey = /^(?:NEXT_PUBLIC_)?(?:DB_)?SUPABASE_(?:PUBLISHABLE|ANON)_KEY$/
 // The Vault reader has its own role manifest. The restored application has
 // no direct scoped database client callers outside that reader.
+const authAdminModule = 'lib/supabase/auth-admin.ts'
+const authAdminMethods = new Set(['listUsers', 'createUser', 'deleteUser', 'getUserById', 'updateUserById'])
 const approvedScopedCallers = new Map<string, readonly string[]>()
 const verbs = new Set(['select', 'insert', 'update', 'upsert', 'delete'])
 const httpMethods = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/
@@ -199,6 +201,7 @@ export function scan(root: string): Findings {
   const compiler = ts.createProgram(paths.map((path) => join(root, path)), options, host)
   const checker = compiler.getTypeChecker()
   const calls: ts.CallExpression[] = []
+  const constructors: ts.NewExpression[] = []
   const references = new Map<ts.Symbol, ts.Identifier[]>()
   const files = new Map<string, ts.SourceFile>()
   const imports = new Map<string, Set<string>>()
@@ -272,6 +275,7 @@ export function scan(root: string): Findings {
     imports.set(path, dependencies)
     walk(source, (node) => {
       if (ts.isCallExpression(node)) calls.push(node)
+      if (ts.isNewExpression(node)) constructors.push(node)
       if (ts.isIdentifier(node)) {
         const target = symbol(node)
         if (target) {
@@ -407,7 +411,7 @@ export function scan(root: string): Findings {
     return { ...location, origin, factory: external.name }
   }
 
-  const origins = new Map<ts.CallExpression, Origin>()
+  const origins = new Map<ts.CallExpression | ts.NewExpression, Origin>()
   for (const call of calls) {
     const origin = factory(call)
     if (!origin) continue
@@ -416,6 +420,19 @@ export function scan(root: string): Findings {
     factories.push(origin)
     relevant.add(origin.path)
     if (origin.origin === 'unknown') mark(call, 'factory-key')
+  }
+
+  for (const constructor of constructors) {
+    const external = imported(constructor.expression)
+    if (external?.module !== '@supabase/supabase-js' || !['GoTrueAdminApi', 'AuthAdminApi'].includes(external.name)) continue
+    const location = loc(constructor)
+    const approved = location.path === authAdminModule
+    const origin: Origin = { ...location, origin: approved ? 'auth-vault' : 'unknown', factory: external.name }
+    if (approved) origin.role = 'coach_auth'
+    else mark(constructor, 'factory-key')
+    origins.set(constructor, origin)
+    factories.push(origin)
+    relevant.add(location.path)
   }
 
   function assignedValues(declaration: ts.VariableDeclaration | ts.PropertyDeclaration) {
@@ -492,11 +509,11 @@ export function scan(root: string): Findings {
         }
       }
     }
+    const origin = (ts.isCallExpression(node) || ts.isNewExpression(node)) && origins.get(node)
+    if (origin && ['', 'auth', 'auth.admin', 'storage'].includes(fields.join('.'))) {
+      return { origins: [origin], incomplete: origin.origin === 'unknown' }
+    }
     if (ts.isCallExpression(node)) {
-      const origin = origins.get(node)
-      if (origin && ['', 'auth', 'auth.admin', 'storage'].includes(fields.join('.'))) {
-        return { origins: [origin], incomplete: origin.origin === 'unknown' }
-      }
       const access = method(node.expression)
       if (access?.name === 'schema' && !fields.length) return trace(access.receiver, [], next)
       const targets = localCallables(node.expression)
@@ -626,9 +643,12 @@ export function scan(root: string): Findings {
     const receiverMethod = method(access.receiver)
     const member = memberChain(access.receiver)
     const storage = name === 'from' && member.at(-1) === 'storage'
-    const auth = member.slice(-2).join('.') === 'auth.admin'
+    const authSdk = pathOf(call) === authAdminModule ? trace(access.receiver) : undefined
+    const authVault = authSdk?.origins.some(({ origin }) => origin === 'auth-vault')
+    const auth = member.slice(-2).join('.') === 'auth.admin' || authVault
     if (!name || name === 'from' || name === 'rpc' || auth) {
-      const facts = trace(access.receiver)
+      const facts = authSdk ?? trace(access.receiver)
+      if (authVault && (!name || !authAdminMethods.has(name))) mark(call, 'dynamic-dispatch')
       const typed = hasSupabaseType(access.receiver) || (receiverMethod && hasSupabaseType(receiverMethod.receiver))
       if (!facts.origins.length && !typed) continue
       if (facts.origins.length && !facts.incomplete && facts.origins.every((item) => item.origin === 'session')) continue
@@ -771,6 +791,14 @@ export function checkSnapshots(root: string): string[] {
     const expected = approvedScopedCallers.get(origin.path)
     if (!origin.role || !expected?.includes(origin.role)) {
       errors.push(`Unexpected scoped factory caller or role: ${locationKey(origin)}`)
+    }
+  }
+  if (existsSync(join(root, authAdminModule))) {
+    const runtimeAuth = reachability.operations.filter((op) => op.kind === 'auth-admin' && op.path !== 'scripts/seed-users.js')
+    if (runtimeAuth.length !== authAdminMethods.size || runtimeAuth.some((op) => op.path !== authAdminModule
+      || op.unresolvedOrigin || op.origins.length !== 1 || op.origins[0].origin !== 'auth-vault')
+      || [...authAdminMethods].some((name) => !runtimeAuth.some((op) => op.object === `auth.admin.${name}`))) {
+      errors.push('Auth Admin Vault operation boundary differs')
     }
   }
   const approved = readJson(join(folder, 'legacy-credential-allowlist.json')) as LegacyCredentialReferences

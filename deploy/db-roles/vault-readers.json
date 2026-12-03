@@ -18,9 +18,20 @@
     "coach_ingress": {
       "id": "c053a77e-5841-462f-bf1d-35c63d440b3e",
       "subject": "bd6b2755-98b8-42e3-aba8-ada6f16ac234"
+    },
+    "coach_auth": {
+      "id": "bac3f85a-3bc9-4ade-8677-11dc0027b950",
+      "subject": "c30e9d00-14c6-4abc-bea4-f88360fa96e0"
     }
   },
   "readers": {
+    "authAdminKey": {
+      "rpc": "read_auth_admin_key",
+      "secretName": "coach_dashboard_auth_admin_key",
+      "roles": [
+        "coach_auth"
+      ]
+    },
     "abstractEmail": {
       "rpc": "read_abstract_email_key",
       "secretName": "coach_dashboard_abstract_email_api_key",

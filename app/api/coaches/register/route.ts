@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { readCredential, CredentialUnavailableError } from '@/lib/secrets';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
+import { updateUserById } from '@/lib/supabase/auth-admin';
 import { GamePlatformClient } from '@/lib/integrations/game-platform/client';
 import { logger } from '@/lib/logging/safe-logger';
 import { MondayClient, type MondayCoachUpsertProfile } from '@/lib/integrations/monday';
@@ -165,7 +166,7 @@ export async function POST() {
     if (activityError) logger.warn('Could not record coach registration activity');
 
     if (mondaySynced && metaCTFSynced) {
-      const { error } = await service.auth.admin.updateUserById(user.id, {
+      const { error } = await updateUserById(user.id, {
         app_metadata: { coach_registration_pending: false },
       });
       if (error) logger.warn('Could not mark coach registration complete');

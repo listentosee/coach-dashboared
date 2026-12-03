@@ -4,7 +4,6 @@ import { POST } from './route'
 
 const mocks = vi.hoisted(() => ({
   createServerClient: vi.fn(),
-  getServiceRoleSupabaseClient: vi.fn(),
   getUser: vi.fn(),
   refreshSession: vi.fn(),
   signInWithPassword: vi.fn(),
@@ -14,7 +13,11 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: mocks.createServerClient,
-  getServiceRoleSupabaseClient: mocks.getServiceRoleSupabaseClient,
+}))
+
+vi.mock('@/lib/supabase/auth-admin', () => ({
+  getUserById: mocks.getUserById,
+  updateUserById: mocks.updateUserById,
 }))
 
 const user = { id: 'fixture-user', email: 'fixture@example.invalid' }
@@ -41,9 +44,6 @@ describe('POST /api/auth/set-password', () => {
         signInWithPassword: mocks.signInWithPassword,
       },
     })
-    mocks.getServiceRoleSupabaseClient.mockReturnValue({
-      auth: { admin: { getUserById: mocks.getUserById, updateUserById: mocks.updateUserById } },
-    })
     mocks.getUser.mockResolvedValue({ data: { user }, error: null })
     mocks.getUserById.mockResolvedValue({ data: { user: { ...user, app_metadata: metadata } }, error: null })
     mocks.updateUserById.mockResolvedValue({ error: null })
@@ -55,20 +55,20 @@ describe('POST /api/auth/set-password', () => {
     vi.restoreAllMocks()
   })
 
-  it('requires a verified user before obtaining a service-role client', async () => {
+  it('requires a verified user before calling Auth Admin', async () => {
     mocks.getUser.mockResolvedValueOnce({ data: { user: null }, error: null })
 
     const result = await POST(request({ password }))
 
     expect(result.status).toBe(401)
-    expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
+    expect(mocks.getUserById).not.toHaveBeenCalled()
   })
 
   it.each([undefined, 'short', 123456])('returns 400 for an invalid password (%j)', async invalid => {
     const result = await POST(request({ password: invalid }))
 
     expect(result.status).toBe(400)
-    expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
+    expect(mocks.getUserById).not.toHaveBeenCalled()
   })
 
   it('rejects a password POST that is not sent as JSON', async () => {
@@ -79,10 +79,10 @@ describe('POST /api/auth/set-password', () => {
     }))
 
     expect(result.status).toBe(400)
-    expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
+    expect(mocks.getUserById).not.toHaveBeenCalled()
   })
 
-  it('keeps the service-role password write scoped to accounts with setup pending', async () => {
+  it('keeps the Auth Admin password write scoped to accounts with setup pending', async () => {
     mocks.getUserById.mockResolvedValueOnce({
       data: { user: { ...user, app_metadata: { ...metadata, must_change_password: false } } },
       error: null,

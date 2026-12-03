@@ -4,6 +4,7 @@ import { requestHostnames, verifyTurnstile } from '@/lib/auth/turnstile'
 import { CredentialUnavailableError } from '@/lib/secrets/errors'
 import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions'
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
+import { getUserById } from '@/lib/supabase/auth-admin'
 import { coachRegistrationSchema } from '@/lib/validation/coach-registration'
 import { findEmailConflicts, normalizeEmail } from '@/lib/validation/email-uniqueness'
 
@@ -22,7 +23,7 @@ async function hasRegistrationConflict(email: string) {
   if (conflicts.length !== 1 || conflict.source !== 'profile') return true
 
   // Keep resending available for an unconfirmed self-registration on this address.
-  const { data, error } = await supabase.auth.admin.getUserById(conflict.recordId)
+  const { data, error } = await getUserById(conflict.recordId)
   if (error && error.status !== 404) throw error
   const user = data?.user
   return !(user && !user.email_confirmed_at && !user.confirmed_at &&

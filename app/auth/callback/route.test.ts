@@ -14,8 +14,8 @@ const auth = vi.hoisted(() => ({
 
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: auth.createServerClient,
-  getServiceRoleSupabaseClient: () => ({ auth: { admin: { updateUserById: auth.updateUserById } } }),
 }))
+vi.mock('@/lib/supabase/auth-admin', () => ({ updateUserById: auth.updateUserById }))
 
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { info: auth.info } }))
 

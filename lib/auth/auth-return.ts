@@ -1,7 +1,7 @@
 import type { EmailOtpType, SupabaseClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import { logger } from '@/lib/logging/safe-logger'
-import { getServiceRoleSupabaseClient } from '@/lib/supabase/server'
+import { updateUserById } from '@/lib/supabase/auth-admin'
 
 const emailOtpTypes = new Set<string>([
   'signup', 'invite', 'magiclink', 'recovery', 'email_change', 'email',
@@ -46,7 +46,7 @@ export async function resolveAuthReturn(
 
   if (verifiedRecovery) {
     try {
-      const { error } = await getServiceRoleSupabaseClient().auth.admin.updateUserById(user.id, {
+      const { error } = await updateUserById(user.id, {
         app_metadata: { must_change_password: true },
       })
       if (error) throw error

@@ -29,6 +29,12 @@ vi.mock('@/lib/supabase/server', () => ({
   getServiceRoleSupabaseClient: mocks.getServiceRoleSupabaseClient,
 }))
 
+vi.mock('@/lib/supabase/auth-admin', () => ({
+  listUsers: mocks.listUsers,
+  createUser: mocks.createUser,
+  deleteUser: mocks.deleteUser,
+}))
+
 vi.mock('@/lib/validation/email-uniqueness', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/validation/email-uniqueness')>(),
   assertEmailsUnique: mocks.assertEmailsUnique,
@@ -62,13 +68,6 @@ describe('POST /api/admin/create-admin', () => {
     mocks.verifyTurnstile.mockResolvedValue(true)
     mocks.readCredential.mockResolvedValue(createHash('sha256').update(adminKey).digest('hex'))
     mocks.getServiceRoleSupabaseClient.mockReturnValue({
-      auth: {
-        admin: {
-          listUsers: mocks.listUsers,
-          createUser: mocks.createUser,
-          deleteUser: mocks.deleteUser,
-        },
-      },
       from: mocks.from,
     })
     mocks.from.mockReturnValue({ insert: mocks.insertProfile, upsert: mocks.upsertProfile })

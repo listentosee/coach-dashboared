@@ -15,9 +15,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@supabase/ssr', () => ({ createServerClient: mocks.createServerClient }))
-vi.mock('@/lib/supabase/server', () => ({
-  getServiceRoleSupabaseClient: () => ({ auth: { admin: { updateUserById: mocks.updateUserById } } }),
-}))
+vi.mock('@/lib/supabase/auth-admin', () => ({ updateUserById: mocks.updateUserById }))
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { info: mocks.info } }))
 vi.mock('@/lib/auth/turnstile', () => ({
   verifyTurnstile: mocks.verifyTurnstile,

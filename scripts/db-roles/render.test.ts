@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { checkedArtifacts, renderSql } from './render'
 
 const currentManifest = JSON.parse(readFileSync('deploy/db-roles/coach-role-grants.json', 'utf8'))
-const { legacyPolicyRoleNarrowing: _policyOverlay, centralWorkloadAccess: _centralOverlay, ...manifest } = { ...currentManifest, activeObjectGrants: [] }
+const { legacyPolicyRoleNarrowing: _policyOverlay, centralWorkloadAccess: _centralOverlay,
+  retainedColumnGrants: _columnOverlay, ...manifest } = { ...currentManifest, activeObjectGrants: [] }
 
 describe('scoped database role renderer', () => {
   it('renders the same SQL and fingerprint for the same role contract', () => {

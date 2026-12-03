@@ -3,8 +3,6 @@ import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { centralGrantRows } from './render-central-workload'
 import { parseActiveGrantManifest } from './render-active'
-import { filloutSurveyPrivateSchema } from './render-fillout-surveys'
-import { zohoStoragePolicyExpression, zohoStoragePolicyRoutine } from './render-zoho-webhook'
 
 const subjectRoles = ['anon', 'authenticated', 'authenticator', 'service_role', 'postgres', 'supabase_admin'] as const
 const workloadRoles = ['coach_app', 'coach_admin'] as const
@@ -587,6 +585,12 @@ function requireActiveRoleGraph(expected: CatalogSnapshot, candidate: CatalogSna
   }
 }
 
+// The old comparison API can still read historical policy receipts.
+const zohoStoragePolicyRoutine = {
+  schema: 'zoho_webhook_security', name: 'can_insert_signed_pdf', arguments: ['text'],
+}
+const zohoStoragePolicyExpression = "((bucket_id = 'signatures'::text) AND zoho_webhook_security.can_insert_signed_pdf(name))"
+
 const policyCommand = { SELECT: 'r', INSERT: 'a', UPDATE: 'w', DELETE: 'd' } as const
 const hashSql = (sql: string) => createHash('sha256').update(sql, 'utf8').digest('hex')
 
@@ -677,9 +681,9 @@ function manifestDirectGrants(candidate: CatalogSnapshot, manifest: ActiveManife
     }
     add(key, role, privilege.EXECUTE)
   }
-  for (const grant of manifest.activeObjectGrants) {
+  for (const grant of [...manifest.activeObjectGrants, ...manifest.retainedColumnGrants]) {
     const { schema, object, role } = grant
-    if (grant.kind === 'routine') {
+    if ('kind' in grant && grant.kind === 'routine') {
       addRoutine(schema, object, grant.arguments, role)
       continue
     }
@@ -688,7 +692,7 @@ function manifestDirectGrants(candidate: CatalogSnapshot, manifest: ActiveManife
     if (!relation || !['r', 'p'].includes(String(relation[5][0])) || relation[5][1] !== true) {
       differences.push('Active scoped policy requires enabled RLS on ' + keyOf([schema, object]))
     }
-    if (grant.kind === 'storage_insert') {
+    if ('kind' in grant && grant.kind === 'storage_insert') {
       const storageSchema = objectKey('schema', null, schema, null)
       if (!index.has(storageSchema)) differences.push('Active manifest Storage schema missing ' + schema)
       add(storageSchema, role, privilege.USAGE)
@@ -814,7 +818,7 @@ export function compareActiveCatalogs(
   if (exposedSchemas.includes(zohoStoragePolicyRoutine.schema)) {
     differences.push('PostgREST exposes the private Zoho reservation schema')
   }
-  if (exposedSchemas.includes(filloutSurveyPrivateSchema)) {
+  if (exposedSchemas.includes('fillout_survey_security')) {
     differences.push('PostgREST exposes the private Fillout enrichment schema')
   }
   activePolicies(expected.policies, candidate.policies, manifest, differences)

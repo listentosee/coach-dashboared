@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest'
 import { compareAnonLockout, runAnonLockoutDrift } from './anon-lockout-drift'
 import { parseCatalog, privilege, type CatalogSnapshot } from './drift'
 import { parseActiveGrantManifest } from './render-active'
-import activeManifest from '../../deploy/db-roles/coach-role-grants.json'
 
 const roles = ['anon', 'authenticated', 'authenticator', 'service_role', 'postgres', 'supabase_admin',
   'coach_app', 'coach_admin', 'coach_ingress']
@@ -177,8 +176,13 @@ describe('production-based anonymous lockout drift', () => {
   it('admits newer workload-only routine grants solely from the exact active manifest signature', () => {
     const { candidate, production, policyTargets } = fixture()
     production.ledger_head = '20261202175000'
-    const grant = parseActiveGrantManifest(activeManifest).activeObjectGrants.find((row) => row.object === 'job_enqueue_alert')!
-    const overlay = { activeObjectGrants: [grant], legacyPolicyRoleNarrowing: [] }
+    const overlay = parseActiveGrantManifest({
+      activeObjectGrants: [{
+        migrationVersion: '20261202180000', kind: 'routine', schema: 'public', object: 'job_enqueue_alert',
+        role: 'coach_app', privilege: 'EXECUTE', arguments: ['uuid', 'uuid'],
+      }],
+      legacyPolicyRoleNarrowing: [],
+    })
     const identity = 'p_actor uuid, p_conversation_id uuid'
     candidate.routineSources.push(['public', 'job_enqueue_alert', identity, 'b'.repeat(64), false, false, false])
     candidate.activeProof!.routineArguments.push(['public', 'job_enqueue_alert', identity, ['uuid', 'uuid']])
@@ -198,8 +202,13 @@ describe('production-based anonymous lockout drift', () => {
 
   it('keeps the public lockout check independent of a manifest-declared private Storage ACL', () => {
     const { candidate, production, policyTargets } = fixture()
-    const grant = parseActiveGrantManifest(activeManifest).activeObjectGrants.find((row) => row.kind === 'storage_insert')!
-    const overlay = { activeObjectGrants: [grant], legacyPolicyRoleNarrowing: [] }
+    const overlay = parseActiveGrantManifest({
+      activeObjectGrants: [{
+        migrationVersion: '20261202211000', kind: 'storage_insert', schema: 'storage', object: 'objects',
+        role: 'coach_app', privilege: 'INSERT', policy: 'zoho_webhook_insert_reserved_pdf',
+      }],
+      legacyPolicyRoleNarrowing: [],
+    })
     const compare = () => compareAnonLockout(parseCatalog(candidate), production, policyTargets, overlay).differences
     expect(compare()).toEqual([])
     const relation = candidate.objects.find(([kind, schema, name]) =>
@@ -212,9 +221,6 @@ describe('production-based anonymous lockout drift', () => {
     const directory = mkdtempSync(join(tmpdir(), 'anon-lockout-drift-'))
     try {
       const { candidate, production, policyTargets } = fixture()
-      for (const grant of parseActiveGrantManifest(activeManifest).activeObjectGrants) {
-        if (grant.migrationVersion > production.ledger_head) production.ledger_head = grant.migrationVersion
-      }
       const catalog = join(directory, 'candidate.json')
       const baseline = join(directory, 'baseline.json')
       const policies = join(directory, 'review.json')
@@ -353,9 +359,6 @@ describe('pg_net retirement drift', () => {
     const directory = mkdtempSync(join(tmpdir(), 'anon-lockout-retirement-drift-'))
     try {
       const { retired, production, policyTargets } = retirementFixture()
-      for (const grant of parseActiveGrantManifest(activeManifest).activeObjectGrants) {
-        if (grant.migrationVersion > production.ledger_head) production.ledger_head = grant.migrationVersion
-      }
       const [catalog, baseline, policies] = ['candidate.json', 'baseline.json', 'review.json'].map((file) => join(directory, file))
       const baselineBytes = JSON.stringify(production)
       const policyBytes = JSON.stringify(policyTargets)

@@ -57,5 +57,11 @@ This was inserted as a sub-menu item under the Admin Tool menu in admin context.
 
 ---
 
-**Last verified:** 2026-05-03 against commit `e5b937b9`. Game activity scoping and report projection checked on local replay on 2026-12-01.
+### Donor report share links
+
+The admin creation route verifies the caller and creates a donor link through the fixed `coach_admin` capability. It returns the plaintext token only in the newly generated URL. The database holds the SHA-256 digest. New links are finite. Omitted options use 30 days and 25 uses, and the server accepts at most 365 days and 500 uses.
+
+The dynamic shared page hashes the presented token on the server and calls `analytics_share_link_redeem` through `coach_app`. The routine checks status and consumes one use under the same row lock. The page starts report building only after a successful redemption. Missing, expired, revoked and exhausted links use the existing unavailable responses. The browser never contacts the database for this admission step. Legacy expired plaintext rows remain stored and cannot match a digest.
+
+**Last verified:** 2026-05-03 against commit `e5b937b9`. Game activity scoping and report projection checked on local replay on 2026-12-01. B3k verified digest-only creation, finite limits and concurrent redemption on 2026-12-02 using disposable PostgreSQL 17 and local page tests.
 **Notes:** Verified analytics page + API route exist; implementation exceeds the original checklist. Final-competition leaderboard is **parked** for a future feature add — not a current-state gap.

@@ -15,6 +15,7 @@ const schoolGeoVersion = '20261202190000'
 const niceSeedVersion = '20261202191000'
 const seasonArchiveVersion = '20261202192000'
 const messageReadStatusVersion = '20261202193000'
+const analyticsShareVersion = '20261202194000'
 const migrationNames = {
   [migrationVersion]: 'scope_job_worker_operations',
   [dashboardVersion]: 'scope_game_dashboard_private_rows',
@@ -26,6 +27,7 @@ const migrationNames = {
   [niceSeedVersion]: 'scope_admin_nice_seed',
   [seasonArchiveVersion]: 'scope_admin_season_archive',
   [messageReadStatusVersion]: 'scope_admin_message_read_status',
+  [analyticsShareVersion]: 'scope_analytics_share_links',
 } as const
 type MigrationVersion = keyof typeof migrationNames
 
@@ -143,6 +145,27 @@ const messageReadStatusGrant = z.object({
   arguments: z.tuple([z.literal('uuid'), z.literal('uuid')]),
   source: z.literal('app/api/messaging/read-status/route.ts'),
 }).strict()
+const analyticsShareCommon = {
+  ...grantCommon,
+  migrationVersion: z.literal(analyticsShareVersion),
+  kind: z.literal('routine'),
+  privilege: z.literal('EXECUTE'),
+  source: z.literal('lib/analytics/share-links.ts'),
+}
+const analyticsShareGrant = z.discriminatedUnion('object', [
+  z.object({
+    ...analyticsShareCommon,
+    object: z.literal('admin_create_analytics_share_link'),
+    role: z.literal('coach_admin'),
+    arguments: z.tuple([z.literal('uuid'), z.literal('text'), z.literal('integer'), z.literal('integer')]),
+  }).strict(),
+  z.object({
+    ...analyticsShareCommon,
+    object: z.literal('analytics_share_link_redeem'),
+    role: z.literal('coach_app'),
+    arguments: z.tuple([z.literal('text')]),
+  }).strict(),
+])
 const legacyPolicyRoleNarrowing = z.object({
   migrationVersion: z.literal(migrationVersion),
   schema: z.literal('public'),
@@ -151,7 +174,7 @@ const legacyPolicyRoleNarrowing = z.object({
   role: z.enum(['authenticated', 'service_role']),
 }).strict()
 const activeGrantManifest = z.object({
-  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant])),
+  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant, analyticsShareGrant])),
   legacyPolicyRoleNarrowing: z.array(legacyPolicyRoleNarrowing),
 })
 export type ActiveGrant = z.infer<typeof activeGrantManifest>['activeObjectGrants'][number]
@@ -198,7 +221,13 @@ export function parseActiveGrantManifest(input: unknown) {
   let niceSeedGrantCount = 0
   let seasonArchiveGrantCount = 0
   let messageReadStatusGrantCount = 0
+  const analyticsShareGrants = new Set<string>()
   for (const grant of contract.activeObjectGrants) {
+    if (grant.migrationVersion === analyticsShareVersion) {
+      if (analyticsShareGrants.has(grant.object)) throw new Error('Duplicate analytics share grant: ' + grant.object)
+      analyticsShareGrants.add(grant.object)
+      continue
+    }
     if (grant.migrationVersion === messageReadStatusVersion) {
       messageReadStatusGrantCount++
       continue
@@ -270,6 +299,7 @@ export function parseActiveGrantManifest(input: unknown) {
     throw new Error('Active queue grant set must cover four routines and seven column policies')
   }
   if (gameStatsGrants.size !== 3) throw new Error('The active Game Platform stats grants are incomplete')
+  if (analyticsShareGrants.size !== 2) throw new Error('The active analytics share grants are incomplete')
   if (messageReadStatusGrantCount !== 1) throw new Error('Message read status requires exactly one fixed admin routine grant')
   if (seasonArchiveGrantCount !== 1) throw new Error('Season archive requires exactly one fixed admin routine grant')
   if (niceSeedGrantCount !== 1) throw new Error('NICE seed requires exactly one fixed admin routine grant')
@@ -1735,6 +1765,155 @@ $admin_message_read_status$;`
   )
 }
 
+function renderAnalyticsShareGrants(grants: z.infer<typeof analyticsShareGrant>[]) {
+  const marker = 'coach-dashboard B3k scoped analytics sharing'
+  const create = grants.find((grant) => grant.object === 'admin_create_analytics_share_link')!
+  const redeem = grants.find((grant) => grant.object === 'analytics_share_link_redeem')!
+  const signatures = [create, redeem].map((grant) => ({
+    name: grant.object,
+    signature: `public.${grant.object}(${grant.arguments.join(', ')})`,
+    role: grant.role,
+  }))
+  const names = signatures.map(({ name }) => `'${name}'`).join(', ')
+  const exact = signatures.map(({ signature }) => `to_regprocedure('${signature}')`).join(', ')
+  const acl = signatures.map(({ signature, role }) => `REVOKE ALL ON FUNCTION ${signature}
+  FROM PUBLIC, anon, authenticated, authenticator, service_role, coach_ingress, coach_app, coach_admin;
+GRANT EXECUTE ON FUNCTION ${signature} TO ${role};
+COMMENT ON FUNCTION ${signature} IS '${marker}';`).join('\n\n')
+  const aclRows = signatures.map(({ signature, role }) =>
+    `('${signature}'::regprocedure, '${role}'::regrole)`,
+  ).join(',\n    ')
+  const denied = "RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Analytics share admin scope denied';"
+
+  return `BEGIN;
+
+SET LOCAL search_path = pg_catalog;
+
+DO $preflight$
+BEGIN
+  IF current_user <> 'postgres' OR NOT EXISTS (
+    SELECT FROM pg_class links
+    WHERE links.oid = to_regclass('public.analytics_share_links')
+      AND links.relowner = 'postgres'::regrole AND links.relrowsecurity
+      AND EXISTS (
+        SELECT FROM pg_attribute token JOIN pg_constraint token_key ON token_key.conrelid = token.attrelid
+        WHERE token.attrelid = links.oid AND token.attname = 'token' AND token.atttypid = 'text'::regtype
+          AND token.attnotnull AND NOT token.attisdropped
+          AND token_key.contype = 'u' AND token_key.conkey = ARRAY[token.attnum]
+      )
+  ) OR EXISTS (
+    SELECT FROM pg_proc routine
+    WHERE routine.pronamespace = 'public'::regnamespace AND routine.proname IN (${names})
+      AND (NOT COALESCE(routine.oid = ANY(ARRAY[${exact}]), false)
+        OR routine.proowner <> 'postgres'::regrole
+        OR obj_description(routine.oid, 'pg_proc') IS DISTINCT FROM '${marker}')
+  ) THEN
+    RAISE EXCEPTION 'Scoped analytics share migration prerequisites do not match';
+  END IF;
+END;
+$preflight$;
+
+CREATE OR REPLACE FUNCTION public.admin_create_analytics_share_link(
+  p_actor uuid, p_token_digest text, p_expires_in_days integer, p_max_uses integer
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $create_share_link$
+DECLARE
+  link public.analytics_share_links%ROWTYPE;
+BEGIN
+${renderAdminActorCheck(denied)}
+
+  IF p_token_digest IS NULL OR p_token_digest !~ '^[a-f0-9]{64}$'
+    OR p_expires_in_days IS NULL OR p_expires_in_days NOT BETWEEN 1 AND 365
+    OR p_max_uses IS NULL OR p_max_uses NOT BETWEEN 1 AND 500
+  THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Invalid analytics share link settings';
+  END IF;
+
+  INSERT INTO public.analytics_share_links (token, report_type, expires_at, max_uses, created_by)
+  VALUES (p_token_digest, 'analytics_donor', clock_timestamp() + p_expires_in_days * interval '24 hours', p_max_uses, p_actor)
+  RETURNING * INTO link;
+
+  RETURN jsonb_build_object('id', link.id, 'report_type', link.report_type,
+    'expires_at', link.expires_at, 'max_uses', link.max_uses, 'use_count', link.use_count,
+    'last_used_at', link.last_used_at, 'revoked_at', link.revoked_at, 'created_by', link.created_by,
+    'created_at', link.created_at);
+END;
+$create_share_link$;
+
+CREATE OR REPLACE FUNCTION public.analytics_share_link_redeem(p_token_digest text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $redeem_share_link$
+DECLARE
+  link public.analytics_share_links%ROWTYPE;
+  checked_at timestamptz;
+  missing constant jsonb := jsonb_build_object('report_type', NULL::text, 'outcome', 'missing');
+BEGIN
+  IF session_user IS DISTINCT FROM 'authenticator'
+    OR pg_catalog.current_setting('role', true) IS DISTINCT FROM 'coach_app'
+  THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Analytics share redemption scope denied';
+  END IF;
+  IF p_token_digest IS NULL OR p_token_digest !~ '^[a-f0-9]{64}$' THEN RETURN missing; END IF;
+
+  SELECT existing.* INTO link
+  FROM public.analytics_share_links existing
+  WHERE existing.token = p_token_digest AND existing.report_type = 'analytics_donor'
+  FOR UPDATE;
+  IF NOT FOUND THEN RETURN missing; END IF;
+
+  checked_at := clock_timestamp();
+  IF link.revoked_at IS NOT NULL THEN RETURN jsonb_build_object('report_type', link.report_type, 'outcome', 'revoked'); END IF;
+  IF link.expires_at < checked_at THEN RETURN jsonb_build_object('report_type', link.report_type, 'outcome', 'expired'); END IF;
+  IF link.use_count >= link.max_uses THEN RETURN jsonb_build_object('report_type', link.report_type, 'outcome', 'exhausted'); END IF;
+
+  UPDATE public.analytics_share_links existing
+  SET use_count = existing.use_count + 1, last_used_at = checked_at
+  WHERE existing.id = link.id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Analytics share link was not consumed'; END IF;
+  RETURN jsonb_build_object('report_type', link.report_type, 'outcome', 'valid');
+END;
+$redeem_share_link$;
+
+${acl}
+
+DO $acl$
+DECLARE
+  rule record;
+  subject oid;
+  owner_role oid := 'postgres'::regrole;
+BEGIN
+  FOR rule IN SELECT * FROM (VALUES
+    ${aclRows}
+  ) rules(signature, allowed_role) LOOP
+    IF EXISTS (
+      SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
+      WHERE p.oid = rule.signature AND (acl.grantor <> owner_role OR acl.grantee NOT IN (owner_role, rule.allowed_role)
+        OR (acl.grantee = rule.allowed_role AND acl.is_grantable))
+    ) THEN RAISE EXCEPTION 'Scoped analytics share direct ACL does not match'; END IF;
+
+    FOREACH subject IN ARRAY ARRAY['anon'::regrole::oid, 'authenticated'::regrole::oid,
+      'authenticator'::regrole::oid, 'service_role'::regrole::oid, 'coach_ingress'::regrole::oid,
+      'coach_app'::regrole::oid, 'coach_admin'::regrole::oid] LOOP
+      IF has_function_privilege(subject, rule.signature, 'EXECUTE') IS DISTINCT FROM (subject = rule.allowed_role)
+        OR has_function_privilege(subject, rule.signature, 'EXECUTE WITH GRANT OPTION')
+      THEN RAISE EXCEPTION 'Scoped analytics share effective ACL does not match'; END IF;
+    END LOOP;
+  END LOOP;
+END;
+$acl$;
+
+NOTIFY pgrst, 'reload schema';
+COMMIT;
+`
+}
+
 export function renderActiveGrantsSql(input: unknown, version: MigrationVersion = migrationVersion) {
   const { activeObjectGrants, legacyPolicyRoleNarrowing } = parseActiveGrantManifest(input)
   const projected = activeObjectGrants.filter((grant) => grant.migrationVersion === version)
@@ -1743,6 +1922,10 @@ export function renderActiveGrantsSql(input: unknown, version: MigrationVersion 
   if (version === dashboardCoachStatsVersion) return fingerprint(renderDashboardCoachStatsCorrection())
   if (version === gameStatsSyncVersion) return fingerprint(renderGameStatsSyncGrants(projected))
   if (version === announcementDraftsVersion) return fingerprint(renderAnnouncementGrants(projected))
+  if (version === analyticsShareVersion) {
+    const grants = activeObjectGrants.filter((row) => row.migrationVersion === analyticsShareVersion)
+    return fingerprint(renderAnalyticsShareGrants(grants))
+  }
   if (version === messageReadStatusVersion) {
     const grant = activeObjectGrants.find((row) => row.migrationVersion === messageReadStatusVersion)!
     return fingerprint(renderMessageReadStatusGrant(grant))
@@ -1864,7 +2047,7 @@ function main(args: string[]) {
   for (const { source } of parseActiveGrantManifest(input).activeObjectGrants) {
     if (!existsSync(resolve(repository, source))) throw new Error('Active grant source is missing: ' + source)
   }
-  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion] as const) {
+  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion] as const) {
     const { sql, sha256 } = renderActiveGrantsSql(input, version)
     const { generatedPath, migrationPath } = artifactPaths(version)
     const generated = resolve(repository, generatedPath)

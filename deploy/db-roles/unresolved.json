@@ -307,12 +307,12 @@
   },
   {
     "path": "app/shared/analytics/[token]/page.tsx",
-    "line": 66,
+    "line": 62,
     "column": 1,
     "issue": "ingress",
     "owner": "Supabase access maintainer",
     "disposition": "pending",
-    "proof": "Confirm the deployed shared analytics token validation and access disposition. Verify that the scoped replacement cannot expose the provider-wide shared report without the same admitted link."
+    "proof": "The server page requires successful coach_app redemption before calling the existing report builder. Verify that the scoped report replacement retains the admitted-link gate."
   },
   {
     "path": "lib/analytics/shared-report.ts",

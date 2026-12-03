@@ -413,7 +413,10 @@ describe('active scoped grant drift', () => {
 
   it('rejects missing and substituted routine overloads as well as changes to the pinned Vault boundary', () => {
     const fixture = activeFixture()
-    fixture.candidate.activeProof!.routineArguments.at(-1)![3] = ['text']
+    const claim = fixture.candidate.activeProof!.routineArguments.find(
+      ([schema, routine]) => schema === 'public' && routine === 'job_worker_claim',
+    )!
+    claim[3] = ['text']
     fixture.candidate.objects.find((row) => row[1] === 'coach_secrets')![7] = []
     const differences = fixture.inspect()
     expect(differences).toContain('Active manifest routine missing')

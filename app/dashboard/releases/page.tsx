@@ -272,7 +272,7 @@ export default function ReleaseManagementPage() {
           try {
             const ar = await fetch(analyticsUrl)
             if (ar.ok) {
-              const aj = await ar.json()
+              const { data: aj } = await ar.json()
               setAnalytics({
                 competitorCount: aj?.totals?.competitorCount,
                 teamCount: aj?.totals?.teamCount,

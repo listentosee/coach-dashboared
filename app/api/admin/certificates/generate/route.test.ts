@@ -71,7 +71,7 @@ describe('certificate generation audit', () => {
       mocks.isAdmin.mockResolvedValue(false);
     }
 
-    expect((await POST(request())).status).toBe(status);
+    expect((await POST(request(), {})).status).toBe(status);
     expect(mocks.resolveEligibleCompetitors).not.toHaveBeenCalled();
     expect(mocks.uploadCertificatePdf).not.toHaveBeenCalled();
     expect(mocks.upsertCertificateRecord).not.toHaveBeenCalled();
@@ -80,25 +80,25 @@ describe('certificate generation audit', () => {
   });
 
   it('keeps the dry run free of certificate or audit writes', async () => {
-    const response = await POST(request(true));
+    const response = await POST(request(true), {});
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
+    expect(await response.json()).toEqual({ data: {
       ok: true,
       dryRun: true,
       count: 1,
       competitors: [{ id: competitor.id, name: 'Fixture Competitor', studentId: uploaded.studentId }],
-    });
+    }, error: null });
     expect(mocks.uploadCertificatePdf).not.toHaveBeenCalled();
     expect(mocks.upsertCertificateRecord).not.toHaveBeenCalled();
     expect(mocks.insert).not.toHaveBeenCalled();
   });
 
   it('uses the verified actor and session for the live audit insert', async () => {
-    const response = await POST(request());
+    const response = await POST(request(), {});
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
+    expect(await response.json()).toEqual({ data: {
       ok: true,
       generated: 1,
       results: [{
@@ -107,7 +107,7 @@ describe('certificate generation audit', () => {
         certificateId: record.id,
         storagePath: uploaded.storagePath,
       }],
-    });
+    }, error: null });
     expect(mocks.isAdmin).toHaveBeenCalledExactlyOnceWith(session, adminId);
     expect(mocks.uploadCertificatePdf).toHaveBeenCalledExactlyOnceWith({ competitor, certificateYear: 2026 });
     expect(mocks.upsertCertificateRecord).toHaveBeenCalledExactlyOnceWith({

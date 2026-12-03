@@ -64,9 +64,9 @@ export default function CoachAssistTool() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ coachId: selectedCoachId })
       })
-      const json = await res.json()
-      if (!res.ok) throw new Error(json.error || 'Failed to reset password')
-      setResetResult({ type: 'success', message: 'Temporary password generated. Share securely with the coach.', temp: json.tempPassword })
+      const { data, error } = await res.json()
+      if (!res.ok || !data) throw new Error(error?.message || 'Failed to reset password')
+      setResetResult({ type: 'success', message: 'Temporary password generated. Share securely with the coach.', temp: data.tempPassword })
     } catch (e: any) {
       setResetResult({ type: 'error', message: e.message || 'Failed to reset password' })
     } finally {

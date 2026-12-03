@@ -1,20 +1,24 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 
 export const dynamic = 'force-dynamic'
 
-export async function GET(req: NextRequest) {
+export const GET = apiHandler(async (req: NextRequest) => {
   try {
     const url = new URL(req.url)
     const coachId = url.searchParams.get('coach_id') || undefined
     const supabase = createServerClient()
 
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!user) throw new AuthError('NOT_AUTHENTICATED')
 
     // Ensure admin
     const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
-    if (profile?.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    if (profile?.role !== 'admin') throw new AuthError('INSUFFICIENT_ROLE')
 
     // Coaches list
     const { data: coaches } = await supabase
@@ -78,7 +82,7 @@ export async function GET(req: NextRequest) {
     }
     const notStarted = (competitorTotal || 0) - (completeRelease || 0) - (sentCount || 0)
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       coaches: coaches || [],
       totals: {
         coachCount: (coachCount || 0),
@@ -91,9 +95,10 @@ export async function GET(req: NextRequest) {
         sent: sentCount,
         complete: completeRelease || 0,
       }
-    })
+    }))
   } catch (e) {
-    console.error('admin analytics error', e)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (e instanceof ApiException) throw e;
+    logger.error('admin analytics error')
+    return apiError('INTERNAL_ERROR', "Internal server error", 500)
   }
-}
+});

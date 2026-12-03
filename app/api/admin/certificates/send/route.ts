@@ -1,8 +1,12 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
-import { z } from 'zod';
+import { z, ZodError } from 'zod';
 import { marked } from 'marked';
 import { isUserAdmin } from '@/lib/utils/admin-check';
 import { AuditLogger } from '@/lib/audit/audit-logger';
@@ -177,29 +181,23 @@ async function sendCoachInAppMessages({
   return sent;
 }
 
-export async function POST(req: NextRequest) {
+export const POST = apiHandler(async (req: NextRequest) => {
   try {
     const supabase = createServerClient();
     const { data: { user } } = await supabase.auth.getUser();
 
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError('NOT_AUTHENTICATED');
     }
 
     const isAdmin = await isUserAdmin(supabase, user.id);
     if (!isAdmin) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      throw new AuthError('INSUFFICIENT_ROLE');
     }
 
     const appBaseUrl = deriveAppBaseUrl(req);
 
-    const parsed = requestBodySchema.safeParse(await req.json().catch(() => ({})));
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: 'Validation failed', details: parsed.error.flatten().fieldErrors },
-        { status: 400 }
-      );
-    }
+    const parsed = requestBodySchema.parse(await req.json().catch(() => ({})));
 
     const serviceClient = ensureServiceClient();
     const {
@@ -210,8 +208,8 @@ export async function POST(req: NextRequest) {
       certificateYear,
       dryRun,
       onlyIncomplete = false,
-    } = parsed.data;
-    const deliveryMethod = parsed.data.deliveryMethod || 'email';
+    } = parsed;
+    const deliveryMethod = parsed.deliveryMethod || 'email';
 
     if (audience === 'coach') {
       let coachQuery = serviceClient
@@ -262,7 +260,7 @@ export async function POST(req: NextRequest) {
         .filter((r): r is NonNullable<typeof r> => r !== null);
 
       if (dryRun) {
-        return NextResponse.json({
+        return NextResponse.json(success({
           ok: true,
           dryRun: true,
           audience,
@@ -270,7 +268,7 @@ export async function POST(req: NextRequest) {
           onlyIncomplete,
           skippedCompleted: completedCoachIds.size,
           recipients,
-        });
+        }));
       }
 
       const rawBody =
@@ -279,14 +277,14 @@ export async function POST(req: NextRequest) {
       const resolvedSubject = subject || 'Coach Feedback Survey';
 
       if (recipients.length === 0) {
-        return NextResponse.json({
+        return NextResponse.json(success({
           ok: true,
           sent: 0,
           audience,
           deliveryMethod,
           onlyIncomplete,
           skippedCompleted: completedCoachIds.size,
-        });
+        }));
       }
 
       if (deliveryMethod === 'in_app') {
@@ -313,14 +311,14 @@ export async function POST(req: NextRequest) {
           });
         }
 
-        return NextResponse.json({
+        return NextResponse.json(success({
           ok: true,
           sent: sentMessages.length,
           audience,
           deliveryMethod,
           onlyIncomplete,
           skippedCompleted: completedCoachIds.size,
-        });
+        }));
       }
 
       const sendgridApiKey = await readCredential('sendgridMail', 'coach_admin');
@@ -354,7 +352,7 @@ export async function POST(req: NextRequest) {
 
       if (response.status !== 202) {
         await response.body?.cancel().catch(() => {});
-        return NextResponse.json({ error: 'SendGrid send failed' }, { status: 502 });
+        return apiError('DELIVERY_FAILED', "SendGrid send failed", 502);
       }
 
       for (const recipient of recipients) {
@@ -367,14 +365,14 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      return NextResponse.json({
+      return NextResponse.json(success({
         ok: true,
         sent: recipients.length,
         audience,
         deliveryMethod,
         onlyIncomplete,
         skippedCompleted: completedCoachIds.size,
-      });
+      }));
     }
 
     let certificateQuery = serviceClient
@@ -453,11 +451,11 @@ export async function POST(req: NextRequest) {
     }
 
     if (dryRun) {
-      return NextResponse.json({ ok: true, dryRun: true, audience, deliveryMethod: 'email', onlyIncomplete, recipients: prepared });
+      return NextResponse.json(success({ ok: true, dryRun: true, audience, deliveryMethod: 'email', onlyIncomplete, recipients: prepared }));
     }
 
     if (!sendgridApiKey) {
-      return NextResponse.json({ ok: true, sent: 0, audience, deliveryMethod: 'email', onlyIncomplete });
+      return NextResponse.json(success({ ok: true, sent: 0, audience, deliveryMethod: 'email', onlyIncomplete }));
     }
 
     const rawBody =
@@ -494,7 +492,7 @@ export async function POST(req: NextRequest) {
 
     if (response.status !== 202) {
       await response.body?.cancel().catch(() => {});
-      return NextResponse.json({ error: 'SendGrid send failed' }, { status: 502 });
+      return apiError('DELIVERY_FAILED', "SendGrid send failed", 502);
     }
 
     await serviceClient
@@ -516,12 +514,13 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    return NextResponse.json({ ok: true, sent: prepared.length, audience, deliveryMethod: 'email', onlyIncomplete });
+    return NextResponse.json(success({ ok: true, sent: prepared.length, audience, deliveryMethod: 'email', onlyIncomplete }));
   } catch (error) {
+    if (error instanceof ApiException || error instanceof ZodError) throw error;
     if (error instanceof CredentialUnavailableError) {
-      return NextResponse.json({ error: 'Certificate email is temporarily unavailable.' }, { status: 503 });
+      return apiError('CREDENTIAL_UNAVAILABLE', "Certificate email is temporarily unavailable.", 503);
     }
-    console.error('[certificates/send] Send failed');
-    return NextResponse.json({ error: 'Failed to send certificates' }, { status: 500 });
+    logger.error('[certificates/send] Send failed');
+    return apiError('INTERNAL_ERROR', "Failed to send certificates", 500);
   }
-}
+});

@@ -67,16 +67,15 @@ export function QuickSyncActions({ className }: QuickSyncActionsProps) {
         body: JSON.stringify({ dryRun: false }),
       });
 
-      if (!response.ok) {
-        const error = await response.json();
+      const { data, error } = await response.json();
+      if (!response.ok || !data) {
         return {
           type,
           status: 'error',
-          message: error.error || 'Failed to trigger sync',
+          message: error?.message || 'Failed to trigger sync',
         };
       }
 
-      const data = await response.json();
       return {
         type,
         status: 'success',

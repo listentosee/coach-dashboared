@@ -67,12 +67,10 @@ export function CoachLibraryManager() {
           description: descriptionValue,
         }),
       })
-      if (!prepareRes.ok) {
-        const json = await prepareRes.json().catch(() => ({}))
-        throw new Error(json?.error || 'Unable to prepare upload')
+      const { data: prepare, error: prepareError } = await prepareRes.json().catch(() => ({}))
+      if (!prepareRes.ok || !prepare?.path) {
+        throw new Error(prepareError?.message || 'Unable to prepare upload')
       }
-
-      const prepare = await prepareRes.json() as { path: string }
       const path = prepare.path
 
       const { error: uploadError } = await supabase.storage.from('coach-library').upload(path, file, {
@@ -96,9 +94,9 @@ export function CoachLibraryManager() {
       })
 
       if (!finalizeRes.ok) {
-        const json = await finalizeRes.json().catch(() => ({}))
+        const { error } = await finalizeRes.json().catch(() => ({}))
         await supabase.storage.from('coach-library').remove([path])
-        throw new Error(json?.error || 'Failed to finalize document')
+        throw new Error(error?.message || 'Failed to finalize document')
       }
 
       setDescription('')
@@ -133,8 +131,8 @@ export function CoachLibraryManager() {
         }),
       })
       if (!res.ok) {
-        const json = await res.json().catch(() => ({}))
-        throw new Error(json?.error || 'Failed to update document')
+        const { error } = await res.json().catch(() => ({}))
+        throw new Error(error?.message || 'Failed to update document')
       }
       await fetchDocuments()
     } catch (err: any) {
@@ -160,8 +158,8 @@ export function CoachLibraryManager() {
         method: 'DELETE',
       })
       if (!res.ok) {
-        const json = await res.json().catch(() => ({}))
-        throw new Error(json?.error || 'Failed to delete document')
+        const { error } = await res.json().catch(() => ({}))
+        throw new Error(error?.message || 'Failed to delete document')
       }
       await fetchDocuments()
     } catch (err: any) {
@@ -201,8 +199,8 @@ export function CoachLibraryManager() {
         body: JSON.stringify({ description: next.trim() }),
       })
       if (!res.ok) {
-        const json = await res.json().catch(() => ({}))
-        throw new Error(json?.error || 'Failed to update description')
+        const { error } = await res.json().catch(() => ({}))
+        throw new Error(error?.message || 'Failed to update description')
       }
       await fetchDocuments()
     } catch (err: any) {

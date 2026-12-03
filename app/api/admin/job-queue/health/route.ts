@@ -1,3 +1,6 @@
+import { apiHandler } from '@/lib/api/handler';
+import { success } from '@/lib/api/response';
+import { AuthError } from '@/lib/errors';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import vercelConfig from '@/vercel.json';
@@ -5,11 +8,11 @@ import vercelConfig from '@/vercel.json';
 const workerEndpoint = '/api/jobs/run';
 const workerSchedule = Object.values(vercelConfig.schedules).find(({ function: target }) => '/' + target === workerEndpoint);
 
-export async function GET() {
+export const GET = apiHandler(async () => {
   const supabase = createServerClient();
   const { data: { user }, error: userError } = await supabase.auth.getUser();
   if (userError || !user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    throw new AuthError('NOT_AUTHENTICATED');
   }
 
   const { data: profile, error: profileError } = await supabase
@@ -18,7 +21,7 @@ export async function GET() {
     .eq('id', user.id)
     .single();
   if (profileError || profile?.role !== 'admin') {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    throw new AuthError('NOT_AUTHENTICATED');
   }
 
   const now = new Date();
@@ -148,7 +151,7 @@ export async function GET() {
   const incomplete = queueCountsFailed || jobsError || runningJobsError || pendingJobsError
     || settingsError || workerRunsFailed || gamePlatformSyncFailed;
 
-  return NextResponse.json({
+  return NextResponse.json(success({
     queueCounts,
     recentJobs: recentJobs ?? [],
     vercelCron: {
@@ -170,5 +173,5 @@ export async function GET() {
     workerRuns,
     gamePlatformSyncRun,
     error: incomplete ? 'Partial data loaded' : null,
-  });
-}
+  }));
+});

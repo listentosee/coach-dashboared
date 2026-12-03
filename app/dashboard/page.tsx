@@ -229,7 +229,7 @@ export default function DashboardPage() {
         try {
           const ar = await fetch(url)
           if (ar.ok) {
-            const aj = await ar.json()
+            const { data: aj } = await ar.json()
             const totalCompetitors = (aj?.totals?.competitorCount) ?? (statList?.length || 0)
             const totalTeams = (aj?.totals?.teamCount) ?? transformedTeams.length
             const pendingCompetitors = aj?.statusCounts?.pending ?? 0
@@ -470,9 +470,9 @@ export default function DashboardPage() {
       try {
         const res = await fetch('/api/users/coaches')
         if (!res.ok) return
-        const data = await res.json()
+        const { data } = await res.json()
         const map: Record<string, { name?: string | null; email?: string | null }> = {}
-        for (const coach of data.coaches || []) {
+        for (const coach of data?.coaches || []) {
           const name = coach.name || coach.full_name || [coach.first_name, coach.last_name].filter(Boolean).join(' ').trim()
           map[coach.id] = { name: name || null, email: coach.email || null }
         }

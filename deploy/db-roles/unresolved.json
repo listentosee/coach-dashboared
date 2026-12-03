@@ -1,7 +1,7 @@
 [
   {
     "path": "app/api/admin/certificates/send/route.ts",
-    "line": 380,
+    "line": 378,
     "column": 28,
     "issue": "embedded-relation",
     "owner": "Certificates and surveys maintainer",
@@ -10,8 +10,8 @@
   },
   {
     "path": "app/api/admin/create-admin/route.ts",
-    "line": 12,
-    "column": 1,
+    "line": 26,
+    "column": 32,
     "issue": "ingress",
     "owner": "Dashboard administration maintainer",
     "disposition": "pending",
@@ -19,7 +19,7 @@
   },
   {
     "path": "app/api/admin/verify-access/route.ts",
-    "line": 5,
+    "line": 8,
     "column": 1,
     "issue": "ingress",
     "owner": "Dashboard administration maintainer",

@@ -89,10 +89,10 @@ describe('POST /api/admin/create-admin', () => {
     mocks.verifyTurnstile.mockResolvedValue(false)
     const request = makeRequest({ ...body, adminKey: 'invalid', captchaToken })
 
-    const response = await POST(request)
+    const response = await POST(request, {})
 
     expect(response.status).toBe(403)
-    expect(await response.json()).toEqual({ error: 'Verification failed. Please try again.' })
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Verification failed. Please try again." } })
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
     expect(mocks.assertEmailsUnique).not.toHaveBeenCalled()
     expect(mocks.readCredential).not.toHaveBeenCalled()
@@ -107,13 +107,13 @@ describe('POST /api/admin/create-admin', () => {
   })
 
   it('upserts the trigger-created profile with the admin role', async () => {
-    const response = await POST(makeRequest())
+    const response = await POST(makeRequest(), {})
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toMatchObject({
+    expect(await response.json()).toMatchObject({ data: {
       success: true,
       user: { id: adminId, email: body.email, role: 'admin' },
-    })
+    }, error: null })
     expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('adminCreationHash', 'coach_ingress')
     expect(mocks.from).toHaveBeenCalledExactlyOnceWith('profiles')
     expect(mocks.upsertProfile).toHaveBeenCalledExactlyOnceWith({
@@ -133,7 +133,7 @@ describe('POST /api/admin/create-admin', () => {
   })
 
   it('rejects an invalid admin key before creating a client', async () => {
-    const response = await POST(makeRequest({ ...body, adminKey: 'invalid' }))
+    const response = await POST(makeRequest({ ...body, adminKey: 'invalid' }), {})
 
     expect(response.status).toBe(401)
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
@@ -143,20 +143,20 @@ describe('POST /api/admin/create-admin', () => {
     vi.stubEnv('ADMIN_CREATION_KEY_HASH', createHash('sha256').update(adminKey).digest('hex'))
     mocks.readCredential.mockRejectedValueOnce(new CredentialUnavailableError())
 
-    const response = await POST(makeRequest())
+    const response = await POST(makeRequest(), {})
 
     expect(response.status).toBe(503)
-    expect(await response.json()).toEqual({ error: 'Service temporarily unavailable' })
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Service temporarily unavailable" } })
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
   })
 
   it('returns a fixed 503 when the Turnstile verifier is unavailable', async () => {
     mocks.verifyTurnstile.mockRejectedValueOnce(new CredentialUnavailableError())
 
-    const response = await POST(makeRequest())
+    const response = await POST(makeRequest(), {})
 
     expect(response.status).toBe(503)
-    expect(await response.json()).toEqual({ error: 'Service temporarily unavailable' })
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Service temporarily unavailable" } })
     expect(mocks.readCredential).not.toHaveBeenCalled()
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
   })
@@ -164,10 +164,10 @@ describe('POST /api/admin/create-admin', () => {
   it('deletes the new auth user if the profile upsert fails', async () => {
     mocks.upsertProfile.mockResolvedValueOnce({ error: { message: 'fixture write error' } })
 
-    const response = await POST(makeRequest())
+    const response = await POST(makeRequest(), {})
 
     expect(response.status).toBe(500)
-    expect(await response.json()).toEqual({ error: 'Failed to create profile' })
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to create profile" } })
     expect(mocks.upsertProfile).toHaveBeenCalledOnce()
     expect(mocks.deleteUser).toHaveBeenCalledExactlyOnceWith(adminId)
   })

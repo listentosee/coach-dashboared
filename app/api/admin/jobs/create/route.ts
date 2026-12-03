@@ -1,13 +1,27 @@
+import { z, ZodError } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 
-export async function POST(request: Request) {
+const createJobSchema = z.object({
+  task_type: z.string().min(1),
+  payload: z.record(z.unknown()).nullish(),
+  is_recurring: z.boolean().nullish(),
+  recurrence_interval_minutes: z.number().int().positive().nullish(),
+  expires_at: z.string().datetime({ offset: true }).nullish(),
+  run_at: z.string().datetime({ offset: true }).nullish(),
+});
+
+export const POST = apiHandler(async (request: Request) => {
   const supabase = createServerClient();
 
   // Check authentication and admin role
   const { data: { user }, error: userError } = await supabase.auth.getUser();
   if (userError || !user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    throw new AuthError('NOT_AUTHENTICATED');
   }
 
   const { data: profile, error: profileError } = await supabase
@@ -17,20 +31,16 @@ export async function POST(request: Request) {
     .single();
 
   if (profileError || profile?.role !== 'admin') {
-    return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
+    throw new AuthError('INSUFFICIENT_ROLE');
   }
 
   try {
-    const body = await request.json();
-    const { task_type, payload, is_recurring, recurrence_interval_minutes, expires_at, run_at } = body;
-
-    if (!task_type) {
-      return NextResponse.json({ error: 'Missing task_type' }, { status: 400 });
-    }
+    const { task_type, payload, is_recurring, recurrence_interval_minutes, expires_at, run_at } =
+      createJobSchema.parse(await request.json().catch(() => null));
 
     // Validate recurring job has interval
     if (is_recurring && !recurrence_interval_minutes) {
-      return NextResponse.json({ error: 'Recurring jobs must have recurrence_interval_minutes' }, { status: 400 });
+      return apiError('INVALID_REQUEST', "Recurring jobs must have recurrence_interval_minutes", 400);
     }
 
     const { data, error } = await supabase
@@ -51,17 +61,15 @@ export async function POST(request: Request) {
       throw error;
     }
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       success: true,
       job: data,
-    });
+    }));
   } catch (error) {
-    console.error('[create-job] Failed:', error);
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to create job' },
-      { status: 500 }
-    );
+    if (error instanceof ApiException || error instanceof ZodError) throw error;
+    logger.error('[create-job] Failed:');
+    return apiError('INTERNAL_ERROR', "Failed to create job", 500);
   }
-}
+});
 
 export const runtime = 'nodejs';

@@ -1,15 +1,19 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { runJobs } from '@/lib/jobs/runner';
 import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
 
-export async function POST() {
+export const POST = apiHandler(async () => {
   const supabase = createServerClient();
 
   // Check authentication and admin role
   const { data: { user }, error: userError } = await supabase.auth.getUser();
   if (userError || !user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    throw new AuthError('NOT_AUTHENTICATED');
   }
 
   const { data: profile, error: profileError } = await supabase
@@ -19,19 +23,19 @@ export async function POST() {
     .single();
 
   if (profileError || profile?.role !== 'admin') {
-    return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
+    throw new AuthError('INSUFFICIENT_ROLE');
   }
 
   const startedAt = new Date();
   let workerRunId: string | null = null;
+  let service: ReturnType<typeof getServiceRoleSupabaseClient> | undefined;
 
   try {
-    let service;
     try {
       service = getServiceRoleSupabaseClient();
     } catch (error) {
-      console.error('[run-worker] service role client unavailable', error);
-      return NextResponse.json({ error: 'Worker unavailable' }, { status: 500 });
+      logger.error('[run-worker] service role client unavailable');
+      return apiError('INTERNAL_ERROR', "Worker unavailable", 500);
     }
 
     // Best-effort: record this invocation for diagnostics.
@@ -74,17 +78,18 @@ export async function POST() {
       }
     }
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       success: true,
       message: result.message || 'Worker executed successfully',
       processed: result.processed,
       succeeded: result.succeeded,
       failed: result.failed,
-    });
+    }));
   } catch (error) {
-    console.error('[run-worker] Failed to execute worker:', error);
+    if (error instanceof ApiException) throw error;
+    logger.error('[run-worker] Failed to execute worker:');
 
-    if (workerRunId) {
+    if (workerRunId && service) {
       try {
         await service
           .from('job_worker_runs')
@@ -94,7 +99,7 @@ export async function POST() {
             processed: 0,
             succeeded: null,
             failed: null,
-            error_message: error instanceof Error ? error.message : String(error),
+            error_message: 'Failed to run worker',
           })
           .eq('id', workerRunId);
       } catch {
@@ -102,14 +107,8 @@ export async function POST() {
       }
     }
 
-    return NextResponse.json(
-      {
-        error: error instanceof Error ? error.message : 'Failed to run worker',
-        details: error instanceof Error ? error.stack : undefined,
-      },
-      { status: 500 }
-    );
+    return apiError('INTERNAL_ERROR', "Failed to run worker", 500);
   }
-}
+});
 
 export const runtime = 'nodejs';

@@ -1,13 +1,17 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 
-export async function GET(): Promise<NextResponse> {
+export const GET = apiHandler(async (): Promise<NextResponse> => {
   const supabase = createServerClient();
 
   // Check authentication and admin role
   const { data: { user }, error: userError } = await supabase.auth.getUser();
   if (userError || !user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    throw new AuthError('NOT_AUTHENTICATED');
   }
 
   const { data: profile, error: profileError } = await supabase
@@ -17,7 +21,7 @@ export async function GET(): Promise<NextResponse> {
     .single();
 
   if (profileError || profile?.role !== 'admin') {
-    return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
+    throw new AuthError('INSUFFICIENT_ROLE');
   }
 
   try {
@@ -42,14 +46,14 @@ export async function GET(): Promise<NextResponse> {
       throw latestError;
     }
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       count: count || 0,
       lastUpdated: latest?.created_at || null,
-    });
+    }));
   } catch {
-    console.error('[nice-framework-stats] Failed to fetch stats');
-    return NextResponse.json({ error: 'Failed to fetch stats' }, { status: 500 });
+    logger.error('[nice-framework-stats] Failed to fetch stats');
+    return apiError('INTERNAL_ERROR', "Failed to fetch stats", 500);
   }
-}
+});
 
 export const runtime = 'nodejs';

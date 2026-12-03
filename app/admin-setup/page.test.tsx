@@ -56,7 +56,7 @@ describe('/admin-setup Turnstile', () => {
     expect(mocks.fetch.mock.calls[1][0]).toBe('/api/admin/create-admin')
     expect(JSON.parse(mocks.fetch.mock.calls[1][1].body)).toMatchObject({ captchaToken: 'fixture-admin-captcha' })
 
-    await act(async () => finishRequest(Response.json({ error: 'Fixture rejected' }, { status: 403 })))
+    await act(async () => finishRequest(Response.json({ data: null, error: { code: 'VERIFICATION_FAILED', message: 'Fixture rejected' } }, { status: 403 })))
     await waitFor(() => expect(mocks.reset).toHaveBeenCalledOnce())
     expect(screen.getByText('Fixture rejected')).toBeTruthy()
     expect(submit.disabled).toBe(true)

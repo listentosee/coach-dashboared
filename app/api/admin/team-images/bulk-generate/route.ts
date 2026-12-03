@@ -1,16 +1,19 @@
+import { apiHandler } from '@/lib/api/handler';
+import { success } from '@/lib/api/response';
+import { AuthError } from '@/lib/errors';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isUserAdmin } from '@/lib/utils/admin-check';
 import { enqueueJob } from '@/lib/jobs/queue';
 
-export async function POST() {
+export const POST = apiHandler(async () => {
   const supabase = createServerClient();
 
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!user) throw new AuthError('NOT_AUTHENTICATED');
 
   if (!(await isUserAdmin(supabase, user.id))) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    throw new AuthError('INSUFFICIENT_ROLE');
   }
 
   const job = await enqueueJob({
@@ -18,5 +21,5 @@ export async function POST() {
     payload: { requestedBy: user.id },
   });
 
-  return NextResponse.json({ jobId: job.id, status: job.status });
-}
+  return NextResponse.json(success({ jobId: job.id, status: job.status }));
+});

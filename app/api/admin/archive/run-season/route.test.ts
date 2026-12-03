@@ -63,7 +63,7 @@ describe('POST /api/admin/archive/run-season', () => {
   it('returns 401 without an authenticated user', async () => {
     mocks.getUser.mockResolvedValueOnce({ data: { user: null }, error: null })
 
-    const response = await POST(makeRequest(body))
+    const response = await POST(makeRequest(body), {})
 
     expect(response.status).toBe(401)
     expect(mocks.readProfile).not.toHaveBeenCalled()
@@ -74,7 +74,7 @@ describe('POST /api/admin/archive/run-season', () => {
   it('returns 403 for an authenticated non-admin', async () => {
     mocks.readProfile.mockResolvedValueOnce({ data: { role: 'coach' }, error: null })
 
-    const response = await POST(makeRequest(body))
+    const response = await POST(makeRequest(body), {})
 
     expect(response.status).toBe(403)
     expect(mocks.readCredential).not.toHaveBeenCalled()
@@ -85,41 +85,41 @@ describe('POST /api/admin/archive/run-season', () => {
     vi.stubEnv('ARCHIVE_EXECUTION_KEY_HASH', createHash('sha256').update(archiveKey).digest('hex'))
     mocks.readCredential.mockRejectedValueOnce(new CredentialUnavailableError())
 
-    const response = await POST(makeRequest(body))
+    const response = await POST(makeRequest(body), {})
 
     expect(response.status).toBe(503)
-    expect(await response.json()).toEqual({ error: 'Service temporarily unavailable' })
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Service temporarily unavailable" } })
     expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('archiveExecutionHash', 'coach_admin')
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
   })
 
   it('returns 401 when the archive key is incorrect', async () => {
-    const response = await POST(makeRequest({ ...body, archiveKey: 'incorrect' }))
+    const response = await POST(makeRequest({ ...body, archiveKey: 'incorrect' }), {})
 
     expect(response.status).toBe(401)
-    expect(await response.json()).toEqual({ error: 'Invalid archive key' })
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Invalid archive key" } })
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
   })
 
-  it.each([undefined, '', '   '])('returns 400 for a missing or blank season label (%j)', async (label) => {
-    const response = await POST(makeRequest({ ...body, seasonLabel: label }))
+  it.each([undefined, '', '   '])('returns 422 for a missing or blank season label (%j)', async (label) => {
+    const response = await POST(makeRequest({ ...body, seasonLabel: label }), {})
 
-    expect(response.status).toBe(400)
+    expect(response.status).toBe(422)
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
   })
 
-  it('returns 400 for a non-boolean dryRun value', async () => {
-    const response = await POST(makeRequest({ ...body, dryRun: 'false' }))
+  it('returns 422 for a non-boolean dryRun value', async () => {
+    const response = await POST(makeRequest({ ...body, dryRun: 'false' }), {})
 
-    expect(response.status).toBe(400)
+    expect(response.status).toBe(422)
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
   })
 
   it('returns the dry-run summary and records the admin action when dryRun is omitted', async () => {
-    const response = await POST(makeRequest(body))
+    const response = await POST(makeRequest(body), {})
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual(dryRunSummary)
+    expect(await response.json()).toEqual({ data: dryRunSummary, error: null })
     expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('run_season_archive', {
       p_season_label: seasonLabel,
       p_dry_run: true,
@@ -136,10 +136,10 @@ describe('POST /api/admin/archive/run-season', () => {
     const summary = { ...dryRunSummary, dry_run: false, snapshot_id: 'test-snapshot' }
     mocks.rpc.mockResolvedValueOnce({ data: summary, error: null })
 
-    const response = await POST(makeRequest({ ...body, dryRun: false }))
+    const response = await POST(makeRequest({ ...body, dryRun: false }), {})
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual(summary)
+    expect(await response.json()).toEqual({ data: summary, error: null })
     expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('run_season_archive', {
       p_season_label: seasonLabel,
       p_dry_run: false,
@@ -152,19 +152,19 @@ describe('POST /api/admin/archive/run-season', () => {
   it('sanitizes an RPC failure and skips the success audit row', async () => {
     mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: 'synthetic private detail' } })
 
-    const response = await POST(makeRequest(body))
+    const response = await POST(makeRequest(body), {})
 
     expect(response.status).toBe(500)
-    expect(await response.json()).toEqual({ error: 'Failed to run season archive' })
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to run season archive" } })
     expect(mocks.insertActivity).not.toHaveBeenCalled()
   })
 
   it('reports an audit failure separately after a successful RPC', async () => {
     mocks.insertActivity.mockResolvedValueOnce({ error: { message: 'synthetic private detail' } })
 
-    const response = await POST(makeRequest(body))
+    const response = await POST(makeRequest(body), {})
 
     expect(response.status).toBe(500)
-    expect(await response.json()).toEqual({ error: 'Archive request completed, but its audit record could not be written' })
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Archive request completed, but its audit record could not be written" } })
   })
 })

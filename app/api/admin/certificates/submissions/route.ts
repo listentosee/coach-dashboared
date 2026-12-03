@@ -1,3 +1,6 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isUserAdmin } from '@/lib/utils/admin-check';
@@ -10,12 +13,12 @@ import { parseSubmissionAnswers } from '@/lib/certificates/parse-submission';
  * Returns survey submissions with respondent info and parsed Q&A pairs.
  * Used by the Submissions panel on the certificates admin page.
  */
-export async function GET(req: NextRequest) {
+export const GET = apiHandler(async (req: NextRequest) => {
   const supabase = createServerClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!user) throw new AuthError('NOT_AUTHENTICATED');
   if (!(await isUserAdmin(supabase, user.id))) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    throw new AuthError('INSUFFICIENT_ROLE');
   }
 
   const typeParam = (req.nextUrl.searchParams.get('type') ?? 'all') as 'coach' | 'competitor' | 'all';
@@ -46,7 +49,7 @@ export async function GET(req: NextRequest) {
   const { data, error } = await query;
   if (error) {
     logger.error('Failed to list survey submissions');
-    return NextResponse.json({ error: 'Failed to list survey submissions' }, { status: 500 });
+    return apiError('INTERNAL_ERROR', "Failed to list survey submissions", 500);
   }
 
   const submissions = (data ?? []).map((r: any) => {
@@ -83,5 +86,5 @@ export async function GET(req: NextRequest) {
     };
   });
 
-  return NextResponse.json({ submissions });
-}
+  return NextResponse.json(success({ submissions }));
+});

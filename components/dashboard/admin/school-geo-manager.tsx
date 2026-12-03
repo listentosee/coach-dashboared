@@ -112,12 +112,12 @@ export function SchoolGeoManager({ rows }: { rows: SchoolGeoManagerRow[] }) {
         body: JSON.stringify({ school_geo: normalized }),
       });
 
-      const json = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error((json as { error?: string }).error || `Request failed: ${response.status}`);
+      const { data, error } = await response.json().catch(() => ({}));
+      if (!response.ok || !data) {
+        throw new Error(error?.message || `Request failed: ${response.status}`);
       }
 
-      const nextSaved = toEditable(normalizeSchoolGeo((json as { school_geo?: unknown }).school_geo));
+      const nextSaved = toEditable(normalizeSchoolGeo(data.school_geo));
       setDrafts((current) => ({ ...current, [id]: nextSaved }));
       setSaved((current) => ({ ...current, [id]: nextSaved }));
       toast.success('School geo saved');

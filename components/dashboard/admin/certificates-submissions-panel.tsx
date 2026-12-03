@@ -50,11 +50,10 @@ export function CertificatesSubmissionsPanel() {
   // by the realtime INSERT trigger.
   const fetchSubmissions = useCallback(async (): Promise<Submission[] | null> => {
     const res = await fetch(`/api/admin/certificates/submissions?type=${filter}`, { cache: 'no-store' });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error ?? `Request failed: ${res.status}`);
+    const { data, error } = await res.json().catch(() => ({}));
+    if (!res.ok || !data) {
+      throw new Error(error?.message ?? `Request failed: ${res.status}`);
     }
-    const data = await res.json();
     return (data.submissions ?? []) as Submission[];
   }, [filter]);
 

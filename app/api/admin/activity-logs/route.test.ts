@@ -71,7 +71,7 @@ describe('GET /api/admin/activity-logs', () => {
   it('rejects a signed-out request before reading the database', async () => {
     getUser.mockResolvedValue({ data: { user: null }, error: null })
 
-    expect((await GET(request())).status).toBe(401)
+    expect((await GET(request(), {})).status).toBe(401)
     expect(from).not.toHaveBeenCalled()
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
   })
@@ -79,7 +79,7 @@ describe('GET /api/admin/activity-logs', () => {
   it('rejects an ordinary coach before querying other actors’ activity', async () => {
     profile.mockResolvedValue({ data: { role: 'coach' }, error: null })
 
-    expect((await GET(request())).status).toBe(403)
+    expect((await GET(request(), {})).status).toBe(403)
     expect(from).toHaveBeenCalledExactlyOnceWith('profiles')
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
   })
@@ -87,15 +87,15 @@ describe('GET /api/admin/activity-logs', () => {
   it('lists activity with actor embed as admin', async () => {
     const response = await GET(request(
       '?page=2&perPage=10&action=create,%20update&dateFrom=2026-10-01&dateTo=2026-10-31&entityType=team',
-    ))
+    ), {})
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({
+    expect(await response.json()).toEqual({ data: {
       logs: [{ ...activity, user_email: actorEmail }],
       total: 37,
       page: 2,
       perPage: 10,
-    })
+    }, error: null })
     expect(from.mock.calls).toEqual([['profiles'], ['activity_logs']])
     expect(selectLog).toHaveBeenCalledExactlyOnceWith(
       'id, user_id, action, entity_type, entity_id, metadata, ip_address, created_at, profiles!activity_logs_user_id_fkey(email)',
@@ -114,7 +114,7 @@ describe('GET /api/admin/activity-logs', () => {
   })
 
   it('applies a single action filter and caps page size', async () => {
-    const response = await GET(request('?page=3&perPage=600&action=update'))
+    const response = await GET(request('?page=3&perPage=600&action=update'), {})
 
     expect(response.status).toBe(200)
     expect(query.eq).toHaveBeenCalledWith('action', 'update')
@@ -125,10 +125,10 @@ describe('GET /api/admin/activity-logs', () => {
   it('returns a generic body for a failed activity query', async () => {
     query.range.mockResolvedValue({ data: null, error: { message: 'Synthetic upstream detail' } })
 
-    const response = await GET(request())
+    const response = await GET(request(), {})
 
     expect(response.status).toBe(500)
-    expect(await response.json()).toEqual({ error: 'Internal server error' })
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Internal server error" } })
     expect(query.range).toHaveBeenCalledOnce()
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
   })

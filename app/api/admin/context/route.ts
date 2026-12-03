@@ -1,3 +1,8 @@
+import { z, ZodError } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { cookies } from 'next/headers'
@@ -6,18 +11,16 @@ const COOKIE_NAME = 'admin_coach_id'
 
 async function assertAdmin(supabase: ReturnType<typeof createServerClient>) {
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return { ok: false as const, status: 401, error: 'Unauthorized' }
+  if (!user) throw new AuthError('NOT_AUTHENTICATED')
   const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
-  if (profile?.role !== 'admin') return { ok: false as const, status: 403, error: 'Forbidden' }
-  return { ok: true as const, user }
+  if (profile?.role !== 'admin') throw new AuthError('INSUFFICIENT_ROLE')
 }
 
-export async function GET(_req: NextRequest) {
+export const GET = apiHandler(async (_req: NextRequest) => {
   try {
     const cookieStore = await cookies()
     const supabase = createServerClient()
-    const admin = await assertAdmin(supabase)
-    if (!admin.ok) return NextResponse.json({ error: admin.error }, { status: admin.status })
+    await assertAdmin(supabase)
 
     const coachId = cookieStore.get(COOKIE_NAME)?.value || null
 
@@ -34,23 +37,25 @@ export async function GET(_req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ coach_id: coachId, coach_name: coachName ?? null })
+    return NextResponse.json(success({ coach_id: coachId, coach_name: coachName ?? null }))
   } catch (e) {
-    console.error('Admin context GET error', e)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (e instanceof ApiException || e instanceof ZodError) throw e;
+    logger.error('Admin context GET error')
+    return apiError('INTERNAL_ERROR', "Internal server error", 500)
   }
-}
+});
 
-export async function POST(req: NextRequest) {
+const contextSchema = z.object({ coach_id: z.union([z.string().uuid(), z.literal('')]).nullish() });
+
+export const POST = apiHandler(async (req: NextRequest) => {
   try {
     const supabase = createServerClient()
-    const admin = await assertAdmin(supabase)
-    if (!admin.ok) return NextResponse.json({ error: admin.error }, { status: admin.status })
+    await assertAdmin(supabase)
 
-    const body = await req.json().catch(() => ({})) as { coach_id?: string | null }
+    const body = contextSchema.parse(await req.json().catch(() => ({})))
     const coachId = body.coach_id ?? null
 
-    const res = NextResponse.json({ ok: true, coach_id: coachId })
+    const res = NextResponse.json(success({ ok: true, coach_id: coachId }))
 
     if (coachId) {
       // Validate coach exists
@@ -60,7 +65,7 @@ export async function POST(req: NextRequest) {
         .eq('id', coachId)
         .single()
       if (!coach || (coach.role !== 'coach' && coach.role !== 'admin' && coach.role !== 'gm')) {
-        return NextResponse.json({ error: 'Coach not found' }, { status: 404 })
+        return apiError('NOT_FOUND', "Coach not found", 404)
       }
       res.cookies.set(COOKIE_NAME, coachId, { httpOnly: true, sameSite: 'lax', path: '/', secure: process.env.NODE_ENV === 'production' })
     } else {
@@ -69,7 +74,8 @@ export async function POST(req: NextRequest) {
 
     return res
   } catch (e) {
-    console.error('Admin context POST error', e)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (e instanceof ApiException || e instanceof ZodError) throw e;
+    logger.error('Admin context POST error')
+    return apiError('INTERNAL_ERROR', "Internal server error", 500)
   }
-}
+});

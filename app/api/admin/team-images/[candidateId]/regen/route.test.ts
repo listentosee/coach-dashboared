@@ -38,7 +38,7 @@ const supabase = {
   storage: { from: mocks.bucket },
 };
 
-const candidateId = 'fixture-foreign-candidate';
+const candidateId = '90c0adbb-6540-4d4d-9102-6aab46951d01';
 const teamId = 'fixture-foreign-team';
 const candidate = { id: candidateId, team_id: teamId, status: 'pending' };
 const generated = {
@@ -79,7 +79,7 @@ describe('regenerate team image candidate', () => {
     const response = await invoke();
 
     expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({ error: 'Unauthorized' });
+    expect(await response.json()).toEqual({ data: null, error: { code: 'NOT_AUTHENTICATED', message: "Authentication required" } });
     expect(mocks.logError).not.toHaveBeenCalled();
     expect(mocks.from).not.toHaveBeenCalled();
     expect(mocks.bucket).not.toHaveBeenCalled();
@@ -94,7 +94,7 @@ describe('regenerate team image candidate', () => {
     const response = await invoke();
 
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: 'Forbidden' });
+    expect(await response.json()).toEqual({ data: null, error: { code: 'INSUFFICIENT_ROLE', message: "Insufficient permissions" } });
     expect(mocks.logError).not.toHaveBeenCalled();
     expect(mocks.from.mock.calls).toEqual([['profiles']]);
     expect(mocks.profileSelect).toHaveBeenCalledExactlyOnceWith('role');
@@ -108,7 +108,7 @@ describe('regenerate team image candidate', () => {
     const response = await invoke({ instructions: 'Fixture revision', referenceLogoDataUrl: 'data:image/png;base64,AQID' });
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true, ...generated });
+    expect(await response.json()).toEqual({ data: { ok: true, ...generated }, error: null });
     expect(mocks.from.mock.calls).toEqual([['profiles'], ['team_image_candidates']]);
     expect(mocks.selectCandidate).toHaveBeenCalledExactlyOnceWith('id, team_id, status');
     expect(mocks.candidateIdFilter).toHaveBeenCalledExactlyOnceWith('id', candidateId);
@@ -127,15 +127,15 @@ describe('regenerate team image candidate', () => {
     const response = await invoke();
 
     expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({ error: 'Candidate already accepted' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Candidate has already been reviewed" } });
     expect(mocks.generateForTeam).not.toHaveBeenCalled();
   });
 
   it('keeps request validation before querying a candidate', async () => {
     const response = await invoke({ instructions: 42 });
 
-    expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: 'Validation failed', details: { instructions: expect.any(Array) } });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ data: null, error: { code: 'VALIDATION_ERROR', message: "Invalid request data", details: [expect.any(String)] } });
     expect(mocks.from.mock.calls).toEqual([['profiles']]);
     expect(mocks.generateForTeam).not.toHaveBeenCalled();
   });
@@ -151,7 +151,7 @@ describe('regenerate team image candidate', () => {
     const response = await invoke();
 
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: 'Failed to regenerate team image' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to regenerate team image" } });
     expect(mocks.logError).toHaveBeenCalledExactlyOnceWith(
       'Team image regen: generate image failed', { errorName: 'Error' },
     );
@@ -162,7 +162,7 @@ describe('regenerate team image candidate', () => {
     const response = await invoke({ referenceLogoDataUrl: 'invalid fixture reference' });
 
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: 'Failed to regenerate team image' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to regenerate team image" } });
     expect(mocks.generateForTeam).not.toHaveBeenCalled();
     expect(mocks.logError).not.toHaveBeenCalled();
   });

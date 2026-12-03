@@ -49,7 +49,7 @@ const candidate = {
   generated_at: '2026-01-01T00:00:00Z',
   reviewed_at: null,
 };
-const invoke = () => GET(new NextRequest('http://localhost/?filter=pending'));
+const invoke = () => GET(new NextRequest('http://localhost/?filter=pending'), {});
 
 describe('list team image candidates', () => {
   beforeEach(() => {
@@ -95,7 +95,7 @@ describe('list team image candidates', () => {
     const response = await invoke();
 
     expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({ error: 'Unauthorized' });
+    expect(await response.json()).toEqual({ data: null, error: { code: 'NOT_AUTHENTICATED', message: "Authentication required" } });
     expect(mocks.logError).not.toHaveBeenCalled();
     expect(mocks.from).not.toHaveBeenCalled();
     expect(mocks.bucket).not.toHaveBeenCalled();
@@ -109,7 +109,7 @@ describe('list team image candidates', () => {
     const response = await invoke();
 
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: 'Forbidden' });
+    expect(await response.json()).toEqual({ data: null, error: { code: 'INSUFFICIENT_ROLE', message: "Insufficient permissions" } });
     expect(mocks.logError).not.toHaveBeenCalled();
     expect(mocks.from.mock.calls).toEqual([['profiles']]);
     expect(mocks.profileSelect).toHaveBeenCalledExactlyOnceWith('role');
@@ -122,7 +122,7 @@ describe('list team image candidates', () => {
     const response = await invoke();
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ teams: [{
+    expect(await response.json()).toEqual({ data: { teams: [{
       team_id: teamId,
       team_name: 'Fixture Team',
       active_member_count: 1,
@@ -142,7 +142,7 @@ describe('list team image candidates', () => {
         generated_at: candidate.generated_at,
         candidate_path: stage,
       },
-    }] });
+    }] }, error: null });
     expect(mocks.from.mock.calls).toEqual([['profiles'], ['teams'], ['team_members'], ['team_image_candidates']]);
     expect(mocks.selectTeams).toHaveBeenCalledWith(expect.stringContaining('profiles!teams_coach_id_fkey'));
     expect(mocks.orderTeams).toHaveBeenCalledExactlyOnceWith('name');
@@ -164,7 +164,7 @@ describe('list team image candidates', () => {
     const response = await invoke();
 
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: 'Failed to load team image candidates' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to load team image candidates" } });
     expect(mocks.logError).toHaveBeenCalledExactlyOnceWith(
       'Team image candidates: load roster failed', { errorName: 'PostgrestError', errorCode: '42501' },
     );
@@ -183,9 +183,9 @@ describe('list team image candidates', () => {
     const response = await invoke();
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ teams: [expect.objectContaining({
+    expect(await response.json()).toEqual({ data: { teams: [expect.objectContaining({
       signed_url: null, coach_image_signed_url: 'https://fixture.invalid/published',
-    })] });
+    })] }, error: null });
     expect(mocks.logError).toHaveBeenCalledExactlyOnceWith(
       'Team image candidates: sign image paths failed', { errorName: 'Error' },
     );
@@ -207,12 +207,12 @@ describe('list team image candidates', () => {
     const response = await invoke();
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ teams: [expect.objectContaining({
+    expect(await response.json()).toEqual({ data: { teams: [expect.objectContaining({
       status: 'pending',
       coach_uploaded_while_pending: false,
       coach_image_signed_url: null,
       signed_url: 'https://fixture.invalid/staged',
-    })] });
+    })] }, error: null });
     expect(mocks.sign).toHaveBeenCalledExactlyOnceWith([stage], 28_800);
   });
 });

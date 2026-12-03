@@ -42,12 +42,12 @@ async function postJson(url: string, body: Record<string, unknown>) {
     body: JSON.stringify(body),
   });
 
-  const json = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error((json as { error?: string }).error || `Request failed: ${response.status}`);
+  const { data, error } = await response.json().catch(() => ({}));
+  if (!response.ok || !data) {
+    throw new Error(error?.message || `Request failed: ${response.status}`);
   }
 
-  return json as Record<string, unknown>;
+  return data as Record<string, unknown>;
 }
 
 export function CertificatesDashboardClient() {

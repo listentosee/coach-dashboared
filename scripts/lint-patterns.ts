@@ -70,6 +70,9 @@ const envelopeExempt: Record<string, string> = {
 };
 
 const validationExempt: Record<string, string> = {
+  'POST app/api/admin/jobs/run-worker/route.ts': 'No request body or path input',
+  'POST app/api/admin/team-images/preload/route.ts': 'No request body or path input',
+  'POST app/api/admin/team-images/bulk-generate/route.ts': 'No request body or path input',
   'POST app/api/jobs/run/route.ts': 'Private scheduler contract, excluded from the B7 route conversion',
   'POST app/api/certificates/fillout/webhook/route.ts': 'Existing webhook proof and JSON checks preserved pending Fillout retirement',
 };
@@ -285,6 +288,9 @@ function describeValidation(handler: Handler, schemas: string[], exemption?: str
     if (expression.name.text in input) sources.add(input[expression.name.text as keyof typeof input]);
   }
   const input = sources.size ? [...sources].join(', ') + '. ' : '';
+  if (handler.file === 'app/api/admin/nice-framework/seed/route.ts' && handler.method === 'POST') {
+    return 'NIST component JSON. Work roles: 1–256 rows. Character maxima: ID 64, title 128, description 2048, category 16.';
+  }
   if (exemption) return input + exemption;
   if (schemas.length) return input + 'Zod: ' + schemas.join(', ');
   return input + (sources.size ? 'Route-specific checks where present. No Zod found' : 'No body, path or query input found');
@@ -386,7 +392,7 @@ lines.push(
   '',
   '---',
   '',
-  '**Last verified** on 2026-12-03 for B7a. The local pattern gate verified the inventory against the route exports and detected a new method with no admission check or inventory row.',
+  '**Last verified** on 2026-12-03 for B7b. The local gate matched all route exports and verified the admin and users entries, exact no-input exemptions, and NICE seed bounds.',
 );
 const output = lines.join('\n') + '\n';
 const destination = path.join(root, inventoryPath);

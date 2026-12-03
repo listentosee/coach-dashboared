@@ -1,3 +1,6 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { AuthError } from '@/lib/errors';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isUserAdmin } from '@/lib/utils/admin-check';
@@ -10,24 +13,24 @@ import { isUserAdmin } from '@/lib/utils/admin-check';
  * placeholders in the review UI — admin clicks Regen on each to actually
  * generate an image (useful for testing/refining the prompt one team at a time).
  */
-export async function POST() {
+export const POST = apiHandler(async () => {
   const supabase = createServerClient();
 
   const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (authError || !user) throw new AuthError('NOT_AUTHENTICATED');
   if (!(await isUserAdmin(supabase, user.id))) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    throw new AuthError('INSUFFICIENT_ROLE');
   }
 
   const { data: teamsNoImage, error: teamsErr } = await supabase
     .from('teams')
     .select('id')
     .is('image_url', null);
-  if (teamsErr) return NextResponse.json({ error: 'Failed to preload team images' }, { status: 500 });
+  if (teamsErr) return apiError('INTERNAL_ERROR', "Failed to preload team images", 500);
 
   const teamIds = (teamsNoImage ?? []).map((t: { id: string }) => t.id);
   if (teamIds.length === 0) {
-    return NextResponse.json({ created: 0, skipped: 0 });
+    return NextResponse.json(success({ created: 0, skipped: 0 }));
   }
 
   const { data: existing, error: existingErr } = await supabase
@@ -35,7 +38,7 @@ export async function POST() {
     .select('team_id')
     .in('team_id', teamIds)
     .eq('status', 'pending');
-  if (existingErr) return NextResponse.json({ error: 'Failed to preload team images' }, { status: 500 });
+  if (existingErr) return apiError('INTERNAL_ERROR', "Failed to preload team images", 500);
   const skip = new Set((existing ?? []).map((r: { team_id: string }) => r.team_id));
 
   const rowsToInsert = teamIds
@@ -43,11 +46,11 @@ export async function POST() {
     .map((team_id) => ({ team_id, status: 'pending' }));
 
   if (rowsToInsert.length === 0) {
-    return NextResponse.json({ created: 0, skipped: skip.size });
+    return NextResponse.json(success({ created: 0, skipped: skip.size }));
   }
 
   const { error: insErr } = await supabase.from('team_image_candidates').insert(rowsToInsert);
-  if (insErr) return NextResponse.json({ error: 'Failed to preload team images' }, { status: 500 });
+  if (insErr) return apiError('INTERNAL_ERROR', "Failed to preload team images", 500);
 
-  return NextResponse.json({ created: rowsToInsert.length, skipped: skip.size });
-}
+  return NextResponse.json(success({ created: rowsToInsert.length, skipped: skip.size }));
+});

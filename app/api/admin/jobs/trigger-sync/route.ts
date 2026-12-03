@@ -1,9 +1,19 @@
+import { z, ZodError } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { enqueueJob } from '@/lib/jobs/queue';
 import type { JobPayloadMap } from '@/lib/jobs/types';
 
-export async function POST(request: Request) {
+const jobRequestSchema = z.object({
+  dryRun: z.boolean().nullish(),
+  coachId: z.string().uuid().nullish(),
+});
+
+export const POST = apiHandler(async (request: Request) => {
   const supabase = createServerClient();
 
   // Check authentication
@@ -13,7 +23,7 @@ export async function POST(request: Request) {
   } = await supabase.auth.getUser();
 
   if (userError || !user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    throw new AuthError('NOT_AUTHENTICATED');
   }
 
   // Check admin status
@@ -24,11 +34,11 @@ export async function POST(request: Request) {
     .single();
 
   if (profileError || profile?.role !== 'admin') {
-    return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
+    throw new AuthError('INSUFFICIENT_ROLE');
   }
 
   try {
-    const body = await request.json();
+    const body = jobRequestSchema.parse(await request.json().catch(() => null));
     const payload: JobPayloadMap['game_platform_sync'] = {
       dryRun: body.dryRun ?? false,
       coachId: body.coachId ?? null,
@@ -40,18 +50,16 @@ export async function POST(request: Request) {
       runAt: new Date(), // Run immediately
     });
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       success: true,
       jobId: job.id,
       message: 'Incremental sync job enqueued successfully',
-    });
+    }));
   } catch (error) {
-    console.error('Failed to enqueue sync job:', error);
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to enqueue job' },
-      { status: 500 }
-    );
+    if (error instanceof ZodError) throw error;
+    logger.error('Failed to enqueue sync job:');
+    return apiError('INTERNAL_ERROR', "Failed to enqueue job", 500);
   }
-}
+});
 
 export const runtime = 'nodejs';

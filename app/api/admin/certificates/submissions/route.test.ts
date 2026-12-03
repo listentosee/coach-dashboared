@@ -77,16 +77,16 @@ describe('admin certificate survey list', () => {
       mocks.isAdmin.mockResolvedValue(false);
     }
 
-    expect((await GET(request('?type=competitor'))).status).toBe(status);
+    expect((await GET(request('?type=competitor'), {})).status).toBe(status);
     expect(mocks.from).not.toHaveBeenCalled();
     expect(mocks.getServiceClient).not.toHaveBeenCalled();
   });
 
   it('returns the populated nested coach and direct school fields with the verified session', async () => {
-    const response = await GET(request());
+    const response = await GET(request(), {});
 
     expect(response.status).toBe(200);
-    expect((await response.json()).submissions).toEqual([
+    expect((await response.json()).data.submissions).toEqual([
       expect.objectContaining({
         respondent_name: 'Fixture Competitor',
         respondent_email: null,
@@ -113,11 +113,11 @@ describe('admin certificate survey list', () => {
   it('preserves the type filter and returns a generic read failure', async () => {
     mocks.eq.mockResolvedValue({ data: null, error: { message: 'private fixture detail', code: '42501' } });
 
-    const response = await GET(request('?type=coach'));
+    const response = await GET(request('?type=coach'), {});
 
     expect(mocks.eq).toHaveBeenCalledExactlyOnceWith('type', 'coach');
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: 'Failed to list survey submissions' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to list survey submissions" } });
     expect(mocks.loggerError).toHaveBeenCalledOnce();
     expect(JSON.stringify(mocks.loggerError.mock.calls)).not.toContain('private fixture detail');
   });

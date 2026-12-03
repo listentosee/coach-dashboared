@@ -1,5 +1,8 @@
+import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from './route';
+
+const request = () => new NextRequest('https://dashboard.invalid/api/admin/team-images/preload', { method: 'POST' })
 
 const mocks = vi.hoisted(() => ({
   createServerClient: vi.fn(), getUser: vi.fn(), from: vi.fn(), profileId: vi.fn(),
@@ -55,7 +58,7 @@ describe('team image preload', () => {
   it('returns 401 without a verified user', async () => {
     mocks.getUser.mockResolvedValue({ data: { user: null }, error: null });
 
-    expect((await POST()).status).toBe(401);
+    expect((await POST(request(), {})).status).toBe(401);
     expect(mocks.from).not.toHaveBeenCalled();
     expect(mocks.serviceClient).not.toHaveBeenCalled();
   });
@@ -63,7 +66,7 @@ describe('team image preload', () => {
   it('rejects an ordinary coach before reading another coach’s teams or writing candidates', async () => {
     mocks.getUser.mockResolvedValue({ data: { user: { id: 'fixture-coach-b' } }, error: null });
 
-    expect((await POST()).status).toBe(403);
+    expect((await POST(request(), {})).status).toBe(403);
     expect(mocks.from).toHaveBeenCalledExactlyOnceWith('profiles');
     expect(mocks.profileId).toHaveBeenCalledExactlyOnceWith('id', 'fixture-coach-b');
     expect(mocks.insert).not.toHaveBeenCalled();
@@ -71,10 +74,10 @@ describe('team image preload', () => {
   });
 
   it('preloads cross-coach imageless teams with the verified admin session', async () => {
-    const response = await POST();
+    const response = await POST(request(), {});
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ created: 1, skipped: 1 });
+    expect(await response.json()).toEqual({ data: { created: 1, skipped: 1 }, error: null });
     expect(mocks.profileId).toHaveBeenCalledExactlyOnceWith('id', 'fixture-admin');
     expect(mocks.teamImage).toHaveBeenCalledExactlyOnceWith('image_url', null);
     expect(mocks.candidateTeams).toHaveBeenCalledExactlyOnceWith('team_id', ['fixture-team-a', 'fixture-team-b']);
@@ -83,7 +86,7 @@ describe('team image preload', () => {
     expect(mocks.createServerClient).toHaveBeenCalledOnce();
     expect(mocks.serviceClient).not.toHaveBeenCalled();
 
-    expect(await (await POST()).json()).toEqual({ created: 0, skipped: 2 });
+    expect(await (await POST(request(), {})).json()).toEqual({ data: { created: 0, skipped: 2 }, error: null });
     expect(mocks.insert).toHaveBeenCalledOnce();
   });
 
@@ -94,10 +97,10 @@ describe('team image preload', () => {
       if (operation === 'candidate read') mocks.candidateStatus.mockResolvedValue({ data: null, error: readError });
       if (operation === 'candidate insert') mocks.insert.mockResolvedValue({ error: readError });
 
-      const response = await POST();
+      const response = await POST(request(), {});
 
       expect(response.status).toBe(500);
-      expect(await response.json()).toEqual({ error: 'Failed to preload team images' });
+      expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to preload team images" } });
       if (operation !== 'candidate insert') expect(mocks.insert).not.toHaveBeenCalled();
       expect(mocks.serviceClient).not.toHaveBeenCalled();
     },

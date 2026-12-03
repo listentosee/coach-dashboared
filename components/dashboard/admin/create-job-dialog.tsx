@@ -220,8 +220,8 @@ export function CreateJobDialog() {
       });
 
       if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.error || 'Failed to create job');
+        const { error } = await res.json();
+        throw new Error(error?.message || 'Failed to create job');
       }
 
       setIsOpen(false);

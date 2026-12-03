@@ -1,6 +1,9 @@
+import { z, ZodError } from 'zod';
 import { NextRequest, NextResponse } from 'next/server';
 import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import { matchesProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
+
+const proofSchema = z.object({ hash: z.string().regex(/^[a-f0-9]{64}$/i) });
 
 export async function POST(request: NextRequest) {
   const invalid = rejectInvalidJsonRequest(request);
@@ -8,12 +11,14 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json().catch(() => null);
-    const hash = body?.hash;
-    if (!hash) {
-      return NextResponse.json({ error: 'Hash required' }, { status: 400 });
-    }
-    if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/i.test(hash)) {
-      return NextResponse.json({ error: 'Invalid hash' }, { status: 401 });
+    let hash: string;
+    try {
+      ({ hash } = proofSchema.parse(body));
+    } catch (error) {
+      if (!(error instanceof ZodError)) throw error;
+      return body?.hash
+        ? NextResponse.json({ error: 'Invalid hash' }, { status: 401 })
+        : NextResponse.json({ error: 'Hash required' }, { status: 400 });
     }
 
     const expectedHash = await readCredential('adminCreationHash', 'coach_ingress');

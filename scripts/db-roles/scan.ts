@@ -551,17 +551,20 @@ export function scan(root: string): Findings {
     return out
   }
 
-  function scheduleExport(fn: Runnable): ts.VariableDeclaration | undefined {
+  function wrappedRouteExport(fn: Runnable): ts.VariableDeclaration | undefined {
     const call = fn.parent
     if (!ts.isCallExpression(call) || call.arguments[0] !== fn || !ts.isVariableDeclaration(call.parent)) return
     const imports = checker.getSymbolAtLocation(call.expression)?.declarations ?? []
-    const isSchedule = imports.some((entry) => {
-      if (!ts.isImportSpecifier(entry) || (entry.propertyName ?? entry.name).text !== 'handleSchedule') return false
+    const isKnownWrapper = imports.some((entry) => {
+      if (!ts.isImportSpecifier(entry)) return false
+      const imported = (entry.propertyName ?? entry.name).text
       const declaration = entry.parent.parent.parent
-      return ts.isImportDeclaration(declaration) && ts.isStringLiteral(declaration.moduleSpecifier)
-        && declaration.moduleSpecifier.text === '@vercel/schedules'
+      if (!ts.isImportDeclaration(declaration) || !ts.isStringLiteral(declaration.moduleSpecifier)) return false
+      const from = declaration.moduleSpecifier.text
+      return from === '@vercel/schedules' && imported === 'handleSchedule'
+        || from === '@/lib/api/handler' && imported === 'apiHandler'
     })
-    return isSchedule ? call.parent : undefined
+    return isKnownWrapper ? call.parent : undefined
   }
 
   function ingressFor(start: ts.Node): Ingress[] {
@@ -572,10 +575,10 @@ export function scan(root: string): Findings {
       seen.add(node)
       const path = pathOf(node)
       const fn = enclosing(node)
-      const scheduled = fn && scheduleExport(fn)
-      const nameNode = scheduled?.name ?? fn?.name
+      const wrapped = fn && wrappedRouteExport(fn)
+      const nameNode = wrapped?.name ?? fn?.name
       const name = nameNode && memberName(nameNode)
-      const declaration = scheduled ? scheduled.parent.parent
+      const declaration = wrapped ? wrapped.parent.parent
         : fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) ? fn.parent.parent.parent : fn
       const exported = declaration && ts.canHaveModifiers(declaration)
         && ts.getModifiers(declaration)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)

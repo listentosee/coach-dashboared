@@ -1,24 +1,29 @@
+import { z, ZodError } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isUserAdmin } from '@/lib/utils/admin-check';
 import { logTeamImageFailure } from '@/lib/team-images/log-operation-failure';
 
-export async function POST(
+const candidateParamSchema = z.object({ candidateId: z.string().uuid() });
+
+export const POST = apiHandler(async (
   _req: NextRequest,
   { params }: { params: Promise<{ candidateId: string }> },
-) {
+) => {
   let step = 'verify admin session';
   try {
-    const { candidateId } = await params;
-
     const supabase = createServerClient();
 
     const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (authError || !user) throw new AuthError('NOT_AUTHENTICATED');
     if (!(await isUserAdmin(supabase, user.id))) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      throw new AuthError('INSUFFICIENT_ROLE');
     }
 
+    const { candidateId } = candidateParamSchema.parse(await params);
     step = 'load candidate';
     const { data: candidate, error: cErr } = await supabase
       .from('team_image_candidates')
@@ -28,22 +33,22 @@ export async function POST(
 
     if (cErr && cErr.code !== 'PGRST116' && cErr.code !== '22P02') {
       logTeamImageFailure('accept', step, cErr);
-      return NextResponse.json({ error: 'Failed to load candidate' }, { status: 500 });
+      return apiError('INTERNAL_ERROR', "Failed to load candidate", 500);
     }
     if (cErr || !candidate) {
-      return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
+      return apiError('NOT_FOUND', "Candidate not found", 404);
     }
     if (candidate.status !== 'pending') {
-      return NextResponse.json({ error: `Candidate already ${candidate.status}` }, { status: 409 });
+      return apiError('CONFLICT', "Candidate has already been reviewed", 409);
     }
     if (!candidate.candidate_path) {
-      return NextResponse.json({ error: 'Candidate has no image file' }, { status: 400 });
+      return apiError('INVALID_REQUEST', "Candidate has no image file", 400);
     }
 
     const coachId = (candidate.teams as any)?.coach_id as string | undefined;
     const existingImageUrl = ((candidate.teams as any)?.image_url ?? null) as string | null;
     if (!coachId) {
-      return NextResponse.json({ error: 'Team has no coach' }, { status: 400 });
+      return apiError('INVALID_REQUEST', "Team has no coach", 400);
     }
 
     // Guard: refuse to overwrite a coach-uploaded image. Our accept route writes
@@ -53,19 +58,13 @@ export async function POST(
     const publishedPrefix = `_team_published/${coachId}/${candidate.team_id}`;
     if (existingImageUrl && existingImageUrl !== publishedPrefix + '.png'
       && existingImageUrl !== publishedPrefix + '.jpg') {
-      return NextResponse.json(
-        {
-          error:
-            'Team already has a coach-uploaded image. Reject this candidate to avoid overwriting the coach\'s upload.',
-        },
-        { status: 409 },
-      );
+      return apiError('CONFLICT', "Team already has a coach-uploaded image. Reject this candidate to avoid overwriting the coach's upload.", 409);
     }
 
     const stagePrefix = '_candidates/' + candidate.id;
     const isJpeg = candidate.candidate_path === stagePrefix + '.jpg';
     if (!isJpeg && candidate.candidate_path !== stagePrefix + '.png') {
-      return NextResponse.json({ error: 'Candidate image path is invalid' }, { status: 400 });
+      return apiError('INVALID_REQUEST', "Candidate image path is invalid", 400);
     }
     const finalPath = publishedPrefix + (isJpeg ? '.jpg' : '.png');
 
@@ -76,7 +75,7 @@ export async function POST(
       .download(candidate.candidate_path);
     if (dlErr || !blob) {
       logTeamImageFailure('accept', step, dlErr);
-      return NextResponse.json({ error: 'Failed to download candidate image' }, { status: 500 });
+      return apiError('INTERNAL_ERROR', "Failed to download candidate image", 500);
     }
 
     const buffer = Buffer.from(await blob.arrayBuffer());
@@ -87,7 +86,7 @@ export async function POST(
       .upload(finalPath, buffer, { contentType: blob.type || 'image/png', upsert: true });
     if (upErr) {
       logTeamImageFailure('accept', step, upErr);
-      return NextResponse.json({ error: 'Failed to upload team image' }, { status: 500 });
+      return apiError('INTERNAL_ERROR', "Failed to upload team image", 500);
     }
 
     // Update team
@@ -101,10 +100,10 @@ export async function POST(
     const { data: linkedTeam, error: teamErr } = await matchingTeam.select('id').maybeSingle();
     if (teamErr) {
       logTeamImageFailure('accept', step, teamErr);
-      return NextResponse.json({ error: 'Failed to update team image' }, { status: 500 });
+      return apiError('INTERNAL_ERROR', "Failed to update team image", 500);
     }
     if (!linkedTeam) {
-      return NextResponse.json({ error: 'Team image changed; refresh and retry' }, { status: 409 });
+      return apiError('CONFLICT', "Team image changed; refresh and retry", 409);
     }
 
     step = 'save review';
@@ -121,7 +120,7 @@ export async function POST(
       .single();
     if (reviewErr || !reviewed) {
       logTeamImageFailure('accept', step, reviewErr);
-      return NextResponse.json({ error: 'Failed to accept candidate' }, { status: 500 });
+      return apiError('INTERNAL_ERROR', "Failed to accept candidate", 500);
     }
 
     // The review is saved. Removing the staged object is best effort.
@@ -133,9 +132,10 @@ export async function POST(
       logTeamImageFailure('accept', step, error);
     }
 
-    return NextResponse.json({ ok: true, image_url: finalPath });
+    return NextResponse.json(success({ ok: true, image_url: finalPath }));
   } catch (error) {
+    if (error instanceof ApiException || error instanceof ZodError) throw error;
     logTeamImageFailure('accept', step, error);
-    return NextResponse.json({ error: 'Failed to accept candidate' }, { status: 500 });
+    return apiError('INTERNAL_ERROR', "Failed to accept candidate", 500);
   }
-}
+});

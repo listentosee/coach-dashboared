@@ -1,72 +1,112 @@
 -- Generated from deploy/db-roles/vault-readers.json by scripts/db-roles/render-vault.ts.
--- SQL body SHA-256: 6f7391732506708dbb23bf9c439a68a2dbc24fe6f22ffcf172dc2d5c0fc86f45
+-- SQL body SHA-256: f6d33b9a9d751200d8b0ec3f0033f49c092ed68753d5590e5c6f70c87cc76762
 BEGIN;
 
 SET LOCAL search_path = pg_catalog;
 
-DO $setup$
+DO $install$
 DECLARE
-  ingress oid := to_regrole('coach_ingress');
-  gateway oid := to_regrole('authenticator');
-  owner_role oid := to_regrole('postgres');
-  ns text;
+  old_schemas oid[] := ARRAY[to_regnamespace('coach_secrets'), to_regnamespace('coach_vault_private')];
+  old_routines text[] := ARRAY[
+    'coach_secrets.read_abstract_email_key()',
+    'coach_secrets.read_admin_creation_hash()',
+    'coach_secrets.read_archive_execution_hash()',
+    'coach_secrets.read_auth_admin_key()',
+    'coach_secrets.read_cron_verifier()',
+    'coach_secrets.read_cybernuggets_signing_key()',
+    'coach_secrets.read_fillout_enrichment_key()',
+    'coach_secrets.read_fillout_webhook_verifier()',
+    'coach_secrets.read_game_platform_api_token()',
+    'coach_secrets.read_game_platform_sso_key()',
+    'coach_secrets.read_internal_automation_verifier()',
+    'coach_secrets.read_internal_sync_verifier()',
+    'coach_secrets.read_monday_api_token()',
+    'coach_secrets.read_sendgrid_event_verifier()',
+    'coach_secrets.read_sendgrid_mail_key()',
+    'coach_secrets.read_team_image_generation_key()',
+    'coach_secrets.read_turnstile_verifier()',
+    'coach_secrets.read_zoho_client_id()',
+    'coach_secrets.read_zoho_client_secret()',
+    'coach_secrets.read_zoho_refresh_token()',
+    'coach_secrets.read_zoho_webhook_verifier()',
+    'coach_vault_private.read_abstract_email_key()',
+    'coach_vault_private.read_admin_creation_hash()',
+    'coach_vault_private.read_archive_execution_hash()',
+    'coach_vault_private.read_auth_admin_key()',
+    'coach_vault_private.read_cron_verifier()',
+    'coach_vault_private.read_cybernuggets_signing_key()',
+    'coach_vault_private.read_fillout_enrichment_key()',
+    'coach_vault_private.read_fillout_webhook_verifier()',
+    'coach_vault_private.read_game_platform_api_token()',
+    'coach_vault_private.read_game_platform_sso_key()',
+    'coach_vault_private.read_internal_automation_verifier()',
+    'coach_vault_private.read_internal_sync_verifier()',
+    'coach_vault_private.read_monday_api_token()',
+    'coach_vault_private.read_sendgrid_event_verifier()',
+    'coach_vault_private.read_sendgrid_mail_key()',
+    'coach_vault_private.read_team_image_generation_key()',
+    'coach_vault_private.read_turnstile_verifier()',
+    'coach_vault_private.read_zoho_client_id()',
+    'coach_vault_private.read_zoho_client_secret()',
+    'coach_vault_private.read_zoho_refresh_token()',
+    'coach_vault_private.read_zoho_webhook_verifier()',
+    'coach_vault_private.assert_reader_identity(text[])'
+  ];
+  expected_pairs jsonb := '[["coach_admin","ARCHIVE_EXECUTION_KEY_HASH"],["coach_admin","GOOGLE_API_KEY"],["coach_admin","SENDGRID_API_KEY"],["coach_app","ABSTRACT_EMAIL_API_KEY"],["coach_app","CYBERNUGGETS_PARTNER_SECRET"],["coach_app","FILLOUT_API_KEY"],["coach_app","GAME_PLATFORM_API_TOKEN"],["coach_app","GAME_PLATFORM_SSO_KEY"],["coach_app","GOOGLE_API_KEY"],["coach_app","INTERNAL_AUTOMATION_SECRET"],["coach_app","MONDAY_API_TOKEN"],["coach_app","SENDGRID_API_KEY"],["coach_app","ZOHO_CLIENT_ID"],["coach_app","ZOHO_CLIENT_SECRET"],["coach_app","ZOHO_REFRESH_TOKEN"],["coach_auth","DB_SUPABASE_AUTH_ADMIN_KEY"],["coach_ingress","ADMIN_CREATION_KEY_HASH"],["coach_ingress","CRON_SECRET"],["coach_ingress","FILLOUT_WEBHOOK_SECRET"],["coach_ingress","INTERNAL_AUTOMATION_SECRET"],["coach_ingress","INTERNAL_SYNC_SECRET"],["coach_ingress","SENDGRID_EVENT_WEBHOOK_TOKEN"],["coach_ingress","TURNSTILE_SECRET_KEY"],["coach_ingress","ZOHO_WEBHOOK_SECRET"]]'::jsonb;
+  workload_roles text[] := ARRAY['coach_admin', 'coach_app', 'coach_ingress', 'coach_auth'];
+  vault_schema oid := 'vault'::regnamespace;
+  auth_workload oid := 'coach_auth'::regrole;
+  allowed_reader oid;
+  allowlist oid;
 BEGIN
-  IF current_user IS DISTINCT FROM 'postgres' OR current_setting('server_version_num')::integer < 160000
-    OR gateway IS NULL OR to_regrole('coach_app') IS NULL OR to_regrole('coach_admin') IS NULL
-    OR to_regclass('vault.decrypted_secrets') IS NULL
-    OR NOT has_schema_privilege(current_user, 'vault', 'USAGE')
-    OR NOT has_table_privilege(current_user, 'vault.decrypted_secrets', 'SELECT')
-  THEN
-    RAISE EXCEPTION 'Vault reader migration prerequisites do not match';
+  IF current_user IS DISTINCT FROM 'postgres' THEN
+    RAISE EXCEPTION 'The Vault reader migration requires the postgres executor';
   END IF;
 
-  IF ingress IS NULL THEN
-    CREATE ROLE coach_ingress NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
-    GRANT coach_ingress TO authenticator WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;
-    ingress := to_regrole('coach_ingress');
-  END IF;
-  IF NOT EXISTS (
-    SELECT FROM pg_roles WHERE oid = ingress
-      AND NOT (rolcanlogin OR rolinherit OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
-      AND rolconnlimit = -1 AND rolvaliduntil IS NULL
-  ) OR EXISTS (
-    SELECT FROM pg_db_role_setting WHERE setrole = ingress
-  ) OR NOT EXISTS (
-    SELECT FROM pg_auth_members WHERE roleid = ingress AND member = gateway AND grantor = owner_role
-      AND NOT admin_option AND NOT inherit_option AND set_option
-  ) OR EXISTS (
-    SELECT FROM pg_auth_members WHERE member = ingress OR (roleid = ingress AND NOT (
-      (member = gateway AND grantor = owner_role AND NOT admin_option AND NOT inherit_option AND set_option)
-      OR (member = owner_role AND grantor = 10 AND admin_option AND NOT inherit_option AND NOT set_option)
-    ))
-  ) THEN
-    RAISE EXCEPTION 'Vault ingress role attributes or membership do not match';
-  END IF;
-
-  FOREACH ns IN ARRAY ARRAY['coach_secrets', 'coach_vault_private'] LOOP
-    IF to_regnamespace(ns) IS NOT NULL AND NOT EXISTS (
-      SELECT FROM pg_namespace WHERE nspname = ns AND nspowner = owner_role
-        AND obj_description(oid, 'pg_namespace') = 'coach-dashboard managed Vault readers; manifest v1'
-    ) THEN
-      RAISE EXCEPTION 'Unexpected pre-existing Vault reader schema';
+  -- On a second application, verify the installed state without recreating it.
+  IF old_schemas[1] IS NOT NULL OR old_schemas[2] IS NOT NULL THEN
+    IF (SELECT count(*) FROM pg_namespace WHERE oid = ANY(old_schemas)
+        AND nspowner = 'postgres'::regrole
+        AND obj_description(oid, 'pg_namespace') = 'coach-dashboard managed Vault readers; manifest v1') <> 2
+      OR EXISTS (
+        SELECT FROM unnest(old_routines) AS r(signature)
+        LEFT JOIN pg_proc p ON p.oid = to_regprocedure(r.signature)
+        WHERE p.oid IS NULL OR p.proowner <> 'postgres'::regrole OR p.prokind <> 'f'
+      ) OR EXISTS (
+        SELECT FROM pg_depend d
+        WHERE d.refclassid = 'pg_namespace'::regclass AND d.refobjid = ANY(old_schemas)
+          AND (d.classid <> 'pg_proc'::regclass OR NOT EXISTS (
+            SELECT FROM unnest(old_routines) AS r(signature) WHERE d.objid = to_regprocedure(r.signature)
+          ))
+      )
+    THEN
+      RAISE EXCEPTION 'Unexpected object or missing reviewed routine in the legacy Vault schemas';
     END IF;
-  END LOOP;
-END;
-$setup$;
 
-CREATE SCHEMA IF NOT EXISTS coach_vault_private AUTHORIZATION postgres;
-CREATE SCHEMA IF NOT EXISTS coach_secrets AUTHORIZATION postgres;
-COMMENT ON SCHEMA coach_vault_private IS 'coach-dashboard managed Vault readers; manifest v1';
-COMMENT ON SCHEMA coach_secrets IS 'coach-dashboard managed Vault readers; manifest v1';
-REVOKE ALL ON SCHEMA coach_vault_private, coach_secrets FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT USAGE ON SCHEMA coach_secrets TO coach_admin, coach_app, coach_ingress;
+CREATE TABLE public.coach_secret_allowlist (
+  db_role text NOT NULL,
+  secret_name text NOT NULL,
+  PRIMARY KEY (db_role, secret_name)
+);
+COMMENT ON TABLE public.coach_secret_allowlist IS
+  'Vault secret names each coach role may read through get_coach_secret. Read only by that SECURITY DEFINER function; no API role has access.';
+ALTER TABLE public.coach_secret_allowlist ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.coach_secret_allowlist FROM PUBLIC, anon, authenticated, service_role;
 
-CREATE OR REPLACE FUNCTION coach_vault_private.assert_reader_identity(allowed text[])
-RETURNS void
+INSERT INTO public.coach_secret_allowlist (db_role, secret_name)
+SELECT pair->>0, pair->>1 FROM pg_catalog.jsonb_array_elements(expected_pairs) AS pair;
+
+CREATE FUNCTION public.get_coach_secret(p_name text)
+RETURNS text
 LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
 SET search_path = ''
-AS $identity$
+AS $function$
 DECLARE
+  allowed CONSTANT text[] := ARRAY['coach_admin', 'coach_app', 'coach_ingress', 'coach_auth'];
+  v_claim_role text;
+  v_secret text;
   effective_role text := pg_catalog.current_setting('role', true);
   claims jsonb;
   trusted_issuer text;
@@ -87,7 +127,8 @@ BEGIN
   FROM (VALUES
       ('coach_admin', 'https://kms.vercel.com/4f54d39d-a664-4401-9440-cb3ccfb7e5c3', '5dbdf99b-90f8-457e-bbc6-a02bee8700de'),
       ('coach_app', 'https://kms.vercel.com/cee292e6-a611-4282-8b6d-04ae1c3f71f3', 'e5b33835-4f37-46e6-96f2-397fe15c92b9'),
-      ('coach_ingress', 'https://kms.vercel.com/c053a77e-5841-462f-bf1d-35c63d440b3e', 'bd6b2755-98b8-42e3-aba8-ada6f16ac234')
+      ('coach_ingress', 'https://kms.vercel.com/c053a77e-5841-462f-bf1d-35c63d440b3e', 'bd6b2755-98b8-42e3-aba8-ada6f16ac234'),
+      ('coach_auth', 'https://kms.vercel.com/bac3f85a-3bc9-4ade-8677-11dc0027b950', 'c30e9d00-14c6-4abc-bea4-f88360fa96e0')
   ) AS identity(role, issuer, subject)
   WHERE identity.role = effective_role;
 
@@ -124,846 +165,160 @@ BEGIN
   THEN
     RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Vault reader denied';
   END IF;
-END;
-$identity$;
-REVOKE ALL ON FUNCTION coach_vault_private.assert_reader_identity(text[]) FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
 
-CREATE OR REPLACE FUNCTION coach_vault_private.read_abstract_email_key()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_app']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'ABSTRACT_EMAIL_API_KEY';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
+  v_claim_role := claims ->> 'role';
+  IF NOT EXISTS (
+    SELECT 1 FROM public.coach_secret_allowlist AS a
+    WHERE a.db_role = v_claim_role AND a.secret_name = p_name
+  ) THEN
+    RAISE EXCEPTION 'get_coach_secret: % may not read this secret', v_claim_role
+      USING ERRCODE = '42501';
   END IF;
-  RETURN value;
+
+  SELECT s.decrypted_secret INTO v_secret
+  FROM vault.decrypted_secrets AS s
+  WHERE s.name = p_name
+  LIMIT 1;
+
+  RETURN v_secret;
 END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_abstract_email_key() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
+$function$;
+REVOKE EXECUTE ON FUNCTION public.get_coach_secret(text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.get_coach_secret(text) TO coach_admin, coach_app, coach_ingress, coach_auth;
+COMMENT ON FUNCTION public.get_coach_secret(text) IS
+  'Returns a Vault secret to a verified coach role only when (claim role = SET ROLE, name) is in coach_secret_allowlist; 42501 otherwise.';
 
-CREATE OR REPLACE FUNCTION coach_secrets.read_abstract_email_key()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_abstract_email_key();
-REVOKE ALL ON FUNCTION coach_secrets.read_abstract_email_key() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_abstract_email_key() TO coach_app;
-
-CREATE OR REPLACE FUNCTION coach_vault_private.read_admin_creation_hash()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_ingress']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'ADMIN_CREATION_KEY_HASH';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
+DROP FUNCTION coach_secrets.read_abstract_email_key() RESTRICT;
+DROP FUNCTION coach_secrets.read_admin_creation_hash() RESTRICT;
+DROP FUNCTION coach_secrets.read_archive_execution_hash() RESTRICT;
+DROP FUNCTION coach_secrets.read_auth_admin_key() RESTRICT;
+DROP FUNCTION coach_secrets.read_cron_verifier() RESTRICT;
+DROP FUNCTION coach_secrets.read_cybernuggets_signing_key() RESTRICT;
+DROP FUNCTION coach_secrets.read_fillout_enrichment_key() RESTRICT;
+DROP FUNCTION coach_secrets.read_fillout_webhook_verifier() RESTRICT;
+DROP FUNCTION coach_secrets.read_game_platform_api_token() RESTRICT;
+DROP FUNCTION coach_secrets.read_game_platform_sso_key() RESTRICT;
+DROP FUNCTION coach_secrets.read_internal_automation_verifier() RESTRICT;
+DROP FUNCTION coach_secrets.read_internal_sync_verifier() RESTRICT;
+DROP FUNCTION coach_secrets.read_monday_api_token() RESTRICT;
+DROP FUNCTION coach_secrets.read_sendgrid_event_verifier() RESTRICT;
+DROP FUNCTION coach_secrets.read_sendgrid_mail_key() RESTRICT;
+DROP FUNCTION coach_secrets.read_team_image_generation_key() RESTRICT;
+DROP FUNCTION coach_secrets.read_turnstile_verifier() RESTRICT;
+DROP FUNCTION coach_secrets.read_zoho_client_id() RESTRICT;
+DROP FUNCTION coach_secrets.read_zoho_client_secret() RESTRICT;
+DROP FUNCTION coach_secrets.read_zoho_refresh_token() RESTRICT;
+DROP FUNCTION coach_secrets.read_zoho_webhook_verifier() RESTRICT;
+DROP FUNCTION coach_vault_private.read_abstract_email_key() RESTRICT;
+DROP FUNCTION coach_vault_private.read_admin_creation_hash() RESTRICT;
+DROP FUNCTION coach_vault_private.read_archive_execution_hash() RESTRICT;
+DROP FUNCTION coach_vault_private.read_auth_admin_key() RESTRICT;
+DROP FUNCTION coach_vault_private.read_cron_verifier() RESTRICT;
+DROP FUNCTION coach_vault_private.read_cybernuggets_signing_key() RESTRICT;
+DROP FUNCTION coach_vault_private.read_fillout_enrichment_key() RESTRICT;
+DROP FUNCTION coach_vault_private.read_fillout_webhook_verifier() RESTRICT;
+DROP FUNCTION coach_vault_private.read_game_platform_api_token() RESTRICT;
+DROP FUNCTION coach_vault_private.read_game_platform_sso_key() RESTRICT;
+DROP FUNCTION coach_vault_private.read_internal_automation_verifier() RESTRICT;
+DROP FUNCTION coach_vault_private.read_internal_sync_verifier() RESTRICT;
+DROP FUNCTION coach_vault_private.read_monday_api_token() RESTRICT;
+DROP FUNCTION coach_vault_private.read_sendgrid_event_verifier() RESTRICT;
+DROP FUNCTION coach_vault_private.read_sendgrid_mail_key() RESTRICT;
+DROP FUNCTION coach_vault_private.read_team_image_generation_key() RESTRICT;
+DROP FUNCTION coach_vault_private.read_turnstile_verifier() RESTRICT;
+DROP FUNCTION coach_vault_private.read_zoho_client_id() RESTRICT;
+DROP FUNCTION coach_vault_private.read_zoho_client_secret() RESTRICT;
+DROP FUNCTION coach_vault_private.read_zoho_refresh_token() RESTRICT;
+DROP FUNCTION coach_vault_private.read_zoho_webhook_verifier() RESTRICT;
+DROP FUNCTION coach_vault_private.assert_reader_identity(text[]) RESTRICT;
+DROP SCHEMA coach_secrets RESTRICT;
+DROP SCHEMA coach_vault_private RESTRICT;
   END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_admin_creation_hash() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
 
-CREATE OR REPLACE FUNCTION coach_secrets.read_admin_creation_hash()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_admin_creation_hash();
-REVOKE ALL ON FUNCTION coach_secrets.read_admin_creation_hash() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_admin_creation_hash() TO coach_ingress;
+  allowlist := 'public.coach_secret_allowlist'::regclass;
+  allowed_reader := 'public.get_coach_secret(text)'::regprocedure;
 
-CREATE OR REPLACE FUNCTION coach_vault_private.read_archive_execution_hash()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_admin']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'ARCHIVE_EXECUTION_KEY_HASH';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
+  IF to_regnamespace('coach_secrets') IS NOT NULL OR to_regnamespace('coach_vault_private') IS NOT NULL THEN
+    RAISE EXCEPTION 'Legacy Vault schemas remain';
   END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_archive_execution_hash() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_secrets.read_archive_execution_hash()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_archive_execution_hash();
-REVOKE ALL ON FUNCTION coach_secrets.read_archive_execution_hash() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_archive_execution_hash() TO coach_admin;
-
-CREATE OR REPLACE FUNCTION coach_vault_private.read_cron_verifier()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_ingress']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'CRON_SECRET';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_cron_verifier() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_secrets.read_cron_verifier()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_cron_verifier();
-REVOKE ALL ON FUNCTION coach_secrets.read_cron_verifier() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_cron_verifier() TO coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_vault_private.read_cybernuggets_signing_key()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_app']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'CYBERNUGGETS_PARTNER_SECRET';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_cybernuggets_signing_key() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_secrets.read_cybernuggets_signing_key()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_cybernuggets_signing_key();
-REVOKE ALL ON FUNCTION coach_secrets.read_cybernuggets_signing_key() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_cybernuggets_signing_key() TO coach_app;
-
-CREATE OR REPLACE FUNCTION coach_vault_private.read_fillout_enrichment_key()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_app']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'FILLOUT_API_KEY';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_fillout_enrichment_key() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_secrets.read_fillout_enrichment_key()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_fillout_enrichment_key();
-REVOKE ALL ON FUNCTION coach_secrets.read_fillout_enrichment_key() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_fillout_enrichment_key() TO coach_app;
-
-CREATE OR REPLACE FUNCTION coach_vault_private.read_fillout_webhook_verifier()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_ingress']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'FILLOUT_WEBHOOK_SECRET';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_fillout_webhook_verifier() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_secrets.read_fillout_webhook_verifier()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_fillout_webhook_verifier();
-REVOKE ALL ON FUNCTION coach_secrets.read_fillout_webhook_verifier() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_fillout_webhook_verifier() TO coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_vault_private.read_game_platform_api_token()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_app']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'GAME_PLATFORM_API_TOKEN';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_game_platform_api_token() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_secrets.read_game_platform_api_token()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_game_platform_api_token();
-REVOKE ALL ON FUNCTION coach_secrets.read_game_platform_api_token() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_game_platform_api_token() TO coach_app;
-
-CREATE OR REPLACE FUNCTION coach_vault_private.read_game_platform_sso_key()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_app']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'GAME_PLATFORM_SSO_KEY';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_game_platform_sso_key() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_secrets.read_game_platform_sso_key()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_game_platform_sso_key();
-REVOKE ALL ON FUNCTION coach_secrets.read_game_platform_sso_key() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_game_platform_sso_key() TO coach_app;
-
-CREATE OR REPLACE FUNCTION coach_vault_private.read_internal_automation_verifier()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_app', 'coach_ingress']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'INTERNAL_AUTOMATION_SECRET';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_internal_automation_verifier() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_secrets.read_internal_automation_verifier()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_internal_automation_verifier();
-REVOKE ALL ON FUNCTION coach_secrets.read_internal_automation_verifier() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_internal_automation_verifier() TO coach_app, coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_vault_private.read_internal_sync_verifier()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_ingress']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'INTERNAL_SYNC_SECRET';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_internal_sync_verifier() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_secrets.read_internal_sync_verifier()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_internal_sync_verifier();
-REVOKE ALL ON FUNCTION coach_secrets.read_internal_sync_verifier() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_internal_sync_verifier() TO coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_vault_private.read_monday_api_token()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_app']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'MONDAY_API_TOKEN';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_monday_api_token() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_secrets.read_monday_api_token()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_monday_api_token();
-REVOKE ALL ON FUNCTION coach_secrets.read_monday_api_token() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_monday_api_token() TO coach_app;
-
-CREATE OR REPLACE FUNCTION coach_vault_private.read_sendgrid_event_verifier()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_ingress']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'SENDGRID_EVENT_WEBHOOK_TOKEN';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_sendgrid_event_verifier() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_secrets.read_sendgrid_event_verifier()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_sendgrid_event_verifier();
-REVOKE ALL ON FUNCTION coach_secrets.read_sendgrid_event_verifier() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_sendgrid_event_verifier() TO coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_vault_private.read_sendgrid_mail_key()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_admin', 'coach_app']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'SENDGRID_API_KEY';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_sendgrid_mail_key() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_secrets.read_sendgrid_mail_key()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_sendgrid_mail_key();
-REVOKE ALL ON FUNCTION coach_secrets.read_sendgrid_mail_key() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_sendgrid_mail_key() TO coach_admin, coach_app;
-
-CREATE OR REPLACE FUNCTION coach_vault_private.read_team_image_generation_key()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_admin', 'coach_app']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'GOOGLE_API_KEY';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_team_image_generation_key() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_secrets.read_team_image_generation_key()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_team_image_generation_key();
-REVOKE ALL ON FUNCTION coach_secrets.read_team_image_generation_key() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_team_image_generation_key() TO coach_admin, coach_app;
-
-CREATE OR REPLACE FUNCTION coach_vault_private.read_turnstile_verifier()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_ingress']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'TURNSTILE_SECRET_KEY';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_turnstile_verifier() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_secrets.read_turnstile_verifier()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_turnstile_verifier();
-REVOKE ALL ON FUNCTION coach_secrets.read_turnstile_verifier() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_turnstile_verifier() TO coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_vault_private.read_zoho_client_id()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_app']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'ZOHO_CLIENT_ID';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_zoho_client_id() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_secrets.read_zoho_client_id()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_zoho_client_id();
-REVOKE ALL ON FUNCTION coach_secrets.read_zoho_client_id() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_zoho_client_id() TO coach_app;
-
-CREATE OR REPLACE FUNCTION coach_vault_private.read_zoho_client_secret()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_app']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'ZOHO_CLIENT_SECRET';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_zoho_client_secret() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_secrets.read_zoho_client_secret()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_zoho_client_secret();
-REVOKE ALL ON FUNCTION coach_secrets.read_zoho_client_secret() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_zoho_client_secret() TO coach_app;
-
-CREATE OR REPLACE FUNCTION coach_vault_private.read_zoho_refresh_token()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_app']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'ZOHO_REFRESH_TOKEN';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_zoho_refresh_token() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_secrets.read_zoho_refresh_token()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_zoho_refresh_token();
-REVOKE ALL ON FUNCTION coach_secrets.read_zoho_refresh_token() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_zoho_refresh_token() TO coach_app;
-
-CREATE OR REPLACE FUNCTION coach_vault_private.read_zoho_webhook_verifier()
-RETURNS text
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $reader$
-DECLARE
-  value text;
-BEGIN
-  PERFORM coach_vault_private.assert_reader_identity(ARRAY['coach_ingress']);
-  BEGIN
-    SELECT decrypted_secret INTO STRICT value
-    FROM vault.decrypted_secrets
-    WHERE name = 'ZOHO_WEBHOOK_SECRET';
-  EXCEPTION WHEN no_data_found OR too_many_rows THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END;
-  IF value IS NULL OR pg_catalog.btrim(value) = '' THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'Vault credential unavailable';
-  END IF;
-  RETURN value;
-END;
-$reader$;
-REVOKE ALL ON FUNCTION coach_vault_private.read_zoho_webhook_verifier() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-
-CREATE OR REPLACE FUNCTION coach_secrets.read_zoho_webhook_verifier()
-RETURNS text
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = ''
-RETURN coach_vault_private.read_zoho_webhook_verifier();
-REVOKE ALL ON FUNCTION coach_secrets.read_zoho_webhook_verifier() FROM PUBLIC, anon, authenticated, service_role, authenticator, coach_admin, coach_app, coach_ingress;
-GRANT EXECUTE ON FUNCTION coach_secrets.read_zoho_webhook_verifier() TO coach_ingress;
-
-DO $acl$
-DECLARE
-  owner_role oid := to_regrole('postgres');
-  gateway oid := to_regrole('authenticator');
-  ingress oid := to_regrole('coach_ingress');
-  contract record;
-  permitted record;
-  exact_oid oid;
-  expected_count integer := 0;
-  subjects name[] := ARRAY['anon', 'authenticated', 'service_role', 'authenticator', 'coach_app', 'coach_admin', 'coach_ingress'];
-BEGIN
-  FOR contract IN SELECT * FROM (VALUES
-    ('coach_vault_private', 'assert_reader_identity', 'text[]', false, ARRAY[]::text[]),
-    ('coach_vault_private', 'read_abstract_email_key', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_abstract_email_key', '', true, ARRAY['coach_app']),
-    ('coach_vault_private', 'read_admin_creation_hash', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_admin_creation_hash', '', true, ARRAY['coach_ingress']),
-    ('coach_vault_private', 'read_archive_execution_hash', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_archive_execution_hash', '', true, ARRAY['coach_admin']),
-    ('coach_vault_private', 'read_cron_verifier', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_cron_verifier', '', true, ARRAY['coach_ingress']),
-    ('coach_vault_private', 'read_cybernuggets_signing_key', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_cybernuggets_signing_key', '', true, ARRAY['coach_app']),
-    ('coach_vault_private', 'read_fillout_enrichment_key', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_fillout_enrichment_key', '', true, ARRAY['coach_app']),
-    ('coach_vault_private', 'read_fillout_webhook_verifier', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_fillout_webhook_verifier', '', true, ARRAY['coach_ingress']),
-    ('coach_vault_private', 'read_game_platform_api_token', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_game_platform_api_token', '', true, ARRAY['coach_app']),
-    ('coach_vault_private', 'read_game_platform_sso_key', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_game_platform_sso_key', '', true, ARRAY['coach_app']),
-    ('coach_vault_private', 'read_internal_automation_verifier', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_internal_automation_verifier', '', true, ARRAY['coach_app', 'coach_ingress']),
-    ('coach_vault_private', 'read_internal_sync_verifier', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_internal_sync_verifier', '', true, ARRAY['coach_ingress']),
-    ('coach_vault_private', 'read_monday_api_token', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_monday_api_token', '', true, ARRAY['coach_app']),
-    ('coach_vault_private', 'read_sendgrid_event_verifier', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_sendgrid_event_verifier', '', true, ARRAY['coach_ingress']),
-    ('coach_vault_private', 'read_sendgrid_mail_key', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_sendgrid_mail_key', '', true, ARRAY['coach_admin', 'coach_app']),
-    ('coach_vault_private', 'read_team_image_generation_key', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_team_image_generation_key', '', true, ARRAY['coach_admin', 'coach_app']),
-    ('coach_vault_private', 'read_turnstile_verifier', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_turnstile_verifier', '', true, ARRAY['coach_ingress']),
-    ('coach_vault_private', 'read_zoho_client_id', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_zoho_client_id', '', true, ARRAY['coach_app']),
-    ('coach_vault_private', 'read_zoho_client_secret', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_zoho_client_secret', '', true, ARRAY['coach_app']),
-    ('coach_vault_private', 'read_zoho_refresh_token', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_zoho_refresh_token', '', true, ARRAY['coach_app']),
-    ('coach_vault_private', 'read_zoho_webhook_verifier', '', true, ARRAY[]::text[]),
-    ('coach_secrets', 'read_zoho_webhook_verifier', '', true, ARRAY['coach_ingress'])
-  ) AS entries(schema_name, routine_name, signature, definer, grant_roles)
-  LOOP
-    expected_count := expected_count + 1;
-    exact_oid := to_regprocedure(format('%I.%I(%s)', contract.schema_name, contract.routine_name, contract.signature));
-    IF exact_oid IS NULL OR NOT EXISTS (
-      SELECT FROM pg_proc p WHERE p.oid = exact_oid AND p.proowner = owner_role AND p.prosecdef = contract.definer
-        AND p.proconfig = ARRAY['search_path=""'] AND NOT p.proretset
-    ) OR EXISTS (
-      SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) grant_row
-      WHERE p.oid = exact_oid AND (
-        grant_row.grantor <> owner_role OR
-        (grant_row.grantee <> owner_role AND (
-          grant_row.is_grantable OR NOT EXISTS (
-            SELECT FROM pg_roles r WHERE r.oid = grant_row.grantee AND r.rolname = ANY(contract.grant_roles)
-          )
-        ))
-      )
-    ) THEN
-      RAISE EXCEPTION 'Vault routine ownership, configuration, or direct ACL does not match';
-    END IF;
-    FOR permitted IN SELECT rolname FROM pg_roles WHERE rolname = ANY(subjects) LOOP
-      IF has_function_privilege(permitted.rolname, exact_oid, 'EXECUTE')
-        IS DISTINCT FROM (permitted.rolname = ANY(contract.grant_roles))
-        OR has_function_privilege(permitted.rolname, exact_oid, 'EXECUTE WITH GRANT OPTION')
-      THEN
-        RAISE EXCEPTION 'Vault routine effective ACL does not match';
-      END IF;
-    END LOOP;
-  END LOOP;
-
-  IF (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-      WHERE n.nspname IN ('coach_secrets', 'coach_vault_private')) <> expected_count
-    OR EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname IN ('coach_secrets', 'coach_vault_private'))
+  IF NOT EXISTS (
+    SELECT FROM pg_class WHERE oid = allowlist AND relkind = 'r' AND relrowsecurity
+      AND relowner = 'postgres'::regrole
+  ) OR (SELECT count(*) FROM public.coach_secret_allowlist) <> 24
     OR EXISTS (
-      SELECT FROM pg_namespace n CROSS JOIN LATERAL aclexplode(COALESCE(n.nspacl, acldefault('n', n.nspowner))) grant_row
-      WHERE n.nspname IN ('coach_secrets', 'coach_vault_private') AND (
-        grant_row.grantor <> owner_role OR (grant_row.grantee <> owner_role AND (
-          n.nspname <> 'coach_secrets' OR grant_row.is_grantable OR grant_row.privilege_type <> 'USAGE'
-          OR NOT EXISTS (SELECT FROM pg_roles r WHERE r.oid = grant_row.grantee
-            AND r.rolname IN ('coach_admin', 'coach_app', 'coach_ingress'))
-        ))
-      )
+      (SELECT db_role, secret_name FROM public.coach_secret_allowlist
+       EXCEPT SELECT pair->>0, pair->>1 FROM jsonb_array_elements(expected_pairs) AS pair)
+      UNION ALL
+      (SELECT pair->>0, pair->>1 FROM jsonb_array_elements(expected_pairs) AS pair
+       EXCEPT SELECT db_role, secret_name FROM public.coach_secret_allowlist)
     ) OR EXISTS (
-      SELECT FROM pg_shdepend d WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = ingress
-        AND d.deptype IN ('o', 'a', 'i', 'r') AND NOT (
-          d.dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) AND d.deptype = 'a'
-          AND (
-            (d.classid = 'pg_namespace'::regclass AND d.objid = to_regnamespace('coach_secrets'))
-            OR (d.classid = 'pg_proc'::regclass AND EXISTS (
-              SELECT FROM pg_proc p WHERE p.oid = d.objid AND p.pronamespace = to_regnamespace('coach_secrets')
-            ))
-          )
-        )
+      SELECT FROM unnest(ARRAY['anon', 'authenticated', 'service_role', 'authenticator'] || workload_roles) AS r(role)
+      WHERE has_table_privilege(role, allowlist, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+        OR has_any_column_privilege(role, allowlist, 'SELECT, INSERT, UPDATE, REFERENCES')
+        OR CASE WHEN current_setting('server_version_num')::integer >= 170000
+          THEN has_table_privilege(role, allowlist, 'MAINTAIN') ELSE false END
     ) THEN
-    RAISE EXCEPTION 'Vault reader namespace or ingress dependencies do not match';
+    RAISE EXCEPTION 'Vault allowlist does not match the reviewed rows, owner, RLS or grants';
   END IF;
 
-  FOR permitted IN SELECT rolname FROM pg_roles WHERE rolname = ANY(subjects) LOOP
-    IF has_schema_privilege(permitted.rolname, 'coach_vault_private', 'USAGE')
-      OR has_schema_privilege(permitted.rolname, 'coach_vault_private', 'CREATE')
-      OR has_schema_privilege(permitted.rolname, 'coach_secrets', 'CREATE')
-      OR has_schema_privilege(permitted.rolname, 'coach_secrets', 'USAGE WITH GRANT OPTION')
-      OR has_schema_privilege(permitted.rolname, 'coach_secrets', 'USAGE')
-        IS DISTINCT FROM (permitted.rolname IN ('coach_admin', 'coach_app', 'coach_ingress'))
-    THEN
-      RAISE EXCEPTION 'Vault schema effective ACL does not match';
-    END IF;
-  END LOOP;
+  IF NOT EXISTS (
+    SELECT FROM pg_proc p WHERE p.oid = allowed_reader AND p.proowner = 'postgres'::regrole
+      AND p.prosecdef AND p.provolatile = 's' AND p.proconfig = ARRAY['search_path=""']
+      AND encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') = 'fe99c152e427d6b50c938c6b3841928aa65a55b9d14e18abe8597305fdf014ec'
+  ) OR EXISTS (
+    SELECT FROM pg_proc p
+    CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
+    WHERE p.oid = allowed_reader AND acl.privilege_type = 'EXECUTE'
+      AND (acl.grantor <> p.proowner OR (acl.grantee <> p.proowner
+        AND (acl.grantee = 0 OR acl.grantee::regrole::text <> ALL(workload_roles) OR acl.is_grantable)))
+  ) OR EXISTS (
+    SELECT FROM unnest(workload_roles) AS r(role)
+    WHERE NOT has_function_privilege(role, allowed_reader, 'EXECUTE')
+  ) OR EXISTS (
+    SELECT FROM unnest(ARRAY['anon', 'authenticated', 'service_role', 'authenticator']) AS r(role)
+    WHERE has_function_privilege(role, allowed_reader, 'EXECUTE')
+  ) THEN
+    RAISE EXCEPTION 'Vault reader definition or EXECUTE privileges do not match';
+  END IF;
 
   IF EXISTS (
-    SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname IN ('public', 'private', 'storage', 'realtime', 'auth')
-      AND has_schema_privilege(ingress, n.oid, 'USAGE')
-      AND CASE
-        WHEN c.relkind = 'S' THEN has_sequence_privilege(ingress, c.oid, 'USAGE, SELECT, UPDATE')
-        WHEN c.relkind IN ('r', 'p', 'v', 'm', 'f') THEN
-          has_table_privilege(ingress, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
-          OR has_any_column_privilege(ingress, c.oid, 'SELECT, INSERT, UPDATE, REFERENCES')
-          OR CASE WHEN current_setting('server_version_num')::integer >= 170000
-            THEN has_table_privilege(ingress, c.oid, 'MAINTAIN') ELSE false END
-        ELSE false
-      END
-  ) OR EXISTS (
-    SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname IN ('public', 'private', 'storage', 'realtime', 'auth') AND p.prosecdef
-      AND p.prokind IN ('f', 'p') AND p.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype)
-      AND has_schema_privilege(ingress, n.oid, 'USAGE')
-      AND has_function_privilege(ingress, p.oid, 'EXECUTE')
+    SELECT FROM unnest(workload_roles) AS r(role)
+    WHERE has_schema_privilege(role, vault_schema, 'USAGE, CREATE')
+      OR EXISTS (
+        SELECT FROM pg_class c WHERE c.relnamespace = vault_schema
+          AND CASE
+            WHEN c.relkind = 'S' THEN has_sequence_privilege(role, c.oid, 'USAGE, SELECT, UPDATE')
+            WHEN c.relkind IN ('r', 'p', 'v', 'm', 'f') THEN
+              has_table_privilege(role, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+              OR has_any_column_privilege(role, c.oid, 'SELECT, INSERT, UPDATE, REFERENCES')
+              OR CASE WHEN current_setting('server_version_num')::integer >= 170000
+                THEN has_table_privilege(role, c.oid, 'MAINTAIN') ELSE false END
+            ELSE false END
+      ) OR EXISTS (
+        SELECT FROM pg_proc p WHERE p.pronamespace = vault_schema AND has_function_privilege(role, p.oid, 'EXECUTE')
+      )
   ) THEN
-    RAISE EXCEPTION 'Vault ingress has an unexpected effective application privilege';
+    RAISE EXCEPTION 'A workload has direct Vault privileges';
   END IF;
 
-  FOR permitted IN SELECT rolname FROM pg_roles WHERE rolname IN ('coach_app', 'coach_admin', 'coach_ingress') LOOP
-    IF has_schema_privilege(permitted.rolname, 'vault', 'USAGE')
-      OR has_table_privilege(permitted.rolname, 'vault.decrypted_secrets', 'SELECT')
-      OR has_any_column_privilege(permitted.rolname, 'vault.decrypted_secrets', 'SELECT')
-    THEN
-      RAISE EXCEPTION 'Workload role unexpectedly has direct Vault access';
-    END IF;
-  END LOOP;
+  IF EXISTS (
+    SELECT FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.oid <> allowed_reader
+      AND has_function_privilege(auth_workload, p.oid, 'EXECUTE')
+  ) OR EXISTS (
+    SELECT FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace
+      AND CASE
+        WHEN c.relkind = 'S' THEN has_sequence_privilege(auth_workload, c.oid, 'USAGE, SELECT, UPDATE')
+        WHEN c.relkind IN ('r', 'p', 'v', 'm', 'f') THEN
+          has_table_privilege(auth_workload, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+          OR has_any_column_privilege(auth_workload, c.oid, 'SELECT, INSERT, UPDATE, REFERENCES')
+          OR CASE WHEN current_setting('server_version_num')::integer >= 170000
+            THEN has_table_privilege(auth_workload, c.oid, 'MAINTAIN') ELSE false END
+        ELSE false END
+  ) THEN
+    RAISE EXCEPTION 'The Auth Admin workload has an unexpected public object privilege';
+  END IF;
 END;
-$acl$;
+$install$;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

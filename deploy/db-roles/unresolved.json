@@ -423,15 +423,6 @@
     "proof": "Check the job_queue_mark_failed function overloads against the target catalog and the exact named arguments recorded here. Do not grant the unrelated overload or infer ownership from the TypeScript return type."
   },
   {
-    "path": "lib/secrets/index.ts",
-    "line": 15,
-    "column": 33,
-    "issue": "dynamic-object",
-    "owner": "Supabase access maintainer",
-    "disposition": "pending",
-    "proof": "Resolve reader RPCs against the fixed, generated vault-readers.json contract and independently verify the exposed signatures, schema ACLs and each role choice. Operation and role are selected by trusted server code."
-  },
-  {
     "path": "lib/team-images/generate.ts",
     "line": 42,
     "column": 48,

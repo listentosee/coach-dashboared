@@ -98,6 +98,21 @@ SQL
     run_sql supabase_admin -c "COMMENT ON DATABASE postgres IS 'codex disposable B3v Fillout survey fixture'"
     run_sql supabase_admin -v b3v_local_fixture=1 < supabase/migrations/__tests__/20261202212000_scope_fillout_surveys.assert.sql
   fi
+  if [[ "${migration##*/}" == 20261203183300_single_vault_reader.sql ]]; then
+    if vault_output="$(
+      {
+        printf '%s\n' 'BEGIN;' "CREATE TYPE coach_secrets.disposable_unreviewed AS ENUM ('fixture');"
+        sed '1d' "$migration"
+      } | run_sql postgres 2>&1
+    )"; then
+      printf '%s\n' 'Vault reader migration accepted an unexpected schema object' >&2
+      exit 1
+    fi
+    if [[ "$vault_output" != *'Unexpected object or missing reviewed routine'* ]]; then
+      printf '%s\n' "$vault_output" >&2
+      exit 1
+    fi
+  fi
   run_sql postgres < "$migration"
 
   case "${migration##*/}" in
@@ -124,6 +139,11 @@ SQL
       run_sql postgres < "$migration"
       run_sql supabase_admin -c "COMMENT ON DATABASE postgres IS 'codex disposable Auth Admin fixture'"
       run_sql supabase_admin < supabase/migrations/__tests__/20261203145911_auth_admin_workload.assert.sql
+      ;;
+    20261203183300_single_vault_reader.sql)
+      run_sql postgres < "$migration"
+      run_sql supabase_admin -c "COMMENT ON DATABASE postgres IS 'codex disposable single Vault reader fixture'"
+      run_sql supabase_admin < supabase/migrations/__tests__/20261203183300_single_vault_reader.assert.sql
       ;;
     20261203160824_vault_env_secret_names.sql|20261203162316_remove_sms_notifications.sql)
       run_sql postgres < "$migration"

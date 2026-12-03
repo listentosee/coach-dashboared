@@ -7,7 +7,9 @@ import { centralGrantRows } from './render-central-workload'
 import activeManifest from '../../deploy/db-roles/coach-role-grants.json'
 import { parseActiveGrantManifest } from './render-active'
 import vaultReaders from '../../deploy/db-roles/vault-readers.json'
-import { compareActiveCatalogs, compareCatalogs, parseCatalog, privilege, runCatalogDrift, type CatalogSnapshot } from './drift'
+import { compareActiveCatalogs, compareCatalogs, inspectSingleVaultReader, parseCatalog, privilege, runCatalogDrift, type CatalogSnapshot } from './drift'
+
+import { vaultAllowlistPairs, vaultReaderSource, vaultWorkloadRoles } from './render-vault'
 
 const baselineRoles = ['anon', 'authenticated', 'authenticator', 'postgres', 'service_role', 'supabase_admin'] as const
 const scoped = ['coach_app', 'coach_admin'] as const
@@ -600,4 +602,61 @@ it('loads the checked-in manifest for --mode active and fails without an indepen
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
+})
+
+describe('single Vault reader catalog', () => {
+  function vaultCatalog() {
+    const result = before()
+    const execute = privilege.EXECUTE
+    result.vaultAllowlist = vaultAllowlistPairs(vaultReaders)
+    result.vaultReaderSettings = ['search_path=""']
+    for (const role of vaultWorkloadRoles) {
+      result.roles.push([role, false, false, false, false, false, false, false, -1, null])
+      result.effectiveRoles.push(role)
+    }
+    result.activeProof = {
+      routineArguments: [['public', 'probe', '', []], ['public', 'native_trigger', '', []],
+        ['public', 'get_coach_secret', 'p_name text', ['text']]],
+      scopedRoleSettings: [],
+      unprojectedScopedDependencies: [],
+    }
+    result.objects.push(
+      ['relation', 'public', 'coach_secret_allowlist', null, 'postgres', ['r', true, false, false, false], [], []],
+      ['routine', 'public', 'get_coach_secret', 'p_name text', 'postgres', ['f', true, 'text', false, 'plpgsql', 's', false],
+        [['postgres', 'postgres', execute, 0], ...vaultWorkloadRoles.map((role): [string, string, number, number] =>
+          ['postgres', role, execute, 0])], vaultWorkloadRoles.map((role) => [role, execute, 0])],
+    )
+    result.routineSources.push(['public', 'get_coach_secret', 'p_name text',
+      createHash('sha256').update(vaultReaderSource(vaultReaders)).digest('hex'), false, false, false])
+    return result
+  }
+
+  function check(candidate: CatalogSnapshot) {
+    const differences: string[] = []
+    inspectSingleVaultReader(parseCatalog(candidate), documentedSchemas, differences)
+    return differences.join('\n')
+  }
+
+  it('accepts the reviewed 24 pairs and isolated reader', () => {
+    expect(check(vaultCatalog())).toBe('')
+  })
+
+  it('rejects substitutions that preserve the pair count, source drift and expanded Auth Admin access', () => {
+    const candidate = vaultCatalog()
+    candidate.vaultAllowlist![0][1] = 'UNREVIEWED_SLOT'
+    candidate.routineSources.at(-1)![3] = '0'.repeat(64)
+    candidate.objects[2][7].push(['coach_auth', privilege.SELECT, 0])
+    const differences = check(candidate)
+    expect(differences).toContain('Vault allowlist differs')
+    expect(differences).toContain('Vault reader signature, identity check, settings or ACL differs')
+    expect(differences).toContain('Auth Admin workload has an unexpected public privilege')
+  })
+
+  it('rejects an exposed retired schema and any wrong effective reader grant', () => {
+    const candidate = vaultCatalog()
+    candidate.postgrestSettings.push(['all', 'authenticator', ['public', 'coach_secrets']])
+    candidate.objects.at(-1)![7].push(['authenticated', privilege.EXECUTE, 0])
+    expect(check(candidate)).toContain('PostgREST exposes a retired or private Vault schema: coach_secrets')
+    expect(check(candidate)).toContain('Unexpected effective Vault reader privilege for authenticated')
+  })
 })

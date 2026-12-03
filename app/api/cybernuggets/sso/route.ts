@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logging/safe-logger'
 import { readCredential, CredentialUnavailableError } from '@/lib/secrets'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
@@ -83,14 +84,14 @@ export async function GET(req: NextRequest) {
       .single()
 
     if (profileError && profileError.code !== 'PGRST116') {
-      console.error('CyberNuggets profile lookup error', profileError)
+      logger.error('CyberNuggets profile lookup error')
       return NextResponse.json({ error: 'Failed to load profile' }, { status: 500, headers: { 'Cache-Control': 'no-store' } })
     }
 
     const partnerAppId = process.env.CYBERNUGGETS_PARTNER_APP_ID
 
     if (!partnerAppId) {
-      console.error('CyberNuggets SSO missing configuration')
+      logger.error('CyberNuggets SSO missing configuration')
       return NextResponse.json({ error: 'CyberNuggets SSO not configured' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
     }
 
@@ -105,7 +106,7 @@ export async function GET(req: NextRequest) {
     try {
       target = new URL('/auth/partner-sso', baseUrl)
     } catch (error) {
-      console.error('Invalid CYBERNUGGETS_SSO_BASE_URL value', error)
+      logger.error('Invalid CYBERNUGGETS_SSO_BASE_URL value')
       return NextResponse.json({ error: 'CyberNuggets SSO misconfigured' }, { status: 500, headers: { 'Cache-Control': 'no-store' } })
     }
 
@@ -144,7 +145,7 @@ export async function GET(req: NextRequest) {
     if (error instanceof CredentialUnavailableError) {
       return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
     }
-    console.error('CyberNuggets SSO error')
+    logger.error('CyberNuggets SSO error')
     return NextResponse.json({ error: 'Failed to start CyberNuggets session' }, { status: 500, headers: { 'Cache-Control': 'no-store' } })
   }
 }

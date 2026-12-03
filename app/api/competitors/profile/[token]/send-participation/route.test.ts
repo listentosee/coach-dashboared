@@ -49,7 +49,7 @@ describe('POST send-participation', () => {
     const response = await sendParticipation(captchaToken)
 
     expect(response.status).toBe(403)
-    expect(await response.json()).toEqual({ error: 'Verification failed. Please try again.' })
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Verification failed. Please try again." } })
     expect(mocks.serviceClient).not.toHaveBeenCalled()
     expect(mocks.getZohoAccessToken).not.toHaveBeenCalled()
     expect(mocks.fetch).not.toHaveBeenCalled()
@@ -106,7 +106,7 @@ describe('POST send-participation', () => {
     const response = await sendParticipation('fixture-participation-captcha')
 
     expect(response.status).toBe(502)
-    expect(await response.json()).toEqual({ error: 'Failed to load template' })
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to load template" } })
   })
 
 })

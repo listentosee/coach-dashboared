@@ -1,3 +1,7 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { z } from 'zod';
@@ -28,32 +32,24 @@ marked.use({ gfm: true, breaks: true });
 // POST /api/messaging/announcements/competitors/send
 // ---------------------------------------------------------------------------
 
-export async function POST(req: NextRequest) {
+export const POST = apiHandler(async (req: NextRequest) => {
   try {
     // ----- Auth -----
     const supabase = createServerClient();
 
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError("NOT_AUTHENTICATED");
     }
 
     const isAdmin = await isUserAdmin(supabase, user.id);
     if (!isAdmin) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      throw new AuthError("INSUFFICIENT_ROLE");
     }
 
     // ----- Validate request body -----
     const rawBody = await req.json();
-    const parsed = requestBodySchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: 'Validation failed', details: parsed.error.flatten().fieldErrors },
-        { status: 400 },
-      );
-    }
-
-    const { subject, body: markdownBody, dryRun, coachId, audience } = parsed.data;
+    const { subject, body: markdownBody, dryRun, coachId, audience } = requestBodySchema.parse(rawBody);
 
     // ----- Convert markdown to HTML -----
     const bodyHtml = await marked.parse(markdownBody);
@@ -72,11 +68,11 @@ export async function POST(req: NextRequest) {
 
     // ----- Dry run: return counts without persisting anything -----
     if (dryRun) {
-      return NextResponse.json({
+      return NextResponse.json(success({
         recipientCount: recipients.length,
         skippedCount: skipped.length,
         skippedReasons,
-      });
+      }));
     }
 
     // ----- Insert campaign row -----
@@ -93,8 +89,8 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (campaignError || !campaign) {
-      console.error('[competitor-announcement] Failed to create campaign', campaignError?.message);
-      return NextResponse.json({ error: 'Failed to create campaign' }, { status: 500 });
+      logger.error('[competitor-announcement] Failed to create campaign');
+      return apiError("INTERNAL_ERROR", "Failed to create campaign", 500);
     }
 
     const campaignId = campaign.id;
@@ -113,13 +109,13 @@ export async function POST(req: NextRequest) {
         .insert(recipientRows);
 
       if (recipientError) {
-        console.error('[competitor-announcement] Failed to insert recipients', recipientError.message);
+        logger.error('[competitor-announcement] Failed to insert recipients');
         // Mark campaign as failed since we couldn't persist recipients
         await serviceClient
           .from('competitor_announcement_campaigns')
           .update({ status: 'failed' })
           .eq('id', campaignId);
-        return NextResponse.json({ error: 'Failed to insert recipients' }, { status: 500 });
+        return apiError("INTERNAL_ERROR", "Failed to insert recipients", 500);
       }
     }
 
@@ -129,21 +125,17 @@ export async function POST(req: NextRequest) {
       payload: { campaignId },
     });
 
-    console.log(
-      '[competitor-announcement] Campaign created',
-      campaignId,
-      'recipients:', recipients.length,
-      'skipped:', skipped.length,
-    );
+    logger.info('[competitor-announcement] Campaign created');
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       campaignId,
       recipientCount: recipients.length,
       skippedCount: skipped.length,
       skippedReasons,
-    });
+    }));
   } catch (error: any) {
-    console.error('[competitor-announcement] Unexpected error', error?.message);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    if (error instanceof ApiException || error instanceof z.ZodError) throw error;
+    logger.error('[competitor-announcement] Unexpected error');
+    return apiError("INTERNAL_ERROR", "Internal server error", 500);
   }
-}
+});

@@ -1,3 +1,8 @@
+import { z } from 'zod';
+import { rejectPublicRateLimit } from '@/lib/api/public-rate-limit';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException } from '@/lib/errors';
 import { CredentialUnavailableError } from '@/lib/secrets'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server'
@@ -6,15 +11,22 @@ import { requestHostnames, verifyTurnstile } from '@/lib/auth/turnstile'
 import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions'
 import { logger } from '@/lib/logging/safe-logger'
 
-export async function POST(request: NextRequest, context: { params: Promise<{ token: string }> }) {
+const participationSchema = z.object({
+  captchaToken: z.string().optional(),
+  email_personal: z.string().nullish(),
+})
+
+export const POST = apiHandler(async (request: NextRequest, context: { params: Promise<{ token: string }> }) => {
+  const limited = rejectPublicRateLimit(request, 'profile-participation');
+  if (limited) return limited;
+
   try {
-    const body = await request.json().catch(() => null)
-    const captchaToken = body?.captchaToken
+    const { captchaToken, email_personal: emailOverride } = participationSchema.parse(await request.json().catch(() => ({})))
     if (typeof captchaToken !== 'string' || !captchaToken
       || !await verifyTurnstile(captchaToken, {
         hostnames: requestHostnames(request), action: TURNSTILE_ACTIONS.sendParticipation,
       })) {
-      return NextResponse.json({ error: 'Verification failed. Please try again.' }, { status: 403 })
+      return apiError("FORBIDDEN", "Verification failed. Please try again.", 403)
     }
 
     const { token } = await context.params
@@ -25,34 +37,33 @@ export async function POST(request: NextRequest, context: { params: Promise<{ to
       .select('id, coach_id, first_name, last_name, grade, email_school, email_personal, is_18_or_over, profile_update_token_expires')
       .eq('profile_update_token', token)
       .single()
-    if (error || !competitor) return NextResponse.json({ error: 'Profile not found or token expired' }, { status: 404 })
+    if (error || !competitor) return apiError("NOT_FOUND", "Profile not found or token expired", 404)
 
     // Validate token is active
     if (competitor.profile_update_token_expires && new Date(competitor.profile_update_token_expires) < new Date()) {
-      return NextResponse.json({ error: 'Link has expired. Contact your coach for a new link.' }, { status: 400 })
+      return apiError("INVALID_REQUEST", "Link has expired. Contact your coach for a new link.", 400)
     }
 
     // 18+ only
     if (!competitor.is_18_or_over) {
-      return NextResponse.json({ error: 'Participation agreement is only available for 18+ participants.' }, { status: 400 })
+      return apiError("INVALID_REQUEST", "Participation agreement is only available for 18+ participants.", 400)
     }
     // Required fields
     if (!competitor.grade) {
-      return NextResponse.json({ error: 'Grade is required before sending.' }, { status: 400 })
+      return apiError("INVALID_REQUEST", "Grade is required before sending.", 400)
     }
     // Accept personal email override from the request body (unsaved form value)
-    const emailOverride = typeof body.email_personal === 'string' ? body.email_personal : undefined
 
     // Prefer override > competitor.personal > school
     const email = ((emailOverride || (competitor as any).email_personal || competitor.email_school) || '').trim()
     if (!/.+@.+\..+/.test(email)) {
-      return NextResponse.json({ error: 'Please enter a valid personal email on the form before sending.' }, { status: 400 })
+      return apiError("INVALID_REQUEST", "Please enter a valid personal email on the form before sending.", 400)
     }
 
     // Fetch coach school for template prefill
     const { data: coach } = await supabase.from('profiles').select('school_name').eq('id', competitor.coach_id).single()
     const schoolText = (coach?.school_name && String(coach.school_name).trim()) || ''
-    if (!schoolText) return NextResponse.json({ error: 'Coach school is missing; contact your coach.' }, { status: 400 })
+    if (!schoolText) return apiError("INVALID_REQUEST", "Coach school is missing; contact your coach.", 400)
 
     // Prevent duplicate active agreements
     const { data: existingAgreements } = await supabase
@@ -62,7 +73,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ to
       .order('created_at', { ascending: false })
       .limit(10)
     const hasActive = (existingAgreements || []).some(a => ['sent','viewed','print_ready'].includes((a as any).status))
-    if (hasActive) return NextResponse.json({ error: 'An active release already exists. Please complete or cancel it before sending another.' }, { status: 409 })
+    if (hasActive) return apiError("CONFLICT", "An active release already exists. Please complete or cancel it before sending another.", 409)
 
     // Build Zoho request
     const templateId = process.env.ZOHO_SIGN_TEMPLATE_ID_ADULT!
@@ -76,11 +87,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ to
     if (!tRes.ok) {
       await tRes.body?.cancel().catch(() => {})
       logger.error('Participation template lookup failed')
-      return NextResponse.json({ error: 'Failed to load template' }, { status: 502 })
+      return apiError("DELIVERY_FAILED", "Failed to load template", 502)
     }
     const tJson = await tRes.json()
     const action = tJson.templates?.actions?.[0]
-    if (!action) return NextResponse.json({ error: 'Template has no signer action' }, { status: 400 })
+    if (!action) return apiError("INVALID_REQUEST", "Template has no signer action", 400)
 
     const actionPayload = {
       action_id: action.action_id,
@@ -114,7 +125,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ to
     const createJson = await createRes.json().catch(() => ({}))
     if (!createRes.ok || createJson.status !== 'success') {
       logger.error('Participation agreement provider request failed')
-      return NextResponse.json({ error: 'Zoho Sign create failed' }, { status: 502 })
+      return apiError("DELIVERY_FAILED", "Zoho Sign create failed", 502)
     }
     const requestId = createJson.requests?.request_id as string
 
@@ -128,14 +139,15 @@ export async function POST(request: NextRequest, context: { params: Promise<{ to
       signers: [{ role: 'Participant', email, name: `${competitor.first_name} ${competitor.last_name}`, status: 'sent' }],
       metadata: { templateId, mode: 'email', notes }
     })
-    if (agreementError) return NextResponse.json({ error: 'Failed to create agreement record' }, { status: 500 })
+    if (agreementError) return apiError("INTERNAL_ERROR", "Failed to create agreement record", 500)
 
-    return NextResponse.json({ ok: true, requestId })
+    return NextResponse.json(success({ ok: true, requestId }))
   } catch (error) {
+    if (error instanceof ApiException || error instanceof z.ZodError) throw error;
     if (error instanceof CredentialUnavailableError) {
-      return NextResponse.json({ error: 'Participation agreement service is temporarily unavailable.' }, { status: 503 })
+      return apiError("CREDENTIAL_UNAVAILABLE", "Participation agreement service is temporarily unavailable.", 503)
     }
     logger.error('Participation agreement send failed')
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return apiError("INTERNAL_ERROR", "Internal server error", 500)
   }
-}
+});

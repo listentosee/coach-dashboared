@@ -36,7 +36,7 @@ it('returns a classified retryable failure without sending any credential if Vau
 it('uses the shared automation reader with the app role before sending the internal request', async () => {
   const token = 'fixture-vault-automation-only';
   mocks.readCredential.mockResolvedValueOnce(token);
-  fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
+  fetchMock.mockResolvedValueOnce(Response.json({ data: { ok: true }, error: null }));
   expect(await run()).toEqual({ status: 'succeeded', output: { ok: true } });
   expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('internalAutomation', 'coach_app');
   expect(fetchMock).toHaveBeenCalledExactlyOnceWith(

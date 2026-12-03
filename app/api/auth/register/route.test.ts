@@ -54,7 +54,7 @@ function register(overrides: object = {}) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', host: 'coach.example.invalid' },
     body: JSON.stringify({ ...registration, ...overrides }),
-  }))
+  }), {})
 }
 
 describe('POST /api/auth/register', () => {
@@ -72,7 +72,7 @@ describe('POST /api/auth/register', () => {
     const response = await register({ redirectTo: 'https://other.example.invalid', profileRole: 'admin' })
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ ok: true })
+    expect(await response.json()).toEqual({ data: { ok: true }, error: null })
     expect(mocks.findEmailConflicts).toHaveBeenCalledExactlyOnceWith({ emails: [email], supabase: service })
     expect(mocks.createServerClient).toHaveBeenCalledOnce()
     expect(mocks.verifyTurnstile).not.toHaveBeenCalled()
@@ -103,8 +103,8 @@ describe('POST /api/auth/register', () => {
   })
 
   it('rejects invalid fields or missing token before any service call', async () => {
-    expect((await register({ shipping: 'Other' })).status).toBe(400)
-    expect((await register({ captchaToken: undefined })).status).toBe(403)
+    expect((await register({ shipping: 'Other' })).status).toBe(422)
+    expect((await register({ captchaToken: undefined })).status).toBe(422)
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
     expect(mocks.verifyTurnstile).not.toHaveBeenCalled()
     expect(mocks.signInWithOtp).not.toHaveBeenCalled()
@@ -129,7 +129,7 @@ describe('POST /api/auth/register', () => {
     const response = await register()
 
     expect(response.status).toBe(409)
-    expect(await response.json()).toEqual({ error: 'Email already in use' })
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Email already in use" } })
     expect(mocks.verifyTurnstile).toHaveBeenCalledExactlyOnceWith(captchaToken, {
       hostnames: ['coach.example.invalid'], action: 'register',
     })
@@ -167,7 +167,7 @@ describe('POST /api/auth/register', () => {
     const result = await register()
 
     expect(result.status).toBe(503)
-    expect(await result.json()).toEqual({ error: 'Service temporarily unavailable' })
+    expect(await result.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Service temporarily unavailable" } })
     expect(mocks.signInWithOtp).not.toHaveBeenCalled()
   })
 
@@ -177,6 +177,6 @@ describe('POST /api/auth/register', () => {
     const response = await register()
 
     expect(response.status).toBe(502)
-    expect(await response.json()).toEqual({ error: 'Could not send the verification link. Try again.' })
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Could not send the verification link. Try again." } })
   })
 })

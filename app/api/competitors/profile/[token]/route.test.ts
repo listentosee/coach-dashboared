@@ -27,7 +27,7 @@ describe('competitor profile token read', () => {
     const response = await getProfile();
 
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: 'Profile not found or token expired' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Profile not found or token expired" } });
     expect(mocks.serviceClient).not.toHaveBeenCalled();
   });
 
@@ -46,7 +46,7 @@ describe('competitor profile token read', () => {
     const response = await getProfile();
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ profile });
+    expect(await response.json()).toEqual({ data: { profile }, error: null });
     expect(mocks.eq.mock.calls).toEqual([
       ['id', 'fixture'],
       ['profile_update_token', 'fixture-token'],

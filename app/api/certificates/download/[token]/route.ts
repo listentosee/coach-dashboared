@@ -1,3 +1,5 @@
+// Admission: Public attachment download requires the certificate claim capability token and a completed survey.
+import { rejectPublicRateLimit } from '@/lib/api/public-rate-limit';
 import { logger } from '@/lib/logging/safe-logger';
 import { Buffer } from 'node:buffer';
 import { NextResponse } from 'next/server';
@@ -22,6 +24,9 @@ export async function GET(
   _req: Request,
   context: { params: Promise<{ token: string }> }
 ) {
+  const limited = rejectPublicRateLimit(_req, 'certificate-download', undefined, 'attachment');
+  if (limited) return limited;
+
   try {
     const { token } = await context.params;
     const certificate = await getCertificateClaimByToken(token);

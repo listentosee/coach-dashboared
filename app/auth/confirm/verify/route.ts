@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { createServerClient, type SetAllCookies } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { authReturnResponse, isEmailOtpType, logAuthConfirm, resolveAuthReturn, type AuthReturnResult } from '@/lib/auth/auth-return'
@@ -10,18 +11,33 @@ function formText(form: FormData | null, name: string): string | null {
   return typeof value === 'string' ? value : null
 }
 
+const confirmationSchema = z.object({
+  tokenHash: z.string().refine((value) => Boolean(value.trim())),
+  otpType: z.string().refine(isEmailOtpType),
+  next: z.string().nullable(),
+  captchaToken: z.string().nullable(),
+})
+
+function confirmedOtpType(value: string | null) {
+  return isEmailOtpType(value) ? value : 'unknown'
+}
+
 export async function POST(request: NextRequest) {
   const form = await request.formData().catch(() => null)
-  const tokenHash = formText(form, 'token_hash')
-  const type = formText(form, 'type')
-  const otpType = isEmailOtpType(type) ? type : 'unknown'
-
-  if (!tokenHash?.trim() || otpType === 'unknown') {
-    return authReturnResponse(request, otpType, { outcome: 'malformed' }, 303)
+  const requestedType = confirmedOtpType(formText(form, 'type'))
+  let fields: z.infer<typeof confirmationSchema>
+  try {
+    fields = confirmationSchema.parse({
+      tokenHash: formText(form, 'token_hash'),
+      otpType: requestedType,
+      next: formText(form, 'next'),
+      captchaToken: formText(form, 'captchaToken'),
+    })
+  } catch (error) {
+    if (!(error instanceof z.ZodError)) throw error
+    return authReturnResponse(request, requestedType, { outcome: 'malformed' }, 303)
   }
-
-  const next = formText(form, 'next')
-  const captchaToken = formText(form, 'captchaToken')
+  const { tokenHash, otpType, next, captchaToken } = fields
   const { origin } = new URL(request.url)
   let challengeAccepted = false
   try {

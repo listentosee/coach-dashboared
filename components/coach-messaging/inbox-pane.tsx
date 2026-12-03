@@ -143,7 +143,7 @@ export function CoachInboxPane({
       const scope = viewMode === 'archived' ? 'archived' : 'messages'
       const res = await fetch(`/api/messaging/search?q=${encodeURIComponent(query)}&scope=${scope}`)
       if (!res.ok) return
-      const { results = [] } = await res.json()
+      const { data: { results = [] } } = await res.json()
       // Results contain conversation_id fields - collect them
       const ids = new Set<string>()
       for (const r of results) {

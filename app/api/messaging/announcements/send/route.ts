@@ -1,3 +1,7 @@
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server'
 import { logMessagingFailure } from '@/lib/coach-messaging/log-operation-failure'
 import { createServerClient } from '@/lib/supabase/server'
@@ -5,32 +9,34 @@ import { isUserAdmin } from '@/lib/utils/admin-check'
 
 // Admin-only: post a message to the global Announcements conversation
 // Ensures the announcements conversation exists and all coaches are members.
-export async function POST(req: NextRequest) {
+const announcementSchema = z.object({
+  title: z.string().nullish(),
+  body: z.string().refine((value) => value.trim().length > 0),
+})
+
+export const POST = apiHandler(async (req: NextRequest) => {
   try {
     const supabase = createServerClient()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
     if (authError) logMessagingFailure('announcement authentication', authError)
-    if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (authError || !user) throw new AuthError("NOT_AUTHENTICATED")
 
     const isAdmin = await isUserAdmin(supabase, user.id)
-    if (!isAdmin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    if (!isAdmin) throw new AuthError("INSUFFICIENT_ROLE")
 
-    const { title, body } = await req.json() as { title?: string, body?: string }
-    if (!body || body.trim().length === 0) {
-      return NextResponse.json({ error: 'Message body required' }, { status: 400 })
-    }
+    const { title, body } = announcementSchema.parse(await req.json().catch(() => null))
 
-    // The RPC creates members and posts the message before attachment binding commits.
     const { data: newId, error: rpcErr } = await supabase
       .rpc('create_announcement_and_broadcast', { p_title: title || 'Announcement', p_body: body })
     if (rpcErr) {
       logMessagingFailure('announcement send', rpcErr)
-      return NextResponse.json({ error: 'Failed to send announcement' }, { status: 400 })
+      return apiError("INVALID_REQUEST", "Failed to send announcement", 400)
     }
 
-    return NextResponse.json({ ok: true, conversationId: newId })
+    return NextResponse.json(success({ ok: true, conversationId: newId }))
   } catch (error) {
+    if (error instanceof ApiException || error instanceof z.ZodError) throw error;
     logMessagingFailure('announcement unexpected', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return apiError("INTERNAL_ERROR", "Internal server error", 500)
   }
-}
+});

@@ -1,17 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import { isBoundedProof, matchesProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { logger } from '@/lib/logging/safe-logger';
 
-type SendGridEventPayload = Record<string, unknown> & {
-  event?: string;
-  email?: string;
-  reason?: string;
-  response?: string;
-  status?: string;
-  custom_args?: Record<string, unknown>;
-};
+const sendGridEventSchema = z.object({
+  event: z.string().nullish(),
+  email: z.string().nullish(),
+  custom_args: z.record(z.unknown()).nullish(),
+}).passthrough();
+const webhookPayloadSchema = z.union([sendGridEventSchema, z.array(sendGridEventSchema)]);
+
+type SendGridEventPayload = z.infer<typeof sendGridEventSchema>;
 
 function getEventArg(event: SendGridEventPayload, key: string): string | null {
   const direct = event[key];
@@ -55,19 +56,26 @@ export async function POST(req: NextRequest) {
     throw error;
   }
 
-  const supabase = getServiceRoleSupabaseClient();
-
-  let events: unknown;
+  let payload: unknown;
   try {
-    events = await req.json();
+    payload = await req.json();
   } catch {
     logger.warn('SendGrid webhook payload was not valid JSON');
     return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
   }
 
-  const rows: SendGridEventPayload[] = Array.isArray(events) ? (events as SendGridEventPayload[]) : [events as SendGridEventPayload];
+  let events: z.infer<typeof webhookPayloadSchema>;
+  try {
+    events = webhookPayloadSchema.parse(payload);
+  } catch (error) {
+    if (!(error instanceof z.ZodError)) throw error;
+    return NextResponse.json({ error: 'Invalid webhook payload' }, { status: 422 });
+  }
+
+  const rows = Array.isArray(events) ? events : [events];
   if (rows.length === 0) return NextResponse.json({ ok: true, processed: 0 });
 
+  const supabase = getServiceRoleSupabaseClient();
   const invalidEvents = new Set(['bounce', 'dropped', 'blocked']);
   const announcementTerminalStatuses = new Set(['delivered', 'bounced', 'dropped', 'blocked', 'skipped', 'unconfirmed']);
   let processed = 0;
@@ -134,7 +142,6 @@ export async function POST(req: NextRequest) {
 
       // Map SendGrid event type to recipient status
       let recipientStatus: string | null = null;
-      let recipientError: string | null = null;
 
       if (eventType === 'delivered') {
         recipientStatus = 'delivered';
@@ -167,19 +174,13 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      // Extract error reason for failure events
-      if (recipientStatus !== 'delivered') {
-        const errorTextRaw = (event.reason || event.response || event.status || '').toString().trim();
-        recipientError = errorTextRaw ? errorTextRaw.slice(0, 1000) : null;
-      }
-
       // Update the recipient row
       const updatePayload: Record<string, unknown> = {
         status: recipientStatus,
         updated_at: new Date().toISOString(),
       };
-      if (recipientError !== null) {
-        updatePayload.error = recipientError;
+      if (recipientStatus !== 'delivered') {
+        updatePayload.error = `Email delivery ${recipientStatus}`;
       }
 
       const { error: recipientUpdateErr } = await supabase
@@ -188,12 +189,7 @@ export async function POST(req: NextRequest) {
         .match({ campaign_id: campaignId, competitor_id: competitorId });
 
       if (recipientUpdateErr) {
-        logger.warn('[sendgrid-webhook] Failed to update announcement recipient', {
-          campaignId,
-          competitorId,
-          eventType,
-          error: recipientUpdateErr.message,
-        });
+        logger.warn('[sendgrid-webhook] Failed to update announcement recipient');
         continue;
       }
 
@@ -216,9 +212,7 @@ export async function POST(req: NextRequest) {
 
         if (!campaignUpdateErr) {
           completedCampaigns += 1;
-          logger.info('[sendgrid-webhook] Campaign completed — all recipients terminal', {
-            campaignId,
-          });
+          logger.info('[sendgrid-webhook] Campaign completed — all recipients terminal');
         }
       }
 
@@ -238,10 +232,8 @@ export async function POST(req: NextRequest) {
       continue;
     }
 
-    const errorTextRaw = (event.reason || event.response || event.status || '').toString().trim();
-    const errorText = errorTextRaw ? errorTextRaw.slice(0, 1000) : null;
-
     if (invalidEvents.has(eventType)) {
+      const errorText = `Email delivery failed (${eventType})`;
       const { error: agreementErr } = await supabase
         .from('agreements')
         .update({
@@ -271,7 +263,7 @@ export async function POST(req: NextRequest) {
         .update({
           parent_email_is_valid: false,
           parent_email_validated_at: new Date().toISOString(),
-          parent_email_invalid_reason: errorText || eventType,
+          parent_email_invalid_reason: errorText,
         })
         .eq('id', competitorId);
 

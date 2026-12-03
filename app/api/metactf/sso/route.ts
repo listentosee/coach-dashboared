@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logging/safe-logger'
 import { readCredential, CredentialUnavailableError } from '@/lib/secrets'
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
@@ -59,7 +60,7 @@ export async function GET() {
       .single()
 
     if (profileError && profileError.code !== 'PGRST116') {
-      console.error('MetaCTF SSO profile lookup error', profileError)
+      logger.error('MetaCTF SSO profile lookup error')
       return NextResponse.json({ error: 'Failed to load profile' }, { status: 500, headers: { 'Cache-Control': 'no-store' } })
     }
 
@@ -82,7 +83,7 @@ export async function GET() {
     try {
       target = new URL(connectUrl)
     } catch (error) {
-      console.error('Invalid METACTF_SSO_URL value', error)
+      logger.error('Invalid METACTF_SSO_URL value')
       return NextResponse.json({ error: 'MetaCTF SSO misconfigured' }, { status: 500, headers: { 'Cache-Control': 'no-store' } })
     }
 
@@ -106,7 +107,7 @@ export async function GET() {
     if (error instanceof CredentialUnavailableError) {
       return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
     }
-    console.error('MetaCTF SSO error')
+    logger.error('MetaCTF SSO error')
     return NextResponse.json({ error: 'Failed to start MetaCTF session' }, { status: 500, headers: { 'Cache-Control': 'no-store' } })
   }
 }

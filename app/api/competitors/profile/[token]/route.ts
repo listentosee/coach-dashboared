@@ -1,17 +1,25 @@
+// Admission: Public read requires the active profile update link capability and a token-scoped record lookup.
+import { rejectPublicRateLimit } from '@/lib/api/public-rate-limit';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { findActiveProfileUpdateToken } from '@/lib/competitors/profile-update-token';
 import { logger } from '@/lib/logging/safe-logger';
 
-export async function GET(
+export const GET = apiHandler(async (
   request: NextRequest,
   context: { params: Promise<{ token: string }> }
-) {
+) => {
+  const limited = rejectPublicRateLimit(request, 'profile-read');
+  if (limited) return limited;
+
   try {
     const { token } = await context.params;
     const competitorId = await findActiveProfileUpdateToken(token);
     if (!competitorId) {
-      return NextResponse.json({ error: 'Profile not found or token expired' }, { status: 404 });
+      return apiError("NOT_FOUND", "Profile not found or token expired", 404);
     }
 
     const supabase = getServiceRoleSupabaseClient();
@@ -24,18 +32,16 @@ export async function GET(
       .maybeSingle();
     if (error) throw error;
     if (!competitor) {
-      return NextResponse.json({ error: 'Profile not found or token expired' }, { status: 404 });
+      return apiError("NOT_FOUND", "Profile not found or token expired", 404);
     }
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       profile: competitor
-    });
+    }));
 
-  } catch {
+  } catch (caught) {
+    if (caught instanceof ApiException) throw caught;
     logger.error('Profile lookup failed');
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+    return apiError("INTERNAL_ERROR", "Internal server error", 500);
   }
-}
+});

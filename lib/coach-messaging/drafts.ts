@@ -26,7 +26,7 @@ function notifyDraftsUpdated() {
 export async function listDrafts(): Promise<CoachMessageDraft[]> {
   const res = await fetch('/api/messaging/drafts', { method: 'GET' })
   if (!res.ok) return []
-  const json = await res.json()
+  const { data: json } = await res.json()
   return (json.drafts as CoachMessageDraft[]) || []
 }
 
@@ -37,7 +37,7 @@ export async function upsertDraft(draft: CoachMessageDraft): Promise<CoachMessag
     body: JSON.stringify(draft),
   })
   if (!res.ok) return null
-  const json = await res.json()
+  const { data: json } = await res.json()
   notifyDraftsUpdated()
   return (json.draft as CoachMessageDraft) || null
 }

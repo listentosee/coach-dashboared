@@ -30,11 +30,12 @@ describe('/update-profile Turnstile', () => {
     vi.stubGlobal('fetch', mocks.fetch)
     vi.stubGlobal('alert', mocks.alert)
     mocks.fetch.mockResolvedValueOnce(Response.json({
-      profile: {
+      data: { profile: {
         id: 'fixture', first_name: 'Fixture', last_name: 'Competitor', grade: '12',
         gender: 'prefer_not_to_say', race: 'other', ethnicity: 'not_hispanic', years_competing: 1,
         level_of_technology: 'pc', is_18_or_over: true, email_personal: 'participant@example.invalid',
-      },
+      } },
+      error: null,
     }))
   })
   afterEach(() => {
@@ -65,7 +66,7 @@ describe('/update-profile Turnstile', () => {
     expect(mocks.fetch).toHaveBeenCalledTimes(2)
     expect(mocks.fetch.mock.calls[1][0]).toBe('/api/competitors/profile/fixture-link/send-participation')
     expect(JSON.parse(mocks.fetch.mock.calls[1][1].body)).toMatchObject({ captchaToken: 'fixture-send-participation-2' })
-    await act(async () => finishRequest(Response.json({ ok: true })))
+    await act(async () => finishRequest(Response.json({ data: { ok: true }, error: null })))
     expect(mocks.alert).toHaveBeenCalledOnce()
     expect(mocks.reset).toHaveBeenCalledExactlyOnceWith('send-participation')
     expect(send.disabled).toBe(true)
@@ -74,7 +75,7 @@ describe('/update-profile Turnstile', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Complete profile-update' }))
     expect(save.disabled).toBe(false)
     expect(send.disabled).toBe(true)
-    mocks.fetch.mockResolvedValueOnce(Response.json({ error: 'Email already in use', field: 'email_personal' }, { status: 409 }))
+    mocks.fetch.mockResolvedValueOnce(Response.json({ data: null, error: { code: 'EMAIL_CONFLICT', message: 'Email already in use', details: { field: 'email_personal' } } }, { status: 409 }))
     fireEvent.submit(save.form!)
     await waitFor(() => expect(mocks.reset).toHaveBeenLastCalledWith('profile-update'))
     expect(mocks.fetch.mock.calls[2][0]).toBe('/api/competitors/profile/fixture-link/update')
@@ -89,7 +90,7 @@ describe('/update-profile Turnstile', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Complete profile-update' }))
     expect(save.disabled).toBe(false)
-    mocks.fetch.mockResolvedValueOnce(Response.json({ ok: true }))
+    mocks.fetch.mockResolvedValueOnce(Response.json({ data: { ok: true }, error: null }))
     fireEvent.submit(save.form!)
     expect(await screen.findByText('Profile Updated!')).toBeTruthy()
     expect(mocks.fetch.mock.calls[3][0]).toBe('/api/competitors/profile/fixture-link/update')

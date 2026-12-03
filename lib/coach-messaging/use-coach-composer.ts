@@ -271,7 +271,7 @@ export function useCoachComposer({ currentUserId: _currentUserId, onSend, drafts
         form.append('file', file)
         const res = await fetch('/api/messaging/upload', { method: 'POST', body: form })
         if (!res.ok) continue
-        const json = await res.json()
+        const { data: json } = await res.json()
         const path = json.path as string
         const ct = (json.contentType as string) || file.type
         const name = json.name || file.name

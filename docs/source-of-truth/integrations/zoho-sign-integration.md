@@ -378,10 +378,10 @@ The releases page shows a single red **"Parent Email Invalid"** badge when `pare
 |---|---|
 | `lib/validation/email-deliverability.ts` | Abstract API wrapper (shared utility) |
 | `app/api/competitors/profile/[token]/update/route.ts` | Validates at profile save time |
-| `app/update-profile/[token]/page.tsx` | Displays inline error on 422 |
+| `app/update-profile/[token]/page.tsx` | Displays an inline message on 422 with `error.code` set to `PARENT_EMAIL_INVALID` |
 | `app/api/zoho/send/route.ts` | Pre-send block for known-bad emails |
 | `lib/jobs/handlers/releaseParentEmailVerification.ts` | Probe job (4h delay, hourly cron) |
-| `app/api/sendgrid/events/route.ts` | Catches bounced probes via webhook |
+| `app/api/sendgrid/events/route.ts` | Verifies the webhook proof, validates single events and event batches, and records a fixed delivery failure for bounced probes |
 | `app/dashboard/releases/page.tsx` | Shows "Parent Email Invalid" badge |
 
 ---
@@ -446,3 +446,5 @@ In `lib/utils/competitor-status.ts`, align `getStatusDescription()` with your co
 **Notes:** Verified all five Zoho routes exist (`send`, `webhook`, `download`, `upload-manual`, `cancel`) and all use `getServiceRoleSupabaseClient()` from `@/lib/supabase/server` (migrated in PR #99 / `bfe830f6`). Verified `agreements` table schema, the Zoho env-var set, and the parent-email validation layers (Abstract API + SendGrid probe + pre-send block). Updated the Next.js version in the title (15, not 14) and the Supabase env-var block to reflect the modern `SUPABASE_SECRET_KEY` priority. Inline code samples re-pointed to the wrapper helper. The two-template (Adult/Minor) design and webhook HMAC-verification flow remain accurate.
 
 **Last verified:** 2026-12-03 for B7c. Local webhook and download fixtures verified the preserved response formats.
+
+**B7d verification** on 2026-12-03 covered the profile error envelope and SendGrid event acknowledgement and validation.

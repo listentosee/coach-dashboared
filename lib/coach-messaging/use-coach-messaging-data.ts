@@ -39,7 +39,7 @@ type CoachMessagingState = {
 async function fetchSnapshotFromApi(): Promise<MessagingSnapshot> {
   const conversationsRes = await fetch('/api/messaging/conversations')
   if (!conversationsRes.ok) throw new Error('Failed to load conversations')
-  const { conversations = [] } = await conversationsRes.json()
+  const { data: { conversations = [] } } = await conversationsRes.json() as { data: { conversations?: CoachConversation[] } }
 
   const messagesByConversation: Record<string, CoachMessage[]> = {}
 
@@ -53,7 +53,7 @@ async function fetchSnapshotFromApi(): Promise<MessagingSnapshot> {
       try {
         const res = await fetch(`/api/messaging/read-receipts?${params.toString()}`)
         if (!res.ok) continue
-        const { receipts = [] } = await res.json() as { receipts?: Array<{ message_id: number | string; read_at: string }> }
+        const { data: { receipts = [] } } = await res.json() as { data: { receipts?: Array<{ message_id: number | string; read_at: string }> } }
         for (const receipt of receipts) {
           if (!receipt?.message_id || !receipt.read_at) continue
           map.set(`${receipt.message_id}`, receipt.read_at)
@@ -74,7 +74,7 @@ async function fetchSnapshotFromApi(): Promise<MessagingSnapshot> {
           messagesByConversation[conversation.id] = []
           return
         }
-        const { messages = [] } = await res.json()
+        const { data: { messages = [] } } = await res.json()
         const normalized = (messages as any[]).map((row) => ({
           id: `${row.id}`,
           conversation_id: conversation.id,
@@ -112,15 +112,15 @@ async function fetchSnapshotFromApi(): Promise<MessagingSnapshot> {
 async function fetchSnapshotFromApiV2(): Promise<{ snapshot: MessagingSnapshot; threadSummaries: ThreadSummary[] }> {
   const conversationsRes = await fetch('/api/messaging/conversations/summary')
   if (!conversationsRes.ok) throw new Error('Failed to load conversation summaries')
-  const { conversations = [] } = await conversationsRes.json()
+  const { data: { conversations = [] } } = await conversationsRes.json() as { data: { conversations?: CoachConversation[] } }
 
   const messagesRes = await fetch('/api/messaging/messages/recent?limitPerConversation=50')
   if (!messagesRes.ok) throw new Error('Failed to load recent messages')
-  const { messages = [] } = await messagesRes.json()
+  const { data: { messages = [] } } = await messagesRes.json()
 
   const threadSummaryRes = await fetch('/api/messaging/threads/summary?limit=1000')
   if (!threadSummaryRes.ok) throw new Error('Failed to load thread summaries')
-  const { threads = [] } = await threadSummaryRes.json()
+  const { data: { threads = [] } } = await threadSummaryRes.json()
 
   const messagesByConversation: Record<string, CoachMessage[]> = {}
   for (const row of messages as any[]) {
@@ -152,7 +152,7 @@ async function fetchSnapshotFromApiV2(): Promise<{ snapshot: MessagingSnapshot; 
       try {
         const res = await fetch(`/api/messaging/read-receipts?${params.toString()}`)
         if (!res.ok) continue
-        const { receipts = [] } = await res.json() as { receipts?: Array<{ message_id: number | string; read_at: string }> }
+        const { data: { receipts = [] } } = await res.json() as { data: { receipts?: Array<{ message_id: number | string; read_at: string }> } }
         for (const receipt of receipts) {
           if (!receipt?.message_id || !receipt.read_at) continue
           map.set(`${receipt.message_id}`, receipt.read_at)

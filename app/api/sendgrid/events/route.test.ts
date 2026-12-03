@@ -11,9 +11,9 @@ vi.mock('@/lib/secrets', () => ({
 vi.mock('@/lib/supabase/server', () => ({ getServiceRoleSupabaseClient: mocks.service }));
 
 const token = 'fixture-event-token';
-function request(query = '', headers: HeadersInit = {}) {
+function request(query = '', headers: HeadersInit = {}, payload: unknown = []) {
   return new NextRequest('https://dashboard.invalid/api/sendgrid/events' + query, {
-    method: 'POST', headers, body: '[]',
+    method: 'POST', headers, body: JSON.stringify(payload),
   });
 }
 
@@ -41,5 +41,21 @@ it('returns a fixed 503 before creating a business client on Vault failure', asy
   const response = await POST(request('', { 'x-sendgrid-webhook-token': token }));
   expect(response.status).toBe(503);
   expect(await response.json()).toEqual({ error: 'Service temporarily unavailable' });
+  expect(mocks.service).not.toHaveBeenCalled();
+});
+
+it.each([
+  [{ event: 'processed' }],
+  [[{ event: 'processed' }]],
+])('retains the provider acknowledgement for supported payloads', async (payload) => {
+  const response = await POST(request('', { 'x-sendgrid-webhook-token': token }, payload));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ ok: true, processed: 1, ignored: 1 });
+});
+
+it('rejects an invalid event body before opening the business client', async () => {
+  const response = await POST(request('', { 'x-sendgrid-webhook-token': token }, { event: 42 }));
+  expect(response.status).toBe(422);
+  expect(await response.json()).toEqual({ error: 'Invalid webhook payload' });
   expect(mocks.service).not.toHaveBeenCalled();
 });

@@ -74,9 +74,9 @@ export function MailerComposer({ coaches = [], drafts = [], templateToLoad, onTe
       })
       if (!res.ok) {
         const errBody = await res.json().catch(() => null)
-        throw new Error(errBody?.error || 'Failed to preview recipients')
+        throw new Error(errBody?.error?.message || 'Failed to preview recipients')
       }
-      const data = await res.json()
+      const { data } = await res.json()
       setDryRunResult({
         recipientCount: data.recipientCount,
         skippedCount: data.skippedCount,
@@ -100,9 +100,9 @@ export function MailerComposer({ coaches = [], drafts = [], templateToLoad, onTe
       })
       if (!res.ok) {
         const errBody = await res.json().catch(() => null)
-        throw new Error(errBody?.error || 'Failed to send competitor announcement')
+        throw new Error(errBody?.error?.message || 'Failed to send competitor announcement')
       }
-      const data = await res.json()
+      const { data } = await res.json()
       setSendResult({
         campaignId: data.campaignId,
         recipientCount: data.recipientCount,
@@ -132,9 +132,9 @@ export function MailerComposer({ coaches = [], drafts = [], templateToLoad, onTe
       })
       if (!res.ok) {
         const errBody = await res.json().catch(() => null)
-        throw new Error(errBody?.error || 'Failed to save draft')
+        throw new Error(errBody?.error?.message || 'Failed to save draft')
       }
-      const data = await res.json()
+      const { data } = await res.json()
       setActiveDraftId(data.draft.id)
       toast.success('Draft saved')
       router.refresh()

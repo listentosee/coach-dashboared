@@ -8,7 +8,6 @@ const routeRoots = ['app/api', 'app/auth'];
 const inventoryPath = 'docs/source-of-truth/architecture/api-route-inventory.md';
 const methods = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
 const mutatingMethods = new Set(['POST', 'PUT', 'PATCH']);
-const reportMode = true; // B7d switches on enforcement after the existing routes are migrated.
 
 type OtherAdmission = { checks: string[]; reason: string };
 
@@ -53,7 +52,7 @@ const envelopeExempt: Record<string, string> = {
   'POST app/api/admin/verify-access/route.ts': 'Returns the verification client’s authorized flag',
   'GET app/api/game-platform/report-card/[competitorId]/pdf/route.ts': 'PDF attachment',
   'GET app/api/coach-library/[id]/download/route.ts': 'File attachment',
-  'GET app/api/messaging/file/route.ts': 'Binary attachment; JSON errors use the envelope in B7d',
+  'GET app/api/messaging/file/route.ts': 'Binary attachment; JSON errors use the envelope',
   'GET app/api/zoho/download/route.ts': 'Signed document attachment',
   'GET app/api/certificates/download/[token]/route.ts': 'Certificate PDF attachment',
   'GET app/api/coach-reports/work-based-learning-hours/export/route.ts': 'Report export attachment',
@@ -70,6 +69,7 @@ const envelopeExempt: Record<string, string> = {
 };
 
 const validationExempt: Record<string, string> = {
+  'POST app/api/coaches/register/route.ts': 'No request body, path, or query input',
   'POST app/api/competitors/maintenance/update-statuses/route.ts': 'No request body or path input',
   'POST app/api/admin/jobs/run-worker/route.ts': 'No request body or path input',
   'POST app/api/admin/team-images/preload/route.ts': 'No request body or path input',
@@ -346,7 +346,7 @@ const lines = [
   '',
   'Each row covers one explicit HTTP method export. Admission and logging describe observable implementation signals, including same-file helpers. Review control flow, authorization, request bounds, and log context in the linked source when changing a route.',
   '',
-  'Legacy rows are tracked for PAT-API-01 conversion. Envelope exemptions retain their client or provider contract and still follow the error and logging rules in [Authentication Standards](authentication-standards.md).',
+  'Envelope exemptions retain their client or provider contract and still follow the error and logging rules in [Authentication Standards](authentication-standards.md).',
   '',
   '| Handler | Method | Admission | Request validation | Envelope or exemption | Rate limit | Logging |',
   '| --- | --- | --- | --- | --- | --- | --- |',
@@ -368,11 +368,17 @@ for (const file of files) {
     const enveloped = handler.calls.some(({ expression }) => expression.getText() === 'apiHandler');
     const envelope = envelopeExempt[key]
       ? 'Exempt: ' + envelopeExempt[key]
-      : enveloped ? 'PAT-API-01' : 'Legacy JSON (conversion pending)';
-    const limited = handler.calls.some(({ expression }) => expression.getText() === 'checkRateLimit');
-    const rateLimit = limited ? 'checkRateLimit (see call for window and key)'
-      : sessionVerifiedRateExclusions.has(key) ? 'Session-verified; no limit'
-      : rateLimitTargets.has(key) ? 'B7d per-IP limit pending' : 'No route-local limit';
+      : enveloped ? 'PAT-API-01' : 'Legacy JSON without the envelope';
+    const limited = handler.calls.find(({ expression }) => expression.getText() === 'rejectPublicRateLimit');
+    const limitConfig = limited?.arguments[2]?.getText();
+    const rateLimit = limited
+      ? limitConfig === '{ maxRequests: 600, windowMs: 60000 }'
+        ? '600/min per IP; survey polls every 4 seconds from up to 40 students on one school IP'
+        : limitConfig ? 'Per IP (see route-local config)' : '10/min per IP (RATE_LIMITS.auth)'
+      : handler.calls.some(({ expression }) => expression.getText() === 'checkRateLimit')
+        ? 'checkRateLimit (see call for window and key)'
+        : sessionVerifiedRateExclusions.has(key) ? 'Session-verified; no limit'
+        : rateLimitTargets.has(key) ? 'Required per-IP limit missing' : 'No route-local limit';
     for (const finding of [...ruleAuth(handler, admission), ...ruleZodValidation(handler, schemas, exemption)]) {
       console.error(finding.rule + ' ' + file + ':' + handler.line + ' ' + handler.method + ' ' + finding.message);
       patternCount++;
@@ -393,7 +399,7 @@ lines.push(
   '',
   '---',
   '',
-  '**Last verified** on 2026-12-03 for B7c. The local gate matched the route exports and verified the coach data entries, no-input status maintenance exemption, and retained response contracts.',
+  '**Last verified** on 2026-12-03 for B7d. The enforcing gate matched all 132 method exports. The inventory records the approved public rate limits, named admission capabilities, and file, redirect, and provider response contracts.',
 );
 const output = lines.join('\n') + '\n';
 const destination = path.join(root, inventoryPath);
@@ -402,7 +408,6 @@ if (args.has('--check') && (!fs.existsSync(destination) || fs.readFileSync(desti
   console.error(inventoryPath + ' is stale. Run pnpm lint:patterns --write and review the inventory diff.');
   process.exitCode = 1;
 }
-const enforce = args.has('--enforce') || !reportMode;
 console.log(files.length + ' route files, ' + handlerCount + ' method exports, ' + patternCount +
-  ' pattern findings (' + (enforce ? 'enforcing' : 'report only') + ')');
-if (enforce && patternCount) process.exitCode = 1;
+  ' pattern findings (enforcing)');
+if (patternCount) process.exitCode = 1;

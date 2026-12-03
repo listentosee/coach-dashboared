@@ -1,3 +1,8 @@
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 
@@ -5,16 +10,19 @@ import { createServerClient } from '@/lib/supabase/server'
 // Sets archived_at on every message via message_user_state.
 // The conversation is "archived" when ALL its messages have archived_at set.
 // When a new message arrives (no archived_at), the conversation pops back into the inbox.
-export async function POST(
+const conversationParamSchema = z.object({ id: z.string().uuid() })
+const optionalMessageIdSchema = z.string().regex(/^\d+$/).nullable()
+
+export const POST = apiHandler(async (
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
-) {
+) => {
   try {
     const supabase = createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!user) throw new AuthError("NOT_AUTHENTICATED")
 
-    const { id } = await context.params
+    const { id } = conversationParamSchema.parse(await context.params)
 
     // Archive all messages and mark conversation as read (handled in the RPC)
     const { error } = await supabase.rpc('archive_all_messages_in_conversation', {
@@ -23,30 +31,31 @@ export async function POST(
     })
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 })
+      return apiError("INVALID_REQUEST", "Could not complete the messaging request", 400)
     }
 
-    return NextResponse.json({ success: true })
+    return NextResponse.json(success({ success: true }))
   } catch (e) {
-    console.error('Archive conversation error', e)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (e instanceof ApiException || e instanceof z.ZodError) throw e;
+    logger.error('Archive conversation error')
+    return apiError("INTERNAL_ERROR", "Internal server error", 500)
   }
-}
+});
 
 // DELETE /api/messaging/conversations/[id]/archive - Unarchive conversation or single message
 // If ?messageId=xxx is provided, unarchive that single message
 // If no messageId, unarchive all messages in the conversation
-export async function DELETE(
+export const DELETE = apiHandler(async (
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
-) {
+) => {
   try {
     const supabase = createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!user) throw new AuthError("NOT_AUTHENTICATED")
 
-    const { id } = await context.params
-    const messageId = req.nextUrl.searchParams.get('messageId')
+    const { id } = conversationParamSchema.parse(await context.params)
+    const messageId = optionalMessageIdSchema.parse(req.nextUrl.searchParams.get('messageId') || null)
 
     if (messageId) {
       // Unarchive a single message
@@ -55,7 +64,7 @@ export async function DELETE(
       })
 
       if (unarchiveError) {
-        return NextResponse.json({ error: unarchiveError.message }, { status: 400 })
+        return apiError("INVALID_REQUEST", "Could not unarchive the conversation", 400)
       }
 
       // Mark as read - restored messages should not appear as unread
@@ -70,7 +79,7 @@ export async function DELETE(
         })
 
       if (readError) {
-        console.error('Failed to mark restored message as read:', readError)
+        logger.error('Failed to mark restored message as read')
       }
     } else {
       // Unarchive all messages in the conversation by clearing archived_at
@@ -81,12 +90,12 @@ export async function DELETE(
         .eq('conversation_id', id)
 
       if (msgError) {
-        return NextResponse.json({ error: msgError.message }, { status: 400 })
+        return apiError("INVALID_REQUEST", "Could not load conversation messages", 400)
       }
 
       const messageIds = (messageRows ?? []).map((m: { id: string }) => m.id)
       if (messageIds.length === 0) {
-        return NextResponse.json({ success: true })
+        return NextResponse.json(success({ success: true }))
       }
 
       const { error: stateError } = await supabase
@@ -96,13 +105,14 @@ export async function DELETE(
         .in('message_id', messageIds)
 
       if (stateError) {
-        return NextResponse.json({ error: stateError.message }, { status: 400 })
+        return apiError("INVALID_REQUEST", "Could not update the conversation state", 400)
       }
     }
 
-    return NextResponse.json({ success: true })
+    return NextResponse.json(success({ success: true }))
   } catch (e) {
-    console.error('Unarchive error', e)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (e instanceof ApiException || e instanceof z.ZodError) throw e;
+    logger.error('Unarchive error')
+    return apiError("INTERNAL_ERROR", "Internal server error", 500)
   }
-}
+});

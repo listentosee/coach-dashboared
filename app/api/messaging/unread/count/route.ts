@@ -1,12 +1,16 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 
 // Returns total unread message count for the current user across all conversations
-export async function GET(req: NextRequest) {
+export const GET = apiHandler(async (req: NextRequest) => {
   try {
     const supabase = createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!user) throw new AuthError("NOT_AUTHENTICATED")
 
     // Prefer receipts-based unread counter; fallback to legacy last_read_at
     let data: any = null
@@ -26,7 +30,7 @@ export async function GET(req: NextRequest) {
         .from('conversation_members')
         .select('conversation_id, last_read_at')
         .eq('user_id', user.id)
-      if (qErr) return NextResponse.json({ error: qErr.message }, { status: 400 })
+      if (qErr) return apiError("INVALID_REQUEST", "Could not load the unread count", 400)
       // Receipts-based fallback: count messages without a receipt per convo
       let total = 0
       for (const row of rows || []) {
@@ -45,12 +49,13 @@ export async function GET(req: NextRequest) {
           if ((count || 0) === 0) total += 1
         }
       }
-      return NextResponse.json({ count: total })
+      return NextResponse.json(success({ count: total }))
     }
 
-    return NextResponse.json({ count: data as number })
+    return NextResponse.json(success({ count: data as number }))
   } catch (e) {
-    console.error('Unread count error', e)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (e instanceof ApiException) throw e;
+    logger.error('Unread count error')
+    return apiError("INTERNAL_ERROR", "Internal server error", 500)
   }
-}
+});

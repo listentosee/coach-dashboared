@@ -19,11 +19,13 @@ vi.mock('@/lib/utils/admin-check', () => ({ isUserAdmin: mocks.isUserAdmin }))
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: mocks.logError } }))
 vi.mock('@/lib/jobs/queue', () => ({ enqueueJob: vi.fn() }))
 
-function request(path: string) {
+const conversationId = 'a1a2a3a4-a5a6-4a7a-8a9a-a1a2a3a4a5a6'
+
+function request(path: string, input: { body: string; title?: string } = { body: 'synthetic message' }) {
   return new NextRequest('https://dashboard.invalid' + path, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ body: 'synthetic message' }),
+    body: JSON.stringify(input),
   })
 }
 
@@ -36,8 +38,8 @@ const privateError = {
   status: 422,
 }
 
-const send = () => sendMessage(request('/api/messaging/conversations/fixture/messages'), {
-  params: Promise.resolve({ id: 'fixture' }),
+const send = () => sendMessage(request(`/api/messaging/conversations/${conversationId}/messages`), {
+  params: Promise.resolve({ id: conversationId }),
 })
 
 describe('messaging send failure diagnostics', () => {
@@ -56,7 +58,7 @@ describe('messaging send failure diagnostics', () => {
 
   describe.each([
     { operation: 'message', run: send },
-    { operation: 'announcement', run: () => sendAnnouncement(request('/api/messaging/announcements/send')) },
+    { operation: 'announcement', run: () => sendAnnouncement(request('/api/messaging/announcements/send', { title: 'Fixture title', body: 'Fixture body' }), {}) },
   ])('$operation authentication', ({ operation, run }) => {
     it('quietly returns 401 for a missing session', async () => {
       mocks.getUser.mockResolvedValue({ data: { user: null }, error: new AuthSessionMissingError() })
@@ -64,7 +66,7 @@ describe('messaging send failure diagnostics', () => {
       const response = await run()
 
       expect(response.status).toBe(401)
-      expect(await response.json()).toEqual({ error: 'Unauthorized' })
+      expect(await response.json()).toEqual({ data: null, error: { code: 'NOT_AUTHENTICATED', message: "Authentication required" } })
       expect(mocks.logError).not.toHaveBeenCalled()
       expect(mocks.insert).not.toHaveBeenCalled()
       expect(mocks.rpc).not.toHaveBeenCalled()
@@ -77,7 +79,7 @@ describe('messaging send failure diagnostics', () => {
       const response = await run()
 
       expect(response.status).toBe(401)
-      expect(await response.json()).toEqual({ error: 'Unauthorized' })
+      expect(await response.json()).toEqual({ data: null, error: { code: 'NOT_AUTHENTICATED', message: "Authentication required" } })
       expect(mocks.logError).toHaveBeenCalledExactlyOnceWith(`Messaging ${operation} authentication failed`, {
         errorName: 'AuthApiError',
       })
@@ -100,7 +102,7 @@ describe('messaging send failure diagnostics', () => {
     const response = await send()
 
     expect(response.status).toBe(403)
-    expect(await response.json()).toEqual({ error: 'Failed to send message' })
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to send message" } })
     expect(mocks.logError).toHaveBeenCalledExactlyOnceWith('Messaging message insert failed', {
       errorName: 'PostgrestError', errorCode: '22023',
     })
@@ -110,10 +112,10 @@ describe('messaging send failure diagnostics', () => {
   it('logs only the allowlisted name and code for rejected announcement sends', async () => {
     mocks.rpc.mockResolvedValue({ data: null, error: privateError })
 
-    const response = await sendAnnouncement(request('/api/messaging/announcements/send'))
+    const response = await sendAnnouncement(request('/api/messaging/announcements/send', { title: 'Fixture title', body: 'Fixture body' }), {})
 
     expect(response.status).toBe(400)
-    expect(await response.json()).toEqual({ error: 'Failed to send announcement' })
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to send announcement" } })
     expect(mocks.logError).toHaveBeenCalledExactlyOnceWith('Messaging announcement send failed', {
       errorName: 'PostgrestError', errorCode: '22023',
     })
@@ -126,7 +128,7 @@ describe('messaging send failure diagnostics', () => {
     const response = await send()
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ ok: true, id: 'fixture-message', created_at: 'fixture-date' })
+    expect(await response.json()).toEqual({ data: { ok: true, id: 'fixture-message', created_at: 'fixture-date' }, error: null })
     expect(mocks.logError).toHaveBeenCalledExactlyOnceWith('Messaging message alert queue failed', {
       errorName: 'PostgrestError', errorCode: '22023',
     })

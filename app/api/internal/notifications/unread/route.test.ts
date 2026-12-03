@@ -31,7 +31,7 @@ afterAll(() => vi.unstubAllEnvs());
 
 it.each(['GET', 'POST'] as const)('%s denies missing proof before Vault and protected work', async (method) => {
   const handler = method === 'GET' ? GET : POST;
-  expect((await handler(request(method))).status).toBe(401);
+  expect((await handler(request(method), {})).status).toBe(401);
   expect(mocks.readCredential).not.toHaveBeenCalled();
   expect(mocks.service).not.toHaveBeenCalled();
 });
@@ -39,9 +39,9 @@ it.each(['GET', 'POST'] as const)('%s denies missing proof before Vault and prot
 it.each(['GET', 'POST'] as const)('%s returns fixed 503 on verifier failure', async (method) => {
   const handler = method === 'GET' ? GET : POST;
   mocks.readCredential.mockRejectedValueOnce(new CredentialUnavailableError());
-  const response = await handler(request(method, { 'x-internal-automation-secret': token }));
+  const response = await handler(request(method, { 'x-internal-automation-secret': token }), {});
   expect(response.status).toBe(503);
-  expect(await response.json()).toEqual({ error: 'Service temporarily unavailable' });
+  expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Service temporarily unavailable" } });
   expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('internalAutomation', 'coach_ingress');
   expect(mocks.service).not.toHaveBeenCalled();
 });
@@ -52,9 +52,9 @@ it.each(['GET', 'POST'] as const)('%s preserves the no-role-filter path', async 
   const response = await handler(request(method, {
     'x-internal-automation-secret': token,
     'x-internal-sync-secret': 'wrong-lower-priority-fixture',
-  }));
+  }), {});
   expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ roles: null, candidates: 0 });
+  expect(await response.json()).toMatchObject({ data: { roles: null, candidates: 0 }, error: null });
   expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('fetch_unread_alert_candidates', {
     p_window_minutes: 1_440, p_coach_id: null, p_force: false, p_roles: null,
   });
@@ -72,17 +72,17 @@ it.each([true, false])('processes coach email and retains delivery tracking (acc
   const response = await GET(new NextRequest(
     'https://dashboard.invalid/api/internal/notifications/unread?role=coach',
     { headers: { 'x-internal-automation-secret': token } },
-  ));
+  ), {});
 
   expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ emailSent: Number(accepted), failures: Number(!accepted) });
+  expect(await response.json()).toMatchObject({ data: { emailSent: Number(accepted), failures: Number(!accepted), results: [{ errors: accepted ? [] : ['Email delivery failed (429)'] }] }, error: null });
   expect(mocks.sendEmailAlert).toHaveBeenCalledExactlyOnceWith({
     to: 'alerts@example.invalid', coachId: 'fixture-coach',
     templateData: { name: 'Fixture Coach', dashboard_url: expect.stringContaining('/dashboard/messages'), messages: 3 },
   });
   expect(mocks.insert).toHaveBeenCalledExactlyOnceWith({
     coach_id: 'fixture-coach', channel: 'email', unread_count: 3,
-    error_text: accepted ? null : JSON.stringify(payload),
+    error_text: accepted ? null : 'Email delivery failed (429)',
   });
   expect(mocks.rpc.mock.calls.slice(1)).toEqual(accepted
     ? [['mark_unread_alert_sent', { p_coach_id: 'fixture-coach', p_unread_count: 3 }]]
@@ -98,10 +98,10 @@ it('keeps an opted-out coach out of delivery and alert logging', async () => {
   const response = await GET(new NextRequest(
     'https://dashboard.invalid/api/internal/notifications/unread?role=coach',
     { headers: { 'x-internal-automation-secret': token } },
-  ));
+  ), {});
 
   expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ emailSent: 0, failures: 1 });
+  expect(await response.json()).toMatchObject({ data: { emailSent: 0, failures: 1 }, error: null });
   expect(mocks.sendEmailAlert).not.toHaveBeenCalled();
   expect(mocks.from).not.toHaveBeenCalled();
   expect(mocks.rpc).toHaveBeenCalledOnce();

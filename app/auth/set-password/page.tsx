@@ -82,7 +82,7 @@ export default function SetPasswordPage() {
           return
         }
         if (!response.ok) throw new Error('Could not save password')
-        const { requiresSignIn } = await response.json()
+        const { data: { requiresSignIn } } = await response.json()
         savedThisAttempt = true
         setPassword('')
         setConfirmation('')

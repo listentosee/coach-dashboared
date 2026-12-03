@@ -59,7 +59,7 @@ describe('announcement draft detail', () => {
     const response = await readDraft();
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ draft: fixtureDraft });
+    expect(await response.json()).toEqual({ data: { draft: fixtureDraft }, error: null });
     expect(mocks.from.mock.calls).toEqual([['profiles'], ['competitor_announcement_campaigns']]);
     expect(mocks.select).toHaveBeenCalledExactlyOnceWith('id, subject, body_markdown');
     expect(mocks.eq.mock.calls).toEqual([['id', fixtureDraft.id], ['status', 'draft']]);
@@ -72,7 +72,7 @@ describe('announcement draft detail', () => {
     const response = await readDraft(otherDraftId);
 
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: 'Draft not found' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Draft not found" } });
     expect(mocks.eq.mock.calls).toEqual([['id', otherDraftId], ['status', 'draft']]);
   });
 
@@ -87,7 +87,7 @@ describe('announcement draft detail', () => {
     const response = await readDraft();
 
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: 'Failed to load draft' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to load draft" } });
     expect(mocks.serviceClient).not.toHaveBeenCalled();
   });
 });

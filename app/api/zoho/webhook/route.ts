@@ -1,3 +1,4 @@
+// Admission: Zoho requests can change records only after signature verification. An unsigned probe receives a static acknowledgement.
 import { z } from 'zod';
 import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import { NextRequest, NextResponse } from 'next/server';

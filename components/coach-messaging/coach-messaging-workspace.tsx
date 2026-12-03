@@ -42,7 +42,7 @@ export function CoachMessagingWorkspace() {
       try {
         const res = await fetch('/api/messaging/pinned')
         if (!res.ok) return
-        const { pinnedItems: items = [] } = await res.json()
+        const { data: { pinnedItems: items = [] } } = await res.json()
         if (active) setPinnedItems(items)
       } catch {
         // ignore
@@ -86,7 +86,7 @@ export function CoachMessagingWorkspace() {
       try {
         const res = await fetch('/api/messaging/users', { headers: { 'x-messaging-client': '1' } })
         if (!res.ok) return
-        const { users } = await res.json()
+        const { data: { users } } = await res.json()
         if (!active) return
         const mapped: CoachDirectoryUser[] = (users || []).map((user: any) => ({
           id: user.id,
@@ -115,7 +115,7 @@ export function CoachMessagingWorkspace() {
       })
       if (!response.ok) {
         const errorBody = await response.json().catch(() => null)
-        const message = typeof errorBody?.error === 'string' ? errorBody.error : response.statusText
+        const message = errorBody?.error?.message ?? response.statusText
         console.error('Failed to mark messages read', message)
         return
       }
@@ -139,7 +139,7 @@ export function CoachMessagingWorkspace() {
   const loadThreadMessages = useCallback(async (rootId: string) => {
     const res = await fetch(`/api/messaging/threads/${rootId}`)
     if (!res.ok) throw new Error('Failed to load thread')
-    const { messages = [] } = await res.json()
+    const { data: { messages = [] } } = await res.json()
     return (messages as any[]).map((row) => ({
       ...row,
       id: `${row.id}`,
@@ -175,7 +175,7 @@ export function CoachMessagingWorkspace() {
   const loadConversationMessages = useCallback(async (conversationId: string) => {
     const res = await fetch(`/api/messaging/conversations/${conversationId}/messages?limit=500`)
     if (!res.ok) throw new Error('Failed to load conversation messages')
-    const { messages = [] } = await res.json()
+    const { data: { messages = [] } } = await res.json()
     return (messages as any[]).map((row) => ({
       ...row,
       id: `${row.id}`,
@@ -222,7 +222,7 @@ export function CoachMessagingWorkspace() {
         }),
       })
       if (!response.ok) throw new Error('Failed to send message')
-      const data = await response.json().catch(() => null)
+      const { data } = await response.json().catch(() => ({}))
       const messageId = data?.id ? String(data.id) : null
       if (messageId) {
         const createdAt = data?.created_at ?? new Date().toISOString()
@@ -264,7 +264,7 @@ export function CoachMessagingWorkspace() {
           }),
         })
         if (!createRes.ok) throw new Error('Failed to send announcement')
-        const { conversationId } = await createRes.json()
+        const { data: { conversationId } } = await createRes.json()
         subscribeToConversation(conversationId)
         // Note: Announcements don't need read receipt marking as they're broadcast
       } else {
@@ -284,7 +284,7 @@ export function CoachMessagingWorkspace() {
             body: JSON.stringify({ userId: targetUserId, title: payload.subject || null }),
           })
           if (!createRes.ok) throw new Error('Failed to start direct message')
-          const { conversationId } = await createRes.json()
+          const { data: { conversationId } } = await createRes.json()
           subscribeToConversation(conversationId)
           const sendRes = await fetch(`/api/messaging/conversations/${conversationId}/messages`, {
             method: 'POST',
@@ -292,7 +292,7 @@ export function CoachMessagingWorkspace() {
             body: JSON.stringify({ body: payload.body, highPriority: payload.highPriority ?? false }),
           })
           if (!sendRes.ok) throw new Error('Failed to send direct message')
-          const sendData = await sendRes.json().catch(() => null)
+          const { data: sendData } = await sendRes.json().catch(() => ({}))
           const messageId = sendData?.id ? String(sendData.id) : null
           if (messageId) {
             const createdAt = sendData?.created_at ?? new Date().toISOString()
@@ -333,7 +333,7 @@ export function CoachMessagingWorkspace() {
             }),
           })
           if (!createRes.ok) throw new Error('Failed to start group message')
-          const { conversationId } = await createRes.json()
+          const { data: { conversationId } } = await createRes.json()
           subscribeToConversation(conversationId)
           const sendRes = await fetch(`/api/messaging/conversations/${conversationId}/messages`, {
             method: 'POST',
@@ -341,7 +341,7 @@ export function CoachMessagingWorkspace() {
             body: JSON.stringify({ body: payload.body, highPriority: payload.highPriority ?? false }),
           })
           if (!sendRes.ok) throw new Error('Failed to send group message')
-          const sendData = await sendRes.json().catch(() => null)
+          const { data: sendData } = await sendRes.json().catch(() => ({}))
           const messageId = sendData?.id ? String(sendData.id) : null
           if (messageId) {
             const createdAt = sendData?.created_at ?? new Date().toISOString()
@@ -444,7 +444,7 @@ export function CoachMessagingWorkspace() {
     try {
       const res = await fetch('/api/messaging/conversations?archived=true')
       if (!res.ok) throw new Error('Failed to fetch archived conversations')
-      const { conversations: archivedConvs = [] } = await res.json()
+      const { data: { conversations: archivedConvs = [] } } = await res.json()
 
       // Fetch recent messages for each archived conversation
       const archivedByConv: Record<string, CoachMessage[]> = {}
@@ -453,7 +453,7 @@ export function CoachMessagingWorkspace() {
           try {
             const msgRes = await fetch(`/api/messaging/conversations/${conv.id}/messages?limit=50&includeArchived=true`)
             if (!msgRes.ok) return
-            const { messages = [] } = await msgRes.json()
+            const { data: { messages = [] } } = await msgRes.json()
             if (messages.length > 0) {
               archivedByConv[conv.id] = messages
             }

@@ -1,28 +1,33 @@
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 
 // POST /api/messaging/conversations/[id]/mute - Mute a conversation
 // Accepts optional JSON body: { until?: string } where until is an ISO timestamp.
 // If no body or until is omitted, mutes indefinitely (far future).
-export async function POST(
+const muteSchema = z.object({
+  until: z.string().datetime({ offset: true }).nullish(),
+})
+
+const conversationParamSchema = z.object({ id: z.string().uuid() })
+
+export const POST = apiHandler(async (
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
-) {
+) => {
   try {
     const supabase = createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!user) throw new AuthError("NOT_AUTHENTICATED")
 
-    const { id } = await context.params
+    const { id } = conversationParamSchema.parse(await context.params)
 
-    let until: string
-    try {
-      const body = await req.json()
-      until = body.until || new Date(Date.now() + 100 * 365 * 24 * 60 * 60 * 1000).toISOString()
-    } catch {
-      // No body or invalid JSON - mute indefinitely
-      until = new Date(Date.now() + 100 * 365 * 24 * 60 * 60 * 1000).toISOString()
-    }
+    const { until: requestedEnd } = muteSchema.parse(await req.json().catch(() => req.body ? null : {}))
+    const until = requestedEnd || new Date(Date.now() + 100 * 365 * 24 * 60 * 60 * 1000).toISOString()
 
     const { error } = await supabase
       .from('conversation_members')
@@ -31,27 +36,28 @@ export async function POST(
       .eq('user_id', user.id)
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 })
+      return apiError("INVALID_REQUEST", "Could not complete the messaging request", 400)
     }
 
-    return NextResponse.json({ success: true, muted_until: until })
+    return NextResponse.json(success({ success: true, muted_until: until }))
   } catch (e) {
-    console.error('Mute conversation error', e)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (e instanceof ApiException || e instanceof z.ZodError) throw e;
+    logger.error('Mute conversation error')
+    return apiError("INTERNAL_ERROR", "Internal server error", 500)
   }
-}
+});
 
 // DELETE /api/messaging/conversations/[id]/mute - Unmute a conversation
-export async function DELETE(
+export const DELETE = apiHandler(async (
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
-) {
+) => {
   try {
     const supabase = createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!user) throw new AuthError("NOT_AUTHENTICATED")
 
-    const { id } = await context.params
+    const { id } = conversationParamSchema.parse(await context.params)
 
     const { error } = await supabase
       .from('conversation_members')
@@ -60,12 +66,13 @@ export async function DELETE(
       .eq('user_id', user.id)
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 })
+      return apiError("INVALID_REQUEST", "Could not complete the messaging request", 400)
     }
 
-    return NextResponse.json({ success: true })
+    return NextResponse.json(success({ success: true }))
   } catch (e) {
-    console.error('Unmute conversation error', e)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (e instanceof ApiException || e instanceof z.ZodError) throw e;
+    logger.error('Unmute conversation error')
+    return apiError("INTERNAL_ERROR", "Internal server error", 500)
   }
-}
+});

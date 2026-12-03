@@ -20,7 +20,7 @@ function check(profileToken?: string) {
   return POST(new NextRequest('https://dashboard.example.invalid/api/validate-parent-email', {
     method: 'POST',
     body: JSON.stringify({ email, profileToken }),
-  }));
+  }), {});
 }
 
 describe('parent email validation', () => {
@@ -49,7 +49,7 @@ describe('parent email validation', () => {
     const response = await check(token);
 
     expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({ valid: false, message: 'Invalid profile link.' });
+    expect(await response.json()).toEqual({ data: null, error: { code: 'NOT_AUTHENTICATED', message: 'Invalid profile link.' } });
     expect(mocks.findActiveProfileUpdateToken).toHaveBeenCalledExactlyOnceWith(token);
     expect(mocks.deliverability).not.toHaveBeenCalled();
   });
@@ -67,7 +67,7 @@ describe('parent email validation', () => {
     const response = await check('fixture');
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ valid: true });
+    expect(await response.json()).toEqual({ data: { valid: true }, error: null });
     expect(mocks.deliverability).toHaveBeenCalledExactlyOnceWith(email);
   });
 });

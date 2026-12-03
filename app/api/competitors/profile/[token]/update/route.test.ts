@@ -40,9 +40,12 @@ vi.mock('@/lib/validation/email-deliverability', () => ({
   checkEmailDeliverability: mocks.checkEmailDeliverability,
 }));
 
+let fixtureClient = 0;
+
 function updateProfile(parentEmail?: string, captchaToken: string | null = 'fixture-profile-captcha') {
   return PUT(new NextRequest('https://dashboard.example.invalid/api/competitors/profile/fixture-token/update', {
     method: 'PUT',
+    headers: { 'x-vercel-forwarded-for': `192.0.2.${fixtureClient}` },
     body: JSON.stringify({
       first_name: 'Fixture', last_name: 'Fixture', grade: '12', gender: 'fixture',
       race: 'fixture', ethnicity: 'fixture', years_competing: 0, level_of_technology: 'fixture',
@@ -54,6 +57,7 @@ function updateProfile(parentEmail?: string, captchaToken: string | null = 'fixt
 describe('competitor profile token update', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    fixtureClient += 1;
     mocks.requestHostnames.mockReturnValue(['dashboard.example.invalid']);
     mocks.verifyTurnstile.mockResolvedValue(true);
     const query = {
@@ -72,7 +76,7 @@ describe('competitor profile token update', () => {
     const response = await updateProfile(undefined, captchaToken);
 
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: 'Verification failed. Please try again.' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Verification failed. Please try again." } });
     expect(mocks.findActiveProfileUpdateToken).not.toHaveBeenCalled();
     expect(mocks.serviceClient).not.toHaveBeenCalled();
     expect(mocks.checkEmailDeliverability).not.toHaveBeenCalled();
@@ -101,7 +105,7 @@ describe('competitor profile token update', () => {
     const response = await updateProfile();
 
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: 'Profile not found or token expired' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Profile not found or token expired" } });
     expect(mocks.serviceClient).not.toHaveBeenCalled();
     expect(mocks.update).not.toHaveBeenCalled();
   });
@@ -138,7 +142,7 @@ describe('competitor profile token update', () => {
     const response = await updateProfile('new-guardian@example.invalid', firstCaptcha);
 
     expect(response.status).toBe(422);
-    expect(await response.json()).toMatchObject({ error: 'parent_email_invalid', field: 'parent_email' });
+    expect(await response.json()).toMatchObject({ data: null, error: { code: 'PARENT_EMAIL_INVALID', details: { field: 'parent_email' } } });
     expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.maybeAutoOnboardCompetitor).not.toHaveBeenCalled();
 

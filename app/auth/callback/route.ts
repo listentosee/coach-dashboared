@@ -1,3 +1,4 @@
+// Admission: Uses the Supabase Auth code or legacy session credentials. Email OTP links hand off to the confirmation challenge.
 import { NextResponse, type NextRequest } from 'next/server'
 import {
   authReturnResponse, isEmailOtpType, resolveAuthReturn, safeInternalDestination, type AuthReturnResult,

@@ -95,13 +95,18 @@ export const handleGamePlatformOnboardCompetitors: JobHandler<'game_platform_onb
         logger: resolvedLogger,
       });
       if (result.status === 'synced') {
-        await recordCompetitorOnboardingDisclosure(supabase, competitorId, payload.initiatedByUserId ?? coachId);
+        const disclosureActor = source === 'profile_update' ? null : (payload.initiatedByUserId ?? coachId);
+        await recordCompetitorOnboardingDisclosure(supabase, competitorId, disclosureActor);
         results.synced += 1;
       } else {
         results.skipped += 1;
       }
     } catch (error) {
       if (error instanceof CredentialUnavailableError) throw error;
+      if (source === 'profile_update') {
+        results.failed += 1;
+        return;
+      }
       results.failed += 1;
       results.errors.push({
         competitorId,
@@ -197,6 +202,10 @@ export const handleGamePlatformOnboardCompetitors: JobHandler<'game_platform_onb
         break;
       }
     }
+  }
+
+  if (source === 'profile_update' && results.failed > 0) {
+    return { status: 'failed', error: 'Profile Game Platform onboarding failed', retryInMs: 60_000 };
   }
 
   return {

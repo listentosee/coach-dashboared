@@ -368,7 +368,7 @@ const checkDuplicates = async () => {
 
 **Profile Update Workflow** ([app/update-profile/[token]/page.tsx](app/update-profile/[token]/page.tsx)):
 
-The public profile GET uses a server-only scoped routine to verify the exact unexpired link and return only these form fields. The response contains `first_name`, `last_name`, `grade`, `gender`, `race`, `ethnicity`, `years_competing`, `level_of_technology`, `is_18_or_over`, `email_personal`, `parent_name` and `parent_email`. Responses use `Cache-Control: no-store`. The route logs only a generic failure message.
+The public profile GET uses a server-only scoped routine to verify the exact unexpired link and return only these form fields. The response contains `first_name`, `last_name`, `grade`, `gender`, `race`, `ethnicity`, `years_competing`, `level_of_technology`, `is_18_or_over`, `email_personal`, `parent_name` and `parent_email`. Responses use `Cache-Control: no-store`. The route logs only a generic failure message. The profile save PUT verifies Turnstile first. The scoped transaction rechecks the link and writes only the editable profile, consent-contact verification and workflow fields. It consumes the link and queues onboarding together when the profile first reaches `profile` status. Its response carries only the success message or an error and uses `Cache-Control: no-store`. The worker records a successful Game Platform disclosure with no user ID for this signed-out flow.
 
 ```typescript
 // Token-based access - NO login required

@@ -70,6 +70,32 @@ describe('queued competitor onboarding', () => {
     });
   });
 
+  it('attributes a public profile disclosure to no human user while retaining the coach scope', async () => {
+    mocks.onboardCompetitor.mockResolvedValue({ status: 'synced' });
+    const context = fixture([{ id: competitorId }]);
+    const result = await handleGamePlatformOnboardCompetitors({
+      ...job, payload: { ...job.payload, source: 'profile_update', onlyActive: false },
+    }, context);
+
+    expect(result).toMatchObject({ status: 'succeeded', output: { synced: 1 } });
+    expect(mocks.onboardCompetitor).toHaveBeenCalledWith(expect.objectContaining({
+      competitorId, coachContextId: coachId,
+    }));
+    expect(mocks.logDisclosure).toHaveBeenCalledExactlyOnceWith(context.supabase, expect.objectContaining({
+      competitorId, userId: null,
+    }));
+  });
+
+  it('requests a retry for a failed provider call from a public profile job', async () => {
+    mocks.onboardCompetitor.mockRejectedValue(new Error('private provider response'));
+    const result = await handleGamePlatformOnboardCompetitors({
+      ...job, payload: { ...job.payload, source: 'profile_update', onlyActive: false },
+    }, fixture([{ id: competitorId }]));
+
+    expect(result).toEqual({ status: 'failed', error: 'Profile Game Platform onboarding failed', retryInMs: 60_000 });
+    expect(mocks.logDisclosure).not.toHaveBeenCalled();
+  });
+
   it('keeps a scoped job empty after its explicit target is discarded', async () => {
     const context = fixture([]);
 

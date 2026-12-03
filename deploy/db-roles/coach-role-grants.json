@@ -575,6 +575,22 @@
       ],
       "source": "lib/competitors/profile-update-token.ts",
       "operation": "Verify an exact active profile link and project only the twelve fields used by the form"
+    },
+    {
+      "migrationVersion": "20261202203000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "save_competitor_profile_from_link",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "text",
+        "jsonb",
+        "text",
+        "boolean"
+      ],
+      "source": "lib/competitors/profile-update-token.ts",
+      "operation": "Lock an active profile link and atomically save allowed fields, consume the link and queue onboarding"
     }
   ],
   "legacyPolicyRoleNarrowing": [

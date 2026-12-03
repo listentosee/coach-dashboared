@@ -3,7 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import vercelConfig from '@/vercel.json';
 
 const workerEndpoint = '/api/jobs/run';
-const workerSchedule = vercelConfig.crons.find(({ path }) => path === workerEndpoint);
+const workerSchedule = Object.values(vercelConfig.schedules).find(({ function: target }) => '/' + target === workerEndpoint);
 
 export async function GET() {
   const supabase = createServerClient();

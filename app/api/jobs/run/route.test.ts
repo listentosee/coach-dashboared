@@ -1,16 +1,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { NextRequest } from 'next/server';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CredentialUnavailableError } from '@/lib/secrets';
-import { GET, POST } from './route';
+import {
+  CLOUD_EVENT_ID_HEADER, CLOUD_EVENT_SOURCE_HEADER, CLOUD_EVENT_SPEC_VERSION_HEADER, CLOUD_EVENT_TYPE_HEADER,
+  SCHEDULE_CLOUD_EVENT_TYPE, SCHEDULE_EXPRESSION_HEADER, SCHEDULE_ID_HEADER, SCHEDULE_NAME_HEADER,
+  SCHEDULE_NAMESPACE_HEADER, SCHEDULE_SCHEDULED_AT_HEADER, SCHEDULE_SOURCE_HEADER,
+} from '@vercel/schedules';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { POST } from './route';
 
 const mocks = vi.hoisted(() => ({
-  readCredential: vi.fn(), runJobs: vi.fn(), serviceClient: vi.fn(), update: vi.fn(), logError: vi.fn(), captureMessage: vi.fn(),
-}));
-
-vi.mock('@/lib/secrets', () => ({
-  readCredential: mocks.readCredential,
-  CredentialUnavailableError: class CredentialUnavailableError extends Error {},
+  insert: vi.fn(), runJobs: vi.fn(), serviceClient: vi.fn(), update: vi.fn(), logError: vi.fn(), captureMessage: vi.fn(),
 }));
 
 vi.mock('@sentry/nextjs', () => ({ captureMessage: mocks.captureMessage }));
@@ -18,65 +16,63 @@ vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: mocks.logError } 
 vi.mock('@/lib/jobs/runner', () => ({ runJobs: mocks.runJobs }));
 vi.mock('@/lib/jobs/supabase', () => ({ getServiceRoleSupabaseClient: mocks.serviceClient }));
 
-function request(headers: HeadersInit = {}, body?: object) {
-  return new NextRequest('https://dashboard.example.invalid/api/jobs/run', {
-    method: body ? 'POST' : 'GET',
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
+function scheduledRequest(body?: object) {
+  return new Request('https://dashboard.example.invalid/api/jobs/run', {
+    method: 'POST',
+    headers: {
+      [CLOUD_EVENT_SPEC_VERSION_HEADER]: '1.0',
+      [CLOUD_EVENT_TYPE_HEADER]: SCHEDULE_CLOUD_EVENT_TYPE,
+      [CLOUD_EVENT_SOURCE_HEADER]: 'fixture-scheduler',
+      [CLOUD_EVENT_ID_HEADER]: 'execution-fixture',
+      [SCHEDULE_ID_HEADER]: 'schedule-fixture',
+      [SCHEDULE_NAME_HEADER]: 'job-runner',
+      [SCHEDULE_NAMESPACE_HEADER]: 'default',
+      [SCHEDULE_SCHEDULED_AT_HEADER]: '2026-12-03T19:00:00Z',
+      [SCHEDULE_SOURCE_HEADER]: 'static',
+      [SCHEDULE_EXPRESSION_HEADER]: '*/5 * * * *',
+      'user-agent': 'scheduler-fixture',
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
 
-describe('scheduled job runner authorization', () => {
+describe('private scheduled job runner', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    mocks.readCredential.mockResolvedValue('test-secret');
+    mocks.insert.mockReturnValue({ select: () => ({ single: async () => ({ data: { id: 'fixture-run' } }) }) });
     mocks.serviceClient.mockReturnValue({
       from: () => ({
-        insert: () => ({ select: () => ({ single: async () => ({ data: { id: 'fixture-run' } }) }) }),
+        insert: mocks.insert,
         update: mocks.update.mockImplementation(() => ({ eq: vi.fn() })),
       }),
     });
     mocks.runJobs.mockResolvedValue({ status: 'paused', processed: 0 });
   });
 
-  afterEach(() => vi.unstubAllEnvs());
-
-  it('rejects scheduler metadata without the scheduler credential', async () => {
-    expect((await GET(request({ 'user-agent': 'vercel-cron/1.0' }))).status).toBe(401);
-    expect(mocks.readCredential).not.toHaveBeenCalled();
+  it('rejects a request without schedule metadata before the worker starts', async () => {
+    const request = new Request('https://dashboard.example.invalid/api/jobs/run', { method: 'POST' });
+    expect((await POST(request)).status).toBe(400);
     expect(mocks.serviceClient).not.toHaveBeenCalled();
     expect(mocks.runJobs).not.toHaveBeenCalled();
   });
 
-  it('rejects an incorrect scheduler credential', async () => {
-    expect((await GET(request({ authorization: 'Bearer wrong-test-secret' }))).status).toBe(401);
-    expect(mocks.runJobs).not.toHaveBeenCalled();
-  });
-
-  it('fails closed when the Vault scheduler verifier is unavailable', async () => {
-    vi.stubEnv('CRON_SECRET', 'test-secret');
-    mocks.readCredential.mockRejectedValueOnce(new CredentialUnavailableError());
-
-    const response = await GET(request({ authorization: 'Bearer test-secret' }));
-    expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ error: 'Service temporarily unavailable' });
-    expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('jobCronVerify', 'coach_ingress');
-    expect(mocks.serviceClient).not.toHaveBeenCalled();
-    expect(mocks.runJobs).not.toHaveBeenCalled();
-  });
-
-  it('runs with the configured scheduler credential', async () => {
-    expect((await GET(request({ authorization: 'Bearer test-secret' }))).status).toBe(200);
-    expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('jobCronVerify', 'coach_ingress');
-    expect(mocks.runJobs).toHaveBeenCalledOnce();
+  it('runs a scheduled invocation with the default limit and records its worker run', async () => {
+    const response = await POST(scheduledRequest());
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('');
+    expect(mocks.runJobs).toHaveBeenCalledExactlyOnceWith({ limit: undefined });
+    expect(mocks.insert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      source: 'vercel_cron_secret', http_method: 'POST', user_agent: 'scheduler-fixture',
+    }));
+    expect(mocks.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      status: 'paused', processed: 0,
+    }));
   });
 
   it('honors the pause even if a scheduled request includes force', async () => {
-    const response = await POST(request({ authorization: 'Bearer test-secret' }, { limit: 2, force: true }));
-
-    expect(response.status).toBe(200);
+    expect((await POST(scheduledRequest({ limit: 2, force: true }))).status).toBe(200);
     expect(mocks.runJobs).toHaveBeenCalledExactlyOnceWith({ limit: 2 });
-    expect(await response.json()).toEqual({ status: 'paused', processed: 0 });
+    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'paused' }));
   });
 
   it('records the infrastructure error type and database code with a generic response', async () => {
@@ -84,10 +80,7 @@ describe('scheduled job runner authorization', () => {
       name: 'PostgrestError', code: '42501', message: 'fixture private detail', payload: { hidden: true },
     });
 
-    const response = await GET(request({ authorization: 'Bearer test-secret' }));
-
-    expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: 'Job runner failed' });
+    await expect(POST(scheduledRequest())).rejects.toThrow(/^Job runner failed$/);
     expect(mocks.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       status: 'error', error_message: 'PostgrestError (42501)',
     }));
@@ -103,7 +96,7 @@ describe('scheduled job runner authorization', () => {
     } as unknown as SupabaseClient;
     mocks.runJobs.mockImplementationOnce(() => claimJobs({ client }));
 
-    expect((await GET(request({ authorization: 'Bearer test-secret' }))).status).toBe(500);
+    await expect(POST(scheduledRequest())).rejects.toThrow(/^Job runner failed$/);
     expect(mocks.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       error_message: 'Error (42501)',
     }));
@@ -114,7 +107,7 @@ describe('scheduled job runner authorization', () => {
       name: 'fixture private detail', code: 'fixture private detail', message: 'fixture private detail',
     });
 
-    expect((await GET(request({ authorization: 'Bearer test-secret' }))).status).toBe(500);
+    await expect(POST(scheduledRequest())).rejects.toThrow(/^Job runner failed$/);
     expect(mocks.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ error_message: 'Error' }));
     expect(mocks.logError).toHaveBeenCalledExactlyOnceWith('Scheduled job runner failed', { errorName: 'Error' });
   });

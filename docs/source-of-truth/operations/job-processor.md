@@ -14,12 +14,12 @@ The job processor evolved across three eras as constraints surfaced.
 
 **Era 2 — Supabase pg_cron + Edge Functions.** To get longer-running scheduled work, the design moved to `pg_cron` driving a Supabase Edge Function (`sync`). This isolated job execution from Vercel's request lifecycle. The original four-phase plan for that approach is preserved at [`docs/operations/historical-supabase-cron-spec.md`](../../../operations/historical-supabase-cron-spec.md). It didn't fully ship: `pg_cron` is not installed in the production project, Edge Functions added their own deployment friction, and the cron-management UI never landed.
 
-**Era 3 — current hybrid.** Vercel Cron remains the trigger, but it doesn't run handlers directly. Instead it pings a single worker endpoint (`/api/jobs/run`) every 5 minutes. The worker pulls a small batch of jobs from a Postgres `job_queue` table, runs them within the cron window, and persists their state back to Postgres. Long-running or bursty work gets processed across multiple cron invocations because the queue is the source of truth. Recurring jobs re-pend themselves on a per-row interval. One-time jobs auto-delete on success.
+**Era 3 — Vercel-triggered Postgres queue.** Vercel Cron initially called one worker route every five minutes. Vercel Schedules now invokes that worker as a private function. The worker claims a small batch from `job_queue` and records the result in Postgres. Recurring jobs re-pend at their stored interval. One-time jobs auto-delete on success.
 
 ## Architecture at a glance
 
 ```
-Vercel Cron  ──*/5 * * * *──▶  /api/jobs/run  ──runJobs()──▶  job_queue_claim()
+Vercel Schedules  ──*/5 * * * *──▶  api/jobs/run  ──runJobs()──▶  job_queue_claim()
                                      │                             │
                                      │                             ▼
                                      │                       (up to 5 jobs
@@ -40,61 +40,15 @@ Vercel Cron  ──*/5 * * * *──▶  /api/jobs/run  ──runJobs()──▶
                   with run_at += interval                          │
 ```
 
-## The trigger — Vercel Cron
+## The scheduled worker
 
-`vercel.json`:
+`vercel.json` configures the `job-runner` schedule to invoke the `api/jobs/run` build output every five minutes in UTC. The `schedule/v1beta` trigger makes the function private. Vercel Schedules invokes its `POST` handler through `handleSchedule`, which parses the schedule metadata before the worker runs. The scheduler uses no shared bearer credential. [Vercel function targets](https://vercel.com/docs/schedules/handle-runs#function-targets)
 
-```json
-{
-  "crons": [
-    {
-      "path": "/api/jobs/run",
-      "schedule": "*/5 * * * *"
-    }
-  ]
-}
-```
+The optional JSON body accepts `limit`. The runner defaults to five jobs and caps the batch at ten. Both scheduled and manual runs require the queue to be explicitly enabled. The owner controls when processing resumes.
 
-- Runs every five minutes in production. Configure `CRON_SECRET` in Vercel so the scheduler sends `Authorization: Bearer ${CRON_SECRET}`.
-- Vercel Cron does not run on preview deploys — only on the production deployment of the project.
+The scheduler receives a 200 acknowledgment after the handler finishes, including when the queue returns a paused result. The full result is stored on the worker-run record and appears in the admin diagnostics. The function retains `job_worker_runs.source = 'vercel_cron_secret'` for stored diagnostics. Infrastructure failures record the error type and any allowed database code, then raise a generic error for Vercel.
 
-## The endpoint — `/api/jobs/run`
-
-**File:** [`app/api/jobs/run/route.ts`](../../../../app/api/jobs/run/route.ts)
-
-**Authentication.** Both GET and POST require `Authorization: Bearer ${CRON_SECRET}`. The route validates the bearer shape before reading the fixed Vault verifier as `coach_ingress`. A missing or mismatched proof returns 401. An unavailable verifier returns a fixed 503. Either failure occurs before the route records a worker run or touches the queue. The user-agent is recorded for diagnostics after authentication.
-
-There is no `x-job-runner-secret` / `JOB_QUEUE_RUNNER_SECRET` header check. (`JOB_QUEUE_RUNNER_SECRET` still appears in `.env.example` as a leftover from Era 2 but is not consulted by current code.)
-
-For admin-triggered "run now" from inside the dashboard, see `app/api/admin/jobs/run-worker/route.ts`, which authenticates via the user's session + admin role rather than a shared secret.
-
-**Request body** (optional):
-
-```json
-{
-  "limit": 5
-}
-```
-
-- `limit` — max jobs to process this cycle. Default 5; capped at 10 by the runner.
-
-Cron and the verified admin's manual worker both require an explicitly enabled queue. Resume processing in the admin console before running jobs during a pause. The runner has no pause override.
-
-**Response:**
-
-```json
-{
-  "status": "ok",
-  "processed": 3,
-  "succeeded": 2,
-  "failed": 1,
-  "results": [
-    { "id": "job-uuid", "status": "succeeded", "attempts": 1, "lastError": null }
-  ]
-}
-```
-
-An explicit pause or an unavailable pause-state read returns `{ "status": "paused", "processed": 0, "message": "<fixed message>" }`. The saved pause reason is shown in the verified admin queue controls. Route-level infrastructure failures return a generic 500. The worker run and structured logs record the error type and, when present, a SQLSTATE or PostgREST code.
+An admin can trigger the same runner through `/api/admin/jobs/run-worker` after a verified admin session check. The scheduled implementation is in [app/api/jobs/run/route.ts](../../../../app/api/jobs/run/route.ts).
 
 ## The runner — `lib/jobs/runner.ts`
 
@@ -204,7 +158,7 @@ Live as of 2026-05-03 (verified by inspecting `job_queue` rows where `is_recurri
 | `coach_alert_digest` | Configured per recurring job | Batch unread email notifications to coaches |
 | `release_parent_email_verification` | 60 min | Send plain SendGrid probes for parent email verification on release forms |
 
-Recurring intervals live on `job_queue` and the worker uses them when it re-pends a recurring success. Native Vercel Cron invokes the worker. The unused `pg_net` extension and its database networking schema were retired after the queue, webhook, and dependency checks.
+Recurring intervals live on `job_queue` and the worker uses them when it re-pends a recurring success. Vercel Schedules invokes the private worker. The unused `pg_net` extension and its database networking schema were retired after the queue, webhook, and dependency checks.
 
 ## On-demand triggers
 
@@ -238,14 +192,11 @@ Enqueues a `game_platform_totals_sweep` job. Honors the existing `needs_totals_r
 
 Required in production (Vercel):
 
-- Native Vercel Cron supplies the bearer from its Production `CRON_SECRET` variable. The receiver obtains the matching value from its named Vault reader. The scheduling indicator reports tracked configuration and never retrieves the plaintext.
 - `NEXT_PUBLIC_DB_SUPABASE_URL`
 - `NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY`
-- `DB_SUPABASE_SECRET_KEY` — read by `getServiceRoleSupabaseClient()` (with `DB_SUPABASE_SERVICE_ROLE_KEY` retained as a legacy fallback during the 2026-05-02 rotation transition; the legacy JWT key was revoked 2026-05-03 so the fallback is now a no-op)
+- The worker uses the central scoped Supabase workload client. Its verification issuer and environment are documented in the [database migration runbook](./db-migration-runbook.md).
 
-Out-of-use (Era 2 leftovers):
-
-- `JOB_QUEUE_RUNNER_SECRET` — still in `.env.example` but not consulted by current code. Safe to ignore. Will be removed when the example is next refreshed.
+The legacy `JOB_QUEUE_RUNNER_SECRET` example entry has no runtime reader. The release owner removes `CRON_SECRET` from the Vercel environment and deletes the retired `CRON_SECRET` and `INTERNAL_SYNC_SECRET` Vault entries after the app and migration ship together.
 
 ## Monitoring
 
@@ -253,7 +204,7 @@ Out-of-use (Era 2 leftovers):
 
 **Sentry.** Permanent failures (terminal `failed` state, no more retries) call `Sentry.captureMessage('Job permanently failed', ...)` with `level: 'error'`. Unexpected exceptions call `Sentry.captureException(...)`. Both attach `jobId` and `taskType` as tags.
 
-**Admin UI.** `/dashboard/admin-tools/jobs` shows queue metrics, the global pause toggle, recent Vercel Cron HTTP responses (Cron Health modal), and per-job retry/cancel/delete actions. See [`job-queue-playbook.md`](./job-queue-playbook.md) for the operational walkthrough.
+**Admin UI.** `/dashboard/admin-tools/jobs` shows queue metrics, the global pause toggle, recent scheduled worker runs (Cron Health modal), and per-job retry/cancel/delete actions. See [`job-queue-playbook.md`](./job-queue-playbook.md) for the operational walkthrough.
 
 **Admin session access.** The jobs page, health endpoint, and pause toggle check `getUser()` and the caller's admin profile. They reuse the authenticated session for their queries. Existing admin RLS policies authorize reads of `job_queue`, `job_queue_settings`, `job_worker_runs`, and `game_platform_sync_runs`. The pause toggle only writes `processing_enabled` and `paused_reason` for settings row `id = 1`. The settings trigger generates `updated_at`. Scheduler and manual worker execution use the existing worker client and claim RPC.
 
@@ -268,18 +219,17 @@ A failed diagnostics query returns the fixed partial-data indicator alongside av
 
 ## Troubleshooting
 
-### Cron isn't running
+### The schedule is missing or failing
 
-1. Check Vercel function logs for `/api/jobs/run` invocations on the production deployment
-2. Confirm `vercel.json` is in the latest deployment (`vercel inspect <deployment-url>` shows the source files)
-3. Check the Production scheduler configuration and the receiver's named Vault slot. Compare configuration through the owner controls without displaying the bearer.
-4. Vercel Cron only fires on the production deployment, not previews — confirm the production URL in Vercel matches what you expect
+1. In Vercel, select the intended environment and check the `job-runner` schedule and its execution history.
+2. Verify that the build output contains `api/jobs/run.func` with the `schedule/v1beta` trigger.
+3. Check the scheduled worker logs and the admin worker-run record for the same execution.
 
 ### Jobs not processing
 
 1. Open `/dashboard/admin-tools/jobs` and check the **Automatic Processing** toggle (this reads `job_queue_settings.processing_enabled`)
 2. Confirm there are pending jobs: `SELECT id, task_type, status, run_at FROM job_queue WHERE status = 'pending' ORDER BY run_at;`
-3. Check Vercel function logs for errors thrown inside `/api/jobs/run`
+3. Check the scheduled function logs for the worker failure
 4. Try **Run Worker** to invoke the runner outside the cron schedule and watch the response
 
 ### Jobs failing repeatedly
@@ -312,5 +262,5 @@ If a worker dies mid-handler, the next enabled claim after the stale window can 
 
 The `game_platform_onboard_competitors` job processes the approved coach scope and explicit competitor IDs. Pruning all IDs leaves an empty job rather than starting a scope-wide backfill. Successful onboarding records a disclosure with the initiating actor, when available, or the coach from the queued scope. The worker resynchronizes team memberships through the established onboarding service after the provider state is ready.
 
-**Last verified:** 2026-12-01 for the strict runner pause tests, queue pause readiness on local replay and for admin queue session access and the two settings columns on `phase1/p5-admin-jobs-session` using local migration replay, synthetic role assertions, and route/page tests. Scheduler authorization was verified on 2026-12-01. The broader job processor review was recorded on 2026-05-03 at `84d367e8`. The P9 scoped competitor job and disclosure were verified on 2026-12-01 by synthetic worker and route tests. The Vercel worker environment names were verified against the config source on 2026-12-01. On 2026-12-01 the role-only migration was replayed in disposable PostgreSQL 17 and verified to deny scoped queue access. On 2026-12-02, the retirement replay verified removal of the dormant SQL cron controls and pg_net while preserving the job queue, settings and worker-run relations. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md). On 2026-12-03 the app’s direct SendGrid request contract and unread route tracking were verified locally. Local replays verified that the coach digest rename keeps its job schedules and removes its retired transport flag. Hosted email delivery remains a release check.
-**Notes:** Comprehensive rewrite consolidating the previous `vercel-job-processing-setup.md` and `supabase-cron-spec.md`. Captures the 3-era evolution (Vercel Cron direct → Supabase pg_cron + Edge Function → current Vercel-Cron-triggered Postgres queue). The pg_cron design is preserved at `docs/operations/historical-supabase-cron-spec.md` as historical record.
+**Last verified:** 2026-12-01 for the strict runner pause tests, queue pause readiness on local replay and for admin queue session access and the two settings columns on `phase1/p5-admin-jobs-session` using local migration replay, synthetic role assertions, and route/page tests. Scheduler authorization was verified on 2026-12-01. The broader job processor review was recorded on 2026-05-03 at `84d367e8`. The P9 scoped competitor job and disclosure were verified on 2026-12-01 by synthetic worker and route tests. The Vercel worker environment names were verified against the config source on 2026-12-01. On 2026-12-01 the role-only migration was replayed in disposable PostgreSQL 17 and verified to deny scoped queue access. On 2026-12-02, the retirement replay verified removal of the dormant SQL cron controls and pg_net while preserving the job queue, settings and worker-run relations. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md). On 2026-12-03 the app’s direct SendGrid request contract and unread route tracking were verified locally. Local replays verified that the coach digest rename keeps its job schedules and removes its retired transport flag. Vercel CLI 68.5.0 emitted the private scheduler trigger on 2026-12-03. Local SDK and admin health tests verified invocation and the five-minute schedule. Hosted schedule execution and email delivery remain release checks.
+**Notes:** Comprehensive rewrite consolidating the previous `vercel-job-processing-setup.md` and `supabase-cron-spec.md`. Captures the 3-era evolution (Vercel Cron direct → Supabase pg_cron + Edge Function → Vercel-triggered Postgres queue). The pg_cron design is preserved at `docs/operations/historical-supabase-cron-spec.md` as historical record.

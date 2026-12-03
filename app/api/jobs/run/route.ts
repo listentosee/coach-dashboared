@@ -1,6 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
-import { isBoundedProof, matchesProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
+import { handleSchedule } from '@vercel/schedules';
+import { rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
 import * as Sentry from '@sentry/nextjs';
 import { logger } from '@/lib/logging/safe-logger';
 import { runJobs } from '@/lib/jobs/runner';
@@ -44,28 +43,9 @@ async function tryFinalizeWorkerRun(runId: string | null, updates: Record<string
   }
 }
 
-async function handleRequest(req: NextRequest) {
+export const POST = handleSchedule(async (_metadata, req) => {
   const startedAt = new Date();
-  const invalid = rejectInvalidJsonRequest(req);
-  if (invalid) return invalid;
-
-  const authorization = req.headers.get('authorization');
-  const presented = authorization?.startsWith('Bearer ') ? authorization.slice('Bearer '.length) : null;
-  if (!isBoundedProof(presented)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  try {
-    const expected = await readCredential('jobCronVerify', 'coach_ingress');
-    if (!matchesProof(presented, expected)) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-  } catch (error) {
-    if (error instanceof CredentialUnavailableError) {
-      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
-    }
-    throw error;
-  }
+  if (rejectInvalidJsonRequest(req)) throw new Error('Invalid scheduled request');
 
   const workerRunId = await tryCreateWorkerRun({
     startedAt,
@@ -73,9 +53,7 @@ async function handleRequest(req: NextRequest) {
     userAgent: req.headers.get('user-agent'),
   });
 
-  const body = req.method === 'POST'
-    ? (await req.json().catch(() => ({}))) as RunRequestBody
-    : {};
+  const body = await req.json().catch(() => ({})) as RunRequestBody;
 
   try {
     const result = await runJobs({ limit: body.limit });
@@ -90,7 +68,6 @@ async function handleRequest(req: NextRequest) {
       results: result.results ?? null,
     });
 
-    return NextResponse.json(result);
   } catch (error) {
     const { name, code } = typeof error === 'object' && error !== null
       ? error as { name?: unknown; code?: unknown }
@@ -112,16 +89,8 @@ async function handleRequest(req: NextRequest) {
     });
     logger.error('Scheduled job runner failed', diagnostics);
     Sentry.captureMessage('Scheduled job runner failed', { level: 'error', tags: diagnostics });
-    return NextResponse.json({ error: 'Job runner failed' }, { status: 500 });
+    throw new Error('Job runner failed');
   }
-}
-
-export async function GET(request: NextRequest) {
-  return handleRequest(request);
-}
-
-export async function POST(request: NextRequest) {
-  return handleRequest(request);
-}
+});
 
 export const runtime = 'nodejs';

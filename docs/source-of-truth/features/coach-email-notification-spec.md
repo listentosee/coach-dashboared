@@ -27,7 +27,7 @@
 
 ## Deployment/Config
 - If deployment protection is enabled on Vercel, include bypass header (`x-vercel-protection-bypass`) in automation calls. The job handler (`coachAlertDigest.ts`) automatically attaches this header from `INTERNAL_JOBS_BYPASS_TOKEN` / `VERCEL_AUTOMATION_BYPASS_SECRET` / `VERCEL_AUTOMATION_BYPASS_TOKEN` if set.
-- Internal route auth: `INTERNAL_AUTOMATION_SECRET` (or legacy `INTERNAL_SYNC_SECRET`) shared between job handler and `/api/internal/notifications/unread`.
+- The job handler and `/api/internal/notifications/unread` share `INTERNAL_AUTOMATION_SECRET`. The route accepts it in the existing `x-internal-sync-secret` header.
 
 ## Behavior Summary
 - Coaches receive unread-count email alerts when their preference allows it.
@@ -60,7 +60,7 @@ fetch_unread_alert_candidates
 
 ---
 
-**Last verified:** 2026-05-03 against commit `e5b937b9`. The Vercel unread-route environment names were verified against the route source on 2026-12-01. On 2026-12-03 local fixtures verified email delivery tracking with the app sender, and PostgreSQL replay verified the unread selector and schedule-preserving job rename. Hosted delivery remains a release check.
+**Last verified:** 2026-05-03 against commit `e5b937b9`. The Vercel unread-route environment names were verified against the route source on 2026-12-01. On 2026-12-03 local fixtures verified email delivery tracking with the app sender, and PostgreSQL replay verified the unread selector and schedule-preserving job rename. On 2026-12-03 the scheduler cutover preserved the unread route’s automation credential and header. Hosted delivery remains a release check.
 **Notes:** Verified profiles columns, `alert_log` table + RLS, RPC signature for `fetch_unread_alert_candidates` (matches migration `20251119140000_update_fetch_unread_alert_candidates.sql`), `/api/internal/notifications/unread` route, and `coach_alert_digest` handler in `lib/jobs/handlers/coachAlertDigest.ts`. The automation secret and Vercel bypass header preserve the existing internal request admission.
 
 History: delivery design before the 2026-12-03 retirement — [archived specification](../../history/sot/retired-text-message-notifications.md).

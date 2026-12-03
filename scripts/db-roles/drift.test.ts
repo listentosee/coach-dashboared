@@ -637,7 +637,7 @@ describe('single Vault reader catalog', () => {
     return differences.join('\n')
   }
 
-  it('accepts the reviewed 24 pairs and isolated reader', () => {
+  it('accepts the reviewed 22 pairs and isolated reader', () => {
     expect(check(vaultCatalog())).toBe('')
   })
 

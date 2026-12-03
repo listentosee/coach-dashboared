@@ -6,6 +6,7 @@ import { inspectSingleVaultReader, parseCatalog, privilege, type CatalogSnapshot
 import { parseActiveGrantManifest } from './render-active'
 import { centralGrantRows } from './render-central-workload'
 import { vaultWorkloadRoles } from './render-vault'
+import { b6RetiredPolicies, b6Schemas, dataApiGuardRoles, renderCompetitorGuard, renderDataApiGuardSource } from './render-b6'
 
 const preservedSessionRoles = ['authenticated', 'service_role'] as const
 const preservedRoles = [...preservedSessionRoles, 'coach_app', 'coach_admin', 'coach_ingress'] as const
@@ -30,6 +31,8 @@ const retiredPublicRoutines = new Map([
   ['update_cron_schedule', 'job_name text, new_schedule text'],
 ])
 const retiredExposedSchemas = new Set(['net', 'cron'])
+const enforcementSchemas = new Set<string>(b6Schemas)
+const guardObjectKey = JSON.stringify(['routine', 'data_api_guard', ''])
 type PgNetRetirement = { exposedSchemas: readonly string[] }
 
 type CatalogObject = CatalogSnapshot['objects'][number]
@@ -215,7 +218,9 @@ function addCentralPublicGrants(
   }
 }
 
-function inspectObjects(snapshot: CatalogSnapshot, expected: Map<string, ExpectedObject>, differences: string[]) {
+function inspectObjects(
+  snapshot: CatalogSnapshot, expected: Map<string, ExpectedObject>, differences: string[], b6Enforcement: boolean,
+) {
   const seen = new Set<string>()
   for (const row of snapshot.objects) {
     const [kind, schema, name, , owner, attrs, acl, effectiveRows] = row
@@ -224,11 +229,12 @@ function inspectObjects(snapshot: CatalogSnapshot, expected: Map<string, Expecte
     const review = expected.get(id)
     const required = review?.grantRows ?? []
     seen.add(id)
-    if (owner === 'anon' || acl.some(([, role]) => forbidden(role))) {
+    const allowsAnonHook = b6Enforcement && id === guardObjectKey
+    if (owner === 'anon' || acl.some(([, role]) => forbidden(role) && !(allowsAnonHook && role === 'anon'))) {
       differences.push('Forbidden direct anon/PUBLIC privilege on ' + id)
     }
     const anonymous = effectiveRows.find(([role]) => role === 'anon')
-    if (anonymous) differences.push('Forbidden effective anon privilege on ' + id + ': ' + privilegeNames(anonymous[1]))
+    if (anonymous && !allowsAnonHook) differences.push('Forbidden effective anon privilege on ' + id + ': ' + privilegeNames(anonymous[1]))
     if (!review && kind !== 'column') differences.push('Unexpected unreviewed public object ' + id)
     if (kind === 'relation' && securityInvokerViews.has(name) && (attrs[0] !== 'v' || attrs[3] !== true)) {
       differences.push('Reviewed public view must remain security_invoker: ' + name)
@@ -274,7 +280,7 @@ function canAlterManagedDefaults(snapshot: CatalogSnapshot) {
 }
 
 function inspectDefaults(
-  snapshot: CatalogSnapshot, production: Production, differences: string[], pgNetRetired: boolean,
+  snapshot: CatalogSnapshot, production: Production, differences: string[], pgNetRetired: boolean, b6Enforcement: boolean,
 ) {
   const canAlter = canAlterManagedDefaults(snapshot)
   const defaults = new Map<string, Acl[]>()
@@ -284,7 +290,7 @@ function inspectDefaults(
     const scoped = row.schema === 'public' && defaultKinds.has(row.object_type)
     const held = scoped && row.creator === 'supabase_admin' && !canAlter && row.grantee === 'anon'
     const retire = scoped && defaultCreators.has(row.creator) && row.grantee === 'anon' && !held
-    if (retire) continue
+    if (retire || (b6Enforcement && row.creator === 'postgres' && row.grantee === 'service_role')) continue
     const acl = defaults.get(id) ?? []
     groupGrant(acl, row)
     defaults.set(id, acl)
@@ -321,7 +327,7 @@ function inspectDefaults(
 
 function inspectPolicies(
   snapshot: CatalogSnapshot, production: Production, review: ReviewedPolicy[], differences: string[],
-  central?: ActiveManifest['centralWorkloadAccess'], cleanup?: PhaseCCleanup,
+  central?: ActiveManifest['centralWorkloadAccess'], cleanup?: PhaseCCleanup, b6Enforcement = false,
 ) {
   const targets = new Map<string, ReviewedPolicy>()
   for (const row of review) {
@@ -346,6 +352,9 @@ function inspectPolicies(
   if (targets.size) throw new Error('Reviewed policy target lacks a production policy ' + [...targets.keys()][0])
 
   for (const id of cleanup?.publicPolicies ?? []) expected.delete(id)
+  if (b6Enforcement) {
+    for (const [table, policy] of b6RetiredPolicies) expected.delete(policyKey(table, policy))
+  }
 
   const centralPolicies = new Map<string, [string | null, string | null]>()
   if (central) {
@@ -443,9 +452,55 @@ function inspectPhaseCCleanup(
   }
 }
 
+function inspectB6Enforcement(candidate: CatalogSnapshot, differences: string[]) {
+  const guards = candidate.objects.filter(([kind, schema, name]) => kind === 'routine' && schema === 'public' && name === 'data_api_guard')
+  const guard = guards[0]
+  const expectedGrants = ['postgres', ...dataApiGuardRoles].map(role => ['postgres', role, privilege.EXECUTE, 0])
+  const guardHash = createHash('sha256').update(renderDataApiGuardSource()).digest('hex')
+  if (guards.length !== 1 || !guard || guard[3] !== '' || guard[4] !== 'postgres'
+    || !equals(guard[6], expectedGrants) || key(guard[5]) !== key(['f', true, 'void', false, 'plpgsql', 'v', false])
+    || key(candidate.dataApiGuard?.settings ?? []) !== key([['all', 'authenticator', 'pgrst.db_pre_request=public.data_api_guard']])
+    || key(candidate.dataApiGuard?.functionSettings ?? []) !== key(['search_path=""'])
+    || !candidate.routineSources.some(([schema, name, signature, hash]) =>
+      schema === 'public' && name === 'data_api_guard' && signature === '' && hash === guardHash)
+    || dataApiGuardRoles.some((role) => !guard[7].some((entry) => key(entry) === key([role, privilege.EXECUTE, 0])))) {
+    differences.push('B6 Data API hook definition, ACL or registration drift')
+  }
+  const competitorHash = createHash('sha256').update(renderCompetitorGuard().source).digest('hex')
+  if (!candidate.routineSources.some(([schema, name, signature, hash]) =>
+    schema === 'public' && name === 'guard_competitor_server_owned_writes' && signature === '' && hash === competitorHash)) {
+    differences.push('B6 competitor workflow trigger guard drift')
+  }
+  for (const row of candidate.objects) {
+    const [kind, schema, name, , , , acl, effectiveRows] = row
+    if (kind === 'schema' && enforcementSchemas.has(name)) {
+      const effective = effectiveRows.find(([role]) => role === 'service_role')
+      if (name === 'public' ? key(effective ?? []) !== key(['service_role', privilege.USAGE, 0]) : effective !== undefined) {
+        differences.push('B6 service_role schema access drift on ' + name)
+      }
+    }
+    if (!enforcementSchemas.has(schema ?? '') || row === guard) continue
+    if (acl.some(([, role]) => role === 'service_role')
+      || (['relation', 'column', 'sequence'].includes(kind) && effectiveRows.some(([role]) => role === 'service_role'))) {
+      differences.push('B6 service_role application object privilege on ' + key(row.slice(0, 4)))
+    }
+  }
+  if (candidate.memberships.some(([, member]) => member === 'service_role')) {
+    differences.push('B6 service_role inherits another database role')
+  }
+  if (candidate.defaults.some(([owner, schema, , acl]) => owner === 'postgres'
+    && (schema === null || enforcementSchemas.has(schema)) && acl.some(([, role]) => role === 'service_role'))) {
+    differences.push('B6 postgres application default still grants service_role')
+  }
+  if (candidate.policies.some(([schema, , , , , roles]) =>
+    enforcementSchemas.has(schema) && key(roles) === key(['service_role']))) {
+    differences.push('B6 service_role-only application policy remains')
+  }
+}
+
 export function compareAnonLockout(
   candidate: CatalogSnapshot, productionInput: unknown, policyReviewInput: unknown, active?: ActiveManifest,
-  retirement?: PgNetRetirement, cleanup?: PhaseCCleanup, singleVaultReader = false,
+  retirement?: PgNetRetirement, cleanup?: PhaseCCleanup, singleVaultReader = false, b6Enforcement = false,
 ): { differences: string[]; managedDefaultExceptions: string[] } {
   const production = productionSchema.parse(productionInput)
   const policies = policyReviewSchema.parse(policyReviewInput)
@@ -466,18 +521,26 @@ export function compareAnonLockout(
       grantRows: vaultWorkloadRoles.map((role) => ['postgres', role, privilege.EXECUTE, 0]),
       metadata: ['postgres', 'f', true],
     })
-    inspectSingleVaultReader(candidate, retirement?.exposedSchemas ?? [], differences)
+    inspectSingleVaultReader(candidate, retirement?.exposedSchemas ?? [], differences, b6Enforcement)
   }
-  inspectObjects(candidate, objects, differences)
-  inspectPolicies(candidate, production, policies, differences, central, cleanup)
-  const managedDefaultExceptions = inspectDefaults(candidate, production, differences, Boolean(retirement))
+  if (b6Enforcement) {
+    for (const object of objects.values()) object.grantRows = object.grantRows.filter(([, role]) => role !== 'service_role')
+    objects.set(guardObjectKey, {
+      grantRows: dataApiGuardRoles.map((role) => ['postgres', role, privilege.EXECUTE, 0]),
+      metadata: ['postgres', 'f', true],
+    })
+    inspectB6Enforcement(candidate, differences)
+  }
+  inspectObjects(candidate, objects, differences, b6Enforcement)
+  inspectPolicies(candidate, production, policies, differences, central, cleanup, b6Enforcement)
+  const managedDefaultExceptions = inspectDefaults(candidate, production, differences, Boolean(retirement), b6Enforcement)
   return { differences, managedDefaultExceptions }
 }
 
 const usage = 'Usage: tsx scripts/db-roles/anon-lockout-drift.ts --catalog <candidate.json>'
   + ' --production <reviewed-catalog.json> --production-sha256 <digest>'
   + ' --policies <reviewed-policy-targets.json> --policies-sha256 <digest>'
-  + ' [--pg-net-retired --exposed-schemas <operator-verified,csv> [--central-workload [--phase-c-cleanup [--vault-single-reader]]]]'
+  + ' [--pg-net-retired --exposed-schemas <operator-verified,csv> [--central-workload [--phase-c-cleanup [--vault-single-reader [--b6-enforcement]]]]]'
 
 function readJson(path: string, kind: string, expectedDigest?: string): unknown {
   const stats = statSync(path)
@@ -503,6 +566,7 @@ export function runAnonLockoutDrift(args: string[]) {
   let centralWorkload = false
   let phaseCCleanup = false
   let singleVaultReader = false
+  let b6Enforcement = false
   for (let i = 0; i < input.length; i++) {
     const flag = input[i]
     if (flag === '--pg-net-retired') {
@@ -525,6 +589,11 @@ export function runAnonLockoutDrift(args: string[]) {
       singleVaultReader = true
       continue
     }
+    if (flag === '--b6-enforcement') {
+      if (b6Enforcement) throw new Error(usage)
+      b6Enforcement = true
+      continue
+    }
     const value = input[++i]
     if (!allowedValues.has(flag) || flags.has(flag) || !value || value.startsWith('--')) throw new Error(usage)
     flags.set(flag, value)
@@ -539,6 +608,7 @@ export function runAnonLockoutDrift(args: string[]) {
   if (centralWorkload && !pgNetRetired) throw new Error('--central-workload requires --pg-net-retired')
   if (phaseCCleanup && !centralWorkload) throw new Error('--phase-c-cleanup requires --central-workload')
   if (singleVaultReader && !phaseCCleanup) throw new Error('--vault-single-reader requires --phase-c-cleanup')
+  if (b6Enforcement && !singleVaultReader) throw new Error('--b6-enforcement requires --vault-single-reader')
   const files = ['--catalog', '--production', '--policies'].map((flag) => realpathSync(flags.get(flag)!))
   const identities = files.map((file) => {
     const { dev, ino } = statSync(file)
@@ -555,7 +625,7 @@ export function runAnonLockoutDrift(args: string[]) {
   return compareAnonLockout(
     parseCatalog(readJson(catalog, 'Candidate catalog')), productionInput, policyInput,
     { ...active, centralWorkloadAccess: centralWorkload ? active.centralWorkloadAccess : undefined },
-    exposedSchemas ? { exposedSchemas } : undefined, phaseCCleanup ? readPhaseCCleanup() : undefined, singleVaultReader,
+    exposedSchemas ? { exposedSchemas } : undefined, phaseCCleanup ? readPhaseCCleanup() : undefined, singleVaultReader, b6Enforcement,
   )
 }
 

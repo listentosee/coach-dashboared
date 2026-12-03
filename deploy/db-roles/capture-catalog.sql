@@ -296,6 +296,16 @@ SELECT jsonb_build_object(
     FROM scoped_dependencies),
   -- Generated from the reader manifest. This field does not query Vault or assert enrollment.
   'vaultNameContract', jsonb_build_array('DB_SUPABASE_AUTH_ADMIN_KEY'),
+  'dataApiGuard', jsonb_build_object(
+    'settings', (SELECT coalesce(jsonb_agg(jsonb_build_array(
+        CASE WHEN s.setdatabase = 0 THEN 'all' ELSE 'current' END,
+        CASE WHEN s.setrole = 0 THEN 'all' ELSE 'authenticator' END, opt.setting)
+        ORDER BY s.setdatabase, s.setrole, opt.setting), '[]'::jsonb)
+      FROM pg_db_role_setting s CROSS JOIN LATERAL unnest(s.setconfig) AS opt(setting)
+      WHERE s.setdatabase IN (0,(SELECT oid FROM pg_database WHERE datname = current_database()))
+        AND s.setrole IN (0,'authenticator'::regrole) AND split_part(opt.setting, '=', 1) = 'pgrst.db_pre_request'),
+    'functionSettings', (SELECT to_jsonb(proconfig) FROM pg_proc WHERE oid = to_regprocedure('public.data_api_guard()'))
+  ),
   'vaultAllowlist', :'vault_allowlist'::jsonb,
   'vaultReaderSettings', (SELECT to_jsonb(proconfig) FROM pg_proc WHERE oid = to_regprocedure('public.get_coach_secret(text)')),
   'activeProof', jsonb_build_object(

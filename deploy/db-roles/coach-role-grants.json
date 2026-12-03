@@ -519,6 +519,22 @@
       ],
       "source": "lib/analytics/share-links.ts",
       "operation": "Validate and consume one analytics link by the presented opaque token"
+    },
+    {
+      "migrationVersion": "20261202195000",
+      "role": "coach_app",
+      "schema": "public",
+      "object": "email_conflict_indexes",
+      "kind": "routine",
+      "privilege": "EXECUTE",
+      "arguments": [
+        "uuid",
+        "text[]",
+        "uuid[]",
+        "uuid[]"
+      ],
+      "source": "app/api/validation/email/route.ts",
+      "operation": "Check at most two addresses and return only positions after validating actor and exclusions"
     }
   ],
   "legacyPolicyRoleNarrowing": [

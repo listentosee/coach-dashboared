@@ -1,45 +1,31 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from './route';
-import { EmailConflictError } from '@/lib/validation/email-uniqueness';
 
 const mocks = vi.hoisted(() => ({
-  assertEmailsUnique: vi.fn(),
   getUser: vi.fn(),
-  role: vi.fn(),
-  visibleCompetitors: vi.fn(),
-  serviceClient: vi.fn(),
+  legacy: vi.fn(),
+  scoped: vi.fn(),
+  rpc: vi.fn(),
 }));
 
 vi.mock('@/lib/supabase/server', () => ({
-  createServerClient: () => ({
-    auth: { getUser: mocks.getUser },
-    from: (table: string) => ({
-      select: () => table === 'profiles'
-        ? { eq: () => ({ single: mocks.role }) }
-        : { in: mocks.visibleCompetitors },
-    }),
-  }),
-  getServiceRoleSupabaseClient: mocks.serviceClient,
+  createServerClient: () => ({ auth: { getUser: mocks.getUser } }),
+  getServiceRoleSupabaseClient: mocks.legacy,
 }));
-vi.mock('@/lib/validation/email-uniqueness', async () => {
-  const { EmailConflictError, normalizeEmail } = await import('../../../../lib/validation/email-uniqueness');
-  return {
-    EmailConflictError,
-    normalizeEmail,
-    assertEmailsUnique: mocks.assertEmailsUnique,
-  };
-});
+vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: mocks.scoped }));
 
-const email = 'coach@example.invalid';
-const recordId = '6affea17-3fde-4973-bb3d-de4bf4cdce73';
-const otherId = '00000000-0000-4000-8000-000000000002';
-const visibleId = '00000000-0000-4000-8000-000000000003';
-const service = {};
+const email = 'fixture@example.invalid';
+const actor = '6affea17-3fde-4973-bb3d-de4bf4cdce73';
+const other = '00000000-0000-4000-8000-000000000002';
+const competitor = '00000000-0000-4000-8000-000000000003';
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.serviceClient.mockReturnValue(service);
+  mocks.getUser.mockResolvedValue({ data: { user: { id: actor } }, error: null });
+  mocks.scoped.mockResolvedValue({ rpc: mocks.rpc });
+  mocks.rpc.mockResolvedValue({ data: [], error: null });
+  mocks.legacy.mockImplementation(() => { throw new Error('Unexpected legacy service client'); });
 });
 
 function checkEmails(body: object = { emails: [email] }) {
@@ -50,82 +36,79 @@ function checkEmails(body: object = { emails: [email] }) {
 }
 
 describe('authenticated email precheck', () => {
-  beforeEach(() => {
-    mocks.getUser.mockResolvedValue({ data: { user: { id: recordId } }, error: null });
-    mocks.role.mockResolvedValue({ data: { role: 'coach' }, error: null });
-  });
-
-  it('requires a session to check a general email', async () => {
-    mocks.getUser.mockResolvedValue({ data: { user: null }, error: null });
-
-    expect((await checkEmails()).status).toBe(401);
-    expect(mocks.assertEmailsUnique).not.toHaveBeenCalled();
-  });
-
-  it('also rejects unauthenticated callers supplying the retired registration purpose', async () => {
-    mocks.getUser.mockResolvedValue({ data: { user: null }, error: null });
-
+  it.each([
+    { data: { user: null }, error: null },
+    { data: { user: { id: actor } }, error: { message: 'invalid session' } },
+  ])('requires a verified session even with the retired public purpose', async (auth) => {
+    mocks.getUser.mockResolvedValueOnce(auth);
     const response = await checkEmails({ emails: [email], purpose: 'coach_registration' });
-
     expect(response.status).toBe(401);
-    expect(mocks.serviceClient).not.toHaveBeenCalled();
+    expect(mocks.scoped).not.toHaveBeenCalled();
   });
 
-  it('checks a conflict held by another coach and returns only the submission position', async () => {
-    mocks.assertEmailsUnique.mockRejectedValue(new EmailConflictError({
-      normalizedEmails: [email],
-      conflicts: [{ email, source: 'competitor_school', recordId: visibleId, coachId: otherId }],
-    }));
-
-    const response = await checkEmails({ emails: ['other@example.invalid', email], coachScopeId: otherId });
-
+  it('normalizes submitted email positions and sends only the verified actor and requested filters', async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: [0], error: null });
+    const response = await checkEmails({
+      emails: ['  ', ' Fixture@example.invalid '],
+      ignoreProfileIds: [actor, other],
+      ignoreCompetitorIds: [competitor, other],
+      actor: other,
+      coachScopeId: other,
+      role: 'coach_admin',
+    });
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ error: 'Email already in use', conflictIndexes: [1] });
-    expect(mocks.assertEmailsUnique).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      supabase: service,
-      coachScopeId: null,
-    }));
-  });
-
-  it('honors only session-visible competitor ids and the caller profile as coach exclusions', async () => {
-    mocks.visibleCompetitors.mockResolvedValue({ data: [{ id: visibleId }], error: null });
-
-    const response = await checkEmails({
-      emails: [email],
-      ignoreCompetitorIds: [visibleId, otherId],
-      ignoreProfileIds: [recordId, otherId],
+    expect(mocks.scoped).toHaveBeenCalledExactlyOnceWith('coach_app');
+    expect(mocks.getUser.mock.invocationCallOrder[0]).toBeLessThan(mocks.scoped.mock.invocationCallOrder[0]);
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('email_conflict_indexes', {
+      p_actor: actor,
+      p_emails: [email],
+      p_ignore_profile_ids: [actor, other],
+      p_ignore_competitor_ids: [competitor, other],
     });
-
-    expect(response.status).toBe(200);
-    expect(mocks.visibleCompetitors).toHaveBeenCalledExactlyOnceWith('id', [visibleId, otherId]);
-    expect(mocks.assertEmailsUnique).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      ignoreCompetitorIds: [visibleId],
-      ignoreProfileIds: [recordId],
-    }));
+    expect(mocks.legacy).not.toHaveBeenCalled();
   });
 
-  it('lets a verified admin use approved ignore identifiers across coaches', async () => {
-    mocks.role.mockResolvedValue({ data: { role: 'admin' }, error: null });
-
-    const response = await checkEmails({
-      emails: [email], ignoreCompetitorIds: [otherId], ignoreProfileIds: [otherId],
-    });
-
-    expect(response.status).toBe(200);
-    expect(mocks.visibleCompetitors).not.toHaveBeenCalled();
-    expect(mocks.assertEmailsUnique).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      supabase: service,
-      coachScopeId: null,
-      ignoreCompetitorIds: [otherId],
-      ignoreProfileIds: [otherId],
-    }));
+  it('preserves both positions for repeated address inputs', async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: [0, 1], error: null });
+    const response = await checkEmails({ emails: [email, email.toUpperCase()] });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'Email already in use', conflictIndexes: [0, 1] });
   });
 
-  it('does not return raw service errors', async () => {
-    mocks.assertEmailsUnique.mockRejectedValue(new Error('internal fixture'));
-
+  it('returns a successful empty result and defaults both filters', async () => {
     const response = await checkEmails();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('email_conflict_indexes', {
+      p_actor: actor, p_emails: [email], p_ignore_profile_ids: [], p_ignore_competitor_ids: [],
+    });
+  });
 
+  it('does not query the database for email conflicts if every submitted string normalizes to blank', async () => {
+    const response = await checkEmails({ emails: ['  ', '\t'] });
+    expect(response.status).toBe(200);
+    expect(mocks.scoped).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { emails: [email], ignoreProfileIds: ['invalid'] },
+    { emails: [email, email, email] },
+    { emails: ['a'.repeat(255)] },
+    { emails: [email], ignoreCompetitorIds: [actor, other, competitor] },
+  ])('refuses malformed or oversized input before minting', async (body) => {
+    expect((await checkEmails(body)).status).toBe(400);
+    expect(mocks.scoped).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { data: [3], error: null },
+    { data: [0, 0], error: null },
+    { data: { conflicts: [{ email, recordId: other }] }, error: null },
+    { data: [], error: { message: 'private database error' } },
+  ])('fails closed on a denied or invalid database receipt', async (reply) => {
+    mocks.rpc.mockResolvedValueOnce(reply);
+    const response = await checkEmails();
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: 'Failed to validate email uniqueness' });
   });

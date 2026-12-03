@@ -16,6 +16,7 @@ const niceSeedVersion = '20261202191000'
 const seasonArchiveVersion = '20261202192000'
 const messageReadStatusVersion = '20261202193000'
 const analyticsShareVersion = '20261202194000'
+const emailConflictVersion = '20261202195000'
 const migrationNames = {
   [migrationVersion]: 'scope_job_worker_operations',
   [dashboardVersion]: 'scope_game_dashboard_private_rows',
@@ -28,6 +29,7 @@ const migrationNames = {
   [seasonArchiveVersion]: 'scope_admin_season_archive',
   [messageReadStatusVersion]: 'scope_admin_message_read_status',
   [analyticsShareVersion]: 'scope_analytics_share_links',
+  [emailConflictVersion]: 'scope_email_conflict_indexes',
 } as const
 type MigrationVersion = keyof typeof migrationNames
 
@@ -166,6 +168,16 @@ const analyticsShareGrant = z.discriminatedUnion('object', [
     arguments: z.tuple([z.literal('text')]),
   }).strict(),
 ])
+const emailConflictGrant = z.object({
+  ...grantCommon,
+  migrationVersion: z.literal(emailConflictVersion),
+  role: z.literal('coach_app'),
+  kind: z.literal('routine'),
+  object: z.literal('email_conflict_indexes'),
+  privilege: z.literal('EXECUTE'),
+  arguments: z.tuple([z.literal('uuid'), z.literal('text[]'), z.literal('uuid[]'), z.literal('uuid[]')]),
+  source: z.literal('app/api/validation/email/route.ts'),
+}).strict()
 const legacyPolicyRoleNarrowing = z.object({
   migrationVersion: z.literal(migrationVersion),
   schema: z.literal('public'),
@@ -174,7 +186,7 @@ const legacyPolicyRoleNarrowing = z.object({
   role: z.enum(['authenticated', 'service_role']),
 }).strict()
 const activeGrantManifest = z.object({
-  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant, analyticsShareGrant])),
+  activeObjectGrants: z.array(z.union([columnGrant, routineGrant, dashboardGrant, enqueueGrant, gameStatsGrant, announcementGrant, schoolGeoGrant, niceSeedGrant, seasonArchiveGrant, messageReadStatusGrant, analyticsShareGrant, emailConflictGrant])),
   legacyPolicyRoleNarrowing: z.array(legacyPolicyRoleNarrowing),
 })
 export type ActiveGrant = z.infer<typeof activeGrantManifest>['activeObjectGrants'][number]
@@ -222,7 +234,12 @@ export function parseActiveGrantManifest(input: unknown) {
   let seasonArchiveGrantCount = 0
   let messageReadStatusGrantCount = 0
   const analyticsShareGrants = new Set<string>()
+  let emailConflictGrantCount = 0
   for (const grant of contract.activeObjectGrants) {
+    if (grant.migrationVersion === emailConflictVersion) {
+      emailConflictGrantCount++
+      continue
+    }
     if (grant.migrationVersion === analyticsShareVersion) {
       if (analyticsShareGrants.has(grant.object)) throw new Error('Duplicate analytics share grant: ' + grant.object)
       analyticsShareGrants.add(grant.object)
@@ -299,6 +316,7 @@ export function parseActiveGrantManifest(input: unknown) {
     throw new Error('Active queue grant set must cover four routines and seven column policies')
   }
   if (gameStatsGrants.size !== 3) throw new Error('The active Game Platform stats grants are incomplete')
+  if (emailConflictGrantCount !== 1) throw new Error('Email conflict indexes require exactly one fixed app routine grant')
   if (analyticsShareGrants.size !== 2) throw new Error('The active analytics share grants are incomplete')
   if (messageReadStatusGrantCount !== 1) throw new Error('Message read status requires exactly one fixed admin routine grant')
   if (seasonArchiveGrantCount !== 1) throw new Error('Season archive requires exactly one fixed admin routine grant')
@@ -1478,15 +1496,16 @@ COMMIT;
 `
 }
 
-function renderSingleAdminGrant(
+function renderSingleWorkloadGrant(
   grant: z.infer<typeof schoolGeoGrant> | z.infer<typeof niceSeedGrant> | z.infer<typeof seasonArchiveGrant>
-    | z.infer<typeof messageReadStatusGrant>,
+    | z.infer<typeof messageReadStatusGrant> | z.infer<typeof emailConflictGrant>,
   label: string,
   marker: string,
   relationCheck: string,
   definition: string,
 ) {
   const signature = `public.${grant.object}(${grant.arguments.join(', ')})`
+  const roleVariable = grant.role === 'coach_app' ? 'app_role' : 'admin_role'
   return `BEGIN;
 
 SET LOCAL search_path = pg_catalog;
@@ -1519,19 +1538,19 @@ DECLARE
   routine regprocedure := '${signature}'::regprocedure;
   subject oid;
   owner_role oid := 'postgres'::regrole;
-  admin_role oid := 'coach_admin'::regrole;
+  ${roleVariable} oid := '${grant.role}'::regrole;
 BEGIN
   IF EXISTS (
     SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
-    WHERE p.oid = routine AND (acl.grantor <> owner_role OR acl.grantee NOT IN (owner_role, admin_role)
-      OR (acl.grantee = admin_role AND acl.is_grantable))
+    WHERE p.oid = routine AND (acl.grantor <> owner_role OR acl.grantee NOT IN (owner_role, ${roleVariable})
+      OR (acl.grantee = ${roleVariable} AND acl.is_grantable))
   ) THEN
     RAISE EXCEPTION 'Scoped ${label} direct ACL does not match';
   END IF;
   FOREACH subject IN ARRAY ARRAY['anon'::regrole::oid, 'authenticated'::regrole::oid,
     'authenticator'::regrole::oid, 'service_role'::regrole::oid, 'coach_ingress'::regrole::oid,
     'coach_app'::regrole::oid, 'coach_admin'::regrole::oid] LOOP
-    IF has_function_privilege(subject, routine, 'EXECUTE') IS DISTINCT FROM (subject = admin_role)
+    IF has_function_privilege(subject, routine, 'EXECUTE') IS DISTINCT FROM (subject = ${roleVariable})
       OR has_function_privilege(subject, routine, 'EXECUTE WITH GRANT OPTION')
     THEN
       RAISE EXCEPTION 'Scoped ${label} effective ACL does not match';
@@ -1581,7 +1600,7 @@ ${renderAdminActorCheck(denied)}
   RETURN result;
 END;
 $set_school_geo$;`
-  return renderSingleAdminGrant(
+  return renderSingleWorkloadGrant(
     grant, 'school geography', 'coach-dashboard B3g scoped school geography write', relationCheck, definition,
   )
 }
@@ -1640,7 +1659,7 @@ ${renderAdminActorCheck(denied)}
   RETURN affected;
 END;
 $seed_nice_roles$;`
-  return renderSingleAdminGrant(grant, 'NICE seed', 'coach-dashboard B3h scoped NICE seed', relationCheck, definition)
+  return renderSingleWorkloadGrant(grant, 'NICE seed', 'coach-dashboard B3h scoped NICE seed', relationCheck, definition)
 }
 
 function renderSeasonArchiveGrant(grant: z.infer<typeof seasonArchiveGrant>) {
@@ -1720,7 +1739,7 @@ ${renderAdminActorCheck(denied)}
   RETURN result;
 END;
 $run_admin_archive$;`
-  return renderSingleAdminGrant(grant, 'season archive', 'coach-dashboard B3i scoped season archive', relationCheck, definition)
+  return renderSingleWorkloadGrant(grant, 'season archive', 'coach-dashboard B3i scoped season archive', relationCheck, definition)
 }
 
 function renderMessageReadStatusGrant(grant: z.infer<typeof messageReadStatusGrant>) {
@@ -1760,7 +1779,7 @@ ${renderAdminActorCheck(denied)}
   ORDER BY receipt.read_at DESC;
 END;
 $admin_message_read_status$;`
-  return renderSingleAdminGrant(
+  return renderSingleWorkloadGrant(
     grant, 'message read status', 'coach-dashboard B3j scoped message read status', relationCheck, definition,
   )
 }
@@ -1914,6 +1933,81 @@ COMMIT;
 `
 }
 
+function renderEmailConflictGrant(grant: z.infer<typeof emailConflictGrant>) {
+  const relationCheck = `    SELECT FROM pg_class profiles, pg_class competitors
+    WHERE profiles.oid = to_regclass('public.profiles')
+      AND competitors.oid = to_regclass('public.competitors')
+      AND profiles.relowner = 'postgres'::regrole AND competitors.relowner = 'postgres'::regrole
+      AND profiles.relrowsecurity AND competitors.relrowsecurity
+      AND (SELECT count(*) FROM pg_attribute a
+        WHERE a.attrelid = profiles.oid AND a.attnum > 0 AND NOT a.attisdropped
+          AND (a.attname, a.atttypid) IN (('id', 'uuid'::regtype),
+            ('role', 'public.user_role'::regtype), ('email', 'text'::regtype))) = 3
+      AND (SELECT count(*) FROM pg_attribute a
+        WHERE a.attrelid = competitors.oid AND a.attnum > 0 AND NOT a.attisdropped
+          AND (a.attname, a.atttypid) IN (('id', 'uuid'::regtype), ('coach_id', 'uuid'::regtype),
+            ('email_school', 'text'::regtype), ('email_personal', 'text'::regtype))) = 4`
+  const definition = `CREATE OR REPLACE FUNCTION public.${grant.object}(
+  p_actor uuid, p_emails text[], p_ignore_profile_ids uuid[], p_ignore_competitor_ids uuid[]
+)
+RETURNS integer[]
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $email_conflict_indexes$
+DECLARE
+  actor_role public.user_role;
+  result integer[];
+BEGIN
+  IF session_user IS DISTINCT FROM 'authenticator'
+    OR pg_catalog.current_setting('role', true) IS DISTINCT FROM 'coach_app'
+  THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Email conflict scope denied';
+  END IF;
+
+  SELECT profile.role INTO actor_role FROM public.profiles profile WHERE profile.id = p_actor FOR SHARE;
+  IF actor_role IS NULL OR actor_role NOT IN ('admin', 'coach') THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Email conflict scope denied';
+  END IF;
+
+  IF p_emails IS NULL OR cardinality(p_emails) NOT BETWEEN 1 AND 2 OR array_ndims(p_emails) <> 1
+    OR p_ignore_profile_ids IS NULL OR cardinality(p_ignore_profile_ids) > 2
+    OR COALESCE(array_ndims(p_ignore_profile_ids), 1) <> 1
+    OR p_ignore_competitor_ids IS NULL OR cardinality(p_ignore_competitor_ids) > 2
+    OR COALESCE(array_ndims(p_ignore_competitor_ids), 1) <> 1
+  THEN RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Invalid email conflict inputs'; END IF;
+
+  IF array_position(p_ignore_profile_ids, NULL) IS NOT NULL
+    OR array_position(p_ignore_competitor_ids, NULL) IS NOT NULL
+    OR EXISTS (SELECT FROM unnest(p_emails) AS address(value)
+      WHERE address.value IS NULL OR btrim(address.value) = '' OR char_length(address.value) > 254)
+  THEN RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Invalid email conflict inputs'; END IF;
+
+  WITH submitted AS (
+    SELECT lower(btrim(input.value)) AS email, (input.ordinality - 1)::integer AS position
+    FROM unnest(p_emails) WITH ORDINALITY AS input(value, ordinality)
+  )
+  SELECT COALESCE(array_agg(submitted.position ORDER BY submitted.position), ARRAY[]::integer[]) INTO result
+  FROM submitted
+  WHERE EXISTS (
+    SELECT FROM public.profiles profile
+    WHERE lower(btrim(profile.email)) = submitted.email
+      AND NOT (profile.id = p_actor AND profile.id = ANY(p_ignore_profile_ids))
+  ) OR EXISTS (
+    SELECT FROM public.competitors competitor
+    WHERE (lower(btrim(competitor.email_school)) = submitted.email
+      OR lower(btrim(competitor.email_personal)) = submitted.email)
+      AND NOT (competitor.id = ANY(p_ignore_competitor_ids)
+        AND (actor_role = 'admin' OR competitor.coach_id = p_actor))
+  );
+  RETURN result;
+END;
+$email_conflict_indexes$;`
+  return renderSingleWorkloadGrant(
+    grant, 'email conflict', 'coach-dashboard B3l scoped email conflict indexes', relationCheck, definition,
+  )
+}
+
 export function renderActiveGrantsSql(input: unknown, version: MigrationVersion = migrationVersion) {
   const { activeObjectGrants, legacyPolicyRoleNarrowing } = parseActiveGrantManifest(input)
   const projected = activeObjectGrants.filter((grant) => grant.migrationVersion === version)
@@ -1922,6 +2016,10 @@ export function renderActiveGrantsSql(input: unknown, version: MigrationVersion 
   if (version === dashboardCoachStatsVersion) return fingerprint(renderDashboardCoachStatsCorrection())
   if (version === gameStatsSyncVersion) return fingerprint(renderGameStatsSyncGrants(projected))
   if (version === announcementDraftsVersion) return fingerprint(renderAnnouncementGrants(projected))
+  if (version === emailConflictVersion) {
+    const grant = activeObjectGrants.find((row) => row.migrationVersion === emailConflictVersion)!
+    return fingerprint(renderEmailConflictGrant(grant))
+  }
   if (version === analyticsShareVersion) {
     const grants = activeObjectGrants.filter((row) => row.migrationVersion === analyticsShareVersion)
     return fingerprint(renderAnalyticsShareGrants(grants))
@@ -2047,7 +2145,7 @@ function main(args: string[]) {
   for (const { source } of parseActiveGrantManifest(input).activeObjectGrants) {
     if (!existsSync(resolve(repository, source))) throw new Error('Active grant source is missing: ' + source)
   }
-  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion] as const) {
+  for (const version of [migrationVersion, dashboardVersion, enqueueVersion, dashboardCoachStatsVersion, gameStatsSyncVersion, announcementDraftsVersion, schoolGeoVersion, niceSeedVersion, seasonArchiveVersion, messageReadStatusVersion, analyticsShareVersion, emailConflictVersion] as const) {
     const { sql, sha256 } = renderActiveGrantsSql(input, version)
     const { generatedPath, migrationPath } = artifactPaths(version)
     const generated = resolve(repository, generatedPath)

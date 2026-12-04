@@ -7,9 +7,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 
 // POST /api/messaging/read-receipts
-// Body: { messageIds: (string | number)[] }
+// The POST body carries an array of message UUID strings.
 const readReceiptSchema = z.object({
-  messageIds: z.array(z.union([z.string().trim().regex(/^\d*$/), z.number().int().positive()])).min(1),
+  messageIds: z.array(z.string().trim().uuid()).min(1),
 })
 
 export const POST = apiHandler(async (req: NextRequest) => {
@@ -20,15 +20,7 @@ export const POST = apiHandler(async (req: NextRequest) => {
 
     const { messageIds } = readReceiptSchema.parse(await req.json().catch(() => null))
 
-    const ids = messageIds
-      .map((id) => (typeof id === 'number' ? id.toString() : String(id ?? '').trim()))
-      .filter((id) => id.length > 0)
-
-    if (ids.length === 0) {
-      return apiError("INVALID_REQUEST", "No valid message IDs", 400)
-    }
-
-    const rows = ids.map((messageId) => ({
+    const rows = messageIds.map((messageId) => ({
       message_id: messageId,
       user_id: user.id,
     }))
@@ -48,7 +40,7 @@ export const POST = apiHandler(async (req: NextRequest) => {
   }
 });
 
-// GET /api/messaging/read-receipts?messageIds=1,2,3
+// GET /api/messaging/read-receipts accepts a comma-separated list of message UUIDs.
 export const GET = apiHandler(async (req: NextRequest) => {
   try {
     const supabase = createServerClient()

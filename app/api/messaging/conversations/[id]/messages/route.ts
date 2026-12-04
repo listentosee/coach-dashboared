@@ -98,7 +98,7 @@ export const GET = apiHandler(async (
 // Send a message to a conversation (server-side transaction; RLS enforces authorizations)
 const messageSchema = z.object({
   body: z.string().refine((value) => value.trim().length > 0),
-  parentMessageId: z.union([z.string().trim().regex(/^\d*$/), z.number().int().positive()]).nullish(),
+  parentMessageId: z.string().trim().uuid().nullish(),
   highPriority: z.boolean().nullish(),
 })
 
@@ -118,22 +118,14 @@ export const POST = apiHandler(async (
 
     const { body, parentMessageId, highPriority } = messageSchema.parse(await req.json().catch(() => null))
 
-    let normalizedParentId: string | null = null
-    if (parentMessageId != null) {
-      const asString = typeof parentMessageId === 'number' ? parentMessageId.toString() : String(parentMessageId).trim()
-      if (asString.length > 0) {
-        normalizedParentId = asString
-      }
-    }
-
     const payload: Record<string, any> = {
       conversation_id: id,
       sender_id: user.id,
       body,
       high_priority: highPriority ?? false,
     }
-    if (normalizedParentId) {
-      payload.parent_message_id = normalizedParentId
+    if (parentMessageId) {
+      payload.parent_message_id = parentMessageId
     }
 
     // The message insert binds the uploader's attachments in the same database transaction.

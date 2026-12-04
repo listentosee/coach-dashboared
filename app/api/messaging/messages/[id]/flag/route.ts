@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 
 // POST /api/messaging/messages/[id]/flag - Flag a message
-const messageParamSchema = z.object({ id: z.string().regex(/^\d+$/) })
+const messageParamSchema = z.object({ id: z.string().uuid() })
 
 export const POST = apiHandler(async (
   req: NextRequest,

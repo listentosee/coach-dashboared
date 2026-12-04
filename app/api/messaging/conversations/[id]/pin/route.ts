@@ -8,7 +8,7 @@ import { createServerClient } from '@/lib/supabase/server'
 
 // POST /api/messaging/conversations/[id]/pin - Pin a conversation or message
 const pinSchema = z.object({
-  messageId: z.union([z.string().regex(/^\d+$/), z.number().int().positive()]).nullish(),
+  messageId: z.string().uuid().nullish(),
 })
 
 const conversationParamSchema = z.object({ id: z.string().uuid() })

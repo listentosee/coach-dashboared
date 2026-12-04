@@ -11,7 +11,7 @@ import { createServerClient } from '@/lib/supabase/server'
 // The conversation is "archived" when ALL its messages have archived_at set.
 // When a new message arrives (no archived_at), the conversation pops back into the inbox.
 const conversationParamSchema = z.object({ id: z.string().uuid() })
-const optionalMessageIdSchema = z.string().regex(/^\d+$/).nullable()
+const optionalMessageIdSchema = z.string().uuid().nullable()
 
 export const POST = apiHandler(async (
   req: NextRequest,

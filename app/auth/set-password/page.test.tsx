@@ -6,6 +6,7 @@ import SetPasswordPage from './page'
 
 const mocks = vi.hoisted(() => ({
   router: { replace: vi.fn() },
+  documentReplace: vi.fn(),
   getUser: vi.fn(),
   refreshSession: vi.fn(),
   resetCaptcha: vi.fn(),
@@ -65,6 +66,7 @@ describe('SetPasswordPage', () => {
     vi.resetAllMocks()
     mocks.nextToken.mockImplementation((action: string) => 'captcha-' + action)
     window.history.replaceState({}, '', '/auth/set-password')
+    vi.spyOn(window.location, 'replace').mockImplementation(mocks.documentReplace)
     mocks.getUser.mockResolvedValue({ data: { user: { id: 'fixture-user' } }, error: null })
     mocks.refreshSession.mockResolvedValue({ data: { session: { access_token: 'fixture' } }, error: null })
   })
@@ -72,6 +74,7 @@ describe('SetPasswordPage', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   it('redirects a visitor without a session to login', async () => {
@@ -126,9 +129,20 @@ describe('SetPasswordPage', () => {
 
     await submitPassword()
 
-    await waitFor(() => expect(mocks.router.replace).toHaveBeenCalledWith('/dashboard'))
+    await waitFor(() => expect(mocks.documentReplace).toHaveBeenCalledWith('/dashboard'))
     expect(savePassword).toHaveBeenCalledExactlyOnceWith('/api/auth/set-password', passwordRequest)
     expect(savePassword).toHaveBeenCalledBefore(mocks.refreshSession)
+  })
+
+  it('starts a fresh dashboard request after refreshing the session', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ data: { success: true }, error: null })))
+    render(<SetPasswordPage />)
+
+    await submitPassword()
+
+    expect(mocks.documentReplace).toHaveBeenCalledExactlyOnceWith('/dashboard')
+    expect(mocks.refreshSession).toHaveBeenCalledBefore(mocks.documentReplace)
+    expect(mocks.router.replace).not.toHaveBeenCalled()
   })
 
   it('resets the widget after the password succeeds and an asynchronous refresh completes', async () => {
@@ -142,7 +156,7 @@ describe('SetPasswordPage', () => {
     await act(async () => finishRefresh({ data: { session: {} }, error: null }))
 
     expect(mocks.resetCaptcha).toHaveBeenCalledOnce()
-    expect(mocks.router.replace).toHaveBeenCalledWith('/dashboard')
+    expect(mocks.documentReplace).toHaveBeenCalledWith('/dashboard')
   })
 
   it('finalizes a new coach after refreshing and proceeds if finalize fails', async () => {
@@ -158,9 +172,9 @@ describe('SetPasswordPage', () => {
 
       expect(requests).toHaveBeenNthCalledWith(2, '/api/coaches/register', expect.objectContaining({ method: 'POST' }))
       expect(mocks.refreshSession.mock.invocationCallOrder[0]).toBeLessThan(requests.mock.invocationCallOrder[1])
-      expect(requests).toHaveBeenCalledBefore(mocks.router.replace)
+      expect(requests).toHaveBeenCalledBefore(mocks.documentReplace)
       expect(warn).toHaveBeenCalledWith('Could not finalize coach registration')
-      expect(mocks.router.replace).toHaveBeenCalledWith('/dashboard')
+      expect(mocks.documentReplace).toHaveBeenCalledWith('/dashboard')
     } finally {
       warn.mockRestore()
     }
@@ -185,7 +199,7 @@ describe('SetPasswordPage', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Set password' }))
     })
 
-    await waitFor(() => expect(mocks.router.replace).toHaveBeenCalledWith('/dashboard'))
+    await waitFor(() => expect(mocks.documentReplace).toHaveBeenCalledWith('/dashboard'))
     expect(savePassword).toHaveBeenCalledTimes(2)
     expect(savePassword).toHaveBeenNthCalledWith(2, '/api/auth/set-password', {
       ...passwordRequest,

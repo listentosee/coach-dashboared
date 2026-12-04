@@ -1,3 +1,4 @@
+import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from './route';
 
@@ -35,7 +36,7 @@ describe('announcement draft list', () => {
   it('rejects a signed-out caller before feature reads', async () => {
     mocks.getUser.mockResolvedValue({ data: { user: null } });
 
-    expect((await GET()).status).toBe(401);
+    expect((await GET(new NextRequest("https://dashboard.invalid/api/messaging/announcements/competitors/drafts", { method: "GET" }), {})).status).toBe(401);
     expect(mocks.from).not.toHaveBeenCalled();
     expect(mocks.serviceClient).not.toHaveBeenCalled();
   });
@@ -43,16 +44,16 @@ describe('announcement draft list', () => {
   it('rejects a coach before querying other actors’ drafts', async () => {
     mocks.role.mockResolvedValue({ data: { role: 'coach' }, error: null });
 
-    expect((await GET()).status).toBe(403);
+    expect((await GET(new NextRequest("https://dashboard.invalid/api/messaging/announcements/competitors/drafts", { method: "GET" }), {})).status).toBe(403);
     expect(mocks.from.mock.calls).toEqual([['profiles']]);
     expect(mocks.serviceClient).not.toHaveBeenCalled();
   });
 
   it('lists all authorized drafts through the admin session', async () => {
-    const response = await GET();
+    const response = await GET(new NextRequest("https://dashboard.invalid/api/messaging/announcements/competitors/drafts", { method: "GET" }), {});
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ drafts: [fixtureDraft] });
+    expect(await response.json()).toEqual({ data: { drafts: [fixtureDraft] }, error: null });
     expect(mocks.from.mock.calls).toEqual([['profiles'], ['competitor_announcement_campaigns']]);
     expect(mocks.select).toHaveBeenCalledExactlyOnceWith('id, subject, body_markdown, created_at');
     expect(mocks.eq).toHaveBeenCalledExactlyOnceWith('status', 'draft');
@@ -63,10 +64,10 @@ describe('announcement draft list', () => {
   it('returns a generic error if the session query is denied', async () => {
     mocks.order.mockResolvedValue({ data: null, error: { message: 'fixture database detail' } });
 
-    const response = await GET();
+    const response = await GET(new NextRequest("https://dashboard.invalid/api/messaging/announcements/competitors/drafts", { method: "GET" }), {});
 
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: 'Failed to list drafts' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to list drafts" } });
     expect(mocks.serviceClient).not.toHaveBeenCalled();
   });
 });

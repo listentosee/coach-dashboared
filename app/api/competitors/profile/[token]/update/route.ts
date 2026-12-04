@@ -1,3 +1,7 @@
+import { rejectPublicRateLimit } from '@/lib/api/public-rate-limit';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException } from '@/lib/errors';
 import { CredentialUnavailableError } from '@/lib/secrets';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
@@ -47,10 +51,13 @@ const ProfileUpdateSchema = z.object({
   competition_type: z.enum(['trove', 'gymnasium', 'mayors_cup']),
 });
 
-export async function PUT(
+export const PUT = apiHandler(async (
   request: NextRequest,
   context: { params: Promise<{ token: string }> }
-) {
+) => {
+  const limited = rejectPublicRateLimit(request, 'profile-update');
+  if (limited) return limited;
+
   try {
     const body = await request.json().catch(() => null);
     const captchaToken = body?.captchaToken;
@@ -58,13 +65,13 @@ export async function PUT(
       || !await verifyTurnstile(captchaToken, {
         hostnames: requestHostnames(request), action: TURNSTILE_ACTIONS.profileUpdate,
       })) {
-      return NextResponse.json({ error: 'Verification failed. Please try again.' }, { status: 403 });
+      return apiError("FORBIDDEN", "Verification failed. Please try again.", 403);
     }
 
     const { token } = await context.params;
     const competitorId = await findActiveProfileUpdateToken(token);
     if (!competitorId) {
-      return NextResponse.json({ error: 'Profile not found or token expired' }, { status: 404 });
+      return apiError("NOT_FOUND", "Profile not found or token expired", 404);
     }
 
     const validatedData = ProfileUpdateSchema.parse(body);
@@ -78,7 +85,7 @@ export async function PUT(
       .maybeSingle();
     if (fetchError) throw fetchError;
     if (!existingCompetitor) {
-      return NextResponse.json({ error: 'Profile not found or token expired' }, { status: 404 });
+      return apiError("NOT_FOUND", "Profile not found or token expired", 404);
     }
 
     try {
@@ -89,10 +96,7 @@ export async function PUT(
       });
     } catch (error) {
       if (error instanceof EmailConflictError) {
-        return NextResponse.json({
-          error: 'Email already in use',
-          field: 'email_personal',
-        }, { status: 409 });
+        throw new ApiException('EMAIL_CONFLICT', 'Email already in use', 409, { field: 'email_personal' });
       }
       throw error;
     }
@@ -110,11 +114,7 @@ export async function PUT(
     if (parentEmailChanged && incomingParentEmail) {
       deliverabilityResult = await checkEmailDeliverability(incomingParentEmail);
       if (!deliverabilityResult.isValid) {
-        return NextResponse.json({
-          error: 'parent_email_invalid',
-          field: 'parent_email',
-          message: deliverabilityResult.reason || 'This email address appears to be undeliverable.',
-        }, { status: 422 });
+        throw new ApiException('PARENT_EMAIL_INVALID', 'This email address appears to be undeliverable.', 422, { field: 'parent_email' });
       }
     }
 
@@ -151,7 +151,7 @@ export async function PUT(
 
     if (updateError) throw updateError;
     if (!competitor) {
-      return NextResponse.json({ error: 'Profile not found or token expired' }, { status: 404 });
+      return apiError("NOT_FOUND", "Profile not found or token expired", 404);
     }
 
     // Calculate and update status
@@ -176,23 +176,19 @@ export async function PUT(
       });
     }
 
-    return NextResponse.json({
+    return NextResponse.json(success({
       competitor,
       message: 'Profile updated successfully'
-    });
+    }));
 
   } catch (error) {
+    if (error instanceof ApiException) throw error;
     if (error instanceof CredentialUnavailableError) {
-      return NextResponse.json({ error: 'Profile verification is temporarily unavailable.' }, { status: 503 });
+      return apiError("CREDENTIAL_UNAVAILABLE", "Profile verification is temporarily unavailable.", 503);
     }
-    if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: 'Invalid profile details' }, { status: 400 });
-    }
+    if (error instanceof z.ZodError) throw error;
     
     logger.error('Profile update failed');
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+    return apiError("INTERNAL_ERROR", "Internal server error", 500);
   }
-}
+});

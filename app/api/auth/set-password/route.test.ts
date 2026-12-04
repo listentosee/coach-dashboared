@@ -58,16 +58,16 @@ describe('POST /api/auth/set-password', () => {
   it('requires a verified user before calling Auth Admin', async () => {
     mocks.getUser.mockResolvedValueOnce({ data: { user: null }, error: null })
 
-    const result = await POST(request({ password }))
+    const result = await POST(request({ password }), {})
 
     expect(result.status).toBe(401)
     expect(mocks.getUserById).not.toHaveBeenCalled()
   })
 
-  it.each([undefined, 'short', 123456])('returns 400 for an invalid password (%j)', async invalid => {
-    const result = await POST(request({ password: invalid }))
+  it.each([undefined, 'short', 123456])('returns 422 for an invalid password (%j)', async invalid => {
+    const result = await POST(request({ password: invalid }), {})
 
-    expect(result.status).toBe(400)
+    expect(result.status).toBe(422)
     expect(mocks.getUserById).not.toHaveBeenCalled()
   })
 
@@ -76,7 +76,7 @@ describe('POST /api/auth/set-password', () => {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain' },
       body: JSON.stringify({ password }),
-    }))
+    }), {})
 
     expect(result.status).toBe(400)
     expect(mocks.getUserById).not.toHaveBeenCalled()
@@ -88,14 +88,14 @@ describe('POST /api/auth/set-password', () => {
       error: null,
     })
 
-    const result = await POST(request({ password }))
+    const result = await POST(request({ password }), {})
 
     expect(result.status).toBe(403)
     expect(mocks.updateUserById).not.toHaveBeenCalled()
   })
 
   it('writes the password and clears the flag atomically for the verified caller', async () => {
-    const result = await POST(request({ id: 'untrusted-target', password, captchaToken }))
+    const result = await POST(request({ id: 'untrusted-target', password, captchaToken }), {})
 
     expect(mocks.getUserById).toHaveBeenCalledExactlyOnceWith(user.id)
     expect(mocks.updateUserById).toHaveBeenCalledExactlyOnceWith(user.id, {
@@ -105,7 +105,7 @@ describe('POST /api/auth/set-password', () => {
     expect(mocks.updateUserById).toHaveBeenCalledBefore(mocks.refreshSession)
     expect(mocks.signInWithPassword).not.toHaveBeenCalled()
     expect(result.status).toBe(200)
-    expect(await result.json()).toEqual({ success: true })
+    expect(await result.json()).toEqual({ data: { success: true }, error: null })
   })
 
   it('returns a generic 400 for a write failure without logging the password or refreshing', async () => {
@@ -115,10 +115,10 @@ describe('POST /api/auth/set-password', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     mocks.updateUserById.mockResolvedValueOnce({ error: new Error(password) })
 
-    const result = await POST(request({ password }))
+    const result = await POST(request({ password }), {})
 
     expect(result.status).toBe(400)
-    expect(await result.json()).toEqual({ error: 'Could not update your password' })
+    expect(await result.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Could not update your password" } })
     for (const logger of [errorLog, warnLog, infoLog, log]) expect(logger).not.toHaveBeenCalled()
     expect(mocks.refreshSession).not.toHaveBeenCalled()
     expect(mocks.signInWithPassword).not.toHaveBeenCalled()
@@ -130,34 +130,34 @@ describe('POST /api/auth/set-password', () => {
       error: new Error('Session revoked fixture'),
     })
 
-    const result = await POST(request({ password, captchaToken }))
+    const result = await POST(request({ password, captchaToken }), {})
 
     expect(mocks.signInWithPassword).toHaveBeenCalledExactlyOnceWith({
       email: user.email, password, options: { captchaToken },
     })
     expect(result.status).toBe(200)
-    expect(await result.json()).toEqual({ success: true })
+    expect(await result.json()).toEqual({ data: { success: true }, error: null })
   })
 
   it.each([undefined, '', ' ', 123])('skips fallback sign-in without a usable token (%j)', async token => {
     mocks.refreshSession.mockResolvedValueOnce({ data: { session: null }, error: null })
 
-    const result = await POST(request({ password, captchaToken: token }))
+    const result = await POST(request({ password, captchaToken: token }), {})
 
     expect(mocks.updateUserById).toHaveBeenCalledOnce()
     expect(mocks.signInWithPassword).not.toHaveBeenCalled()
     expect(result.status).toBe(200)
-    expect(await result.json()).toEqual({ success: true, requiresSignIn: true })
+    expect(await result.json()).toEqual({ data: { success: true, requiresSignIn: true }, error: null })
   })
 
   it('reports that the saved password requires sign-in when neither session restore works', async () => {
     mocks.refreshSession.mockRejectedValueOnce(new Error('Refresh failed fixture'))
     mocks.signInWithPassword.mockResolvedValueOnce({ data: { session: null }, error: new Error('Sign-in failed fixture') })
 
-    const result = await POST(request({ password, captchaToken }))
+    const result = await POST(request({ password, captchaToken }), {})
 
     expect(mocks.updateUserById).toHaveBeenCalledOnce()
     expect(result.status).toBe(200)
-    expect(await result.json()).toEqual({ success: true, requiresSignIn: true })
+    expect(await result.json()).toEqual({ data: { success: true, requiresSignIn: true }, error: null })
   })
 })

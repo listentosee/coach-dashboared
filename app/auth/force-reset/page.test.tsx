@@ -59,7 +59,7 @@ describe('ForceResetPage verification', () => {
   })
 
   it('forwards one token and resets verification after a failed update', async () => {
-    const save = vi.fn().mockResolvedValue(Response.json({ error: 'fixture' }, { status: 400 }))
+    const save = vi.fn().mockResolvedValue(Response.json({ data: null, error: { code: 'FIXTURE_ERROR', message: 'Fixture' } }, { status: 400 }))
     vi.stubGlobal('fetch', save)
     render(<ForceResetPage />)
     fireEvent.change(await screen.findByPlaceholderText('New password'), { target: { value: 'fixture-password' } })

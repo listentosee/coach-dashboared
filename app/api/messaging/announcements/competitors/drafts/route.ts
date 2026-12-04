@@ -1,3 +1,6 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { z } from 'zod';
@@ -13,18 +16,18 @@ const saveBodySchema = z.object({
   body: z.string().min(1, 'Body is required'),
 });
 
-export async function GET() {
+export const GET = apiHandler(async () => {
   try {
     const supabase = createServerClient();
 
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError("NOT_AUTHENTICATED");
     }
 
     const isAdmin = await isUserAdmin(supabase, user.id);
     if (!isAdmin) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      throw new AuthError("INSUFFICIENT_ROLE");
     }
 
     const { data: drafts, error } = await supabase
@@ -35,41 +38,34 @@ export async function GET() {
 
     if (error) {
       logger.error('Announcement draft list query failed');
-      return NextResponse.json({ error: 'Failed to list drafts' }, { status: 500 });
+      return apiError("INTERNAL_ERROR", "Failed to list drafts", 500);
     }
 
-    return NextResponse.json({ drafts: drafts ?? [] });
-  } catch {
+    return NextResponse.json(success({ drafts: drafts ?? [] }));
+  } catch (caught) {
+    if (caught instanceof ApiException) throw caught;
     logger.error('Announcement draft listing failed');
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return apiError("INTERNAL_ERROR", "Internal server error", 500);
   }
-}
+});
 
-export async function POST(req: NextRequest) {
+export const POST = apiHandler(async (req: NextRequest) => {
   try {
 
     const supabase = createServerClient();
 
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError("NOT_AUTHENTICATED");
     }
 
     const isAdmin = await isUserAdmin(supabase, user.id);
     if (!isAdmin) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      throw new AuthError("INSUFFICIENT_ROLE");
     }
 
     const rawBody = await req.json();
-    const parsed = saveBodySchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: 'Validation failed', details: parsed.error.flatten().fieldErrors },
-        { status: 400 },
-      );
-    }
-
-    const { id, subject, body: markdownBody } = parsed.data;
+    const { id, subject, body: markdownBody } = saveBodySchema.parse(rawBody);
     const bodyHtml = await marked.parse(markdownBody);
 
     const serviceClient = getServiceRoleSupabaseClient();
@@ -84,11 +80,11 @@ export async function POST(req: NextRequest) {
         .single();
 
       if (error || !draft) {
-        console.error('[competitor-announcement-drafts] Failed to update draft', error?.message);
-        return NextResponse.json({ error: 'Failed to update draft' }, { status: 500 });
+        logger.error('[competitor-announcement-drafts] Failed to update draft');
+        return apiError("INTERNAL_ERROR", "Failed to update draft", 500);
       }
 
-      return NextResponse.json({ draft });
+      return NextResponse.json(success({ draft }));
     }
 
     const { data: draft, error } = await serviceClient
@@ -104,13 +100,14 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (error || !draft) {
-      console.error('[competitor-announcement-drafts] Failed to create draft', error?.message);
-      return NextResponse.json({ error: 'Failed to create draft' }, { status: 500 });
+      logger.error('[competitor-announcement-drafts] Failed to create draft');
+      return apiError("INTERNAL_ERROR", "Failed to create draft", 500);
     }
 
-    return NextResponse.json({ draft });
+    return NextResponse.json(success({ draft }));
   } catch (error: any) {
-    console.error('[competitor-announcement-drafts] Unexpected error', error?.message);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    if (error instanceof ApiException || error instanceof z.ZodError) throw error;
+    logger.error('[competitor-announcement-drafts] Unexpected error');
+    return apiError("INTERNAL_ERROR", "Internal server error", 500);
   }
-}
+});

@@ -1,17 +1,22 @@
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server'
 import { logMessagingFailure } from '@/lib/coach-messaging/log-operation-failure'
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
 import { enqueueJob } from '@/lib/jobs/queue'
 
 // Fetch messages for a conversation (RLS enforced)
-export async function GET(
+export const GET = apiHandler(async (
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
-) {
+) => {
   try {
     const supabase = createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!user) throw new AuthError("NOT_AUTHENTICATED")
 
     const { id } = await context.params
 
@@ -76,40 +81,42 @@ export async function GET(
       error = result.error
     }
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+    if (error) return apiError("INVALID_REQUEST", "Could not complete the messaging request", 400)
     const normalized = (messages || []).map((row: any) => ({
       ...row,
       id: `${row.id}`,
       parent_message_id: row.parent_message_id != null ? `${row.parent_message_id}` : null,
     }))
-    return NextResponse.json({ messages: normalized })
+    return NextResponse.json(success({ messages: normalized }))
   } catch (e) {
-    console.error('Get messages error', e)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (e instanceof ApiException || e instanceof z.ZodError) throw e;
+    logger.error('Get messages error')
+    return apiError("INTERNAL_ERROR", "Internal server error", 500)
   }
-}
+});
 
 // Send a message to a conversation (server-side transaction; RLS enforces authorizations)
-export async function POST(
+const messageSchema = z.object({
+  body: z.string().refine((value) => value.trim().length > 0),
+  parentMessageId: z.union([z.string().trim().regex(/^\d*$/), z.number().int().positive()]).nullish(),
+  highPriority: z.boolean().nullish(),
+})
+
+const conversationParamSchema = z.object({ id: z.string().uuid() })
+
+export const POST = apiHandler(async (
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
-) {
+) => {
   try {
     const supabase = createServerClient()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
     if (authError) logMessagingFailure('message authentication', authError)
-    if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (authError || !user) throw new AuthError("NOT_AUTHENTICATED")
 
-    const { id } = await context.params
+    const { id } = conversationParamSchema.parse(await context.params)
 
-    const { body, parentMessageId, highPriority } = await req.json() as {
-      body?: string
-      parentMessageId?: string | number | null
-      highPriority?: boolean
-    }
-    if (!body || body.trim().length === 0) {
-      return NextResponse.json({ error: 'Message body required' }, { status: 400 })
-    }
+    const { body, parentMessageId, highPriority } = messageSchema.parse(await req.json().catch(() => null))
 
     let normalizedParentId: string | null = null
     if (parentMessageId != null) {
@@ -138,7 +145,7 @@ export async function POST(
 
     if (error) {
       logMessagingFailure('message insert', error)
-      return NextResponse.json({ error: 'Failed to send message' }, { status: 403 })
+      return apiError("FORBIDDEN", "Failed to send message", 403)
     }
 
     // Enqueue admin alerts for this conversation (exclude sender). Use service-role client because RLS on queue is service-only.
@@ -183,9 +190,10 @@ export async function POST(
       // Do not block message send on alert queue
     }
 
-    return NextResponse.json({ ok: true, id: inserted.id, created_at: inserted.created_at })
+    return NextResponse.json(success({ ok: true, id: inserted.id, created_at: inserted.created_at }))
   } catch (error) {
+    if (error instanceof ApiException || error instanceof z.ZodError) throw error;
     logMessagingFailure('message unexpected', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return apiError("INTERNAL_ERROR", "Internal server error", 500)
   }
-}
+});

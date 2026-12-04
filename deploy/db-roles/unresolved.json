@@ -28,8 +28,8 @@
   },
   {
     "path": "app/api/auth/register/route.ts",
-    "line": 33,
-    "column": 1,
+    "line": 37,
+    "column": 32,
     "issue": "ingress",
     "owner": "Supabase access maintainer",
     "disposition": "pending",
@@ -37,7 +37,7 @@
   },
   {
     "path": "app/api/certificates/claim/[token]/status/route.ts",
-    "line": 14,
+    "line": 16,
     "column": 31,
     "issue": "ingress",
     "owner": "Certificates and surveys maintainer",
@@ -46,7 +46,7 @@
   },
   {
     "path": "app/api/certificates/download/[token]/route.ts",
-    "line": 21,
+    "line": 23,
     "column": 1,
     "issue": "ingress",
     "owner": "Certificates and surveys maintainer",
@@ -55,7 +55,7 @@
   },
   {
     "path": "app/api/certificates/download/[token]/route.ts",
-    "line": 42,
+    "line": 47,
     "column": 60,
     "issue": "dynamic-object",
     "owner": "Certificates and surveys maintainer",
@@ -118,8 +118,8 @@
   },
   {
     "path": "app/api/competitors/profile/[token]/send-participation/route.ts",
-    "line": 9,
-    "column": 1,
+    "line": 19,
+    "column": 32,
     "issue": "ingress",
     "owner": "Roster and identity maintainer",
     "disposition": "pending",
@@ -127,8 +127,8 @@
   },
   {
     "path": "app/api/internal/notifications/unread/route.ts",
-    "line": 229,
-    "column": 1,
+    "line": 231,
+    "column": 32,
     "issue": "ingress",
     "owner": "Messaging and notifications maintainer",
     "disposition": "pending",
@@ -136,8 +136,8 @@
   },
   {
     "path": "app/api/internal/notifications/unread/route.ts",
-    "line": 253,
-    "column": 1,
+    "line": 245,
+    "column": 31,
     "issue": "ingress",
     "owner": "Messaging and notifications maintainer",
     "disposition": "pending",
@@ -154,7 +154,7 @@
   },
   {
     "path": "app/api/sendgrid/events/route.ts",
-    "line": 37,
+    "line": 38,
     "column": 1,
     "issue": "ingress",
     "owner": "Supabase access maintainer",
@@ -226,7 +226,7 @@
   },
   {
     "path": "app/api/zoho/webhook/route.ts",
-    "line": 19,
+    "line": 20,
     "column": 1,
     "issue": "ingress",
     "owner": "Release agreements maintainer",
@@ -235,7 +235,7 @@
   },
   {
     "path": "app/auth/callback/route.ts",
-    "line": 7,
+    "line": 8,
     "column": 1,
     "issue": "ingress",
     "owner": "Supabase access maintainer",
@@ -244,7 +244,7 @@
   },
   {
     "path": "app/auth/confirm/verify/route.ts",
-    "line": 13,
+    "line": 25,
     "column": 1,
     "issue": "ingress",
     "owner": "Supabase access maintainer",

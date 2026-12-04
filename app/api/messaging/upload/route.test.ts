@@ -33,10 +33,10 @@ describe('POST /api/messaging/upload', () => {
   it.each([null, new AuthSessionMissingError()])('quietly refuses anonymous uploads before reserving or writing a key (%s)', async (error) => {
     getUser.mockResolvedValue({ data: { user: null }, error })
 
-    const response = await POST(request())
+    const response = await POST(request(), {})
 
     expect(response.status).toBe(401)
-    expect(await response.json()).toEqual({ error: 'Unauthorized' })
+    expect(await response.json()).toEqual({ data: null, error: { code: 'NOT_AUTHENTICATED', message: "Authentication required" } })
     expect(logError).not.toHaveBeenCalled()
     expect(rpc).not.toHaveBeenCalled()
     expect(upload).not.toHaveBeenCalled()
@@ -46,23 +46,23 @@ describe('POST /api/messaging/upload', () => {
     const error = new AuthApiError('Synthetic private auth error', 503, 'fixture-private-code')
     getUser.mockResolvedValue({ data: { user: null }, error })
 
-    const response = await POST(request())
+    const response = await POST(request(), {})
 
     expect(response.status).toBe(401)
-    expect(await response.json()).toEqual({ error: 'Unauthorized' })
+    expect(await response.json()).toEqual({ data: null, error: { code: 'NOT_AUTHENTICATED', message: "Authentication required" } })
     expect(logError).toHaveBeenCalledExactlyOnceWith('Messaging upload authentication failed', { errorName: 'AuthApiError' })
     expect(rpc).not.toHaveBeenCalled()
     expect(upload).not.toHaveBeenCalled()
   })
 
   it('requires a file before reserving a key', async () => {
-    expect((await POST(request('not a file'))).status).toBe(400)
+    expect((await POST(request('not a file'), {})).status).toBe(422)
     expect(rpc).not.toHaveBeenCalled()
     expect(upload).not.toHaveBeenCalled()
   })
 
   it('uploads only to a fresh server-reserved key without upsert', async () => {
-    const response = await POST(request())
+    const response = await POST(request(), {})
 
     expect(response.status).toBe(200)
     expect(rpc).toHaveBeenCalledExactlyOnceWith('reserve_message_attachment', { p_file_name: 'fixture.png' })
@@ -72,16 +72,16 @@ describe('POST /api/messaging/upload', () => {
       expect.any(File),
       expect.objectContaining({ contentType: 'image/png', upsert: false }),
     )
-    expect(await response.json()).toEqual({ path: key, name: 'fixture.png', contentType: 'image/png' })
+    expect(await response.json()).toEqual({ data: { path: key, name: 'fixture.png', contentType: 'image/png' }, error: null })
   })
 
   it('does not upload when the verified session cannot reserve a key', async () => {
     rpc.mockResolvedValue({ data: null, error: { name: 'PostgrestError', code: 'PGRST116', message: 'Synthetic private error' } })
 
-    const response = await POST(request())
+    const response = await POST(request(), {})
 
     expect(response.status).toBe(400)
-    expect(await response.json()).toEqual({ error: 'Upload failed' })
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Upload failed" } })
     expect(upload).not.toHaveBeenCalled()
     expect(logError).toHaveBeenCalledExactlyOnceWith('Messaging upload reservation failed', { errorName: 'PostgrestError', errorCode: 'PGRST116' })
   })
@@ -89,10 +89,10 @@ describe('POST /api/messaging/upload', () => {
   it('returns a fixed failure when Storage rejects the upload', async () => {
     upload.mockResolvedValue({ error: { name: 'StorageApiError', code: 'fixture-private-code', status: 403, message: 'Synthetic private error' } })
 
-    const response = await POST(request())
+    const response = await POST(request(), {})
 
     expect(response.status).toBe(400)
-    expect(await response.json()).toEqual({ error: 'Upload failed' })
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Upload failed" } })
     expect(logError).toHaveBeenCalledExactlyOnceWith('Messaging upload storage write failed', { errorName: 'StorageApiError' })
   })
 })

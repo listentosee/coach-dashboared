@@ -1,35 +1,37 @@
+// Admission: Public recovery uses the CAPTCHA token verified by Supabase Auth before granting any reset.
+import { rejectPublicRateLimit } from '@/lib/api/public-rate-limit';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createServerClient } from '@/lib/supabase/server';
 
-const payload = z.object({ email: z.string().trim().email().max(254).toLowerCase() });
-const challengeToken = z.string().trim().min(1).max(2048);
+const recoverySchema = z.object({
+  email: z.string().trim().email().max(254).toLowerCase(),
+  captchaToken: z.string().trim().min(1).max(2048),
+});
 
-export async function POST(request: NextRequest) {
+export const POST = apiHandler(async (request: NextRequest) => {
+  const limited = rejectPublicRateLimit(request, 'forgot-password');
+  if (limited) return limited;
+
   const contentType = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
   const body = contentType === 'application/json' ? await request.json().catch(() => null) : null;
-  const parsed = payload.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 });
-  }
-
-  const accepted = NextResponse.json({ ok: true }, { status: 202 });
-  const { email } = parsed.data;
-  const captchaToken = challengeToken.safeParse(body?.captchaToken);
-  if (!captchaToken.success) {
-    return NextResponse.json({ error: 'Complete verification before requesting a reset.' }, { status: 400 });
-  }
+  const { email, captchaToken } = recoverySchema.parse(body);
+  const accepted = NextResponse.json(success({ ok: true }), { status: 202 });
   const { origin } = new URL(request.url);
   const redirect = new URL('/auth/callback', origin);
   redirect.searchParams.set('next', '/auth/set-password');
   try {
     const { auth } = createServerClient();
-    const { error } = await auth.resetPasswordForEmail(email, { redirectTo: redirect.href, captchaToken: captchaToken.data });
+    const { error } = await auth.resetPasswordForEmail(email, { redirectTo: redirect.href, captchaToken });
     if (error?.code === 'captcha_failed') {
-      return NextResponse.json({ error: 'Verification failed. Please try again.' }, { status: 403 });
+      return apiError("FORBIDDEN", "Verification failed. Please try again.", 403);
     }
-  } catch {
+  } catch (caught) {
+    if (caught instanceof ApiException) throw caught;
     // The caller receives the same response whether Auth accepts or rejects the request.
   }
   return accepted;
-}
+});

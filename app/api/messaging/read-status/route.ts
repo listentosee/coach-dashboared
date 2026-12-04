@@ -1,3 +1,7 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
 import { isUserAdmin } from '@/lib/utils/admin-check'
@@ -13,15 +17,15 @@ function formatDisplayName(profile: any) {
 }
 
 // GET /api/messaging/read-status?messageId=123
-export async function GET(req: NextRequest) {
+export const GET = apiHandler(async (req: NextRequest) => {
   try {
     const supabase = createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!user) throw new AuthError("NOT_AUTHENTICATED")
 
     const messageId = req.nextUrl.searchParams.get('messageId')?.trim()
     if (!messageId) {
-      return NextResponse.json({ error: 'messageId required' }, { status: 400 })
+      return apiError("INVALID_REQUEST", "messageId required", 400)
     }
 
     const { data: message, error: messageError } = await supabase
@@ -31,7 +35,7 @@ export async function GET(req: NextRequest) {
       .maybeSingle()
 
     if (messageError || !message) {
-      return NextResponse.json({ error: 'Message not found' }, { status: 404 })
+      return apiError("NOT_FOUND", "Message not found", 404)
     }
 
     const isAdmin = await isUserAdmin(supabase, user.id)
@@ -44,7 +48,7 @@ export async function GET(req: NextRequest) {
         .maybeSingle()
 
       if (membershipError || !membership) {
-        return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+        throw new AuthError("INSUFFICIENT_ROLE")
       }
     }
     const readerClient = isAdmin ? getServiceRoleSupabaseClient() : supabase
@@ -56,12 +60,12 @@ export async function GET(req: NextRequest) {
       .order('read_at', { ascending: false })
 
     if (receiptsError) {
-      return NextResponse.json({ error: receiptsError.message }, { status: 400 })
+      return apiError("INVALID_REQUEST", "Could not load read receipts", 400)
     }
 
     const userIds = Array.from(new Set((receipts || []).map((row: any) => row.user_id).filter(Boolean)))
     if (userIds.length === 0) {
-      return NextResponse.json({ seen: [] })
+      return NextResponse.json(success({ seen: [] }))
     }
 
     const { data: profiles, error: profileError } = await readerClient
@@ -70,7 +74,7 @@ export async function GET(req: NextRequest) {
       .in('id', userIds as any)
 
     if (profileError) {
-      return NextResponse.json({ error: profileError.message }, { status: 400 })
+      return apiError("INVALID_REQUEST", "Could not load participant profiles", 400)
     }
 
     const profileMap = new Map((profiles || []).map((profile: any) => [profile.id, profile]))
@@ -78,9 +82,10 @@ export async function GET(req: NextRequest) {
       .map((row: any) => formatDisplayName(profileMap.get(row.user_id)))
       .filter((name: string) => !!name)
 
-    return NextResponse.json({ seen })
+    return NextResponse.json(success({ seen }))
   } catch (e) {
-    console.error('Read status GET error', e)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (e instanceof ApiException) throw e;
+    logger.error('Read status GET error')
+    return apiError("INTERNAL_ERROR", "Internal server error", 500)
   }
-}
+});

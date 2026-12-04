@@ -965,9 +965,15 @@ An after-insert trigger binds exact links to the receiving conversation before t
 
 Storage evaluates current conversation membership for published new attachments and materialized legacy bindings. The download proxy uses the viewer's session and returns inline raster images or a safely named download. The scope covers both new and legacy keys after the contract migration. Existing legacy links resolve through their materialized bindings. Contract registers well-owned late flat keys for uploader-only access and reports the count. Existing late links without a binding confer no access. Signed-in users cannot replace or delete any message attachment. Upload, file, message-send and announcement-send failures return fixed responses and log only a fixed operation label and an allowlisted error name and code.
 
+## HTTP response contract
+
+Messaging JSON routes return `{ data, error }`. Request schema failures return 422 with issue codes. Attachment downloads keep their inline or download response body on success and use the same envelope for JSON errors.
+
 ## Competitor announcement email drafts
 
 The draft list and detail routes verify the caller with `getUser()` and check the admin profile before reading `competitor_announcement_campaigns` with that session. `announcement_campaigns_admin_read` authorizes the admin SELECT. Both reads limit results to draft campaigns. The detail route returns 404 for a missing or non-draft ID and a generic 500 for a database failure. Draft saves and deletes use their existing admin-gated server client.
 
 **Last verified:** 2026-12-01 for verified message sender enforcement, for the message attachment expansion and contract (local synthetic tests, then the pull request previews and production), and for competitor announcement email draft access on `phase1/p2-announcement-drafts-session`. The broader messaging architecture was verified 2026-05-03 at `1c60208a`. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
 **Notes:** Added a top-of-doc reconciliation note covering two schema drifts: (1) archive flow is now message-level only (`message_user_state.archived_at`) — `conversation_members.archived_at` exists but is unused by current code; conversation-level archive state is derived inside `list_conversations_enriched` / `list_conversations_summary`. (2) `conversations` uses a `type` column (`dm | group | announcement`), not an `is_announcement` boolean; admin announcements go through `POST /api/messaging/announcements/send` calling the `create_announcement_and_broadcast` RPC. Use cases below remain useful as conceptual walkthroughs but the SQL examples are illustrative, not literal.
+
+**B7d verification** on 2026-12-03 covered message and announcement responses, request validation, attachment uploads and downloads, and draft reads.

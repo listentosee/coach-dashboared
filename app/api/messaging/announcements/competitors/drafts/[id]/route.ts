@@ -1,3 +1,6 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { isUserAdmin } from '@/lib/utils/admin-check';
@@ -10,10 +13,10 @@ function getServiceClient() {
   return getServiceRoleSupabaseClient();
 }
 
-export async function GET(
+export const GET = apiHandler(async (
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
-) {
+) => {
   try {
     const { id } = await params;
 
@@ -21,16 +24,16 @@ export async function GET(
 
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError("NOT_AUTHENTICATED");
     }
 
     const isAdmin = await isUserAdmin(supabase, user.id);
     if (!isAdmin) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      throw new AuthError("INSUFFICIENT_ROLE");
     }
 
     if (!draftIdSchema.safeParse(id).success) {
-      return NextResponse.json({ error: 'Draft not found' }, { status: 404 });
+      return apiError("NOT_FOUND", "Draft not found", 404);
     }
 
     const { data: draft, error } = await supabase
@@ -42,23 +45,24 @@ export async function GET(
 
     if (error) {
       logger.error('Announcement draft detail query failed');
-      return NextResponse.json({ error: 'Failed to load draft' }, { status: 500 });
+      return apiError("INTERNAL_ERROR", "Failed to load draft", 500);
     }
     if (!draft) {
-      return NextResponse.json({ error: 'Draft not found' }, { status: 404 });
+      return apiError("NOT_FOUND", "Draft not found", 404);
     }
 
-    return NextResponse.json({ draft });
-  } catch {
+    return NextResponse.json(success({ draft }));
+  } catch (caught) {
+    if (caught instanceof ApiException) throw caught;
     logger.error('Announcement draft detail failed');
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return apiError("INTERNAL_ERROR", "Internal server error", 500);
   }
-}
+});
 
-export async function DELETE(
+export const DELETE = apiHandler(async (
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
-) {
+) => {
   try {
 
     const { id } = await params;
@@ -67,17 +71,17 @@ export async function DELETE(
 
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError("NOT_AUTHENTICATED");
     }
 
     const isAdmin = await isUserAdmin(supabase, user.id);
     if (!isAdmin) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      throw new AuthError("INSUFFICIENT_ROLE");
     }
 
     const serviceClient = getServiceClient();
     if (!serviceClient) {
-      return NextResponse.json({ error: 'Server configuration error' }, { status: 500 });
+      return apiError("INTERNAL_ERROR", "Server configuration error", 500);
     }
 
     const { error } = await serviceClient
@@ -87,13 +91,14 @@ export async function DELETE(
       .eq('status', 'draft');
 
     if (error) {
-      console.error('[competitor-announcement-drafts] Failed to delete draft', error.message);
-      return NextResponse.json({ error: 'Failed to delete draft' }, { status: 500 });
+      logger.error('[competitor-announcement-drafts] Failed to delete draft');
+      return apiError("INTERNAL_ERROR", "Failed to delete draft", 500);
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json(success({ success: true }));
   } catch (error: any) {
-    console.error('[competitor-announcement-drafts] Unexpected error', error?.message);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    if (error instanceof ApiException) throw error;
+    logger.error('[competitor-announcement-drafts] Unexpected error');
+    return apiError("INTERNAL_ERROR", "Internal server error", 500);
   }
-}
+});

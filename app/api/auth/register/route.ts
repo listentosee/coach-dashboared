@@ -1,3 +1,7 @@
+import { rejectPublicRateLimit } from '@/lib/api/public-rate-limit';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requestHostnames, verifyTurnstile } from '@/lib/auth/turnstile'
@@ -11,7 +15,7 @@ import { findEmailConflicts, normalizeEmail } from '@/lib/validation/email-uniqu
 const tokenSchema = z.string().trim().min(1).max(2048)
 
 function verificationFailed() {
-  return NextResponse.json({ error: 'Verification failed. Please try again.' }, { status: 403 })
+  return apiError("FORBIDDEN", "Verification failed. Please try again.", 403)
 }
 
 async function hasRegistrationConflict(email: string) {
@@ -30,32 +34,30 @@ async function hasRegistrationConflict(email: string) {
     normalizeEmail(user.email) === conflict.email && user.app_metadata.coach_registration_pending === true)
 }
 
-export async function POST(request: NextRequest) {
+export const POST = apiHandler(async (request: NextRequest) => {
+  const limited = rejectPublicRateLimit(request, 'coach-register');
+  if (limited) return limited;
+
   const body = await request.json().catch(() => null)
-  const registration = coachRegistrationSchema.safeParse(body)
-  if (!registration.success) {
-    return NextResponse.json({ error: 'Invalid registration details.' }, { status: 400 })
-  }
+  const values = coachRegistrationSchema.parse(body)
+  const token = tokenSchema.parse(body?.captchaToken)
 
-  const token = tokenSchema.safeParse(body?.captchaToken)
-  if (!token.success) return verificationFailed()
-
-  const values = registration.data
   try {
     if (await hasRegistrationConflict(values.email)) {
-      const verified = await verifyTurnstile(token.data, {
+      const verified = await verifyTurnstile(token, {
         hostnames: requestHostnames(request),
         action: TURNSTILE_ACTIONS.register,
       })
       return verified
-        ? NextResponse.json({ error: 'Email already in use' }, { status: 409 })
+        ? apiError("EMAIL_CONFLICT", "Email already in use", 409)
         : verificationFailed()
     }
   } catch (error) {
+    if (error instanceof ApiException) throw error;
     if (error instanceof CredentialUnavailableError) {
-      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 })
+      return apiError("CREDENTIAL_UNAVAILABLE", "Service temporarily unavailable", 503)
     }
-    return NextResponse.json({ error: 'Failed to validate email uniqueness' }, { status: 500 })
+    return apiError("INTERNAL_ERROR", "Failed to validate email uniqueness", 500)
   }
 
   const redirect = new URL('/auth/callback', request.url)
@@ -67,7 +69,7 @@ export async function POST(request: NextRequest) {
       options: {
         shouldCreateUser: true,
         emailRedirectTo: redirect.href,
-        captchaToken: token.data,
+        captchaToken: token,
         data: {
           first_name: values.firstName,
           last_name: values.lastName,
@@ -87,11 +89,12 @@ export async function POST(request: NextRequest) {
         },
       },
     })
-    if (!error) return NextResponse.json({ ok: true })
+    if (!error) return NextResponse.json(success({ ok: true }))
     if (error.code === 'captcha_failed') return verificationFailed()
-  } catch {
+  } catch (error) {
+    if (error instanceof ApiException) throw error
     // Return the same fixed error for SDK or transport failures.
   }
 
-  return NextResponse.json({ error: 'Could not send the verification link. Try again.' }, { status: 502 })
-}
+  return apiError("DELIVERY_FAILED", "Could not send the verification link. Try again.", 502)
+});

@@ -1,3 +1,4 @@
+import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MondayError } from '@/lib/integrations/monday/errors';
 import { CredentialUnavailableError } from '@/lib/secrets/errors';
@@ -67,6 +68,11 @@ const profile = {
   organization_type: 'Other', mobile_number: '', division: '', monday_coach_id: 'unverified-profile-id',
 };
 
+const finalizeRegistration = () => POST(
+  new NextRequest('https://dashboard.invalid/api/coaches/register', { method: 'POST' }),
+  {},
+);
+
 describe('POST /api/coaches/register', () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -93,21 +99,21 @@ describe('POST /api/coaches/register', () => {
   it('requires a verified Auth user', async () => {
     mocks.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
 
-    expect((await POST()).status).toBe(401);
+    expect((await finalizeRegistration()).status).toBe(401);
     expect(mocks.readProfile).not.toHaveBeenCalled();
   });
 
   it('does not finalize a non-coach', async () => {
     mocks.readProfile.mockResolvedValueOnce({ data: { role: 'admin' }, error: null });
 
-    expect(await (await POST()).json()).toEqual({ success: true });
+    expect(await (await finalizeRegistration()).json()).toEqual({ data: { success: true }, error: null });
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled();
     expect(mocks.upsertCoach).not.toHaveBeenCalled();
     expect(mocks.getGameUser).not.toHaveBeenCalled();
   });
 
   it('updates the trigger-created profile, matches Monday by verified email and saves the returned ID', async () => {
-    expect(await (await POST()).json()).toEqual({ success: true });
+    expect(await (await finalizeRegistration()).json()).toEqual({ data: { success: true }, error: null });
     expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('mondayApi', 'coach_app');
     expect(mocks.assertEmailsUnique).toHaveBeenCalledWith(expect.objectContaining({
       emails: [user.email], ignoreProfileIds: [user.id],
@@ -129,10 +135,10 @@ describe('POST /api/coaches/register', () => {
   it('returns a fixed 503 before profile writes when a required provider credential is unavailable', async () => {
     mocks.readCredential.mockRejectedValueOnce(new CredentialUnavailableError());
 
-    const response = await POST();
+    const response = await finalizeRegistration();
 
     expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ error: 'Service temporarily unavailable' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Service temporarily unavailable" } });
     expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.upsertCoach).not.toHaveBeenCalled();
     expect(mocks.getGameUser).not.toHaveBeenCalled();
@@ -141,7 +147,7 @@ describe('POST /api/coaches/register', () => {
   it('does not finalize a coach without a trusted pending signup', async () => {
     mocks.getUser.mockResolvedValueOnce({ data: { user: { ...user, app_metadata: {} } }, error: null });
 
-    expect((await POST()).status).toBe(200);
+    expect((await finalizeRegistration()).status).toBe(200);
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled();
   });
 
@@ -149,14 +155,14 @@ describe('POST /api/coaches/register', () => {
     const app_metadata = { ...user.app_metadata, must_change_password: true };
     mocks.getUser.mockResolvedValueOnce({ data: { user: { ...user, app_metadata } }, error: null });
 
-    expect((await POST()).status).toBe(403);
+    expect((await finalizeRegistration()).status).toBe(403);
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled();
   });
 
   it('does not block registration or log provider details when Monday fails', async () => {
     mocks.upsertCoach.mockRejectedValueOnce(new Error(user.email));
 
-    expect((await POST()).status).toBe(200);
+    expect((await finalizeRegistration()).status).toBe(200);
     expect(mocks.warn).toHaveBeenCalledExactlyOnceWith(
       'Could not sync coach registration to Monday', { reason: 'unknown' },
     );
@@ -169,7 +175,7 @@ describe('POST /api/coaches/register', () => {
   it('logs the Monday client reason code and nothing from its message', async () => {
     mocks.upsertCoach.mockRejectedValueOnce(new MondayError(`rejected ${user.email}`, 'http_401'));
 
-    expect((await POST()).status).toBe(200);
+    expect((await finalizeRegistration()).status).toBe(200);
     expect(mocks.warn).toHaveBeenCalledExactlyOnceWith(
       'Could not sync coach registration to Monday', { reason: 'http_401' },
     );
@@ -182,7 +188,7 @@ describe('POST /api/coaches/register', () => {
       .mockResolvedValueOnce({ error: null })
       .mockResolvedValueOnce({ error: { message: user.email } });
 
-    expect((await POST()).status).toBe(200);
+    expect((await finalizeRegistration()).status).toBe(200);
     expect(mocks.warn).toHaveBeenCalledExactlyOnceWith(
       'Could not sync coach registration to Monday', { reason: 'profile_update_failed' },
     );
@@ -195,7 +201,7 @@ describe('POST /api/coaches/register', () => {
     mocks.getGameUser.mockRejectedValueOnce({ status: 404 });
     mocks.createGameUser.mockResolvedValueOnce({ syned_user_id: user.id, metactf_user_status: 'user_created' });
 
-    expect((await POST()).status).toBe(200);
+    expect((await finalizeRegistration()).status).toBe(200);
     expect(mocks.createGameUser).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       email: user.email, syned_user_id: user.id, syned_school_id: 'Unknown School', syned_region_id: 'IE',
     }));

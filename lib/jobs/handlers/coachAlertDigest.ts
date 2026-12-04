@@ -75,7 +75,7 @@ export const handleCoachAlertDigest: JobHandler<'coach_alert_digest'> = async (j
       return { status: 'failed', error: 'Internal notification route failed' };
     }
 
-    const result = await response.json();
+    const { data: result } = await response.json();
 
     log.info('[notifications] completed');
 

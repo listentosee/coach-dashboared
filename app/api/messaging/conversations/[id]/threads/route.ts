@@ -1,15 +1,19 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 
 // GET /api/messaging/conversations/[id]/threads
-export async function GET(
+export const GET = apiHandler(async (
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
-) {
+) => {
   try {
     const supabase = createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!user) throw new AuthError("NOT_AUTHENTICATED")
 
     const { id } = await context.params
 
@@ -22,11 +26,11 @@ export async function GET(
         ...thread,
         root_id: `${thread.root_id}`,
       }))
-      return NextResponse.json({ threads })
+      return NextResponse.json(success({ threads }))
     }
 
     // Fallback path if RPC is missing (schema cache or migration not applied)
-    console.warn('list_threads RPC unavailable, falling back to direct query:', error.message)
+    logger.warn('list_threads RPC unavailable, falling back to direct query:')
     // Fetch root messages (parent_message_id is null) for the conversation
     const { data: roots, error: rootsErr } = await supabase
       .from('messages')
@@ -36,7 +40,7 @@ export async function GET(
       .order('created_at', { ascending: false })
       .limit(Math.min(Math.max(limit || 50, 1), 200))
 
-    if (rootsErr) return NextResponse.json({ error: rootsErr.message }, { status: 400 })
+    if (rootsErr) return apiError("INVALID_REQUEST", "Could not load conversation threads", 400)
 
     const threads = (roots || []).map((m: any) => ({
       root_id: `${m.id}`,
@@ -47,9 +51,10 @@ export async function GET(
       last_reply_at: m.thread_last_reply_at || null,
       read_count: 0,
     }))
-    return NextResponse.json({ threads })
+    return NextResponse.json(success({ threads }))
   } catch (e) {
-    console.error('List threads error', e)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (e instanceof ApiException) throw e;
+    logger.error('List threads error')
+    return apiError("INTERNAL_ERROR", "Internal server error", 500)
   }
-}
+});

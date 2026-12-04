@@ -22,7 +22,7 @@ describe('POST /api/auth/forgot-password', () => {
     resetPasswordForEmail.mockResolvedValue({ error: null });
   });
   it('asks Supabase to send the password setup callback and returns a generic response', async () => {
-    const response = await POST(request(' FIXTURE@example.invalid '));
+    const response = await POST(request(' FIXTURE@example.invalid '), {});
 
     expect(resetPasswordForEmail).toHaveBeenCalledExactlyOnceWith(email, { redirectTo: expect.any(String), captchaToken: 'fixture-turnstile-token' });
     const redirect = new URL(resetPasswordForEmail.mock.calls[0][1].redirectTo);
@@ -31,37 +31,37 @@ describe('POST /api/auth/forgot-password', () => {
     expect([...redirect.searchParams]).toEqual([['next', '/auth/set-password']]);
     expect(redirect.href).not.toContain(email);
     expect(response.status).toBe(202);
-    expect(await response.json()).toEqual({ ok: true });
+    expect(await response.json()).toEqual({ data: { ok: true }, error: null });
   });
 
   it('returns an identical response for an unknown account or provider failure', async () => {
-    const accepted = await POST(request(email));
+    const accepted = await POST(request(email), {});
     resetPasswordForEmail.mockResolvedValueOnce({ error: new Error('Fixture unknown account') });
-    const unknown = await POST(request(email));
+    const unknown = await POST(request(email), {});
     resetPasswordForEmail.mockRejectedValueOnce(new Error('Fixture network error'));
-    const failed = await POST(request(email));
+    const failed = await POST(request(email), {});
 
     expect(unknown.status).toBe(accepted.status);
     expect(failed.status).toBe(accepted.status);
     expect(await unknown.json()).toEqual(await accepted.json());
-    expect(await failed.json()).toEqual({ ok: true });
+    expect(await failed.json()).toEqual({ data: { ok: true }, error: null });
     expect(resetPasswordForEmail).toHaveBeenCalledTimes(3);
   });
 
   it('requires a token and returns a generic 403 for an Auth CAPTCHA rejection', async () => {
-    expect((await POST(request(email, 'application/json', null))).status).toBe(400);
+    expect((await POST(request(email, 'application/json', null), {})).status).toBe(422);
     expect(resetPasswordForEmail).not.toHaveBeenCalled();
 
     resetPasswordForEmail.mockResolvedValueOnce({ error: { code: 'captcha_failed', message: 'fixture provider detail' } });
-    const response = await POST(request(email));
+    const response = await POST(request(email), {});
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: 'Verification failed. Please try again.' });
+    expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Verification failed. Please try again." } });
     expect(resetPasswordForEmail).toHaveBeenCalledTimes(1);
   });
 
   it('rejects malformed emails and non-JSON submissions without invoking Supabase', async () => {
-    expect((await POST(request('invalid'))).status).toBe(400);
-    expect((await POST(request(email, 'text/plain'))).status).toBe(400);
+    expect((await POST(request('invalid'), {})).status).toBe(422);
+    expect((await POST(request(email, 'text/plain'), {})).status).toBe(422);
     expect(resetPasswordForEmail).not.toHaveBeenCalled();
   });
 });

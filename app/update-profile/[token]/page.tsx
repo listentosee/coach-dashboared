@@ -122,7 +122,7 @@ export default function UpdateProfilePage() {
           throw new Error('Profile not found or token expired');
         }
         
-        const data = await response.json();
+        const { data } = await response.json();
         setProfile(data.profile);
 
         // Set schema based on user age
@@ -197,14 +197,14 @@ export default function UpdateProfilePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: normalized, profileToken: params.token }),
       });
-      const data = await res.json();
+      const { data, error } = await res.json();
 
-      if (!data.valid) {
+      if (!data?.valid) {
         lastValidatedEmail.current = '';
         setEmailValidation('invalid');
         form.setError('parent_email', {
           type: 'manual',
-          message: data.message || 'This email address appears to be undeliverable.',
+          message: error?.message || data?.message || 'This email address appears to be undeliverable.',
         });
         return;
       }
@@ -253,8 +253,8 @@ export default function UpdateProfilePage() {
 
       
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        if (response.status === 422 && errorData?.field === 'parent_email') {
+        const { error: errorData } = await response.json().catch(() => ({}));
+        if (response.status === 422 && errorData?.code === 'PARENT_EMAIL_INVALID') {
           form.setError('parent_email', {
             type: 'manual',
             message: errorData.message || 'This email address appears to be undeliverable. Please check and try again.',
@@ -262,13 +262,13 @@ export default function UpdateProfilePage() {
           setError(errorData.message || 'Parent email appears to be undeliverable.');
           return;
         }
-        if (response.status === 409 && errorData?.field === 'email_personal') {
+        if (response.status === 409 && errorData?.code === 'EMAIL_CONFLICT') {
           const message = 'This email is already associated with another account.';
           form.setError('email_personal', { type: 'manual', message });
           setError(message);
           return;
         }
-        throw new Error(errorData?.error || 'Failed to update profile');
+        throw new Error(errorData?.message || 'Failed to update profile');
       }
 
       setSuccess(true);
@@ -298,7 +298,7 @@ export default function UpdateProfilePage() {
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
-        throw new Error(j?.error || 'Failed to send participation agreement');
+        throw new Error(j?.error?.message || 'Failed to send participation agreement');
       }
       alert(`A participation agreement has been sent to ${personal}.`);
     } catch (e: any) {

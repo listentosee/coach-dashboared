@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
 import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import { isBoundedProof, matchesProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
@@ -6,9 +9,22 @@ import { sendEmailAlert as sendGridEmailAlert } from '@/lib/integrations/sendgri
 
 const VALID_ALERT_ROLES = new Set(['coach', 'admin']);
 
-async function rejectUnauthorizedRequest(request: NextRequest) {
+const rolesSchema = z.union([z.string(), z.array(z.string())]).nullish();
+const requestSchema = z.object({
+  dryRun: z.boolean().nullish(),
+  coachId: z.string().uuid().nullish(),
+  windowMinutes: z.union([z.number(), z.string()]).nullish(),
+  force: z.boolean().nullish(),
+  roles: rolesSchema,
+  audience: rolesSchema,
+});
+
+async function requireInternalProof(request: NextRequest) {
   const invalid = rejectInvalidJsonRequest(request);
-  if (invalid) return invalid;
+  if (invalid) {
+    const { error } = await invalid.json();
+    apiError('INVALID_REQUEST', error, invalid.status);
+  }
 
   const presented = (
     request.headers.get('x-internal-automation-secret') ||
@@ -17,17 +33,17 @@ async function rejectUnauthorizedRequest(request: NextRequest) {
     null
   );
   if (!isBoundedProof(presented)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    apiError('NOT_AUTHENTICATED', 'Unauthorized', 401);
   }
 
   try {
     const expected = await readCredential('internalAutomation', 'coach_ingress');
-    return matchesProof(presented, expected)
-      ? null
-      : NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!matchesProof(presented, expected)) {
+      apiError('NOT_AUTHENTICATED', 'Unauthorized', 401);
+    }
   } catch (error) {
     if (error instanceof CredentialUnavailableError) {
-      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
+      apiError('CREDENTIAL_UNAVAILABLE', 'Service temporarily unavailable', 503);
     }
     throw error;
   }
@@ -90,18 +106,7 @@ async function sendEmailAlert({
     coachId,
   });
 
-  let payload: any = null;
-  try {
-    payload = await response.json();
-  } catch (error) {
-    payload = { error: 'Failed to parse SendGrid response body' };
-  }
-
-  return {
-    ok: response.ok,
-    status: response.status,
-    payload,
-  };
+  return response;
 }
 
 async function processNotifications({
@@ -127,7 +132,7 @@ async function processNotifications({
   });
 
   if (error) {
-    throw new Error(`fetch_unread_alert_candidates failed: ${error.message}`);
+    apiError('INTERNAL_ERROR', 'Unable to load notification candidates.', 500);
   }
 
   const summary: any = {
@@ -139,7 +144,7 @@ async function processNotifications({
     successes: 0,
     failures: 0,
     roles,
-      results: [] as Array<any>,
+    results: [] as Array<any>,
   };
 
   if (!candidates || candidates.length === 0) {
@@ -180,15 +185,12 @@ async function processNotifications({
         messagesCount: candidate.unread_count,
         displayName: candidate.full_name,
       });
-      if (emailResponse.ok) {
+      const deliveryError = emailResponse.ok ? null : `Email delivery failed (${emailResponse.status})`;
+      if (deliveryError === null) {
         summary.emailSent += 1;
         details.emailSuccess = true;
       } else {
-        details.errors.push(
-          `Email failed (${emailResponse.status}): ${
-            emailResponse.payload?.error || emailResponse.payload?.details || 'Unknown error'
-          }`,
-        );
+        details.errors.push(deliveryError);
       }
       await supabase
         .from('alert_log')
@@ -196,7 +198,7 @@ async function processNotifications({
           coach_id: candidate.coach_id,
           channel: 'email',
           unread_count: candidate.unread_count,
-          error_text: emailResponse.ok ? null : JSON.stringify(emailResponse.payload) || 'Unknown error',
+          error_text: deliveryError,
         });
     }
 
@@ -226,33 +228,22 @@ async function processNotifications({
   return summary;
 }
 
-export async function POST(request: NextRequest) {
-  const rejected = await rejectUnauthorizedRequest(request);
-  if (rejected) return rejected;
+export const POST = apiHandler(async (request: NextRequest) => {
+  await requireInternalProof(request);
 
-  try {
-    const body = await request.json().catch(() => ({}));
-    const dryRun = !!body.dryRun;
-    const coachId = body.coachId ?? null;
-    const windowMinutes = Number(body.windowMinutes ?? 1440) || 1440;
-    const force = !!body.force;
-    const roles = normalizeRoles(body.roles ?? body.audience);
+  const body = requestSchema.parse(await request.json().catch(() => request.body ? null : {}));
+  const dryRun = body.dryRun ?? false;
+  const coachId = body.coachId ?? null;
+  const windowMinutes = Number(body.windowMinutes ?? 1440) || 1440;
+  const force = body.force ?? false;
+  const roles = normalizeRoles(body.roles ?? body.audience);
+  const summary = await processNotifications({ dryRun, coachId, windowMinutes, force, roles });
 
-    const summary = await processNotifications({ dryRun, coachId, windowMinutes, force, roles });
+  return NextResponse.json(success(summary));
+});
 
-    return NextResponse.json(summary);
-  } catch (error: any) {
-    console.error('[internal/notifications/unread] failed', error);
-    return NextResponse.json(
-      { error: error?.message || 'Internal server error' },
-      { status: 500 },
-    );
-  }
-}
-
-export async function GET(request: NextRequest) {
-  const rejected = await rejectUnauthorizedRequest(request);
-  if (rejected) return rejected;
+export const GET = apiHandler(async (request: NextRequest) => {
+  await requireInternalProof(request);
 
   const dryRun = request.nextUrl.searchParams.get('dryRun') === 'true';
   const coachId = request.nextUrl.searchParams.get('coachId');
@@ -261,21 +252,7 @@ export async function GET(request: NextRequest) {
   const roleParams = request.nextUrl.searchParams.getAll('role');
   const audienceParam = request.nextUrl.searchParams.get('audience');
   const roles = normalizeRoles(roleParams.length > 0 ? roleParams : audienceParam ? [audienceParam] : undefined);
+  const summary = await processNotifications({ dryRun, coachId, windowMinutes, force, roles });
 
-  try {
-    const summary = await processNotifications({
-      dryRun,
-      coachId,
-      windowMinutes,
-      force,
-      roles,
-        });
-    return NextResponse.json(summary);
-  } catch (error: any) {
-    console.error('[internal/notifications/unread] failed', error);
-    return NextResponse.json(
-      { error: error?.message || 'Internal server error' },
-      { status: 500 },
-    );
-  }
-}
+  return NextResponse.json(success(summary));
+});

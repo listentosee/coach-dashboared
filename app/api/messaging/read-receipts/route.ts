@@ -1,25 +1,31 @@
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
+import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 
 // POST /api/messaging/read-receipts
 // Body: { messageIds: (string | number)[] }
-export async function POST(req: NextRequest) {
+const readReceiptSchema = z.object({
+  messageIds: z.array(z.union([z.string().trim().regex(/^\d*$/), z.number().int().positive()])).min(1),
+})
+
+export const POST = apiHandler(async (req: NextRequest) => {
   try {
     const supabase = createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!user) throw new AuthError("NOT_AUTHENTICATED")
 
-    const { messageIds } = await req.json() as { messageIds: Array<string | number> }
-    if (!Array.isArray(messageIds) || messageIds.length === 0) {
-      return NextResponse.json({ error: 'Invalid message IDs' }, { status: 400 })
-    }
+    const { messageIds } = readReceiptSchema.parse(await req.json().catch(() => null))
 
     const ids = messageIds
       .map((id) => (typeof id === 'number' ? id.toString() : String(id ?? '').trim()))
       .filter((id) => id.length > 0)
 
     if (ids.length === 0) {
-      return NextResponse.json({ error: 'No valid message IDs' }, { status: 400 })
+      return apiError("INVALID_REQUEST", "No valid message IDs", 400)
     }
 
     const rows = ids.map((messageId) => ({
@@ -32,25 +38,26 @@ export async function POST(req: NextRequest) {
       .upsert(rows, { onConflict: 'message_id,user_id', ignoreDuplicates: true })
       .select('message_id')
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+    if (error) return apiError("INVALID_REQUEST", "Could not complete the messaging request", 400)
 
-    return NextResponse.json({ success: true, marked_count: data?.length ?? 0 })
+    return NextResponse.json(success({ success: true, marked_count: data?.length ?? 0 }))
   } catch (e) {
-    console.error('Read receipts POST error', e)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (e instanceof ApiException || e instanceof z.ZodError) throw e;
+    logger.error('Read receipts POST error')
+    return apiError("INTERNAL_ERROR", "Internal server error", 500)
   }
-}
+});
 
 // GET /api/messaging/read-receipts?messageIds=1,2,3
-export async function GET(req: NextRequest) {
+export const GET = apiHandler(async (req: NextRequest) => {
   try {
     const supabase = createServerClient()
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!user) throw new AuthError("NOT_AUTHENTICATED")
 
     const messageIdsParam = req.nextUrl.searchParams.get('messageIds')
     if (!messageIdsParam) {
-      return NextResponse.json({ error: 'Message IDs required' }, { status: 400 })
+      return apiError("INVALID_REQUEST", "Message IDs required", 400)
     }
 
     const ids = messageIdsParam
@@ -59,7 +66,7 @@ export async function GET(req: NextRequest) {
       .filter((s) => s.length > 0)
 
     if (ids.length === 0) {
-      return NextResponse.json({ error: 'No valid message IDs' }, { status: 400 })
+      return apiError("INVALID_REQUEST", "No valid message IDs", 400)
     }
 
     const { data, error } = await supabase
@@ -68,11 +75,12 @@ export async function GET(req: NextRequest) {
       .eq('user_id', user.id)
       .in('message_id', ids as any)
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+    if (error) return apiError("INVALID_REQUEST", "Could not complete the messaging request", 400)
 
-    return NextResponse.json({ receipts: data || [] })
+    return NextResponse.json(success({ receipts: data || [] }))
   } catch (e) {
-    console.error('Read receipts GET error', e)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    if (e instanceof ApiException || e instanceof z.ZodError) throw e;
+    logger.error('Read receipts GET error')
+    return apiError("INTERNAL_ERROR", "Internal server error", 500)
   }
-}
+});

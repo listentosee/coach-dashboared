@@ -1,45 +1,49 @@
-import { CredentialUnavailableError } from '@/lib/secrets';
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { apiHandler } from '@/lib/api/handler';
+import { rejectPublicRateLimit } from '@/lib/api/public-rate-limit';
+import { error as apiError, success } from '@/lib/api/response';
 import { findActiveProfileUpdateToken } from '@/lib/competitors/profile-update-token';
+import { CredentialUnavailableError } from '@/lib/secrets';
 import { checkEmailDeliverability } from '@/lib/validation/email-deliverability';
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Admission capability: active profile update link, checked before email verification.
+const requestSchema = z.object({
+  profileToken: z.string().optional(),
+  email: z.unknown(),
+});
+const emailSchema = z.string().trim().toLowerCase().regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
 
-export async function POST(request: NextRequest) {
-  const body = await request.json().catch(() => null);
-  const profileToken = typeof body?.profileToken === 'string' ? body.profileToken : '';
+export const POST = apiHandler(async (request: NextRequest) => {
+  const limited = rejectPublicRateLimit(request, 'validate-parent-email');
+  if (limited) return limited;
+
+  const body = requestSchema.parse(await request.json().catch(() => null));
+  let activeProfileLink = false;
   try {
-    if (!profileToken || !(await findActiveProfileUpdateToken(profileToken))) {
-      return NextResponse.json({ valid: false, message: 'Invalid profile link.' }, { status: 401 });
-    }
+    activeProfileLink = !!body.profileToken && !!(await findActiveProfileUpdateToken(body.profileToken));
   } catch {
-    return NextResponse.json({ valid: false, message: 'Unable to verify profile link.' }, { status: 500 });
+    apiError('INTERNAL_ERROR', 'Unable to verify profile link.', 500);
+  }
+  if (!activeProfileLink) {
+    apiError('NOT_AUTHENTICATED', 'Invalid profile link.', 401);
   }
 
-  const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
-  if (!email || !EMAIL_RE.test(email)) {
-    return NextResponse.json(
-      { valid: false, message: 'Please enter a valid email address.' },
-      { status: 400 },
-    );
-  }
-
+  const email = emailSchema.parse(body.email);
   try {
     const result = await checkEmailDeliverability(email);
-
     if (!result.isValid) {
-      return NextResponse.json({
+      return NextResponse.json(success({
         valid: false,
-        message: result.reason || 'This email address appears to be undeliverable.',
-      });
+        message: 'This email address appears to be undeliverable.',
+      }));
     }
-
-    return NextResponse.json({ valid: true });
   } catch (error) {
     if (error instanceof CredentialUnavailableError) {
-      return NextResponse.json({ valid: false, message: 'Email verification is temporarily unavailable.' }, { status: 503 });
+      apiError('CREDENTIAL_UNAVAILABLE', 'Email verification is temporarily unavailable.', 503);
     }
-    // Graceful degradation — don't block the form if this endpoint errors
-    return NextResponse.json({ valid: true });
+    // Let callers proceed if the deliverability service fails unexpectedly.
   }
-}
+
+  return NextResponse.json(success({ valid: true }));
+});

@@ -1,3 +1,6 @@
+import { apiHandler } from '@/lib/api/handler';
+import { error as apiError, success } from '@/lib/api/response';
+import { ApiException, AuthError } from '@/lib/errors';
 import { NextResponse } from 'next/server';
 import { readCredential, CredentialUnavailableError } from '@/lib/secrets';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
@@ -102,12 +105,12 @@ async function syncMetaCTF(supabase: ServiceClient, userId: string, coach: Monda
   }
 }
 
-export async function POST() {
+export const POST = apiHandler(async () => {
   try {
     const supabase = createServerClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new AuthError("NOT_AUTHENTICATED");
     }
 
     const { data: profile, error: profileError } = await supabase
@@ -118,10 +121,10 @@ export async function POST() {
     if (profileError || !profile) throw profileError ?? new Error('Coach profile is missing');
     if (profile.role !== 'coach' || user.app_metadata.role === 'admin' ||
         user.app_metadata.coach_registration_pending !== true) {
-      return NextResponse.json({ success: true });
+      return NextResponse.json(success({ success: true }));
     }
     if (!user.email || !user.email_confirmed_at || user.app_metadata.must_change_password !== false) {
-      return NextResponse.json({ error: 'Complete coach verification first' }, { status: 403 });
+      return apiError("FORBIDDEN", "Complete coach verification first", 403);
     }
 
     const service = getServiceRoleSupabaseClient();
@@ -172,15 +175,16 @@ export async function POST() {
       if (error) logger.warn('Could not mark coach registration complete');
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json(success({ success: true }));
   } catch (error) {
+    if (error instanceof ApiException) throw error;
     if (error instanceof CredentialUnavailableError) {
-      return NextResponse.json({ error: 'Service temporarily unavailable' }, { status: 503 });
+      return apiError("CREDENTIAL_UNAVAILABLE", "Service temporarily unavailable", 503);
     }
     if (error instanceof EmailConflictError) {
-      return NextResponse.json({ error: 'Email already in use' }, { status: 409 });
+      return apiError("EMAIL_CONFLICT", "Email already in use", 409);
     }
     logger.error('Coach registration finalize failed');
-    return NextResponse.json({ error: 'Registration failed' }, { status: 500 });
+    return apiError("INTERNAL_ERROR", "Registration failed", 500);
   }
-}
+});

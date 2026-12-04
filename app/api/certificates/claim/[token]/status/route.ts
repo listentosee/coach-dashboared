@@ -1,3 +1,5 @@
+// Admission: Public read uses the certificate claim capability token to fetch only that claim status.
+import { rejectPublicRateLimit } from '@/lib/api/public-rate-limit';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException } from '@/lib/errors';
@@ -15,6 +17,9 @@ export const GET = apiHandler(async (
   _req: Request,
   context: { params: Promise<{ token: string }> },
 ) => {
+  const limited = rejectPublicRateLimit(_req, 'certificate-status', { maxRequests: 600, windowMs: 60000 });
+  if (limited) return limited;
+
   try {
     const { token } = await context.params;
     const cert = await getCertificateClaimByToken(token);

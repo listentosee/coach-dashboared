@@ -12,22 +12,22 @@
 
 ## Server Code & Flow
 - **Internal API** `/api/internal/notifications/unread`
-  - Auth via `x-internal-automation-secret`.
+  - Verifies the inbound automation proof, then validates the JSON POST. The route returns the summary under `data` in the standard `{ data, error }` envelope.
   - Calls `fetch_unread_alert_candidates` with provided `windowMinutes`, `coachId`, `force`, `roles`.
   - For each candidate:
     - Email target: `alertEmail = candidate.email_alert_address || candidate.email`.
     - Sends the email template through the app’s SendGrid module.
-    - Writes `alert_log` rows for email; updates `last_unread_alert_*` on success.
+    - Writes `alert_log` rows for email and updates `last_unread_alert_*` on success. Failed delivery records a fixed message and the HTTP status in the run summary and alert log.
 - **Job handler** `coach_alert_digest` (registered in job handlers)
   - Invokes the internal route with payload parameters (windowMinutes, force, coachId, roles).
-  - Driven by the job queue (manual or recurring).
+  - Records the response `data` as the job output. An HTTP 503 schedules a retry. The job queue drives manual and recurring sends.
 - **Settings UI** `/dashboard/settings`
   - Stores `email_alert_address` override and `email_alerts_enabled`.
   - Toggle writes to `profiles` via client Supabase calls.
 
 ## Deployment/Config
 - If deployment protection is enabled on Vercel, include bypass header (`x-vercel-protection-bypass`) in automation calls. The job handler (`coachAlertDigest.ts`) automatically attaches this header from `INTERNAL_JOBS_BYPASS_TOKEN` / `VERCEL_AUTOMATION_BYPASS_SECRET` / `VERCEL_AUTOMATION_BYPASS_TOKEN` if set.
-- The job handler and `/api/internal/notifications/unread` share `INTERNAL_AUTOMATION_SECRET`. The route accepts it in the existing `x-internal-sync-secret` header.
+- The job reads `internalAutomation` from the `coach_app` Vault identity and sends `x-internal-automation-secret`. The route checks the proof using its `coach_ingress` identity and also accepts `x-internal-sync-secret` or a bearer proof.
 
 ## Behavior Summary
 - Coaches receive unread-count email alerts when their preference allows it.
@@ -64,3 +64,5 @@ fetch_unread_alert_candidates
 **Notes:** Verified profiles columns, `alert_log` table + RLS, RPC signature for `fetch_unread_alert_candidates` (matches migration `20251119140000_update_fetch_unread_alert_candidates.sql`), `/api/internal/notifications/unread` route, and `coach_alert_digest` handler in `lib/jobs/handlers/coachAlertDigest.ts`. The automation secret and Vercel bypass header preserve the existing internal request admission.
 
 History: delivery design before the 2026-12-03 retirement — [archived specification](../../history/sot/retired-text-message-notifications.md).
+
+**B7d verification** on 2026-12-03 covered the route and job envelope, the provider failure summary, and retry handling when the route cannot read its credential.

@@ -59,7 +59,7 @@ export default function ForceResetPage() {
       }
       if (!res.ok) throw new Error('Could not save password')
 
-      const { requiresSignIn } = await res.json()
+      const { data: { requiresSignIn } } = await res.json()
       if (requiresSignIn) {
         router.replace('/auth/login')
         return

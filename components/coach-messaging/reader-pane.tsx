@@ -81,7 +81,7 @@ export function CoachReaderPane({ selection, currentUserId = '', userRole = 'coa
           setRoster({ seen: [] })
           return
         }
-        const data = await res.json()
+        const { data } = await res.json()
         if (!active) return
         setRoster({
           seen: Array.isArray(data.seen) ? data.seen : [],

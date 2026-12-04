@@ -61,7 +61,7 @@ function DashboardLayoutInner({
   const refreshUnread = useCallback(async () => {
     const res = await fetch('/api/messaging/unread/count')
     if (res.ok) {
-      const json = await res.json()
+      const { data: json } = await res.json()
       setUnread(json.count || 0)
     }
   }, [])

@@ -617,7 +617,7 @@ export function scan(root: string): Findings {
     }
     const literalPath = ts.isStringLiteralLike(node) ? node.text : ts.isTemplateExpression(node)
       ? node.templateSpans.at(-1)?.literal.text ?? '' : ''
-    const endpoint = /(?:^|\/functions\/v1)\/(send-email-alert)$/.exec(literalPath)
+    const endpoint = /(?:^|\/)functions\/v1\/([a-z0-9_-]+)$/i.exec(literalPath)
     return endpoint ? `functions/v1/${endpoint[1]}` : null
   }
 

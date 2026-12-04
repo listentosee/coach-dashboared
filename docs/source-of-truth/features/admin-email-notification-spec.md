@@ -30,6 +30,8 @@
 - High-priority bypass: when `POST /api/messaging/conversations/[id]/messages` is called with `highPriority: true`, the route enqueues an immediate `admin_alert_dispatch` job (`force: true`, `windowMinutes: 5`) in addition to writing to the queue, so latency-sensitive notifications do not wait for the recurring tick.
 
 ## Email sender
+
+The application sends alerts directly through SendGrid. B8 retired the legacy Supabase Edge Function source after the hosted delivery check.
 - `lib/integrations/sendgrid/send-email-alert.ts` also serves the coach unread route and the parent-email verification job. The module reads `sendgridMail` through the `coach_app` Vault reader and calls SendGrid directly.
 
 ## Behavior Summary
@@ -66,7 +68,9 @@ job_queue (admin_alert_dispatch)
 
 ---
 
-**Last verified:** 2026-05-03 against commit `e5b937b9`. The Vercel worker environment names were verified against the handler and config source on 2026-12-01. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md). The direct SendGrid request and response contract was verified locally on 2026-12-03. Hosted delivery remains a release check. On 2026-12-03 local tests verified recipient selection, SendGrid template input and queue deletion only after email acceptance.
-**Notes:** Verified `admin_alert_queue` table + RLS, `admin_alert_dispatch` handler, the original Edge sender, and the `highPriority` immediate-enqueue path in the messages route. Note: doc says "name is admin alert job — recommend every 5 minutes" — actual cadence is admin-configured and not enforced in code.
+**Earlier verification:** 2026-05-03 against commit `e5b937b9`. The Vercel worker environment names were verified against the handler and config source on 2026-12-01. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md). The direct SendGrid request and response contract was verified locally on 2026-12-03. The B8 production check confirmed one admin alert sent by the app and received on 2026-12-03. On 2026-12-03 local tests verified recipient selection, SendGrid template input and queue deletion only after email acceptance.
+**Notes:** Verified `admin_alert_queue` table + RLS, `admin_alert_dispatch` handler, the in-app SendGrid sender, and the `highPriority` immediate-enqueue path in the messages route. Note: doc says "name is admin alert job — recommend every 5 minutes" — actual cadence is admin-configured and not enforced in code.
 
 History: delivery design before the 2026-12-03 retirement — [archived specification](../../history/sot/retired-text-message-notifications.md).
+
+**Last verified** on 2026-12-03 for B8 A6. The hosted worker dispatched the test alert through the in-app sender and the recipient confirmed delivery.

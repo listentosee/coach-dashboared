@@ -1,9 +1,28 @@
 # Student identity, SkillBit SAML sign-on and the student dashboard
 
-**Status:** design, awaiting Scott's review (2026-12-04; revised 12:44 PST for SkillBit JIT creation, D16).
+**Status:** design, awaiting Scott's review (2026-12-04; revised 12:44 PST for SkillBit JIT creation, D16; split into two phases 12:57 PST, D17).
 **Season:** 2027. The student population starts empty; there is nothing to migrate.
 **Source request:** Scott, 2026-12-04 10:29 PST: SAML "will give us the ability to assign a domain (cyber-guild.org) based ID for every student. Then we would like to implement a student dashboard where they can enter the gaming platform by clicking a link. This dashboard will also become a way for us to push announcements to the students without getting blocked by the school email servers."
 **Partner document:** `docs/source-of-truth/integrations/SkillBit _ MetaCTF SSO Instructions for SynED.pdf` (group id `iesyned-g7wq1k`).
+
+## 0. Phasing (D17)
+
+SkillBit is moving to a new platform and rewriting its API (Scott, 12:49 PST). Everything that calls the game API waits for that definition.
+
+**Phase 1 — planned now (no game API calls):**
+
+- Handles, the `game_handles` registry and the immutability trigger (§4.1); coach handle at profile setup (§4.5).
+- Student auth accounts, the `handle_new_user` change, middleware confinement, the student role and the RLS audit including `coach_library_select` (§4.2, §4.3).
+- Activation tokens and lost-password regeneration (§4.4).
+- Stop sending student data to MetaCTF at profile complete: the onboarding `createUser` call is switched off (removal only; nothing replaces it in Phase 1).
+- The SAML signer, Vault reader, metadata route and launch route (§5), with constants in one module so new-platform values can be swapped in. The end-to-end check against SkillBit waits until their new platform is ready; the HS256 route (§5.5) is retired only after that check passes.
+- The student dashboard shell, report card access and announcements (§6). The scores card shows "Scores coming soon" until Phase 2.
+- Season archive ban and restore of student accounts (§7.3).
+
+**Phase 2 — provisional, planned when SkillBit sends the new API definition:**
+
+- §4.6 (linking after first sign-in, pending team assignment), §4.7 (school codes in team payloads), §7.2 (game-link states), the scores card data and the Phase 2 rows of §7.4. These sections describe today's API (`syned_user_id`-keyed calls) and will be rewritten against the new definition.
+- Retiring `sendPasswordReset` and the coach `createUser` path along with the rest of the old client.
 
 ## 1. Intent
 
@@ -61,6 +80,7 @@ Every external system receives abstracted data. Personal data stays in the coach
 | D13 | No Supabase OAuth 2.1 Server. | "I don't want to use the supabase route as it seems dead and unmaintained." |
 | D14 | SAML, signing key in Vault. | "Yes, SAML via Vault" |
 | D15 | A narrow in-app signer (fixed template + `xml-crypto`), IdP-initiated only. | "Option 1, narrow signer" |
+| D17 | Split into two phases. Phase 1 is planned now; Phase 2 waits for SkillBit's new API definition (they are moving to a new platform and rewriting the API). | "They are rewriting the API because they are on a new platform. That means we have to rewrite the API." / "Yes, split it" |
 | D16 | SkillBit creates accounts just-in-time at first SSO sign-in; the profile-complete API user creation is retired. Supersedes the API-creation part of D6; the `syned_user_id` link it protects is kept (§4.6). | "SkillBit confirmed that the accounts will be JIT created in SSO. That means we need to retire the API call with the profile complete metaCTF user creation." (12:44 PST) |
 
 Calls I made, for Scott to check while reading: lost passwords are handled by the coach regenerating the student's link (§4.4); a returning student is restored from the coach's archived list, not re-entered (§7.3); no read tracking (non-goal); attribute names in §5.3; key type and validity in §5.4; the student role mechanism is decided at planning under the constraint in §4.3.
@@ -103,14 +123,14 @@ Calls I made, for Scott to check while reading: lost passwords are handled by th
 - At coach profile setup the server assigns `profiles.game_handle`. SkillBit creates the coach's user at their first SSO sign-in (D16), from the assertion: first name = real first name, last name = handle, email = handle email, `syned_user_id` = the coach's profile id.
 - Coaches launch SkillBit from the dashboard through the same SAML route as students (§5).
 
-### 4.6 SkillBit link under JIT creation (D16)
+### 4.6 SkillBit link under JIT creation (D16) — Phase 2, provisional
 
 - Retired: the profile-complete `createUser` call for competitors (`lib/integrations/game-platform/service.ts`, the onboarding path that sends `syned_user_id: competitor.id`) and the coach `createUser` path, plus the coach "reset game password" action (`sendPasswordReset`), since SSO users have no SkillBit password.
 - Kept: every other API call. They are keyed by `syned_user_id` (`getUser`, `assignMemberToTeam`, `getScores`, `getFlashCtfProgress` in `lib/integrations/game-platform/client.ts`), so the assertion carries `syned_user_id` (§5.2) and SkillBit must store it on the JIT-created user (question in §9).
 - Linking: after a launch, a queued job calls `getUser(syned_user_id)`. When SkillBit returns the user, the job records `metactf_user_id` and `metactf_username` through the existing `upsertGamePlatformProfile`, checks that the returned `syned_user_id` matches (the existing identity-mismatch guard), creates the initial `game_platform_stats` row, and then applies any pending team assignment. Until then the coach roster shows "waiting for first sign-in".
 - Team assignment for a member who has not signed in yet is held as pending and applied by the linking job (whether SkillBit can assign before first sign-in is a §9 question; if it can, the hold is skipped).
 
-### 4.7 School codes
+### 4.7 School codes — Phase 2, provisional
 
 - New table `school_codes` (`code` primary key, `school_name` unique). The code is `sch-` plus six characters from the handle alphabet, assigned the first time a school name is sent to SkillBit.
 - `affiliation` in every SkillBit payload is the code. The current fallback in `lib/integrations/game-platform/service.ts` that treats only null as missing (B4 hypothesis) is replaced: a blank school name never reaches the code lookup.
@@ -124,7 +144,7 @@ Calls I made, for Scott to check while reading: lost passwords are handled by th
 3. It reads the signing key and certificate from Vault (§5.4), builds the SAML Response (§5.2), signs it (§5.3) and returns a small HTML page that auto-submits a POST form to SkillBit's ACS with `SAMLResponse` (base64) and `RelayState` = SkillBit's start URL. The page sets `Cache-Control: no-store`; the app's CSP must allow `form-action https://app.metactf.com`.
 4. SkillBit validates the signature against the certificate we registered and signs the user in.
 
-Fixed values from SkillBit's document, held as constants in one module:
+Fixed values from SkillBit's document (current platform; confirm against the new platform before the end-to-end check), held as constants in one module:
 
 | Value | Constant |
 |---|---|
@@ -168,7 +188,7 @@ SkillBit's document asks for our "Single Sign-On URL". We give the launch route.
 `/student`, server-rendered, desktop and mobile:
 
 - Header: the student's first name and handle.
-- Scores card: the student's own Game Platform figures, from the same tables and helpers the coach Game Platform dashboard uses (`game_platform_*`), filtered to the student. Totals come from SQL aggregation, never from summing a `.select()` result (row cap).
+- Scores card (Phase 1 shows "Scores coming soon"; data arrives in Phase 2): the student's own Game Platform figures, from the same tables and helpers the coach Game Platform dashboard uses (`game_platform_*`), filtered to the student. Totals come from SQL aggregation, never from summing a `.select()` result (row cap).
 - Report card: a link to the PDF (§6.2).
 - "Enter the game" button (§5.1); always available once the student has a handle (the first launch creates the SkillBit user).
 - Announcements: a panel of fixed height with internal scroll (`overflow-y-auto`), newest first.
@@ -197,7 +217,7 @@ SkillBit's document asks for our "Single Sign-On URL". We give the launch route.
 
 Illegal transitions: creating a second auth user for a competitor that has one; activating with a used or expired token; any change to a set handle.
 
-### 7.2 Game link
+### 7.2 Game link — Phase 2, provisional
 
 `awaiting_first_sign_in` (handle assigned, no SkillBit user) → `linked` (the linking job recorded `metactf_user_id` after the first SSO sign-in, §4.6) → `team_assigned` (pending team assignment applied). A failed `getUser` or assignment keeps the current state and records `sync_error`; the job queue retries. The launch route requires only a handle.
 

@@ -12,8 +12,6 @@ const resetPasswordSchema = z.object({ coachId: z.string().uuid() });
 
 export const POST = apiHandler(async (request: NextRequest) => {
   try {
-    const { coachId } = resetPasswordSchema.parse(await request.json().catch(() => null))
-
     // Verify caller is an authenticated admin using cookie-bound client
     const authed = createServerClient()
     const { data: { user } } = await authed.auth.getUser()
@@ -27,6 +25,8 @@ export const POST = apiHandler(async (request: NextRequest) => {
     if (profile?.role !== 'admin') {
       throw new AuthError('INSUFFICIENT_ROLE')
     }
+
+    const { coachId } = resetPasswordSchema.parse(await request.json().catch(() => null))
 
     // Create service-role client to update auth user
     const service = getServiceRoleSupabaseClient()

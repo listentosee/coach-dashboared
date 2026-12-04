@@ -8,7 +8,7 @@
   - Filters by unread count changes/cooldown; `p_roles` limits roles (use `NULL` or include `coach`).
 
 ## Email sender
-- The app’s `lib/integrations/sendgrid/send-email-alert.ts` module sends the selected address using the `coach_app` Vault reader for `sendgridMail`. Input here is `{ to, templateData, coachId }`. This is the same application sender used by the admin digest and verified in the B8 delivery check.
+- The app’s `lib/integrations/sendgrid/send-email-alert.ts` module sends the selected address using the `coach_app` Vault reader for `sendgridMail`. Input here is `{ to, templateData, coachId }`. This is the same application sender used by admin alerts and verified in the B8 delivery check.
 
 ## Server Code & Flow
 - **Internal API** `/api/internal/notifications/unread`

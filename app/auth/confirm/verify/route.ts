@@ -71,7 +71,7 @@ export async function POST(request: NextRequest) {
   let result: AuthReturnResult
 
   try {
-    const { auth } = createServerClient(
+    const supabase = createServerClient(
       process.env.NEXT_PUBLIC_DB_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_DB_SUPABASE_ANON_KEY!,
       {
@@ -87,8 +87,8 @@ export async function POST(request: NextRequest) {
       },
     )
 
-    const authResult = await auth.verifyOtp({ type: otpType, token_hash: tokenHash })
-    result = await resolveAuthReturn(auth, authResult, {
+    const authResult = await supabase.auth.verifyOtp({ type: otpType, token_hash: tokenHash })
+    result = await resolveAuthReturn(supabase, authResult, {
       origin, next, type: otpType, verifiedRecovery: otpType === 'recovery',
     })
   } catch {

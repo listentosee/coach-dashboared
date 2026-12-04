@@ -4,7 +4,6 @@ import { ApiException, AuthError } from '@/lib/errors';
 import { NextResponse } from 'next/server';
 import { readCredential, CredentialUnavailableError } from '@/lib/secrets';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
-import { updateUserById } from '@/lib/supabase/auth-admin';
 import { GamePlatformClient } from '@/lib/integrations/game-platform/client';
 import { logger } from '@/lib/logging/safe-logger';
 import { MondayClient, type MondayCoachUpsertProfile } from '@/lib/integrations/monday';
@@ -115,15 +114,15 @@ export const POST = apiHandler(async () => {
 
     const { data: profile, error: profileError } = await supabase
       .from('profiles')
-      .select('role, full_name, first_name, last_name, school_name, mobile_number, division')
+      .select('role, full_name, first_name, last_name, school_name, mobile_number, division, coach_registration_pending, must_change_password')
       .eq('id', user.id)
       .single();
     if (profileError || !profile) throw profileError ?? new Error('Coach profile is missing');
     if (profile.role !== 'coach' || user.app_metadata.role === 'admin' ||
-        user.app_metadata.coach_registration_pending !== true) {
+        profile.coach_registration_pending !== true) {
       return NextResponse.json(success({ success: true }));
     }
-    if (!user.email || !user.email_confirmed_at || user.app_metadata.must_change_password !== false) {
+    if (!user.email || !user.email_confirmed_at || profile.must_change_password !== false) {
       return apiError("FORBIDDEN", "Complete coach verification first", 403);
     }
 
@@ -169,9 +168,9 @@ export const POST = apiHandler(async () => {
     if (activityError) logger.warn('Could not record coach registration activity');
 
     if (mondaySynced && metaCTFSynced) {
-      const { error } = await updateUserById(user.id, {
-        app_metadata: { coach_registration_pending: false },
-      });
+      const { error } = await service.from('profiles')
+        .update({ coach_registration_pending: false })
+        .eq('id', user.id);
       if (error) logger.warn('Could not mark coach registration complete');
     }
 

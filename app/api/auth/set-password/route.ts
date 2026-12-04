@@ -3,8 +3,8 @@ import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException, AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server'
-import { createServerClient } from '@/lib/supabase/server'
-import { getUserById, updateUserById } from '@/lib/supabase/auth-admin'
+import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
+import { updateUserById } from '@/lib/supabase/auth-admin'
 
 const passwordSchema = z.object({
   password: z.string().min(6),
@@ -26,21 +26,30 @@ export const POST = apiHandler(async (request: NextRequest) => {
 
     const { password, captchaToken } = passwordSchema.parse(await request.json().catch(() => null))
 
-    const { data: existing, error: lookupError } = await getUserById(user.id)
-    if (lookupError || !existing.user) {
+    const { data: profile, error: lookupError } = await authed.from('profiles')
+      .select('must_change_password')
+      .eq('id', user.id)
+      .single()
+    if (lookupError || !profile) {
       return apiError("INVALID_REQUEST", "Could not update your password", 400)
     }
-    const appMetadata = existing.user.app_metadata
-    if (appMetadata?.must_change_password !== true) {
+    if (profile.must_change_password !== true) {
       return apiError("FORBIDDEN", "Password setup is not pending", 403)
     }
 
-    const { error: updateError } = await updateUserById(user.id, {
-      password,
-      app_metadata: { ...appMetadata, must_change_password: false },
-    })
+    const workload = getServiceRoleSupabaseClient()
+    const { error: updateError } = await updateUserById(user.id, { password })
     if (updateError) {
       return apiError("INVALID_REQUEST", "Could not update your password", 400)
+    }
+
+    const { error: flagError } = await workload.from('profiles')
+      .update({ must_change_password: false })
+      .eq('id', user.id)
+      .select('id')
+      .single()
+    if (flagError) {
+      return apiError("INTERNAL_ERROR", "Could not complete password setup", 500)
     }
 
     const refreshed = await authed.auth.refreshSession().catch(() => null)

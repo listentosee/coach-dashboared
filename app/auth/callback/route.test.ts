@@ -8,14 +8,15 @@ const auth = vi.hoisted(() => ({
   verifyOtp: vi.fn(),
   setSession: vi.fn(),
   signOut: vi.fn(),
-  updateUserById: vi.fn(),
+  updateProfile: vi.fn(),
+  readProfile: vi.fn(),
   info: vi.fn(),
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: auth.createServerClient,
+  getServiceRoleSupabaseClient: () => ({ from: () => ({ update: auth.updateProfile }) }),
 }))
-vi.mock('@/lib/supabase/auth-admin', () => ({ updateUserById: auth.updateUserById }))
 
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { info: auth.info } }))
 
@@ -40,10 +41,12 @@ describe('GET /auth/callback', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     const success = authSuccess()
-    auth.createServerClient.mockReturnValue({ auth })
+    auth.createServerClient.mockReturnValue({
+      auth, from: () => ({ select: () => ({ eq: () => ({ single: auth.readProfile }) }) }),
+    })
     auth.exchangeCodeForSession.mockResolvedValue(success)
     auth.setSession.mockResolvedValue(success)
-    auth.updateUserById.mockResolvedValue({ error: null })
+    auth.readProfile.mockResolvedValue({ data: { coach_registration_pending: false, must_change_password: false }, error: null })
   })
 
   it('redirects a failed code exchange to login', async () => {
@@ -85,7 +88,7 @@ describe('GET /auth/callback', () => {
     expect(auth.verifyOtp).not.toHaveBeenCalled()
     expect(auth.exchangeCodeForSession).not.toHaveBeenCalled()
     expect(auth.setSession).not.toHaveBeenCalled()
-    expect(auth.updateUserById).not.toHaveBeenCalled()
+    expect(auth.updateProfile).not.toHaveBeenCalled()
     expect(auth.info).not.toHaveBeenCalled()
   })
 
@@ -112,27 +115,25 @@ describe('GET /auth/callback', () => {
     expect(auth.createServerClient).not.toHaveBeenCalled()
   })
 
-  it('opens password setup only for an Auth-marked pending registration even without next', async () => {
-    auth.exchangeCodeForSession.mockResolvedValueOnce(authSuccess({
-      ...user,
-      app_metadata: { ...user.app_metadata, coach_registration_pending: true, must_change_password: true },
-    }))
+  it('opens password setup only for a profile-marked pending registration even without next', async () => {
+    auth.readProfile.mockResolvedValueOnce({
+      data: { coach_registration_pending: true, must_change_password: true }, error: null,
+    })
 
     const response = await GET(makeRequest({ code: 'fixture-registration' }))
 
-    expect(auth.updateUserById).not.toHaveBeenCalled()
+    expect(auth.updateProfile).not.toHaveBeenCalled()
     expect(response.headers.get('location')).toBe(`${origin}/auth/set-password?new=1`)
   })
 
   it('does not reapply the password requirement after the registrant saves a password', async () => {
-    auth.exchangeCodeForSession.mockResolvedValueOnce(authSuccess({
-      ...user,
-      app_metadata: { ...user.app_metadata, coach_registration_pending: true, must_change_password: false },
-    }))
+    auth.readProfile.mockResolvedValueOnce({
+      data: { coach_registration_pending: true, must_change_password: false }, error: null,
+    })
 
     const response = await GET(makeRequest({ code: 'fixture-post-setup', next: '/dashboard' }))
 
-    expect(auth.updateUserById).not.toHaveBeenCalled()
+    expect(auth.updateProfile).not.toHaveBeenCalled()
     expect(response.headers.get('location')).toBe(`${origin}/dashboard`)
   })
 
@@ -140,14 +141,14 @@ describe('GET /auth/callback', () => {
     await GET(makeRequest({ code: 'fixture-code', type: 'recovery', next: '/auth/set-password?new=1' }))
 
     expect(auth.verifyOtp).not.toHaveBeenCalled()
-    expect(auth.updateUserById).not.toHaveBeenCalled()
+    expect(auth.updateProfile).not.toHaveBeenCalled()
   })
 
   it('accepts a valid code and safe dashboard path', async () => {
     const response = await GET(makeRequest({ code: 'fixture-code', next: '/dashboard' }))
 
     expect(auth.exchangeCodeForSession).toHaveBeenCalledExactlyOnceWith('fixture-code')
-    expect(auth.updateUserById).not.toHaveBeenCalled()
+    expect(auth.updateProfile).not.toHaveBeenCalled()
     expect(response.headers.get('location')).toBe(`${origin}/dashboard`)
   })
 

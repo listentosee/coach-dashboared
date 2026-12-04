@@ -28,7 +28,7 @@
   },
   {
     "path": "app/api/auth/register/route.ts",
-    "line": 37,
+    "line": 44,
     "column": 32,
     "issue": "ingress",
     "owner": "Supabase access maintainer",

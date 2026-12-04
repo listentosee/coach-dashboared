@@ -7,21 +7,22 @@ const mocks = vi.hoisted(() => ({
   getUser: vi.fn(),
   refreshSession: vi.fn(),
   signInWithPassword: vi.fn(),
-  getUserById: vi.fn(),
+  readProfile: vi.fn(),
+  updateProfile: vi.fn(),
+  updatedProfile: vi.fn(),
   updateUserById: vi.fn(),
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: mocks.createServerClient,
+  getServiceRoleSupabaseClient: () => ({ from: () => ({ update: mocks.updateProfile }) }),
 }))
 
 vi.mock('@/lib/supabase/auth-admin', () => ({
-  getUserById: mocks.getUserById,
   updateUserById: mocks.updateUserById,
 }))
 
 const user = { id: 'fixture-user', email: 'fixture@example.invalid' }
-const metadata = { role: 'coach', must_change_password: true, providers: ['email'] }
 const password = 'fixture-password'
 const session = { access_token: 'fixture-session' }
 const captchaToken = 'set-password-fixture-token'
@@ -38,6 +39,7 @@ describe('POST /api/auth/set-password', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     mocks.createServerClient.mockReturnValue({
+      from: () => ({ select: () => ({ eq: () => ({ single: mocks.readProfile }) }) }),
       auth: {
         getUser: mocks.getUser,
         refreshSession: mocks.refreshSession,
@@ -45,7 +47,9 @@ describe('POST /api/auth/set-password', () => {
       },
     })
     mocks.getUser.mockResolvedValue({ data: { user }, error: null })
-    mocks.getUserById.mockResolvedValue({ data: { user: { ...user, app_metadata: metadata } }, error: null })
+    mocks.readProfile.mockResolvedValue({ data: { must_change_password: true }, error: null })
+    mocks.updateProfile.mockReturnValue({ eq: () => ({ select: () => ({ single: mocks.updatedProfile }) }) })
+    mocks.updatedProfile.mockResolvedValue({ error: null })
     mocks.updateUserById.mockResolvedValue({ error: null })
     mocks.refreshSession.mockResolvedValue({ data: { session }, error: null })
     mocks.signInWithPassword.mockResolvedValue({ data: { session }, error: null })
@@ -61,14 +65,14 @@ describe('POST /api/auth/set-password', () => {
     const result = await POST(request({ password }), {})
 
     expect(result.status).toBe(401)
-    expect(mocks.getUserById).not.toHaveBeenCalled()
+    expect(mocks.readProfile).not.toHaveBeenCalled()
   })
 
   it.each([undefined, 'short', 123456])('returns 422 for an invalid password (%j)', async invalid => {
     const result = await POST(request({ password: invalid }), {})
 
     expect(result.status).toBe(422)
-    expect(mocks.getUserById).not.toHaveBeenCalled()
+    expect(mocks.readProfile).not.toHaveBeenCalled()
   })
 
   it('rejects a password POST that is not sent as JSON', async () => {
@@ -79,14 +83,11 @@ describe('POST /api/auth/set-password', () => {
     }), {})
 
     expect(result.status).toBe(400)
-    expect(mocks.getUserById).not.toHaveBeenCalled()
+    expect(mocks.readProfile).not.toHaveBeenCalled()
   })
 
   it('keeps the Auth Admin password write scoped to accounts with setup pending', async () => {
-    mocks.getUserById.mockResolvedValueOnce({
-      data: { user: { ...user, app_metadata: { ...metadata, must_change_password: false } } },
-      error: null,
-    })
+    mocks.readProfile.mockResolvedValueOnce({ data: { must_change_password: false }, error: null })
 
     const result = await POST(request({ password }), {})
 
@@ -94,15 +95,14 @@ describe('POST /api/auth/set-password', () => {
     expect(mocks.updateUserById).not.toHaveBeenCalled()
   })
 
-  it('writes the password and clears the flag atomically for the verified caller', async () => {
+  it('writes the password and then clears the verified caller’s profile flag', async () => {
     const result = await POST(request({ id: 'untrusted-target', password, captchaToken }), {})
 
-    expect(mocks.getUserById).toHaveBeenCalledExactlyOnceWith(user.id)
-    expect(mocks.updateUserById).toHaveBeenCalledExactlyOnceWith(user.id, {
-      password,
-      app_metadata: { ...metadata, must_change_password: false },
-    })
-    expect(mocks.updateUserById).toHaveBeenCalledBefore(mocks.refreshSession)
+    expect(mocks.readProfile).toHaveBeenCalledOnce()
+    expect(mocks.updateUserById).toHaveBeenCalledExactlyOnceWith(user.id, { password })
+    expect(mocks.updateProfile).toHaveBeenCalledExactlyOnceWith({ must_change_password: false })
+    expect(mocks.updateUserById).toHaveBeenCalledBefore(mocks.updateProfile)
+    expect(mocks.updateProfile).toHaveBeenCalledBefore(mocks.refreshSession)
     expect(mocks.signInWithPassword).not.toHaveBeenCalled()
     expect(result.status).toBe(200)
     expect(await result.json()).toEqual({ data: { success: true }, error: null })
@@ -120,8 +120,19 @@ describe('POST /api/auth/set-password', () => {
     expect(result.status).toBe(400)
     expect(await result.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Could not update your password" } })
     for (const logger of [errorLog, warnLog, infoLog, log]) expect(logger).not.toHaveBeenCalled()
+    expect(mocks.updateProfile).not.toHaveBeenCalled()
     expect(mocks.refreshSession).not.toHaveBeenCalled()
     expect(mocks.signInWithPassword).not.toHaveBeenCalled()
+  })
+
+  it('keeps setup pending and returns an error if the flag cannot be cleared', async () => {
+    mocks.updatedProfile.mockResolvedValueOnce({ error: new Error('Fixture profile write failure') })
+
+    const result = await POST(request({ password }), {})
+
+    expect(result.status).toBe(500)
+    expect(mocks.updateUserById).toHaveBeenCalledExactlyOnceWith(user.id, { password })
+    expect(mocks.refreshSession).not.toHaveBeenCalled()
   })
 
   it('restores a session through ordinary sign-in when the update revoked the old session', async () => {

@@ -10,12 +10,16 @@ const mocks = vi.hoisted(() => ({
   verifyTurnstile: vi.fn(),
   requestHostnames: vi.fn(),
   signOut: vi.fn(),
-  updateUserById: vi.fn(),
+  updateProfile: vi.fn(),
+  updatedProfile: vi.fn(),
+  readProfile: vi.fn(),
   info: vi.fn(),
 }))
 
 vi.mock('@supabase/ssr', () => ({ createServerClient: mocks.createServerClient }))
-vi.mock('@/lib/supabase/auth-admin', () => ({ updateUserById: mocks.updateUserById }))
+vi.mock('@/lib/supabase/server', () => ({
+  getServiceRoleSupabaseClient: () => ({ from: () => ({ update: mocks.updateProfile }) }),
+}))
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { info: mocks.info } }))
 vi.mock('@/lib/auth/turnstile', () => ({
   verifyTurnstile: mocks.verifyTurnstile,
@@ -27,7 +31,7 @@ const loginError = `${origin}/auth/login?error=auth_callback_failed`
 const user = {
   id: 'fixture-user',
   email_confirmed_at: '2026-12-02T14:00:00Z',
-  app_metadata: { coach_registration_pending: true, must_change_password: true },
+  app_metadata: {},
 }
 const sessionCookies = [
   { name: 'sb-demo-auth-token.0', value: 'fixture-session-1', options: { path: '/', sameSite: 'lax' as const, secure: true } },
@@ -57,13 +61,18 @@ describe('POST /auth/confirm/verify', () => {
     vi.stubEnv('NEXT_PUBLIC_DB_SUPABASE_ANON_KEY', 'fixture-anon-key')
     mocks.createServerClient.mockImplementation((_url, _key, options: { cookies: CookieMethodsServer }) => {
       adapter = options.cookies
-      return { auth: { verifyOtp: mocks.verifyOtp, signOut: mocks.signOut } }
+      return {
+        auth: { verifyOtp: mocks.verifyOtp, signOut: mocks.signOut },
+        from: () => ({ select: () => ({ eq: () => ({ single: mocks.readProfile }) }) }),
+      }
     })
     mocks.verifyOtp.mockImplementation(async () => {
       await adapter.setAll!(sessionCookies, authResponseHeaders)
       return { data: { user, session: { user } }, error: null }
     })
-    mocks.updateUserById.mockResolvedValue({ error: null })
+    mocks.updateProfile.mockReturnValue({ eq: () => ({ select: () => ({ single: mocks.updatedProfile }) }) })
+    mocks.updatedProfile.mockResolvedValue({ error: null })
+    mocks.readProfile.mockResolvedValue({ data: { coach_registration_pending: false, must_change_password: false }, error: null })
     mocks.signOut.mockResolvedValue({ error: null })
   })
 
@@ -96,9 +105,7 @@ describe('POST /auth/confirm/verify', () => {
     })
     expect(mocks.verifyOtp).toHaveBeenCalledExactlyOnceWith({ token_hash: 'fixture-secret', type: 'recovery' })
     expect(mocks.verifyTurnstile.mock.invocationCallOrder[0]).toBeLessThan(mocks.verifyOtp.mock.invocationCallOrder[0])
-    expect(mocks.updateUserById).toHaveBeenCalledExactlyOnceWith(user.id, {
-      app_metadata: { must_change_password: true },
-    })
+    expect(mocks.updateProfile).toHaveBeenCalledExactlyOnceWith({ must_change_password: true })
     expect(await adapter.getAll()).toEqual(expect.arrayContaining([
       { name: 'sb-code-verifier', value: 'fixture-verifier' },
       ...sessionCookies.map(({ name, value }) => ({ name, value })),
@@ -156,7 +163,7 @@ describe('POST /auth/confirm/verify', () => {
   })
 
   it('signs out locally and returns only cookie deletions after a flag failure', async () => {
-    mocks.updateUserById.mockResolvedValueOnce({ error: new Error('sensitive provider detail') })
+    mocks.updatedProfile.mockResolvedValueOnce({ error: new Error('sensitive provider detail') })
     mocks.signOut.mockImplementationOnce(async () => {
       await adapter.setAll!([{
         name: sessionCookies[0].name, value: '', options: { path: '/', maxAge: 0 },
@@ -177,7 +184,7 @@ describe('POST /auth/confirm/verify', () => {
   })
 
   it('withholds verified cookies even when local sign-out throws', async () => {
-    mocks.updateUserById.mockRejectedValueOnce(new Error('fixture flag failure'))
+    mocks.updatedProfile.mockRejectedValueOnce(new Error('fixture flag failure'))
     mocks.signOut.mockRejectedValueOnce(new Error('fixture sign-out failure'))
     const response = await POST(makeRequest({ token_hash: 'fixture-secret', type: 'recovery' }))
 
@@ -191,12 +198,15 @@ describe('POST /auth/confirm/verify', () => {
   })
 
   it('opens password setup for a verified pending registration', async () => {
+    mocks.readProfile.mockResolvedValueOnce({
+      data: { coach_registration_pending: true, must_change_password: true }, error: null,
+    })
     const response = await POST(makeRequest({ token_hash: 'fixture-secret', type: 'email', next: '/dashboard' }))
 
     expect(response.status).toBe(303)
     expect(response.headers.get('location')).toBe(`${origin}/auth/set-password?new=1`)
     expect(response.cookies.getAll()).toHaveLength(2)
-    expect(mocks.updateUserById).not.toHaveBeenCalled()
+    expect(mocks.updateProfile).not.toHaveBeenCalled()
   })
 
   it.each(['//other.test', 'https://other.test', '/\\other.test', '/\t/other.test'])(
@@ -208,7 +218,7 @@ describe('POST /auth/confirm/verify', () => {
 
       expect(response.status).toBe(303)
     expect(response.headers.get('location')).toBe(`${origin}/dashboard`)
-      expect(mocks.updateUserById).not.toHaveBeenCalled()
+      expect(mocks.updateProfile).not.toHaveBeenCalled()
     },
   )
 

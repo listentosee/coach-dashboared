@@ -36,7 +36,8 @@ export async function GET(request: NextRequest) {
 
   let result: AuthReturnResult
   try {
-    const { auth } = createServerClient()
+    const supabase = createServerClient()
+    const { auth } = supabase
     let authResult
 
     if (code) {
@@ -47,7 +48,7 @@ export async function GET(request: NextRequest) {
       return authReturnResponse(request, returnType, { outcome: 'malformed' })
     }
 
-    result = await resolveAuthReturn(auth, authResult, {
+    result = await resolveAuthReturn(supabase, authResult, {
       origin, next: searchParams.get('next'), type, verifiedRecovery: false,
     })
   } catch {

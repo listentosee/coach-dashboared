@@ -1,7 +1,7 @@
 import type { EmailOtpType, SupabaseClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import { logger } from '@/lib/logging/safe-logger'
-import { updateUserById } from '@/lib/supabase/auth-admin'
+import { getServiceRoleSupabaseClient } from '@/lib/supabase/server'
 
 const emailOtpTypes = new Set<string>([
   'signup', 'invite', 'magiclink', 'recovery', 'email_change', 'email',
@@ -30,7 +30,7 @@ export function safeInternalDestination(next: string | null, origin: string): UR
 }
 
 export async function resolveAuthReturn(
-  auth: Pick<SupabaseClient['auth'], 'signOut'>,
+  supabase: Pick<SupabaseClient, 'auth' | 'from'>,
   result: Awaited<ReturnType<SupabaseClient['auth']['verifyOtp']>>,
   { origin, next, type, verifiedRecovery }: {
     origin: string
@@ -46,13 +46,15 @@ export async function resolveAuthReturn(
 
   if (verifiedRecovery) {
     try {
-      const { error } = await updateUserById(user.id, {
-        app_metadata: { must_change_password: true },
-      })
+      const { error } = await getServiceRoleSupabaseClient().from('profiles')
+        .update({ must_change_password: true })
+        .eq('id', user.id)
+        .select('id')
+        .single()
       if (error) throw error
     } catch {
       try {
-        await auth.signOut({ scope: 'local' })
+        await supabase.auth.signOut({ scope: 'local' })
       } catch {
         // Report the flag failure even if the local session cannot be revoked.
       }
@@ -61,10 +63,15 @@ export async function resolveAuthReturn(
     return { outcome: 'verified', destination: new URL('/auth/set-password', origin) }
   }
 
-  // Auth sets both fields on insert, before any verification path can issue a session.
-  if (user.email_confirmed_at && user.app_metadata.coach_registration_pending === true &&
-      user.app_metadata.must_change_password === true) {
-    return { outcome: 'verified', destination: new URL('/auth/set-password?new=1', origin) }
+  if (user.email_confirmed_at) {
+    const { data: profile, error } = await supabase.from('profiles')
+      .select('coach_registration_pending, must_change_password')
+      .eq('id', user.id)
+      .single()
+    if (error || !profile) return { outcome: 'rejected' }
+    if (profile.coach_registration_pending && profile.must_change_password) {
+      return { outcome: 'verified', destination: new URL('/auth/set-password?new=1', origin) }
+    }
   }
 
   const destination = type === 'recovery'

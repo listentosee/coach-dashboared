@@ -7,6 +7,7 @@ import LoginPage from './page';
 const mocks = vi.hoisted(() => ({
   router: { push: vi.fn() },
   signInWithPassword: vi.fn(),
+  readProfile: vi.fn(),
   resetCaptcha: vi.fn(),
   callbackError: null as string | null,
 }));
@@ -15,7 +16,12 @@ vi.mock('next/navigation', () => ({
   useRouter: () => mocks.router,
   useSearchParams: () => new URLSearchParams(mocks.callbackError ? { error: mocks.callbackError } : undefined),
 }));
-vi.mock('@/lib/supabase/client', () => ({ supabase: { auth: { signInWithPassword: mocks.signInWithPassword } } }));
+vi.mock('@/lib/supabase/client', () => ({
+  supabase: {
+    auth: { signInWithPassword: mocks.signInWithPassword },
+    from: () => ({ select: () => ({ eq: () => ({ single: mocks.readProfile }) }) }),
+  },
+}));
 vi.mock('@/components/auth/turnstile-widget', async () => {
   const { forwardRef, useImperativeHandle } = await import('react');
   return {
@@ -103,8 +109,9 @@ describe('login after coach password setup', () => {
     window.history.replaceState({}, '', `/auth/login${query}`);
     mocks.signInWithPassword.mockResolvedValue({
       error: null,
-      data: { user: { app_metadata: { coach_registration_pending: pending, must_change_password: false } } },
+      data: { user: { id: "fixture-user" } },
     });
+    mocks.readProfile.mockResolvedValue({ data: { coach_registration_pending: pending, must_change_password: false }, error: null });
     const requests = vi.fn().mockResolvedValue(Response.json({ success: true }));
     vi.stubGlobal('fetch', requests);
     render(<LoginPage />);

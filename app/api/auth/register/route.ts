@@ -30,8 +30,15 @@ async function hasRegistrationConflict(email: string) {
   const { data, error } = await getUserById(conflict.recordId)
   if (error && error.status !== 404) throw error
   const user = data?.user
-  return !(user && !user.email_confirmed_at && !user.confirmed_at &&
-    normalizeEmail(user.email) === conflict.email && user.app_metadata.coach_registration_pending === true)
+  if (!user || user.email_confirmed_at || user.confirmed_at || normalizeEmail(user.email) !== conflict.email) {
+    return true
+  }
+  const { data: profile, error: profileError } = await supabase.from('profiles')
+    .select('coach_registration_pending')
+    .eq('id', conflict.recordId)
+    .single()
+  if (profileError) throw profileError
+  return profile?.coach_registration_pending !== true
 }
 
 export const POST = apiHandler(async (request: NextRequest) => {

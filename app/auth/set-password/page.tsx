@@ -18,6 +18,7 @@ export default function SetPasswordPage() {
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [passwordUpdated, setPasswordUpdated] = useState(false)
+  const [isRegistration, setIsRegistration] = useState(false)
   const [captchaToken, setCaptchaToken] = useState<string | null>(null)
   const captchaTokenRef = useRef<string | null>(null)
   const turnstile = useRef<TurnstileWidgetHandle>(null)
@@ -40,6 +41,21 @@ export default function SetPasswordPage() {
           router.replace('/auth/login')
           return
         }
+        const { data: profile, error: profileError } = await supabase.from('profiles')
+          .select('coach_registration_pending, must_change_password')
+          .eq('id', user.id)
+          .single()
+        if (!active) return
+        if (profileError || !profile) {
+          router.replace('/auth/login')
+          return
+        }
+        if (profile.must_change_password !== true) {
+          router.replace('/dashboard')
+          return
+        }
+        setIsRegistration(profile.coach_registration_pending === true &&
+          new URLSearchParams(window.location.search).get('new') === '1')
         setLoading(false)
       } catch {
         if (active) router.replace('/auth/login')
@@ -69,7 +85,6 @@ export default function SetPasswordPage() {
       }
 
       setSubmitting(true)
-      const isRegistration = new URLSearchParams(window.location.search).get('new') === '1'
       const resumeLogin = isRegistration ? '/auth/login?finishRegistration=1' : '/auth/login'
       if (!passwordUpdated) {
         const response = await fetch('/api/auth/set-password', {

@@ -128,6 +128,22 @@ SQL
       exit 1
     fi
   fi
+  if [[ "${migration##*/}" == 20261204033500_profile_account_state.sql ]]; then
+    if backfill_output="$(
+      {
+        printf '%s\n' 'BEGIN;' "INSERT INTO auth.users (id, raw_app_meta_data)
+          VALUES (gen_random_uuid(), jsonb_build_object('must_change_password', true));"
+        sed '1d' "$migration"
+      } | run_sql postgres 2>&1
+    )"; then
+      printf 'Profile account-state migration accepted an orphaned flag\n' >&2
+      exit 1
+    fi
+    if [[ "$backfill_output" != *'An account with legacy setup state has no profile'* ]]; then
+      printf '%s\n' "$backfill_output" >&2
+      exit 1
+    fi
+  fi
   if [[ "${migration##*/}" == 20261203210000_data_api_service_role_enforcement.sql ]]; then
     # Check the original no-routine invariant at its historical checkpoint.
     run_sql postgres < supabase/migrations/__tests__/20261202183000_lock_out_anon_in_public.assert.sql
@@ -171,6 +187,11 @@ SQL
       run_sql postgres < "$migration"
       run_sql supabase_admin -c "COMMENT ON DATABASE postgres IS 'codex disposable B6 enforcement fixture'"
       run_sql supabase_admin < supabase/migrations/__tests__/20261203210000_data_api_service_role_enforcement.assert.sql
+      ;;
+    20261204033500_profile_account_state.sql)
+      run_sql postgres < "$migration"
+      run_sql supabase_admin < supabase/migrations/__tests__/20261204033500_profile_account_state.assert.sql
+      run_sql supabase_admin < supabase/migrations/__tests__/20261201201300_bind_message_sender.assert.sql
       ;;
     20261202211000_scope_zoho_webhook_completion.sql)
       test "$(run_sql postgres -c "SELECT EXISTS (SELECT FROM storage.buckets

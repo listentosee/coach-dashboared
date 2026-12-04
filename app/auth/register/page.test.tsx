@@ -22,12 +22,14 @@ vi.mock('@/components/auth/turnstile-widget', () => ({
 const email = 'fixture-coach@example.invalid'
 const fee = 'K-12 public school in Inland Empire (fee waived)'
 const organization = 'CA Education Institution (In IE Region)'
+const schoolName = 'Fixture School'
 const fetchMock = vi.fn()
 
 function fillRegistration(shipping = 'Organization Address', experience = true) {
   fireEvent.change(screen.getByLabelText(/first name/i), { target: { value: 'Fixture' } })
   fireEvent.change(screen.getByLabelText(/last name/i), { target: { value: 'Coach' } })
   fireEvent.change(screen.getByLabelText(/coach email/i), { target: { value: email } })
+  fireEvent.change(screen.getByLabelText(/school or organization name/i), { target: { value: `  ${schoolName}  ` } })
   fireEvent.click(screen.getByLabelText(organization))
   fireEvent.click(within(screen.getByRole('group', { name: /ship coins/i })).getByLabelText(shipping))
   fireEvent.click(screen.getByLabelText('No'))
@@ -94,6 +96,7 @@ describe('coach registration form', () => {
       lastName: 'Coach',
       email,
       mobileNumber: '',
+      schoolName,
       organizationType: organization,
       shipping: 'Organization Address',
       alternateAddress: { address: '', city: '', state: '', zip: '' },
@@ -108,6 +111,18 @@ describe('coach registration form', () => {
     })
     expect(screen.getByText('Check your email')).toBeTruthy()
     expect(reset).toHaveBeenCalledOnce()
+  })
+
+  it.each(['', '   '])('refuses a school name of %j before sending the form', async value => {
+    render(<RegisterPage />)
+    fillRegistration()
+    fireEvent.change(screen.getByLabelText(/school or organization name/i), { target: { value } })
+    solveVerification()
+
+    await submit()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert').textContent).toBe('Enter the school or organization name.')
   })
 
   it('clears and resets a failed attempt without losing the registration data', async () => {

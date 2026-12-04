@@ -37,6 +37,7 @@ const registration = {
   lastName: 'Coach',
   email: 'COACH@EXAMPLE.INVALID',
   mobileNumber: '',
+  schoolName: '  Fixture School  ',
   organizationType: 'CA Education Institution (In IE Region)',
   shipping: 'Organization Address',
   alternateAddress: { address: '', city: '', state: '', zip: '' },
@@ -50,10 +51,16 @@ const registration = {
   captchaToken,
 }
 
+let fixtureIpOctet = 0
+
 function register(overrides: object = {}) {
   return POST(new NextRequest(`${origin}/api/auth/register`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', host: 'coach.example.invalid' },
+    headers: {
+      'Content-Type': 'application/json',
+      host: 'coach.example.invalid',
+      'x-vercel-forwarded-for': `192.0.2.${fixtureIpOctet}`,
+    },
     body: JSON.stringify({ ...registration, ...overrides }),
   }), {})
 }
@@ -62,6 +69,7 @@ describe('POST /api/auth/register', () => {
   const service = { from: () => ({ select: () => ({ eq: () => ({ single: mocks.readProfile }) }) }) }
 
   beforeEach(() => {
+    fixtureIpOctet += 1
     vi.resetAllMocks()
     mocks.createServerClient.mockReturnValue({ auth: { signInWithOtp: mocks.signInWithOtp } })
     mocks.getServiceRoleSupabaseClient.mockReturnValue(service)
@@ -88,6 +96,7 @@ describe('POST /api/auth/register', () => {
           first_name: 'Fixture',
           last_name: 'Coach',
           mobile_number: '',
+          school_name: 'Fixture School',
           organization_type: registration.organizationType,
           live_scan_completed: false,
           mandated_reporter_completed: false,
@@ -109,6 +118,12 @@ describe('POST /api/auth/register', () => {
     expect((await register({ captchaToken: undefined })).status).toBe(422)
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
     expect(mocks.verifyTurnstile).not.toHaveBeenCalled()
+    expect(mocks.signInWithOtp).not.toHaveBeenCalled()
+  })
+
+  it.each([undefined, '', '   '])('refuses a missing or empty school name (%j) before any service call', async schoolName => {
+    expect((await register({ schoolName })).status).toBe(422)
+    expect(mocks.findEmailConflicts).not.toHaveBeenCalled()
     expect(mocks.signInWithOtp).not.toHaveBeenCalled()
   })
 

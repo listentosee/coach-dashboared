@@ -336,7 +336,7 @@
     "app/api/admin/team-images/bulk-generate/route.ts": "69c26ff2e5c222fefd0bc94abfa2441694eb7d05f895907701cb845239187faa",
     "app/api/admin/team-images/generate-for-team/route.ts": "587e0ba728c13a02713018869ffd8f5d92471abeb62cb366c9a1e48fb58c8526",
     "app/api/admin/verify-access/route.ts": "62757573166e789d728b70f8aaa75cc095c7a085ca5b937e58c90561ada210ec",
-    "app/api/auth/register/route.ts": "b61ccd572ced3aee129194e17224e27fb3e0695d36933811e1b4a35cbba52bd3",
+    "app/api/auth/register/route.ts": "fda85ddd48c7805fe7e3adbf68b89240f6176d9aa8f8f09a8f194ea7255383a3",
     "app/api/auth/set-password/route.ts": "697054817f0478bcdcea01e2ea599a67ec650401f3aeb1e6a2dd492f737472cd",
     "app/api/certificates/claim/[token]/status/route.ts": "a0b65c47ec9204449b05117fa383e5b6c662489024f6155c25dd96fdb6e3f8e3",
     "app/api/certificates/download/[token]/route.ts": "9c7a3f0ecc62c7fa5823bad72477b1e1ed0de9a009660dd39a0335d333ac282a",
@@ -474,7 +474,7 @@
     "lib/utils/competitor-division.ts": "cfd06ebd17ff3fe1641b564b520e606668df40858a221fcddcc84fa8588113d4",
     "lib/utils/competitor-status.ts": "197ff085d2a42a808158abf66c46cd1e728f3b7ef07a250dfc89cd7a222cefab",
     "lib/utils/import-normalize.ts": "84bf36b8f148a3f968b78d4ba6a69f12071e7c70c8cf98e6c258e565a01cfca9",
-    "lib/validation/coach-registration.ts": "1e6824de8fdb3310e6b7a741ed2f014c962355cd8f7702c24e8f0dbe4a627b95",
+    "lib/validation/coach-registration.ts": "a4b275fcca1dc88127899200f98aaf4b0ac039ff8e017cfe78c7f418941daae2",
     "lib/validation/email-deliverability.ts": "477505d00fccf560f35ee9e4d924ccd18447d6f0e7e85a544a3280fb70e4a028",
     "lib/validation/email-uniqueness.ts": "12af2ea7c95d0ca14286cb6728aa0ccc34fa8bc3e61ce6e5f71c0a0ff105d115",
     "scripts/cleanup-stuck-jobs.ts": "9156bf4d69172507b11d61e9fa7c663a70c5bea088f597547300ba4a88861b10"

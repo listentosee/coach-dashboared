@@ -35,7 +35,7 @@ export default function RegisterPage() {
   const { register, handleSubmit, watch, formState: { errors, isSubmitting } } = useForm<CoachRegistration>({
     resolver: zodResolver(coachRegistrationSchema),
     defaultValues: {
-      firstName: '', lastName: '', email: '', mobileNumber: '',
+      firstName: '', lastName: '', email: '', mobileNumber: '', schoolName: '',
       alternateAddress: { address: '', city: '', state: '', zip: '' },
       experience: [], comments: '',
       allStudentsOver18: false, liveScanCompleted: false, mandatedReporterCompleted: false,
@@ -142,6 +142,11 @@ export default function RegisterPage() {
               <div className="space-y-2">
                 <Label htmlFor="coach-mobile">Coach Mobile Number</Label>
                 <Input id="coach-mobile" className={fieldClass} type="tel" autoComplete="tel" {...register('mobileNumber')} />
+              </div>
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor="school-name">School or organization name *</Label>
+                <Input id="school-name" className={fieldClass} autoComplete="organization" required {...register('schoolName')} />
+                <FieldError message={errors.schoolName?.message} />
               </div>
             </fieldset>
 

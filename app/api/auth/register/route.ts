@@ -81,6 +81,7 @@ export const POST = apiHandler(async (request: NextRequest) => {
           first_name: values.firstName,
           last_name: values.lastName,
           mobile_number: values.mobileNumber,
+          school_name: values.schoolName,
           organization_type: values.organizationType,
           live_scan_completed: values.liveScanCompleted,
           mandated_reporter_completed: values.mandatedReporterCompleted,

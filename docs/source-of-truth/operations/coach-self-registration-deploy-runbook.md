@@ -134,9 +134,11 @@ Set up both signup-related templates. The registration form requests an email th
 
 Use `smtp.sendgrid.net` as the custom SMTP host in Supabase. Confirm that the target Auth project delivers each template to an approved synthetic mailbox. Inspect the received links for the direct Coach Dashboard origin and `/auth/confirm` path.
 
-## 6. Account for the school-name gap
+## 6. Capture the school or organization name
 
-The current Fillout form does not ask for the organization's name. `profiles.school_name` is blank at self-registration. An admin or the existing Monday workflow can fill it later. A blank school value leaves the school column out of the Monday upsert, and MetaCTF receives its existing `Unknown School` fallback.
+The coach registration form requires a school or organization name. The registration endpoint sends the trimmed value as `school_name`, and the Auth signup trigger copies it into `profiles.school_name`. Sending a release requires the profile value because the Zoho template uses it.
+
+Coaches who registered before this change keep any blank school name until an admin or the existing Monday workflow fills it. A blank school value is omitted from the Monday upsert, and MetaCTF uses its existing `Unknown School` fallback.
 
 ## 7. Verify profile account state before release
 
@@ -149,7 +151,7 @@ The migration and application must both be live for signup, confirmation, passwo
 ## 8. Run staging checks before production activation
 
 1. Verify the preview deployment targets the intended Supabase branch and the synthetic integration fixtures. Confirm both migrations are present.
-2. Register two synthetic coaches. Open their confirmation emails, including a link opened in a fresh browser. Verify the page shows **Confirm your email**, solve Turnstile, and choose **Confirm email**. Confirm each account has an approved coach profile and a separate Monday ID when synced. Before saving a password, verify dashboard access is redirected to password setup. Save the password and verify that the account can sign in with it. Check the login-resume path if password setup requires a new session.
+2. Register two synthetic coaches. Open their confirmation emails, including a link opened in a fresh browser. Verify the page shows **Confirm your email**, solve Turnstile, and choose **Confirm email**. Confirm each account has an approved coach profile with the school or organization name from its form, and a separate Monday ID when synced. Before saving a password, verify dashboard access is redirected to password setup. Save the password and verify that the account can sign in with it. Check the login-resume path if password setup requires a new session.
 3. Recover an existing synthetic coach account. Verify the rendered link points directly to the approved origin at `/auth/confirm` and carries the token hash and `type=recovery`. Open it, verify the page shows **Reset your password**, solve Turnstile, and choose **Continue**. Save the new password, verify that it replaces the old one, and confirm registration finalization did not run for the reset. Reopen the used link and submit the confirmation to verify that sign-in offers a new link. Request recovery for an unused synthetic address and check that the on-screen confirmation is the same.
 4. Exercise the admin temporary-password fallback and the deployed create-admin upsert with synthetic accounts. Verify admin creation still produces an admin profile. Verify a flagged coach can set a password through the dashboard redirect or the explicit `/auth/force-reset` page.
 5. With approved synthetic fixtures on the real integration services, verify Monday finds or creates the item by email and writes the returned ID to the profile. Confirm a repeat sync uses the same item. With MetaCTF enabled, confirm the coach is looked up or created and the mapping and disclosure audit are recorded. Check the Monday display for an international-format phone number.
@@ -167,5 +169,5 @@ For the confirmation-button release, first verify a genuine production challenge
 
 ---
 
-**Last verified** on 2026-12-02 for the confirmation route, login error, and template markup in local checks. The original registration rollout was checked on 2026-12-01 against pull request #116.
-Steps 1–2 record the original migrations applied through the Supabase GitHub integration. The confirmation port adds no migrations. Step 7 records the hosted delivery and redemption checks for the email template cutover. See the [database migration runbook](./db-migration-runbook.md) for the deployment workflow. Turnstile request handling was verified locally on 2026-12-02. Step 8 records the pending hosted rollout checks. The confirmation page and POST flow were checked locally on 2026-12-02.
+**Last verified** on 2026-12-03 in local form and route tests for school-name validation and signup metadata. The confirmation route, login error, and template markup were checked locally on 2026-12-02. The original registration rollout was checked on 2026-12-01 against pull request #116.
+Steps 1–2 record the original migrations applied through the Supabase GitHub integration. The confirmation port adds no migrations. Step 8 records the hosted delivery and redemption checks for the email template cutover. See the [database migration runbook](./db-migration-runbook.md) for the deployment workflow. Turnstile request handling was verified locally on 2026-12-02. Step 9 records the pending hosted rollout checks. The confirmation page and POST flow were checked locally on 2026-12-02.

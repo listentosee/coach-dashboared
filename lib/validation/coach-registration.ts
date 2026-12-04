@@ -31,6 +31,7 @@ export const coachRegistrationSchema = z.object({
   lastName: z.string().trim().min(1, 'Enter your last name.'),
   email: z.string().trim().email('Enter a valid email address.').toLowerCase(),
   mobileNumber: z.string().trim(),
+  schoolName: z.string().trim().min(1, 'Enter the school or organization name.'),
   organizationType: z.enum(organizationOptions, { message: 'Select an organization type.' }),
   shipping: z.enum(shippingOptions, { message: 'Select a shipping address.' }),
   alternateAddress: z.object({

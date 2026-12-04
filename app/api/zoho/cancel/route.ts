@@ -23,22 +23,6 @@ const TERMINAL_STATUSES = new Set([
 ]);
 
 export const POST = apiHandler(async (req: NextRequest) => {
-  let rawBody: unknown;
-
-  try {
-    rawBody = await req.json();
-  } catch (error) {
-    return apiError("invalid_body", "Invalid JSON payload", 400);
-  }
-
-  const body = cancelAgreementSchema.parse(rawBody);
-  const agreementId = body.agreementId;
-  const reason =
-    body.reason?.trim() ||
-    'Coach initiated cancellation to prepare manual override.';
-
-  const supabase = getServiceRoleSupabaseClient();
-
   try {
     const cookieStore = await cookies();
     const authed = createServerClient();
@@ -65,6 +49,22 @@ export const POST = apiHandler(async (req: NextRequest) => {
     if (isAdmin && !actingCoachId) {
       return apiError("missing_admin_context", "Select a coach context to edit", 403);
     }
+
+    let rawBody: unknown;
+
+    try {
+      rawBody = await req.json();
+    } catch (error) {
+      return apiError("invalid_body", "Invalid JSON payload", 400);
+    }
+
+    const body = cancelAgreementSchema.parse(rawBody);
+    const agreementId = body.agreementId;
+    const reason =
+      body.reason?.trim() ||
+      'Coach initiated cancellation to prepare manual override.';
+
+    const supabase = getServiceRoleSupabaseClient();
 
     const { data: agreement, error: agreementError } = await supabase
       .from('agreements')
@@ -214,7 +214,7 @@ export const POST = apiHandler(async (req: NextRequest) => {
       },
     }));
   } catch (error) {
-    if (error instanceof ApiException) throw error;
+    if (error instanceof ApiException || error instanceof z.ZodError) throw error;
 
     logger.error('Agreement cancellation failed');
     return apiError("cancel_unhandled", "Agreement cancellation failed due to an unexpected error", 500);

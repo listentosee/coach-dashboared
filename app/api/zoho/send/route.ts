@@ -16,10 +16,6 @@ const sendAgreementSchema = z.object({
 });
 
 export const POST = apiHandler(async (req: NextRequest) => {
-  const { competitorId, mode } = sendAgreementSchema.parse(await req.json().catch(() => null));
-
-  const supabase = getServiceRoleSupabaseClient();
-
   // Enforce caller authorization (admin coach context or coach ownership)
   const cookieStore = await cookies()
   const authed = createServerClient()
@@ -29,6 +25,10 @@ export const POST = apiHandler(async (req: NextRequest) => {
   const isAdmin = profile?.role === 'admin'
   const actingCoachId = isAdmin ? (cookieStore.get('admin_coach_id')?.value || null) : null
   if (isAdmin && !actingCoachId) return apiError('FORBIDDEN', "Select a coach context to edit", 403)
+
+  const { competitorId, mode } = sendAgreementSchema.parse(await req.json().catch(() => null));
+
+  const supabase = getServiceRoleSupabaseClient();
 
   // Pull competitor data with coach's school from profile
   const { data: c, error } = await supabase

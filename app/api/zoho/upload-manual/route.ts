@@ -17,14 +17,6 @@ const manualUploadSchema = z.object({
 
 export const POST = apiHandler(async (req: NextRequest) => {
   try {
-    const formData = await req.formData().catch(() => null);
-    const { file, agreementId } = manualUploadSchema.parse({
-      file: formData?.get('file'),
-      agreementId: formData?.get('agreementId'),
-    });
-
-    const supabase = getServiceRoleSupabaseClient();
-
     // Enforce caller authorization (admin coach context or coach ownership)
     const cookieStore = await cookies()
     const authed = createServerClient()
@@ -38,6 +30,14 @@ export const POST = apiHandler(async (req: NextRequest) => {
     if (isAdmin && !actingCoachId) {
       return apiError("missing_admin_context", "Select a coach context to edit", 403)
     }
+
+    const formData = await req.formData().catch(() => null);
+    const { file, agreementId } = manualUploadSchema.parse({
+      file: formData?.get('file'),
+      agreementId: formData?.get('agreementId'),
+    });
+
+    const supabase = getServiceRoleSupabaseClient();
 
     // Get the agreement details
     const { data: agreement, error: agreementError } = await supabase

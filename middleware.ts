@@ -14,24 +14,22 @@ export async function middleware(req: NextRequest) {
       return ms.redirect(new URL('/auth/login', req.url));
     }
 
-    // If admin has flagged the account for mandatory reset, force redirect
-    const mustChange = (user as any)?.app_metadata?.must_change_password;
-    if (mustChange) {
+    const { data: profile, error } = await ms.supabase
+      .from('profiles')
+      .select('role, must_change_password')
+      .eq('id', user.id)
+      .single();
+    if (error || !profile) {
+      return ms.redirect(new URL('/auth/login', req.url));
+    }
+
+    if (profile.must_change_password) {
       return ms.redirect(new URL('/auth/set-password', req.url));
     }
 
-    // Check user role for admin routes
-    if (req.nextUrl.pathname.startsWith('/dashboard/admin')) {
-      const { data: profile } = await ms.supabase
-        .from('profiles')
-        .select('role')
-        .eq('id', user.id)
-        .single();
-
-      if (profile?.role !== 'admin') {
-        console.log('[middleware] Non-admin attempted admin route', req.nextUrl.pathname, 'user:', user.id);
-        return ms.redirect(new URL('/dashboard', req.url));
-      }
+    if (req.nextUrl.pathname.startsWith('/dashboard/admin') && profile.role !== 'admin') {
+      console.log('[middleware] Non-admin attempted admin route', req.nextUrl.pathname, 'user:', user.id);
+      return ms.redirect(new URL('/dashboard', req.url));
     }
   }
 

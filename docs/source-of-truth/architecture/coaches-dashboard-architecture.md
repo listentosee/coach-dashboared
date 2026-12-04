@@ -312,23 +312,19 @@ export async function middleware(req: NextRequest) {
       return ms.redirect(new URL('/auth/login', req.url));
     }
 
-    // Forced password reset
-    const mustChange = (user as any)?.app_metadata?.must_change_password;
-    if (mustChange) {
-      return ms.redirect(new URL('/auth/force-reset', req.url));
+    const { data: profile, error } = await ms.supabase
+      .from('profiles')
+      .select('role, must_change_password')
+      .eq('id', user.id)
+      .single();
+    if (error || !profile) {
+      return ms.redirect(new URL('/auth/login', req.url));
     }
-
-    // Check user role for admin routes
-    if (req.nextUrl.pathname.startsWith('/dashboard/admin')) {
-      const { data: profile } = await ms.supabase
-        .from('profiles')
-        .select('role')
-        .eq('id', user.id)
-        .single();
-
-      if (profile?.role !== 'admin') {
-        return ms.redirect(new URL('/dashboard', req.url));
-      }
+    if (profile.must_change_password) {
+      return ms.redirect(new URL('/auth/set-password', req.url));
+    }
+    if (req.nextUrl.pathname.startsWith('/dashboard/admin') && profile.role !== 'admin') {
+      return ms.redirect(new URL('/dashboard', req.url));
     }
   }
 

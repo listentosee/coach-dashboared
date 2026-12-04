@@ -61,9 +61,10 @@ const user = {
   email: 'fixture-coach@example.invalid',
   email_confirmed_at: '2026-12-01',
   user_metadata: { registration_meta: {} },
-  app_metadata: { coach_registration_pending: true, must_change_password: false },
+  app_metadata: {},
 };
 const profile = {
+  coach_registration_pending: true, must_change_password: false,
   role: 'coach', full_name: '', first_name: 'Fixture', last_name: 'Coach', school_name: '',
   organization_type: 'Other', mobile_number: '', division: '', monday_coach_id: 'unverified-profile-id',
 };
@@ -125,11 +126,21 @@ describe('POST /api/coaches/register', () => {
     expect(mocks.upsertCoach.mock.calls[0][0]).not.toHaveProperty('mondayCoachId');
     expect(mocks.upsertCoach.mock.calls[0][0]).not.toHaveProperty('organization');
     expect(mocks.update).toHaveBeenCalledWith({ monday_coach_id: 'fixture-monday-item' });
-    expect(mocks.updateById.mock.calls).toEqual([['id', user.id], ['id', user.id]]);
+    expect(mocks.updateById.mock.calls).toEqual([['id', user.id], ['id', user.id], ['id', user.id]]);
     expect(mocks.insertActivity).toHaveBeenCalledWith(expect.objectContaining({ user_id: user.id }));
-    expect(mocks.updateUserById).toHaveBeenCalledExactlyOnceWith(user.id, {
-      app_metadata: { coach_registration_pending: false },
-    });
+    expect(mocks.update).toHaveBeenCalledWith({ coach_registration_pending: false });
+    expect(mocks.updateUserById).not.toHaveBeenCalled();
+  });
+
+  it('reaches both providers only after the initial profile update succeeds', async () => {
+    vi.stubEnv('GAME_PLATFORM_INTEGRATION_ENABLED', 'true');
+    mocks.getGameUser.mockResolvedValue({ syned_user_id: user.id });
+
+    expect((await finalizeRegistration()).status).toBe(200);
+
+    expect(mocks.updateById).toHaveBeenCalledBefore(mocks.upsertCoach);
+    expect(mocks.updateById).toHaveBeenCalledBefore(mocks.getGameUser);
+    expect(mocks.update).toHaveBeenCalledWith({ coach_registration_pending: false });
   });
 
   it('returns a fixed 503 before profile writes when a required provider credential is unavailable', async () => {
@@ -145,15 +156,14 @@ describe('POST /api/coaches/register', () => {
   });
 
   it('does not finalize a coach without a trusted pending signup', async () => {
-    mocks.getUser.mockResolvedValueOnce({ data: { user: { ...user, app_metadata: {} } }, error: null });
+    mocks.readProfile.mockResolvedValueOnce({ data: { ...profile, coach_registration_pending: false }, error: null });
 
     expect((await finalizeRegistration()).status).toBe(200);
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled();
   });
 
   it('requires successful password setup before provisioning a pending signup', async () => {
-    const app_metadata = { ...user.app_metadata, must_change_password: true };
-    mocks.getUser.mockResolvedValueOnce({ data: { user: { ...user, app_metadata } }, error: null });
+    mocks.readProfile.mockResolvedValueOnce({ data: { ...profile, must_change_password: true }, error: null });
 
     expect((await finalizeRegistration()).status).toBe(403);
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled();

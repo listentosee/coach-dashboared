@@ -56,10 +56,14 @@ export default function LoginPage() {
         options: { captchaToken },
       });
       if (error) throw error;
-      const appMetadata = data.user?.app_metadata;
-      if (new URLSearchParams(window.location.search).get('finishRegistration') === '1' &&
-          appMetadata?.coach_registration_pending === true && appMetadata.must_change_password === false) {
-        await finalizeCoachRegistration();
+      if (data.user && new URLSearchParams(window.location.search).get('finishRegistration') === '1') {
+        const { data: profile } = await supabase.from('profiles')
+          .select('coach_registration_pending, must_change_password')
+          .eq('id', data.user.id)
+          .single();
+        if (profile?.coach_registration_pending && profile.must_change_password === false) {
+          await finalizeCoachRegistration();
+        }
       }
       router.push('/dashboard');
     } catch (error) {

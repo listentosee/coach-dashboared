@@ -138,7 +138,15 @@ Use `smtp.sendgrid.net` as the custom SMTP host in Supabase. Confirm that the ta
 
 The current Fillout form does not ask for the organization's name. `profiles.school_name` is blank at self-registration. An admin or the existing Monday workflow can fill it later. A blank school value leaves the school column out of the Monday upsert, and MetaCTF receives its existing `Unknown School` fallback.
 
-## 7. Run staging checks before production activation
+## 7. Verify profile account state before release
+
+The account-state migration copies `must_change_password` and `coach_registration_pending` from existing Auth app metadata into `public.profiles` once. The rollout uses the profile values. Existing Auth keys remain as historical values.
+
+Confirm Supabase Preview is green and run `supabase/migrations/__tests__/20261204033500_profile_account_state.assert.sql` on an isolated preview with a connection that can switch to the gateway. The assertion verifies a workload profile edit, an ordinary authenticated own-profile edit, and refusal to write either flag under the authenticated role. Check the count of Auth accounts with either legacy flag set and no profile before the merge. If any exist, reconcile them before applying the migration.
+
+The migration and application must both be live for signup, confirmation, password setup and admin reset to use the same state. Schedule the release during a quiet window and defer those flows until the migration and Vercel deployment are both verified. When switching back after a release, reconcile current profile state before restoring an app that reads the retired flags.
+
+## 8. Run staging checks before production activation
 
 1. Verify the preview deployment targets the intended Supabase branch and the synthetic integration fixtures. Confirm both migrations are present.
 2. Register two synthetic coaches. Open their confirmation emails, including a link opened in a fresh browser. Verify the page shows **Confirm your email**, solve Turnstile, and choose **Confirm email**. Confirm each account has an approved coach profile and a separate Monday ID when synced. Before saving a password, verify dashboard access is redirected to password setup. Save the password and verify that the account can sign in with it. Check the login-resume path if password setup requires a new session.
@@ -148,7 +156,7 @@ The current Fillout form does not ask for the organization's name. `profiles.sch
 
 For the confirmation-button release, first verify a genuine production challenge through an app-verified form. After the isolated checks pass, merge and wait for Vercel to deploy. Keep the three current Supabase templates and settings. With approved synthetic emails, open the link without submitting it, then reopen and submit a fresh challenge in the intended browser. Record the deployed revision, landing pages, and safe `presented` and `verified` outcomes. A `challenge_failed` event should leave the same email link available to try again. Keep rendered links with live tokens out of receipts. [Supabase email prefetching guidance](https://supabase.com/docs/guides/auth/auth-email-templates#email-prefetching)
 
-## 8. Roll out Turnstile
+## 9. Roll out Turnstile
 
 1. Configure the Managed Cloudflare widget for hostname `coach.cyber-guild.org`. Set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` on Vercel Production to the widget site key. Set its companion `TURNSTILE_SECRET_KEY` as a sensitive Production variable. Preview and Development use the published always-pass test site key and secret. For local development, copy both Turnstile values from `.env.example` into `.env.local`. Without a site key, forms show “Verification unavailable” and submit stays disabled. The production widget accepts only `coach.cyber-guild.org`, so forms on the production `*.vercel.app` aliases intentionally fail verification. Supabase Auth preview and development projects keep CAPTCHA off. [Cloudflare test keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/)
 2. Merge and deploy the forms while the Supabase CAPTCHA setting is off. Check the production widgets and verify that the app-verified admin and profile endpoints return 403 without a token. Use approved synthetic fixtures for form checks.

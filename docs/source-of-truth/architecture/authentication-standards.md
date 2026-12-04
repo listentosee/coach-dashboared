@@ -36,7 +36,7 @@ The legacy browser and session fallback remains after the 2026-05-03 key revocat
 - Middleware gating:
   - Gate `/dashboard/*` with verified `getUser()`.
   - Enforce administrative access by checking `profiles.role` for `admin`.
-  - Send users whose `user.app_metadata.must_change_password` is set to `/auth/set-password` before serving `/dashboard/*`.
+  - Read the verified user’s own profile under RLS. Send users whose `profiles.must_change_password` is set to `/auth/set-password` before serving `/dashboard/*`.
 
 ### Team-image admin metadata
 
@@ -93,17 +93,19 @@ The application uses the Supabase REST and Auth surfaces. B3x disables the unuse
 
 The policy adopted on **2026-12-01** enables self-service coach registration and password recovery. Production activation follows the [coach self-registration deploy runbook](../operations/coach-self-registration-deploy-runbook.md).
 
+Coach account state lives in `public.profiles`. Authenticated users can read their own flags under the existing profile RLS. Column privileges and the profile guard keep both flags server-managed. The guard takes the role from the request claims and effective database role, so workload writes can run without access to schema `auth`.
+
 ### Self-service registration
 
 1. `/auth/register` validates the form and posts it to `/api/auth/register`, which checks email availability. The route calls `signInWithOtp` with `shouldCreateUser: true` and the coach’s identity and registration fields for an available address or eligible resend. A pending, unconfirmed signup can request another confirmation email.
-2. On `auth.users` insertion, `mark_coach_registration_pending()` sets `coach_registration_pending` and `must_change_password` in server-owned Auth app metadata for unconfirmed, non-invited email signups carrying registration fields. `handle_new_user()` creates the approved `coach` profile. The server controls the role and approval and assigns Monday IDs from the integration.
+2. On `auth.users` insertion, `handle_new_user()` creates the approved `coach` profile. It sets `profiles.coach_registration_pending` and `profiles.must_change_password` for unconfirmed, non-invited email signups carrying registration fields. The server controls the role and approval and assigns Monday IDs from the integration.
 3. After the coach verifies their email, the return flow sends them to `/auth/set-password?new=1` when the email is confirmed and the trusted `coach_registration_pending` and `must_change_password` flags are both set. The page submits the password to `POST /api/auth/set-password`.
 4. With an established session, the page calls `POST /api/coaches/register`. The route checks the verified email, coach role, pending marker, and cleared password flag. It updates the trigger-created profile, upserts Monday by verified email and saves the returned ID, and provisions MetaCTF when enabled. Provider work is best-effort and the pending marker clears once the enabled integrations succeed. If the password save requires a separate sign-in, the sign-in page can resume finalization for the marked registration.
 
 ### Self-service password recovery
 
 1. `/auth/forgot-password` submits to `POST /api/auth/forgot-password`. The server calls `resetPasswordForEmail` with the same-origin callback and `next=/auth/set-password`. Once the CAPTCHA check permits the request, the form gives the same confirmation regardless of account existence or mail request outcome.
-2. The email opens `/auth/confirm`. After completing the Turnstile challenge, the coach chooses **Continue**. `POST /auth/confirm/verify` checks the challenge and calls `verifyOtp({ type: 'recovery', token_hash })`. The shared return flow applies recovery first, sets `must_change_password` through the service-role client, and redirects to `/auth/set-password`. If setting the flag fails, the handler signs out locally and redirects to the login error.
+2. The email opens `/auth/confirm`. After completing the Turnstile challenge, the coach chooses **Continue**. `POST /auth/confirm/verify` checks the challenge and calls `verifyOtp({ type: 'recovery', token_hash })`. The shared return flow applies recovery first, sets `profiles.must_change_password` through the workload client, and redirects to `/auth/set-password`. If setting the flag fails, the handler signs out locally and redirects to the login error.
 
 ### Email return routes
 
@@ -117,8 +119,8 @@ The policy adopted on **2026-12-01** enables self-service coach registration and
 ### Password authorization and admin fallback
 
 - The flag is server-owned. The supported writers are the registration trigger, the verified self-service recovery return, and the admin reset endpoint. A client-supplied callback destination or an ordinary PKCE sign-in cannot authorize a flag write.
-- `POST /api/auth/set-password` verifies the caller with `getUser()`, reads the trusted flag, and writes the new password and clears the flag in one Auth `admin.updateUserById` call. It refreshes the session or re-establishes it with the saved password. When a session must be established manually, the page redirects to sign-in. After refreshing an active session, the set-password page opens the dashboard as a new document so middleware reads the updated cookies.
-- `POST /api/admin/reset-coach-password` remains available to admins to set a temporary password and set the flag. `/auth/force-reset` remains available and uses the same atomic password endpoint. `/api/auth/clear-must-change` has been removed.
+- `POST /api/auth/set-password` verifies the caller with `getUser()`, reads the trusted profile flag, and saves the password through Auth Admin before clearing the profile flag through the workload client. A failed profile write keeps the gate in place. It refreshes the session or re-establishes it with the saved password. When a session must be established manually, the page redirects to sign-in. After refreshing an active session, the set-password page opens the dashboard as a new document so middleware reads the updated cookies.
+- `POST /api/admin/reset-coach-password` sets the profile flag before it supplies a temporary password to an authorized admin. `/auth/force-reset` uses the same password setup endpoint. `/api/auth/clear-must-change` has been removed.
 
 ## Bot protection
 
@@ -178,7 +180,7 @@ An unavailable reader gives a fixed service error or a retryable job result. Pub
 - HTTPS only in production; cookies must be `Secure`.
 - Next 15 made `cookies()` async — the wrappers handle this internally via async cookie callbacks. **Consumers do not call `cookies()` themselves**; just call `createServerClient()`.
 - For dynamic routes, destructure params via `context: { params: Promise<...> }` and `await context.params` before use.
-- After server-side metadata changes that affect middleware decisions, refresh the session so the JWT in cookies reflects the update.
+- Refresh the session after an Auth Admin password change. Middleware reads the password requirement directly from the verified user’s profile.
 
 ## API route patterns
 

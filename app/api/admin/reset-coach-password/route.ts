@@ -28,24 +28,25 @@ export const POST = apiHandler(async (request: NextRequest) => {
 
     const { coachId } = resetPasswordSchema.parse(await request.json().catch(() => null))
 
-    // Create service-role client to update auth user
-    const service = getServiceRoleSupabaseClient()
-
-    // Generate a strong temporary password (url-safe)
-    const tempPassword = crypto.randomBytes(24).toString('base64url')
-
-    // Preserve existing app_metadata and set an admin-enforced flag there
     const { data: existing, error: getErr } = await getUserById(coachId)
-    if (getErr) {
+    if (getErr || !existing?.user) {
       return apiError('INVALID_REQUEST', "Unable to load the account", 400)
     }
-    const currentAppMeta = (existing?.user?.app_metadata as any) || {}
 
-    // Set temp password and require change on next login via app_metadata (user cannot modify this)
-    const { error: updateError } = await updateUserById(coachId, {
-      password: tempPassword,
-      app_metadata: { ...currentAppMeta, must_change_password: true }
-    })
+    // Establish the gate before changing credentials. A failed Auth write leaves
+    // the existing password valid and the user can still complete password setup.
+    const service = getServiceRoleSupabaseClient()
+    const { error: flagError } = await service.from('profiles')
+      .update({ must_change_password: true })
+      .eq('id', coachId)
+      .select('id')
+      .single()
+    if (flagError) {
+      return apiError('INVALID_REQUEST', "Unable to update the record", 400)
+    }
+
+    const tempPassword = crypto.randomBytes(24).toString('base64url')
+    const { error: updateError } = await updateUserById(coachId, { password: tempPassword })
     if (updateError) {
       return apiError('INVALID_REQUEST', "Unable to update the record", 400)
     }

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   router: { replace: vi.fn() },
   documentReplace: vi.fn(),
   getUser: vi.fn(),
+  readProfile: vi.fn(),
   refreshSession: vi.fn(),
   resetCaptcha: vi.fn(),
   nextToken: vi.fn(),
@@ -19,6 +20,7 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/supabase/client', () => ({
   supabase: {
+    from: () => ({ select: () => ({ eq: () => ({ single: mocks.readProfile }) }) }),
     auth: {
       getUser: mocks.getUser,
       refreshSession: mocks.refreshSession,
@@ -68,6 +70,7 @@ describe('SetPasswordPage', () => {
     window.history.replaceState({}, '', '/auth/set-password')
     vi.spyOn(window.location, 'replace').mockImplementation(mocks.documentReplace)
     mocks.getUser.mockResolvedValue({ data: { user: { id: 'fixture-user' } }, error: null })
+    mocks.readProfile.mockResolvedValue({ data: { coach_registration_pending: false, must_change_password: true }, error: null })
     mocks.refreshSession.mockResolvedValue({ data: { session: { access_token: 'fixture' } }, error: null })
   })
 
@@ -82,6 +85,14 @@ describe('SetPasswordPage', () => {
     render(<SetPasswordPage />)
 
     await waitFor(() => expect(mocks.router.replace).toHaveBeenCalledWith('/auth/login'))
+    expect(screen.queryByLabelText('New password')).toBeNull()
+  })
+
+  it('returns to the dashboard when the profile password flag is clear', async () => {
+    mocks.readProfile.mockResolvedValueOnce({ data: { must_change_password: false }, error: null })
+    render(<SetPasswordPage />)
+
+    await waitFor(() => expect(mocks.router.replace).toHaveBeenCalledWith('/dashboard'))
     expect(screen.queryByLabelText('New password')).toBeNull()
   })
 
@@ -122,7 +133,7 @@ describe('SetPasswordPage', () => {
     expect(mocks.resetCaptcha).toHaveBeenCalledOnce()
   })
 
-  it('posts the password to the atomic route, refreshes, and opens the dashboard', async () => {
+  it('posts the password to the server, refreshes, and opens the dashboard', async () => {
     const savePassword = vi.fn().mockResolvedValue(Response.json({ data: { success: true }, error: null }))
     vi.stubGlobal('fetch', savePassword)
     render(<SetPasswordPage />)
@@ -161,6 +172,7 @@ describe('SetPasswordPage', () => {
 
   it('finalizes a new coach after refreshing and proceeds if finalize fails', async () => {
     window.history.replaceState({}, '', '/auth/set-password?new=1')
+    mocks.readProfile.mockResolvedValueOnce({ data: { coach_registration_pending: true, must_change_password: true }, error: null })
     const requests = vi.fn()
       .mockResolvedValueOnce(Response.json({ data: { success: true }, error: null }))
       .mockResolvedValueOnce(Response.json({ data: null, error: { code: 'FIXTURE_ERROR', message: 'Fixture' } }, { status: 500 }))
@@ -220,6 +232,7 @@ describe('SetPasswordPage', () => {
 
   it('carries a new registration into the manual sign-in fallback', async () => {
     window.history.replaceState({}, '', '/auth/set-password?new=1')
+    mocks.readProfile.mockResolvedValueOnce({ data: { coach_registration_pending: true, must_change_password: true }, error: null })
     const savePassword = vi.fn().mockResolvedValue(Response.json({ data: { success: true, requiresSignIn: true }, error: null }))
     vi.stubGlobal('fetch', savePassword)
     render(<SetPasswordPage />)

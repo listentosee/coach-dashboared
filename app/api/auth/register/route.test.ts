@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   getServiceRoleSupabaseClient: vi.fn(),
   findEmailConflicts: vi.fn(),
   getUserById: vi.fn(),
+  readProfile: vi.fn(),
   signInWithOtp: vi.fn(),
   verifyTurnstile: vi.fn(),
 }))
@@ -58,12 +59,13 @@ function register(overrides: object = {}) {
 }
 
 describe('POST /api/auth/register', () => {
-  const service = {}
+  const service = { from: () => ({ select: () => ({ eq: () => ({ single: mocks.readProfile }) }) }) }
 
   beforeEach(() => {
     vi.resetAllMocks()
     mocks.createServerClient.mockReturnValue({ auth: { signInWithOtp: mocks.signInWithOtp } })
     mocks.getServiceRoleSupabaseClient.mockReturnValue(service)
+    mocks.readProfile.mockResolvedValue({ data: { coach_registration_pending: true }, error: null })
     mocks.findEmailConflicts.mockResolvedValue({ normalizedEmails: [email], conflicts: [] })
     mocks.signInWithOtp.mockResolvedValue({ data: { user: null, session: null }, error: null })
   })
@@ -113,7 +115,7 @@ describe('POST /api/auth/register', () => {
   it('preserves OTP resending for a matching pending profile with unconfirmed Auth email', async () => {
     mocks.findEmailConflicts.mockResolvedValue({ conflicts: [{ source: 'profile', email, recordId }] })
     mocks.getUserById.mockResolvedValue({
-      data: { user: { email, app_metadata: { coach_registration_pending: true } } }, error: null,
+      data: { user: { email } }, error: null,
     })
 
     expect((await register()).status).toBe(200)

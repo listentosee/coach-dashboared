@@ -117,7 +117,7 @@ The policy adopted on **2026-12-01** enables self-service coach registration and
 ### Password authorization and admin fallback
 
 - The flag is server-owned. The supported writers are the registration trigger, the verified self-service recovery return, and the admin reset endpoint. A client-supplied callback destination or an ordinary PKCE sign-in cannot authorize a flag write.
-- `POST /api/auth/set-password` verifies the caller with `getUser()`, reads the trusted flag, and writes the new password and clears the flag in one Auth `admin.updateUserById` call. It refreshes the session or re-establishes it with the saved password. When a session must be established manually, the page redirects to sign-in.
+- `POST /api/auth/set-password` verifies the caller with `getUser()`, reads the trusted flag, and writes the new password and clears the flag in one Auth `admin.updateUserById` call. It refreshes the session or re-establishes it with the saved password. When a session must be established manually, the page redirects to sign-in. After refreshing an active session, the set-password page opens the dashboard as a new document so middleware reads the updated cookies.
 - `POST /api/admin/reset-coach-password` remains available to admins to set a temporary password and set the flag. `/auth/force-reset` remains available and uses the same atomic password endpoint. `/api/auth/clear-must-change` has been removed.
 
 ## Bot protection
@@ -217,4 +217,6 @@ B7b verification on 2026-12-03. Local checks verified the admin and user API env
 
 B7c verification on 2026-12-03. Local checks verified the coach data envelopes, sanitized validation and email conflicts, covered team ownership filters and kept file and provider contracts.
 
-**Last verified** on 2026-12-03 for B7d. Local validation covered the public rate budgets, code-only errors, the confirmation form redirect, the messaging attachment response, and the enforcing pattern gate.
+B7d verification on 2026-12-03. Local validation covered the public rate budgets, code-only errors, the confirmation form redirect, the messaging attachment response, and the enforcing pattern gate.
+
+**Last verified** on 2026-12-03 for B8 fix 2. A local browser test verified the dashboard document handoff after the password route recovered from a rejected session refresh.

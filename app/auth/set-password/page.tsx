@@ -100,7 +100,8 @@ export default function SetPasswordPage() {
 
       if (isRegistration) await finalizeCoachRegistration()
 
-      router.replace('/dashboard')
+      // Request a fresh dashboard document so middleware reads the updated session.
+      window.location.replace('/dashboard')
     } catch {
       setError('Could not finish setting your password. Try again.')
     } finally {

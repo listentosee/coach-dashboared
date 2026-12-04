@@ -216,6 +216,8 @@ export const database = legacy()`)
       'app/api/sample/route.ts': `import { createClient } from '@supabase/supabase-js'
 const key = process.env.DB_SUPABASE_SECRET_KEY
 export async function POST() {
+  const edge = 'https://project.invalid/functions/v1/fixture-alert'
+  await fetch(edge, { headers: { authorization: \`Bearer \${key}\` } })
   await fetch(destination, { headers: { authorization: \`Bearer \${key}\` } })
   return createClient(target, obtainCredential()).rpc('anything', input)
 }`,
@@ -226,6 +228,9 @@ export async function POST() {
       expect.objectContaining({ issue: 'factory-key', path: 'app/api/sample/route.ts', disposition: 'pending' }),
       expect.objectContaining({ issue: 'dynamic-rpc-arguments', path: 'app/api/sample/route.ts', disposition: 'pending' }),
     ]))
+    expect(result.reachability.operations).toContainEqual(expect.objectContaining({
+      kind: 'forward', object: 'functions/v1/fixture-alert',
+    }))
     expect(JSON.stringify(result)).not.toContain('Bearer')
   })
 })

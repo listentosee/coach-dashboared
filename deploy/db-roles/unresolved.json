@@ -439,14 +439,5 @@
     "owner": "Supabase access maintainer",
     "disposition": "pending",
     "proof": "The selection interpolates selector.column from the local competitorSelectors loop. Confirm the closed list for every caller and the exact owner-bound email check columns in the deployed schema."
-  },
-  {
-    "path": "supabase/functions/send-email-alert/index.ts",
-    "line": 45,
-    "column": 28,
-    "issue": "credential-admission",
-    "owner": "Messaging and notifications maintainer",
-    "disposition": "pending",
-    "proof": "Confirm the deployed Deno function revision, gateway JWT settings and authorization secret variant against all three Node email forwards. Do not infer an Edge deployment from Vercel environment settings."
   }
 ]

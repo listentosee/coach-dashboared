@@ -8,7 +8,7 @@
   - Filters by unread count changes/cooldown; `p_roles` limits roles (use `NULL` or include `coach`).
 
 ## Email sender
-- The app’s `lib/integrations/sendgrid/send-email-alert.ts` module sends the selected address using the `coach_app` Vault reader for `sendgridMail`. Input here is `{ to, templateData, coachId }`.
+- The app’s `lib/integrations/sendgrid/send-email-alert.ts` module sends the selected address using the `coach_app` Vault reader for `sendgridMail`. Input here is `{ to, templateData, coachId }`. This is the same application sender used by the admin digest and verified in the B8 delivery check.
 
 ## Server Code & Flow
 - **Internal API** `/api/internal/notifications/unread`
@@ -66,3 +66,5 @@ fetch_unread_alert_candidates
 History: delivery design before the 2026-12-03 retirement — [archived specification](../../history/sot/retired-text-message-notifications.md).
 
 **B7d verification** on 2026-12-03 covered the route and job envelope, the provider failure summary, and retry handling when the route cannot read its credential.
+
+**B8 A6 verification** on 2026-12-03 confirmed hosted delivery through the shared application sender with an admin alert. The weekly coach digest remains a separate hosted check.

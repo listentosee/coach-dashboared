@@ -622,7 +622,7 @@
 
 **Contract preservation:** archive key proof, pause requirement and snapshot counts are unchanged.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(archive): ban archived student accounts` (SHA recorded in `student-p1-task12-report.md`).
 - [ ] **Step 1:** Tests.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement (plus the snapshot migration if needed).

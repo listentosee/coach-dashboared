@@ -264,7 +264,7 @@
 
 **Contract preservation:** existing server-owned columns stay guarded.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(identity): immutable cg- game handles` (SHA recorded in `student-p1-task4-report.md`).
 - [ ] **Step 1:** Tests:
   - `generateGameHandle()` matches `/^cg-[abcdefghjkmnpqrstuvwxyz23456789]{6}$/` across 1,000 draws;
   - `ensureGameHandle` returns the existing handle without inserting;

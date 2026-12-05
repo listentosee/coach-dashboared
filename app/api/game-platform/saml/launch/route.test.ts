@@ -7,12 +7,15 @@ import { CredentialUnavailableError } from '@/lib/secrets/errors';
 import { GET } from './route';
 
 const mocks = vi.hoisted(() => ({
-  getUser: vi.fn(), resolveWorkloadRole: vi.fn(), createScopedServerClient: vi.fn(), from: vi.fn(),
+  getUser: vi.fn(), resolveWorkloadRole: vi.fn(), createScopedServerClient: vi.fn(), getWorkload: vi.fn(), from: vi.fn(),
   eq: vi.fn(), select: vi.fn(), maybeSingle: vi.fn(), insert: vi.fn(), ensureGameHandle: vi.fn(),
   readCredential: vi.fn(), logError: vi.fn(),
 }));
 
-vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ auth: { getUser: mocks.getUser } }) }));
+vi.mock('@/lib/supabase/server', () => ({
+  createServerClient: () => ({ auth: { getUser: mocks.getUser } }),
+  getServiceRoleSupabaseClient: mocks.getWorkload,
+}));
 vi.mock('@/lib/supabase/workload-role', () => ({ resolveWorkloadRole: mocks.resolveWorkloadRole }));
 vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: mocks.createScopedServerClient }));
 vi.mock('@/lib/supabase/scoped-token', () => ({
@@ -36,7 +39,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.getUser.mockResolvedValue({ data: { user }, error: null });
   mocks.resolveWorkloadRole.mockResolvedValue('coach_student');
-  mocks.createScopedServerClient.mockResolvedValue({ from: mocks.from });
+  mocks.getWorkload.mockReturnValue({ from: mocks.from });
   mocks.from.mockReturnValue({ select: mocks.select, insert: mocks.insert });
   mocks.select.mockReturnValue({ eq: mocks.eq });
   mocks.eq.mockReturnValue({ maybeSingle: mocks.maybeSingle });
@@ -50,6 +53,7 @@ it('returns 401 before opening a database or Vault client if signed out', async 
   mocks.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
   expect((await GET(request, {})).status).toBe(401);
   expect(mocks.createScopedServerClient).not.toHaveBeenCalled();
+  expect(mocks.getWorkload).not.toHaveBeenCalled();
   expect(mocks.readCredential).not.toHaveBeenCalled();
 });
 
@@ -66,6 +70,7 @@ it('returns 403 for a pending profile and 409 for a completed profile without a 
 it('fails closed when the resolved workload role disagrees with verified student identity', async () => {
   mocks.resolveWorkloadRole.mockResolvedValueOnce('coach_app');
   expect((await GET(request, {})).status).toBe(403);
+  expect(mocks.getWorkload).not.toHaveBeenCalled();
   expect(mocks.createScopedServerClient).not.toHaveBeenCalled();
 });
 
@@ -117,7 +122,8 @@ it('signs the verified student subject and confines the form to SkillBit', async
   expect(xml).toContain(competitorId);
   expect(xml).not.toContain(userId);
 
-  expect(mocks.createScopedServerClient).toHaveBeenCalledExactlyOnceWith('coach_student');
+  expect(mocks.getWorkload).toHaveBeenCalledTimes(1);
+  expect(mocks.createScopedServerClient).not.toHaveBeenCalled();
   expect(mocks.eq).toHaveBeenCalledExactlyOnceWith('auth_user_id', userId);
   expect(mocks.readCredential.mock.calls).toEqual([
     ['gamePlatformSamlKey', 'coach_student'], ['gamePlatformSamlCertificate', 'coach_student'],
@@ -133,10 +139,24 @@ it.each([['coach', 'coach_app'], ['admin', 'coach_admin']])(
     mocks.maybeSingle.mockResolvedValueOnce({ data: { id: userId, first_name: 'Fixture', game_handle: null, role }, error: null });
     mocks.ensureGameHandle.mockResolvedValueOnce(handle);
     expect((await GET(request, {})).status).toBe(200);
-    expect(mocks.createScopedServerClient).toHaveBeenCalledExactlyOnceWith('coach_app');
+    expect(mocks.resolveWorkloadRole).toHaveBeenCalledBefore(mocks.getWorkload);
+    expect(mocks.getWorkload).toHaveBeenCalledTimes(1);
+    expect(mocks.createScopedServerClient).not.toHaveBeenCalled();
     expect(mocks.ensureGameHandle).toHaveBeenCalledExactlyOnceWith({ from: mocks.from }, { kind: 'coach', id: userId });
     expect(mocks.readCredential.mock.calls).toEqual([
       ['gamePlatformSamlKey', workload], ['gamePlatformSamlCertificate', workload],
     ]);
   },
 );
+
+it('refuses an administrator whose resolved session role falls back to the coach role', async () => {
+  mocks.getUser.mockResolvedValueOnce({ data: { user: { id: userId, app_metadata: {} } }, error: null });
+  mocks.resolveWorkloadRole.mockResolvedValueOnce('coach_app');
+  mocks.maybeSingle.mockResolvedValueOnce({
+    data: { id: userId, first_name: 'Fixture', game_handle: null, role: 'admin' }, error: null,
+  });
+
+  expect((await GET(request, {})).status).toBe(403);
+  expect(mocks.ensureGameHandle).not.toHaveBeenCalled();
+  expect(mocks.readCredential).not.toHaveBeenCalled();
+});

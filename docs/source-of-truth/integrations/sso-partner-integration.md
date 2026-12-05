@@ -114,7 +114,7 @@ def build_partner_sso_url(host, email, name, partner_app_id, secret, redirect=No
 
 ## SkillBit SAML launch
 
-**Enter the game** links to `GET /api/game-platform/saml/launch` on the student and coach dashboards. The route verifies the caller. A student is resolved through their Auth UUID and needs a completed profile and a game handle. A missing handle can be assigned on demand for an eligible coach or administrator. The workload role for administrator handle allocation is pending Scott's ruling. [Student dashboard](../features/student-dashboard.md) · [Game launch control](../../../components/student/enter-game-button.tsx) · [Launch route](../../../app/api/game-platform/saml/launch/route.ts)
+**Enter the game** links to `GET /api/game-platform/saml/launch` on the student and coach dashboards. The route verifies the caller. A student is resolved through their Auth UUID and needs a completed profile and a game handle. The central session client allocates missing handles as `coach_app` for coaches and `coach_admin` for administrators, following Scott's 2026-12-05 ruling. The latter role reserves handles through the forward migration's registry grants. [Student dashboard](../features/student-dashboard.md) · [Game launch control](../../../components/student/enter-game-button.tsx) · [Launch route](../../../app/api/game-platform/saml/launch/route.ts) · [Administrator registry migration](../../../supabase/migrations/20261205120700_admin_game_handles.sql)
 
 | Value | Checked-in configuration |
 |---|---|
@@ -139,4 +139,4 @@ For rotation, generate the replacement pair and give SkillBit the public certifi
 **CyberNuggets verification, 2026-05-03 (`5b49f3ef`):** Verified that `/api/cybernuggets/sso` reads `CYBERNUGGETS_PARTNER_APP_ID`, `CYBERNUGGETS_PARTNER_SECRET`, optional `CYBERNUGGETS_SSO_BASE_URL`, and optional `CYBERNUGGETS_ALLOWED_REDIRECT_ORIGINS`, then signs the canonical string with HMAC-SHA256 and Base64URL-encodes (no padding). Auth is via `createServerClient().auth.getUser()` — matches Authentication Standards. **Security cleanup:** redacted the previously checked-in CyberNuggets shared secret from the doc; rotate that secret and notify any partner that received the prior value.
 
 
-**Last verified:** 2026-12-05 against Phase 1 implementation commit `1e27069d`. SAML route tests generated a signing pair at runtime and verified the emitted signature. The Vault ACL was verified on disposable PostgreSQL. Hosted SkillBit acceptance and HS256 retirement remain release work.
+**Last verified:** 2026-12-05 against Phase 1 baseline `a9c4562c` and the subsequent administrator-role migration. SAML route tests generated a signing pair at runtime and verified the emitted signature. The Vault ACL was verified on disposable PostgreSQL. Hosted SkillBit acceptance and HS256 retirement remain release work.

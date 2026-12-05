@@ -9,19 +9,18 @@ import { SKILLBIT_ACS_URL, SKILLBIT_RELAY_STATE } from '@/lib/integrations/game-
 import { buildSamlResponse, escapeXml, signSamlResponse, type SamlSubject } from '@/lib/integrations/game-platform/saml/response';
 import { logger } from '@/lib/logging/safe-logger';
 import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
-import { createScopedServerClient } from '@/lib/supabase/scoped-server';
 import { ScopedIdentityUnavailableError } from '@/lib/supabase/scoped-token';
-import { createServerClient } from '@/lib/supabase/server';
+import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { resolveWorkloadRole } from '@/lib/supabase/workload-role';
 
 type WorkloadRole = Awaited<ReturnType<typeof resolveWorkloadRole>>;
-type ScopedClient = Awaited<ReturnType<typeof createScopedServerClient>>;
+type WorkloadClient = ReturnType<typeof getServiceRoleSupabaseClient>;
 
 function accountNotReady() {
   return apiError('CONFLICT', 'Your game account is not ready yet.', 409);
 }
 
-async function launch(subject: SamlSubject, role: WorkloadRole, supabase: ScopedClient) {
+async function launch(subject: SamlSubject, role: WorkloadRole, supabase: WorkloadClient) {
   if (!GAME_HANDLE_PATTERN.test(subject.handle)) return accountNotReady();
 
   const [privateKeyPem, certificatePem] = await Promise.all([
@@ -71,8 +70,8 @@ export const GET = apiHandler(async () => {
       return apiError('FORBIDDEN', 'Could not verify your game account.', 403);
     }
 
+    const supabase = getServiceRoleSupabaseClient();
     if (role === 'coach_student') {
-      const supabase = await createScopedServerClient('coach_student');
       const { data: competitor, error } = await supabase.from('competitors')
         .select('id, game_handle, first_name, status')
         .eq('auth_user_id', user.id)
@@ -85,15 +84,13 @@ export const GET = apiHandler(async () => {
       }, role, supabase);
     }
 
-    // The handle registry's writer role is coach_app for coaches and administrators.
-    const supabase = await createScopedServerClient('coach_app');
     const { data: profile, error } = await supabase.from('profiles')
       .select('id, game_handle, first_name, role')
       .eq('id', user.id)
       .maybeSingle();
     if (error) throw error;
-    if (!profile || (profile.role !== 'coach' && profile.role !== 'admin')
-      || (role === 'coach_admin' && profile.role !== 'admin')) {
+    const expectedProfileRole = role === 'coach_admin' ? 'admin' : 'coach';
+    if (profile?.role !== expectedProfileRole) {
       return apiError('FORBIDDEN', 'Could not verify your game account.', 403);
     }
 

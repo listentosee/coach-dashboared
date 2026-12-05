@@ -45,7 +45,6 @@ const approvedScopedCallers = new Map<string, readonly string[]>([
   ['app/api/competitors/profile/[token]/route.ts', ['coach_app']],
   ['app/api/competitors/profile/[token]/send-participation/route.ts', ['coach_app']],
   ['app/api/competitors/profile/[token]/update/route.ts', ['coach_app']],
-  ['app/api/game-platform/saml/launch/route.ts', ['coach_app', 'coach_student']],
   ['app/api/student/activate/route.ts', ['coach_app']],
   ['app/api/validate-parent-email/route.ts', ['coach_app']],
 ])

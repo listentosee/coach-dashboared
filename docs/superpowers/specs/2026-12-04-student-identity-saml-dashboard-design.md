@@ -1,6 +1,6 @@
 # Student identity, SkillBit SAML sign-on and the student dashboard
 
-**Status:** design, awaiting Scott's review (2026-12-04; revised 12:44 PST for SkillBit JIT creation, D16; split into two phases 12:57 PST, D17).
+**Status:** design, awaiting Scott's review (2026-12-04; revised 12:44 PST for SkillBit JIT creation, D16; split into two phases 12:57 PST, D17; SkillBit's answers to §9 folded in 2026-12-05, D18).
 **Season:** 2027. The student population starts empty; there is nothing to migrate.
 **Source request:** Scott, 2026-12-04 10:29 PST: SAML "will give us the ability to assign a domain (cyber-guild.org) based ID for every student. Then we would like to implement a student dashboard where they can enter the gaming platform by clicking a link. This dashboard will also become a way for us to push announcements to the students without getting blocked by the school email servers."
 **Partner document:** `docs/source-of-truth/integrations/SkillBit _ MetaCTF SSO Instructions for SynED.pdf` (group id `iesyned-g7wq1k`).
@@ -15,13 +15,13 @@ SkillBit is moving to a new platform and rewriting its API (Scott, 12:49 PST). E
 - Student auth accounts, the `handle_new_user` change, middleware confinement, the student role and the RLS audit including `coach_library_select` (§4.2, §4.3).
 - Activation tokens and lost-password regeneration (§4.4).
 - Stop sending student data to MetaCTF at profile complete: the onboarding `createUser` call is switched off (removal only; nothing replaces it in Phase 1).
-- The SAML signer, Vault reader, metadata route and launch route (§5), with constants in one module so new-platform values can be swapped in. The end-to-end check against SkillBit waits until their new platform is ready; the HS256 route (§5.5) is retired only after that check passes.
+- The SAML signer, Vault reader, metadata route and launch route (§5), with constants in one module so new-platform values can be swapped in. The end-to-end check runs against SkillBit's test org "IE Mayors Cyber Cup 2027 (Test)" in SkillBit Labs (D18) once SkillBit gives that org's ACS URL and RelayState (§9); the HS256 route (§5.5) is retired only after that check passes.
 - The student dashboard shell, report card access and announcements (§6). The scores card shows "Scores coming soon" until Phase 2.
 - Season archive ban and restore of student accounts (§7.3).
 
 **Phase 2 — provisional, planned when SkillBit sends the new API definition:**
 
-- §4.6 (linking after first sign-in, pending team assignment), §4.7 (school codes in team payloads), §7.2 (game-link states), the scores card data and the Phase 2 rows of §7.4. These sections describe today's API (`syned_user_id`-keyed calls) and will be rewritten against the new definition.
+- §4.6 (linking after first sign-in, pending team assignment), §4.7 (school codes in team payloads), §7.2 (game-link states), the scores card data and the Phase 2 rows of §7.4. These sections describe today's API (`syned_user_id`-keyed calls) and will be rewritten against the new definition. Known so far (D18): the Flash CTF progress call takes `email` (`GET https://api.metactf.com/integrations/syned/v1/scores/get_flash_ctf_progress?email=<handle>@cyber-guild.org`; today's client sends `syned_user_id` to the same path, `lib/integrations/game-platform/client.ts:242-245`), and users are matched by email.
 - Retiring `sendPasswordReset` and the coach `createUser` path along with the rest of the old client.
 
 ## 1. Intent
@@ -42,7 +42,7 @@ Every external system receives abstracted data. Personal data stays in the coach
 **Goals**
 
 - A student reaches SkillBit with one click from the dashboard and never handles a SkillBit password.
-- The coach-dashboard UUID (`syned_user_id`) and SkillBit's user id stay linked for the life of the student, across seasons, whatever happens to names or emails. With JIT creation (D16) the link is carried by the signed assertion (`syned_user_id` attribute, immutable handle as NameID), not by an API create call.
+- The coach-dashboard UUID (`syned_user_id`) and SkillBit's user id stay linked for the life of the student, across seasons, whatever happens to names or emails. With JIT creation (D16) the link is carried by the signed assertion, not by an API create call. SkillBit matches users by email (D18), so the immutable handle email (NameID) is the key; the `syned_user_id` attribute is still sent.
 - Admins can post announcements that students read on the dashboard, independent of school mail filtering.
 - No long-lived signing secret outside Vault; the retired HS256 hand-off and its shared secret are removed.
 
@@ -51,7 +51,7 @@ Every external system receives abstracted data. Personal data stays in the coach
 - Coach-authored announcements (Scott: "Option 1, admins only for now").
 - Read/unread tracking for announcements.
 - Student email delivery of any kind to `cyber-guild.org` handles (they have no mailbox).
-- SP-initiated SAML (a student starting at SkillBit). See §5.6.
+- Parsing SP-initiated `AuthnRequest`s. A student who starts at SkillBit is handled by the unsolicited Response in §5.6, which SkillBit supports (D18).
 - Rebuilding the rest of the Game API integration (post-lockdown list item); this design changes only the user/team payloads and the SSO path.
 
 **Anti-goals**
@@ -82,8 +82,9 @@ Every external system receives abstracted data. Personal data stays in the coach
 | D15 | A narrow in-app signer (fixed template + `xml-crypto`), IdP-initiated only. | "Option 1, narrow signer" |
 | D17 | Split into two phases. Phase 1 is planned now; Phase 2 waits for SkillBit's new API definition (they are moving to a new platform and rewriting the API). | "They are rewriting the API because they are on a new platform. That means we have to rewrite the API." / "Yes, split it" |
 | D16 | SkillBit creates accounts just-in-time at first SSO sign-in; the profile-complete API user creation is retired. Supersedes the API-creation part of D6; the `syned_user_id` link it protects is kept (§4.6). | "SkillBit confirmed that the accounts will be JIT created in SSO. That means we need to retire the API call with the profile complete metaCTF user creation." (12:44 PST) |
+| D18 | SkillBit's answers to §9 (relayed by Scott, 2026-12-05 08:47 PST): IdP- and SP-initiated sign-in both work; accounts are JIT-created with no pre-provisioning; users are matched by email (Flash CTF API confirmed, SkillBit Labs data to be confirmed); the Response may be signed; test org "IE Mayors Cyber Cup 2027 (Test)" is ready in SkillBit Labs; the Flash CTF API now takes `email`. | "Yup, IdP-initiated login works. So does SP-initiated" / "By email, at least for the Flash CTF API." / "You can sign the Response." |
 
-Calls I made, for Scott to check while reading: lost passwords are handled by the coach regenerating the student's link (§4.4); a returning student is restored from the coach's archived list, not re-entered (§7.3); no read tracking (non-goal); attribute names in §5.3; key type and validity in §5.4; the student role mechanism is decided at planning under the constraint in §4.3.
+Calls I made, for Scott to check while reading: lost passwords are handled by the coach regenerating the student's link (§4.4); a returning student is restored from the coach's archived list, not re-entered (§7.3); no read tracking (non-goal); attribute names in §5.3; key type and validity in §5.4; the student role mechanism is decided at planning under the constraint in §4.3; the signer signs the Response, not the Assertion (§5.3, D18); the scores card stays in Phase 2 although the Flash CTF endpoint is defined, because the rest of the new API (including SkillBit Labs data) is not (§0).
 
 ## 4. Identity and accounts
 
@@ -126,8 +127,8 @@ Calls I made, for Scott to check while reading: lost passwords are handled by th
 ### 4.6 SkillBit link under JIT creation (D16) — Phase 2, provisional
 
 - Retired: the profile-complete `createUser` call for competitors (`lib/integrations/game-platform/service.ts`, the onboarding path that sends `syned_user_id: competitor.id`) and the coach `createUser` path, plus the coach "reset game password" action (`sendPasswordReset`), since SSO users have no SkillBit password.
-- Kept: every other API call. They are keyed by `syned_user_id` (`getUser`, `assignMemberToTeam`, `getScores`, `getFlashCtfProgress` in `lib/integrations/game-platform/client.ts`), so the assertion carries `syned_user_id` (§5.2) and SkillBit must store it on the JIT-created user (question in §9).
-- Linking: after a launch, a queued job calls `getUser(syned_user_id)`. When SkillBit returns the user, the job records `metactf_user_id` and `metactf_username` through the existing `upsertGamePlatformProfile`, checks that the returned `syned_user_id` matches (the existing identity-mismatch guard), creates the initial `game_platform_stats` row, and then applies any pending team assignment. Until then the coach roster shows "waiting for first sign-in".
+- Kept: every other API call. They are keyed by `syned_user_id` (`getUser`, `assignMemberToTeam`, `getScores`, `getFlashCtfProgress` in `lib/integrations/game-platform/client.ts`), so the assertion carries `syned_user_id` (§5.2). SkillBit matches users by email (D18): the new API is expected to be keyed by the handle email, which is immutable (§4.1), so the link holds without SkillBit storing `syned_user_id` (hypothesis until the new API definition arrives).
+- Linking: after a launch, a queued job looks the user up by handle email (today's `getUser` takes `syned_user_id`; the new call is defined by SkillBit's rewrite). When SkillBit returns the user, the job records `metactf_user_id` and `metactf_username` through the existing `upsertGamePlatformProfile`, checks that the returned identity matches (the existing identity-mismatch guard, re-keyed to the handle email), creates the initial `game_platform_stats` row, and then applies any pending team assignment. Until then the coach roster shows "waiting for first sign-in".
 - Team assignment for a member who has not signed in yet is held as pending and applied by the linking job (whether SkillBit can assign before first sign-in is a §9 question; if it can, the hold is skipped).
 
 ### 4.7 School codes — Phase 2, provisional
@@ -144,7 +145,7 @@ Calls I made, for Scott to check while reading: lost passwords are handled by th
 3. It reads the signing key and certificate from Vault (§5.4), builds the SAML Response (§5.2), signs it (§5.3) and returns a small HTML page that auto-submits a POST form to SkillBit's ACS with `SAMLResponse` (base64) and `RelayState` = SkillBit's start URL. The page sets `Cache-Control: no-store`; the app's CSP must allow `form-action https://app.metactf.com`.
 4. SkillBit validates the signature against the certificate we registered and signs the user in.
 
-Fixed values from SkillBit's document (current platform; confirm against the new platform before the end-to-end check), held as constants in one module:
+Fixed values from SkillBit's document (current platform), held as constants in one module. The test org "IE Mayors Cyber Cup 2027 (Test)" in SkillBit Labs is the end-to-end target (D18); its ACS URL, RelayState and entity ID are not yet given (§9) and may differ from these:
 
 | Value | Constant |
 |---|---|
@@ -163,8 +164,8 @@ Our IdP entity ID: `https://coach.cyber-guild.org/saml/idp`. Our IdP "Single Sig
 
 ### 5.3 Signing
 
-- `xml-crypto` `SignedXml` signs the **Assertion** (reference by its `ID`) with RSA-SHA256 (`http://www.w3.org/2001/04/xmldsig-more#rsa-sha256`), digest SHA-256, transforms enveloped-signature + exclusive C14N, and `publicCert` set so `KeyInfo` carries the certificate. The `Signature` element is placed immediately after the Assertion's `Issuer`, as the SAML schema requires. Whether SkillBit also wants the Response signed is a SkillBit question (§9); the signer supports both.
-- A unit test verifies every produced Response with `xml-crypto`'s own verifier against the certificate and checks the schema order of the signed Assertion. The production code path never verifies or parses inbound SAML.
+- `xml-crypto` `SignedXml` signs the **Response** (reference by the `samlp:Response` `ID`; SkillBit: "You can sign the Response", D18) with RSA-SHA256 (`http://www.w3.org/2001/04/xmldsig-more#rsa-sha256`), digest SHA-256, transforms enveloped-signature + exclusive C14N, and `publicCert` set so `KeyInfo` carries the certificate. The `Signature` element is placed immediately after the Response's `Issuer`, as the SAML protocol schema requires. The enveloped signature covers the Assertion inside it. Signing the Assertion as well stays available in the signer if SkillBit's test org asks for it.
+- A unit test verifies every produced Response with `xml-crypto`'s own verifier against the certificate and checks the schema order of the signed Response. The production code path never verifies or parses inbound SAML.
 
 ### 5.4 Key custody
 
@@ -179,7 +180,7 @@ Our IdP entity ID: `https://coach.cyber-guild.org/saml/idp`. Our IdP "Single Sig
 
 ### 5.6 SP-initiated sign-in
 
-SkillBit's document asks for our "Single Sign-On URL". We give the launch route. If a user starts at SkillBit and SkillBit redirects there with a `SAMLRequest`, the route ignores the request entirely (no parsing) and answers with the same unsolicited Response after sign-in. Whether SkillBit's SimpleSAMLphp service provider accepts that is a SkillBit question (§9); if it does not, SP-initiated sign-in is a follow-up design, not part of v1.
+SkillBit's document asks for our "Single Sign-On URL". We give the launch route. If a user starts at SkillBit and SkillBit redirects there with a `SAMLRequest`, the route ignores the request entirely (no parsing) and answers with the same unsolicited Response after sign-in. SkillBit says SP-initiated sign-in works (D18); that it accepts an unsolicited Response in reply to its redirect is checked in the test org. If it does not, answering the `AuthnRequest` with `InResponseTo` is a follow-up design, not part of v1.
 
 ## 6. Student dashboard
 
@@ -247,19 +248,28 @@ No route returns or logs student names, emails or handles in error bodies or log
 - Middleware: student confined to `/student`; coach and admin unchanged.
 - RLS on the Supabase preview branch: a student cannot read another student's row, scores, report card, coach library or any coach table; `anon` reads nothing new; checked again against the production catalog after merge.
 - Activation: hash-only storage, expiry, single use, regenerate-link issues a fresh token.
-- SAML: template escaping (element text and attributes, including `<`, `&`, quotes and non-ASCII first names); signature verifies with `xml-crypto` against the certificate; Signature placed after Issuer; timestamps and audience correct; no personal field beyond first name.
+- SAML: signed Response verifies; template escaping (element text and attributes, including `<`, `&`, quotes and non-ASCII first names); signature verifies with `xml-crypto` against the certificate; Signature placed after Issuer; timestamps and audience correct; no personal field beyond first name.
 - Report card: owner student 200, other student 403.
 - Announcements: audience filtering per coach; sanitization.
-- End to end once, on the preview deployment against SkillBit's test group: profile complete → activation → sign-in → dashboard → Enter the game → signed in on SkillBit.
+- End to end once, on the preview deployment against SkillBit's test org "IE Mayors Cyber Cup 2027 (Test)" (SkillBit Labs), both IdP-initiated (dashboard button) and SP-initiated (starting at SkillBit): profile complete → activation → sign-in → dashboard → Enter the game → signed in on SkillBit.
 
-## 9. Questions for SkillBit (send before planning is final)
+## 9. Questions for SkillBit
 
-1. Do you accept unsolicited (IdP-initiated) SAML Responses with RelayState `authroute.php?p=iesyned-g7wq1k`? If a user starts on your side, can your SP redirect to our launch URL and accept our unsolicited Response?
-2. ~~Do you create users on first SSO sign-in (JIT)?~~ Answered 2026-12-04: yes, JIT (D16). Follow-up: will the JIT-created user store our `syned_user_id` attribute, so every API call keyed by `syned_user_id` (`getUser`, `assignMemberToTeam`, `getScores`, `getFlashCtfProgress`) works for that user?
-3. On later sign-ins, do you match the returning user by NameID (the immutable handle email) or by `syned_user_id`? Can a team assignment be made through the API before the member's first sign-in?
-4. Do you require the Response, the Assertion, or both to be signed?
-5. Attribute names we will send: `firstName`, `lastName`, `email`. Domain: `cyber-guild.org`. SSO required for users of that domain: yes.
-6. A test group or sandbox for the end-to-end check.
+Answered 2026-12-05 (D18, relayed by Scott):
+
+- IdP-initiated and SP-initiated sign-in: both work.
+- JIT creation: yes, no pre-provisioning.
+- Matching: by email for the Flash CTF API; SkillBit Labs data to be confirmed.
+- Signing: the Response may be signed (§5.3).
+- Test org: "IE Mayors Cyber Cup 2027 (Test)" in SkillBit Labs.
+
+Still open:
+
+1. For the test org (and later the production org on the new platform): the ACS URL, SP entity ID / audience and RelayState, and whether SkillBit Labs is still served from `app.metactf.com`.
+2. Does SkillBit Labs data (beyond Flash CTF) also match users by email?
+3. Will the JIT-created user store our `syned_user_id` attribute, or should we stop sending it?
+4. Can a team assignment be made through the API before the member's first sign-in?
+5. Attribute names we will send: `firstName`, `lastName`, `email`. Domain: `cyber-guild.org`. SSO required for users of that domain: yes. Please confirm.
 
 ## 10. Approaches considered
 

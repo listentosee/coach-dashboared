@@ -22,6 +22,8 @@
 - Every migration version is 14 digits, unique, sorts after `20261204033500`, and is applied only by merging (never by hand or MCP).
 - All database access goes through the central helpers (`getServiceRoleSupabaseClient`, `createScopedServerClient` via `lib/secrets`, `lib/supabase/auth-admin.ts`). The user-session client (`createServerClient`) is used only for `auth.getUser()` in student code.
 
+- Student session scope (Scott, 2026-12-05 10:08 PST, spec D20): "If their dashboard access is compromised it should only allow the attacker into the gaming platform. Never into the Coach Dashboard system." The one-time profile link is the only path to demographic data and is never reachable from the student dashboard. `coach_student` holds no INSERT, UPDATE or DELETE except `activity_logs` INSERT.
+
 ## Review Focus
 
 1. **A signed-in student opens a coach page or calls a coach API.** Expected: middleware redirects pages to `/student`; any coach route that reads data gets `coach_student` grants and fails closed. Pinned by Task 3 and Task 7 tests.
@@ -147,7 +149,8 @@
   - `coach_student` cannot SELECT `competitors.last_name`, `email_personal` or `parent_email`;
   - `coach_student` cannot SELECT `profiles` or `teams`;
   - `coach_student` cannot EXECUTE any of the 57 definer functions;
-  - `anon` gains nothing.
+  - `anon` gains nothing;
+  - `coach_student` holds no INSERT, UPDATE or DELETE privilege on any object except `activity_logs` INSERT (D20).
 
 **Contract preservation:** the existing four roles, their pins and grants are unchanged (the assert compares them before and after).
 
@@ -542,7 +545,7 @@
 **PAT markers:** none — no registry.
 
 **Verification contract:**
-- The page test passes: it renders the handle and first name, has no last name or email in the output, and hides the button without a handle.
+- The page test passes: it renders the handle and first name, has no last name or email in the output, hides the button without a handle, and contains no link to `/update-profile` or any `/api/competitors` path (D20).
 - Browser preview at 375 px and desktop widths.
 
 **Contract preservation:** the coach dashboard is unchanged apart from the link.

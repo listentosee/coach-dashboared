@@ -1,10 +1,10 @@
 ## Partner Integration Notes
 
-> **Status (2026-05-03):** Shipped. Two SSO surfaces ship today:
-> - **Outbound to CyberNuggets** (this doc) — minted at [`app/api/cybernuggets/sso/route.ts`](../../../app/api/cybernuggets/sso/route.ts).
-> - **Outbound to MetaCTF** (HS256 JWT, separate scheme — *not yet documented in this SOT bucket*) — minted at [`app/api/metactf/sso/route.ts`](../../../app/api/metactf/sso/route.ts).
->
-> The notes below describe the **CyberNuggets** flow only. If a partner needs to integrate inbound SSO with the Coach Dashboard (the reverse direction described under "Implementing the Request"), partners receive their own app ID + shared secret out-of-band — **never reuse the values listed here** as live credentials.
+The CyberNuggets flow uses a partner HMAC. Student Identity Phase 1 adds outbound SAML for SkillBit. The legacy MetaCTF HS256 route remains available until the hosted SkillBit checks pass. [CyberNuggets route](../../../app/api/cybernuggets/sso/route.ts) · [SkillBit launch route](../../../app/api/game-platform/saml/launch/route.ts) · [Legacy MetaCTF route](../../../app/api/metactf/sso/route.ts)
+
+## CyberNuggets partner SSO
+
+Partner app IDs and shared secrets are issued out of band for each partner. Keep live credentials in the partner secret store.
 
 **Overview**
 
@@ -112,7 +112,31 @@ def build_partner_sso_url(host, email, name, partner_app_id, secret, redirect=No
 - `401` errors mean the partner app ID is not recognised or the signature doesn’t match (possibly skewed timestamp or rotated secret).
 - Include server-side logs on the partner app to capture the exact URL sent; compare against CyberNuggets `system_log` entries (`partner_sso.*` events) to troubleshoot.
 
+## SkillBit SAML launch
+
+**Enter the game** links to `GET /api/game-platform/saml/launch` on the student and coach dashboards. The route verifies the caller. A student is resolved through their Auth UUID and needs a completed profile and a game handle. A missing handle can be assigned on demand for an eligible coach or administrator. The workload role for administrator handle allocation is pending Scott's ruling. [Student dashboard](../features/student-dashboard.md) · [Game launch control](../../../components/student/enter-game-button.tsx) · [Launch route](../../../app/api/game-platform/saml/launch/route.ts)
+
+| Value | Checked-in configuration |
+|---|---|
+| IdP entity ID | `https://coach.cyber-guild.org/saml/idp` |
+| IdP launch URL | `https://coach.cyber-guild.org/api/game-platform/saml/launch` |
+| SkillBit SP entity ID | `https://app.metactf.com/` |
+| Assertion consumer service | `https://app.metactf.com/saml/module.php/saml/sp/saml2-acs.php/iesyned-g7wq1k` |
+| RelayState | `https://app.metactf.com/authroute.php?p=iesyned-g7wq1k` |
+
+The service provider values above come from the single checked-in configuration. Confirm the ACS, audience and RelayState for the SkillBit Labs test organization before the hosted check. The launch sends a signed, IdP-initiated response even when SkillBit directs the browser there for an SP-initiated sign-in. The test organization must accept that response in both flows before retirement of the legacy entry point. [SAML constants](../../../lib/integrations/game-platform/saml/constants.ts) · [Launch route](../../../app/api/game-platform/saml/launch/route.ts) · [Phase 1 release checks](../../superpowers/plans/2026-12-05-student-identity-phase1.md#release-check-after-all-tasks-merge-production)
+
+The server signs the SAML Response with RSA-SHA256. The assertion sends the real first name, the handle as last name, the synthetic handle email as email and NameID, and the existing competitor or profile UUID as `syned_user_id`. The assertion expires after five minutes. The no-store HTML response posts the base64 assertion and RelayState to the fixed ACS. Its nonce restricts the submission script and CSP constrains the form to the ACS origin. [Response builder and signer](../../../lib/integrations/game-platform/saml/response.ts) · [Launch route](../../../app/api/game-platform/saml/launch/route.ts)
+
+### Key custody and rotation
+
+The deployment owner generates the signing pair locally and stores it in Supabase Vault as `GAME_PLATFORM_SAML_PRIVATE_KEY` and `GAME_PLATFORM_SAML_CERTIFICATE`. The named readers admit `coach_app`, `coach_admin` and `coach_student`. Keep signing material out of source control, chat and logs. `GET /api/game-platform/saml/metadata` is administrator-only and serves the public X.509 certificate, the IdP entity ID and the canonical launch URL for the HTTP-Redirect and HTTP-POST metadata bindings. [Vault reader manifest](../../../deploy/db-roles/vault-readers.json) · [Reader migration](../../../supabase/migrations/20261205120400_saml_vault_readers.sql) · [Metadata route](../../../app/api/game-platform/saml/metadata/route.ts)
+
+For rotation, generate the replacement pair and give SkillBit the public certificate. Replace both Vault values after SkillBit confirms the new certificate, then verify the metadata and the test-organization sign-in. A missing or inaccessible Vault value causes a generic 503 from the launch route. Keep the old MetaCTF HS256 route, its reader and Vault entry in service until the hosted SkillBit checks pass. Retire that route and `GAME_PLATFORM_SSO_KEY` in the separate release change. [Key custody and retirement plan](../../superpowers/specs/2026-12-04-student-identity-saml-dashboard-design.md#54-key-custody) · [Launch route](../../../app/api/game-platform/saml/launch/route.ts) · [Legacy route](../../../app/api/metactf/sso/route.ts)
+
 ---
 
-**Last verified:** 2026-05-03 against commit `5b49f3ef`.
-**Notes:** Verified that `/api/cybernuggets/sso` reads `CYBERNUGGETS_PARTNER_APP_ID`, `CYBERNUGGETS_PARTNER_SECRET`, optional `CYBERNUGGETS_SSO_BASE_URL`, and optional `CYBERNUGGETS_ALLOWED_REDIRECT_ORIGINS`, then signs the canonical string with HMAC-SHA256 and Base64URL-encodes (no padding). Auth is via `createServerClient().auth.getUser()` — matches Authentication Standards. **Security cleanup:** redacted the previously checked-in CyberNuggets shared secret from the doc; rotate that secret and notify any partner that received the prior value. Open concern: the MetaCTF outbound SSO route (`app/api/metactf/sso/route.ts`) ships but has no doc in this SOT bucket; consider a follow-up to add one or fold it into this file.
+**CyberNuggets verification, 2026-05-03 (`5b49f3ef`):** Verified that `/api/cybernuggets/sso` reads `CYBERNUGGETS_PARTNER_APP_ID`, `CYBERNUGGETS_PARTNER_SECRET`, optional `CYBERNUGGETS_SSO_BASE_URL`, and optional `CYBERNUGGETS_ALLOWED_REDIRECT_ORIGINS`, then signs the canonical string with HMAC-SHA256 and Base64URL-encodes (no padding). Auth is via `createServerClient().auth.getUser()` — matches Authentication Standards. **Security cleanup:** redacted the previously checked-in CyberNuggets shared secret from the doc; rotate that secret and notify any partner that received the prior value.
+
+
+**Last verified:** 2026-12-05 against Phase 1 implementation commit `1e27069d`. SAML route tests generated a signing pair at runtime and verified the emitted signature. The Vault ACL was verified on disposable PostgreSQL. Hosted SkillBit acceptance and HS256 retirement remain release work.

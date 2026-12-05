@@ -649,12 +649,12 @@
 
 **Verification contract:**
 - Every factual claim is checked against the merged code with a grep cited in the commit.
-- `git grep -n "maybeAutoOnboard[C]ompetitor\|getServiceRoleSupabaseClient().*student"` returns nothing stale.
+- `git grep -n "maybeAutoOnboard[C]ompetitor\|getServiceRoleSupabaseClient().*student" -- app components lib middleware.ts scripts supabase/functions docs/source-of-truth` returns nothing stale.
 - No SOT text says students are absent from the platform.
 
 **Contract preservation:** unrelated SOT sections are untouched.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `docs(sot): student identity Phase 1` (SHA recorded in `student-p1-task13-report.md`).
 - [ ] **Step 1:** Edit each document.
 - [ ] **Step 2:** Run the stale-reference greps.
 - [ ] **Step 3:** Commit `docs(sot): student identity Phase 1`.

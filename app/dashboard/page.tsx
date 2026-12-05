@@ -30,6 +30,8 @@ interface Competitor {
   media_release_date?: string;
   participation_agreement_signed: boolean;
   participation_agreement_date?: string;
+  game_handle?: CompetitorType['game_handle'];
+  student_sign_in?: CompetitorType['student_sign_in'];
   game_platform_id?: string;
   game_platform_synced_at?: string;
   game_platform_sync_error?: string | null;

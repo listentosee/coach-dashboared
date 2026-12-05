@@ -370,7 +370,7 @@
 
 **Contract preservation:** profile validation, email-uniqueness, parent-email deliverability and token invalidation are unchanged. Coach-side status values are unchanged; `game_platform_id` is left null in Phase 1.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(students): activation at profile complete; stop MetaCTF onboarding` (SHA recorded in `student-p1-task6-report.md`).
 - [ ] **Step 1:** Tests:
   - `it('does not call the game platform on profile complete')`;
   - `it('returns an activation token once when the profile completes')`;

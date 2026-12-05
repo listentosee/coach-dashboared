@@ -38,11 +38,16 @@ const excluded = new Set(['data', 'reports', '__tests__', 'node_modules', 'db-ro
 const sourceExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/
 const credential = /^(?:DB_)?SUPABASE_(?:SERVICE_ROLE_KEY|SECRET_KEY)$|^SERVICE_ROLE_KEY$/
 const publicKey = /^(?:NEXT_PUBLIC_)?(?:DB_)?SUPABASE_(?:PUBLISHABLE|ANON)_KEY$/
-// The Vault reader has its own role manifest. The restored application has
-// no direct scoped database client callers outside that reader.
 const authAdminModule = 'lib/supabase/auth-admin.ts'
 const authAdminMethods = new Set(['listUsers', 'createUser', 'deleteUser', 'getUserById', 'updateUserById'])
-const approvedScopedCallers = new Map<string, readonly string[]>()
+// Vault access has its own manifest. These public routes authorize a profile or activation token.
+const approvedScopedCallers = new Map<string, readonly string[]>([
+  ['app/api/competitors/profile/[token]/route.ts', ['coach_app']],
+  ['app/api/competitors/profile/[token]/send-participation/route.ts', ['coach_app']],
+  ['app/api/competitors/profile/[token]/update/route.ts', ['coach_app']],
+  ['app/api/student/activate/route.ts', ['coach_app']],
+  ['app/api/validate-parent-email/route.ts', ['coach_app']],
+])
 const verbs = new Set(['select', 'insert', 'update', 'upsert', 'delete'])
 const httpMethods = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/
 const proofByIssue: Record<string, string> = {
@@ -595,7 +600,7 @@ export function scan(root: string): Findings {
           const direct = ts.isIdentifier(child.expression) ? child.expression.text : undefined
           const check = access?.name === 'getUser' && method(access.receiver)?.name === 'auth' ? 'session-getUser'
             : direct && /^(?:isUserAdmin|requireAdmin|requireAdminUser)$/.test(direct) ? 'admin-check'
-            : direct && /^(?:isAuthorized|verifyWebhookSecret|verifyZohoHmac|findActiveProfileUpdateToken|readCompetitorProfileForUpdate|reserveCompetitorParticipation)$/.test(direct) ? 'credential-check' : undefined
+            : direct && /^(?:isAuthorized|verifyWebhookSecret|verifyZohoHmac|findActiveProfileUpdateToken|redeemActivationToken|readCompetitorProfileForUpdate|reserveCompetitorParticipation)$/.test(direct) ? 'credential-check' : undefined
           if (check) entry.evidence.push({ ...loc(child), check })
         })
         output.set(locationKey(entry), entry)

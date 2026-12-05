@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -14,6 +14,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { supabase } from '@/lib/supabase/client';
 import { finalizeCoachRegistration } from '@/lib/coach-registration/finalize';
+import { GAME_HANDLE_PATTERN } from '@/lib/identity/game-handle-format';
 import { normalizeSignInName } from '@/lib/identity/sign-in-name';
 
 const loginSchema = z.object({
@@ -42,6 +43,15 @@ export default function LoginPage() {
       password: '',
     },
   });
+
+  const { setValue } = form;
+  useEffect(() => {
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const handle = fragment.get('handle');
+    if (handle === null) return;
+    if (GAME_HANDLE_PATTERN.test(handle)) setValue('email', handle);
+    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+  }, [setValue]);
 
   const onSubmit = async (values: z.infer<typeof loginSchema>) => {
     const captchaToken = pendingToken.current;

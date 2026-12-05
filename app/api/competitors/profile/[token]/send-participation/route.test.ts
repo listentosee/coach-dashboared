@@ -5,6 +5,7 @@ import { POST } from './route'
 
 const mocks = vi.hoisted(() => ({
   serviceClient: vi.fn(),
+  scopedClient: vi.fn(),
   getZohoAccessToken: vi.fn(),
   verifyTurnstile: vi.fn(),
   requestHostnames: vi.fn(),
@@ -17,12 +18,14 @@ vi.mock('@/lib/secrets', () => ({
 
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: vi.fn() } }))
 vi.mock('@/lib/supabase/server', () => ({ getServiceRoleSupabaseClient: mocks.serviceClient }))
+vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: mocks.scopedClient }))
 vi.mock('@/app/api/zoho/_lib/token', () => ({ getZohoAccessToken: mocks.getZohoAccessToken }))
 vi.mock('@/lib/auth/turnstile', () => ({ verifyTurnstile: mocks.verifyTurnstile, requestHostnames: mocks.requestHostnames }))
 
 function sendParticipation(captchaToken?: string) {
   const request = new NextRequest('https://dashboard.example.invalid/api/competitors/profile/fixture-token/send-participation', {
     method: 'POST',
+    headers: { Cookie: 'sb-fixture-auth-token=fixture-student' },
     body: JSON.stringify({ captchaToken, email_personal: 'participant@example.invalid' }),
   })
   return POST(request, { params: Promise.resolve({ token: 'fixture-token' }) })
@@ -33,7 +36,7 @@ describe('POST send-participation', () => {
     vi.resetAllMocks()
     vi.stubGlobal('fetch', mocks.fetch)
     mocks.requestHostnames.mockReturnValue(['dashboard.example.invalid'])
-    mocks.serviceClient.mockReturnValue({
+    mocks.scopedClient.mockResolvedValue({
       from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data: null, error: null }) }) }) }),
     })
   })
@@ -78,7 +81,9 @@ describe('POST send-participation', () => {
     const response = await sendParticipation('fixture-participation-captcha')
 
     expect(response.status).toBe(404)
-    expect(mocks.verifyTurnstile).toHaveBeenCalledBefore(mocks.serviceClient)
+    expect(mocks.verifyTurnstile).toHaveBeenCalledBefore(mocks.scopedClient)
+    expect(mocks.scopedClient).toHaveBeenCalledExactlyOnceWith('coach_app')
+    expect(mocks.serviceClient).not.toHaveBeenCalled()
     expect(mocks.getZohoAccessToken).not.toHaveBeenCalled()
   })
   it('does not expose private provider details after a valid challenge', async () => {
@@ -86,7 +91,7 @@ describe('POST send-participation', () => {
     mocks.getZohoAccessToken.mockResolvedValue('fixture-provider-token')
     vi.stubEnv('ZOHO_SIGN_BASE_URL', 'https://zoho.example.invalid')
     vi.stubEnv('ZOHO_SIGN_TEMPLATE_ID_ADULT', 'fixture-template')
-    mocks.serviceClient.mockReturnValue({
+    mocks.scopedClient.mockResolvedValue({
       from: (table: string) => ({
         select: () => ({
           eq: () => ({

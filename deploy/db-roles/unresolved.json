@@ -226,7 +226,7 @@
   },
   {
     "path": "app/api/zoho/webhook/route.ts",
-    "line": 20,
+    "line": 19,
     "column": 1,
     "issue": "ingress",
     "owner": "Release agreements maintainer",
@@ -369,8 +369,26 @@
     "proof": "Resolve competitors from public.competitor_certificates using the exact deployed FK names, aliases and slot projections in the recorded select. Confirm each target's column grants and RLS for all admitted callers."
   },
   {
+    "path": "lib/identity/game-handle.ts",
+    "line": 48,
+    "column": 35,
+    "issue": "dynamic-object",
+    "owner": "Student identity maintainer",
+    "disposition": "pending",
+    "proof": "The literal owner branches are competitors and profiles. The Phase 1 profile caller supplies competitor; verify both model branches against the coach_app game_handle grants and owner-binding trigger."
+  },
+  {
+    "path": "lib/identity/game-handle.ts",
+    "line": 61,
+    "column": 26,
+    "issue": "dynamic-object",
+    "owner": "Student identity maintainer",
+    "disposition": "pending",
+    "proof": "The literal owner branches are competitors and profiles. The Phase 1 profile caller supplies competitor; verify both model branches against the coach_app game_handle grants and owner-binding trigger."
+  },
+  {
     "path": "lib/integrations/game-platform/service.ts",
-    "line": 1125,
+    "line": 831,
     "column": 45,
     "issue": "embedded-relation",
     "owner": "Game Platform integration maintainer",
@@ -412,6 +430,15 @@
     "owner": "Job processing maintainer",
     "disposition": "pending",
     "proof": "Check the job_queue_mark_failed function overloads against the target catalog and the exact named arguments recorded here. Do not grant the unrelated overload or infer ownership from the TypeScript return type."
+  },
+  {
+    "path": "lib/students/account.ts",
+    "line": 107,
+    "column": 33,
+    "issue": "embedded-relation",
+    "owner": "Student identity maintainer",
+    "disposition": "pending",
+    "proof": "Resolve the competitors embed through the student_activations.competitor_id foreign key. Check coach_app SELECT(auth_user_id), UPDATE(used_at), and RLS for the atomic redemption query."
   },
   {
     "path": "lib/team-images/generate.ts",

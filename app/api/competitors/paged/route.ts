@@ -31,7 +31,7 @@ export const GET = apiHandler(async (req: NextRequest) => {
         id, first_name, last_name, email_personal, email_school,
         is_18_or_over, grade, division, program_track, parent_name, parent_email,
         gender, race, ethnicity, level_of_technology, years_competing,
-        status, media_release_date, participation_agreement_date,
+        status, game_handle, auth_user_id, media_release_date, participation_agreement_date,
         game_platform_id, game_platform_onboarding_email, game_platform_synced_at,
         profile_update_token, profile_update_token_expires,
         created_at, is_active, coach_id
@@ -109,13 +109,14 @@ export const GET = apiHandler(async (req: NextRequest) => {
       }
     }
 
-    const mapped = (rows || []).map((c: any) => {
+    const mapped = (rows || []).map(({ auth_user_id, ...c }: any) => {
       const mapping = mappingByCompetitorId.get(c.id) ?? null
       const syncedUserId = verifiedSyncedUserId(c, mapping)
       const syncState = syncedUserId ? syncStateByUserId.get(syncedUserId) : null
       const latest = latestAgreements.find(a => a.competitor_id === c.id) || null
       return {
         ...c,
+        student_sign_in: auth_user_id ? 'ready' : c.status !== 'pending' ? 'pending' : null,
         program_track: c.program_track || null,
         parent_name: c.parent_name || null,
         game_platform_id: syncedUserId,

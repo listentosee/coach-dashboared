@@ -52,6 +52,15 @@ describe('login after coach password setup', () => {
     vi.unstubAllGlobals();
   });
 
+  it('prefills a game handle from the fragment and preserves the query when clearing it', () => {
+    window.history.replaceState({}, '', '/auth/login?finishRegistration=1#handle=cg-ab2cd3');
+    render(<LoginPage />);
+
+    expect((screen.getByLabelText('Email or game handle') as HTMLInputElement).value).toBe('cg-ab2cd3');
+    expect(window.location.hash).toBe('');
+    expect(window.location.search).toBe('?finishRegistration=1');
+  });
+
   it('links to account registration and password recovery', () => {
     render(<LoginPage />);
 

@@ -78,44 +78,28 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it('ignores an editable alias and persists only the provider-confirmed canonical competitor identity', async () => {
-  const { onboardCompetitorToGamePlatform } = await import('./service');
-  const context = fixture();
-  context.createUser.mockResolvedValue(canonicalProviderResult);
-
-  await expect(onboardCompetitorToGamePlatform({ ...context, competitorId, coachContextId: coachId }))
-    .resolves.toMatchObject({ status: 'synced' });
-
-  expect(context.createUser).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ syned_user_id: competitorId }));
-  expect(repository.upsertGamePlatformProfile).toHaveBeenCalledWith(context.supabase, expect.objectContaining({
-    competitorId,
-    syncedUserId: competitorId,
-    metactfUserId: 1,
-  }));
-  expect(context.competitorWrites).toHaveBeenCalledWith(expect.objectContaining({ game_platform_id: competitorId }));
-});
-
 it.each([
-  ['mismatched dashboard identifier', { ...canonicalProviderResult, syned_user_id: alternateId }],
-  ['missing provider identifier', { ...canonicalProviderResult, metactf_user_id: undefined }],
-])('rejects a %s before establishing a link', async (_label, result) => {
+  { link: null, dryRun: false },
+  { link: null, dryRun: true },
+  { link: competitorId, dryRun: false },
+])('skips competitor provisioning before any provider or database write (link $link, dryRun $dryRun)', async ({ link, dryRun }) => {
   const { onboardCompetitorToGamePlatform } = await import('./service');
-  const context = fixture();
-  context.createUser.mockResolvedValue(result);
+  const context = fixture(link);
 
-  await expect(onboardCompetitorToGamePlatform({ ...context, competitorId, coachContextId: coachId }))
-    .rejects.toThrow('Game Platform response did not confirm the competitor identity');
+  await expect(onboardCompetitorToGamePlatform({ ...context, competitorId, coachContextId: coachId, dryRun }))
+    .resolves.toMatchObject({ status: 'skipped_sso_jit', competitor: { id: competitorId, game_platform_id: link } });
 
+  expect(context.createUser).not.toHaveBeenCalled();
+  expect(repository.getGamePlatformProfile).not.toHaveBeenCalled();
   expect(repository.upsertGamePlatformProfile).not.toHaveBeenCalled();
-  expect(context.competitorWrites.mock.calls.every(([write]) => !('game_platform_id' in write))).toBe(true);
+  expect(context.competitorWrites).not.toHaveBeenCalled();
 });
 
-it('skips repeat onboarding only when the guarded competitor row is already linked', async () => {
+it('still refuses a competitor outside the supplied coach scope', async () => {
   const { onboardCompetitorToGamePlatform } = await import('./service');
-  const context = fixture(competitorId);
-  repository.getGamePlatformProfile.mockResolvedValue({ synced_user_id: alternateId, status: 'pending' });
+  const context = fixture();
 
-  await expect(onboardCompetitorToGamePlatform({ ...context, competitorId, coachContextId: coachId }))
-    .resolves.toMatchObject({ status: 'skipped_already_synced' });
+  await expect(onboardCompetitorToGamePlatform({ ...context, competitorId, coachContextId: alternateId }))
+    .rejects.toThrow('Competitor is outside the onboarding coach scope');
   expect(context.createUser).not.toHaveBeenCalled();
 });

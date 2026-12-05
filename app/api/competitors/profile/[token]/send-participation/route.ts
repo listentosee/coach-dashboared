@@ -5,7 +5,7 @@ import { error as apiError, success } from '@/lib/api/response';
 import { ApiException } from '@/lib/errors';
 import { CredentialUnavailableError } from '@/lib/secrets'
 import { NextRequest, NextResponse } from 'next/server'
-import { getServiceRoleSupabaseClient } from '@/lib/supabase/server'
+import { createScopedServerClient } from '@/lib/supabase/scoped-server'
 import { getZohoAccessToken } from '@/app/api/zoho/_lib/token'
 import { requestHostnames, verifyTurnstile } from '@/lib/auth/turnstile'
 import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions'
@@ -30,7 +30,7 @@ export const POST = apiHandler(async (request: NextRequest, context: { params: P
     }
 
     const { token } = await context.params
-    const supabase = getServiceRoleSupabaseClient()
+    const supabase = await createScopedServerClient('coach_app')
     // Lookup competitor by profile token
     const { data: competitor, error } = await supabase
       .from('competitors')

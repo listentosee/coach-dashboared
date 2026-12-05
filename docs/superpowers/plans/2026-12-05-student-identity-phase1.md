@@ -457,7 +457,7 @@
 
 **Contract preservation:** N/A (new module).
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(saml): signed SkillBit SAML Response` (SHA recorded in `student-p1-task8-report.md`).
 - [ ] **Step 1:** Write the tests above.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** `pnpm add xml-crypto@6.4.0`; implement both functions.

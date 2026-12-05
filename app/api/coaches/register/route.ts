@@ -1,3 +1,4 @@
+import { ensureGameHandle } from '@/lib/identity/game-handle';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException, AuthError } from '@/lib/errors';
@@ -143,6 +144,11 @@ export const POST = apiHandler(async () => {
       .update({ full_name: fullName, region })
       .eq('id', user.id);
     if (updateError) throw updateError;
+    try {
+      await ensureGameHandle(service, { kind: 'coach', id: user.id });
+    } catch {
+      logger.warn('Could not reserve a game handle during coach registration');
+    }
 
     const coach = {
       email: user.email,

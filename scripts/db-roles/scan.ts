@@ -40,11 +40,12 @@ const credential = /^(?:DB_)?SUPABASE_(?:SERVICE_ROLE_KEY|SECRET_KEY)$|^SERVICE_
 const publicKey = /^(?:NEXT_PUBLIC_)?(?:DB_)?SUPABASE_(?:PUBLISHABLE|ANON)_KEY$/
 const authAdminModule = 'lib/supabase/auth-admin.ts'
 const authAdminMethods = new Set(['listUsers', 'createUser', 'deleteUser', 'getUserById', 'updateUserById'])
-// Vault access has its own manifest. These public routes authorize a profile or activation token.
+// Vault access has its own manifest. Scoped data routes require a verified link or session.
 const approvedScopedCallers = new Map<string, readonly string[]>([
   ['app/api/competitors/profile/[token]/route.ts', ['coach_app']],
   ['app/api/competitors/profile/[token]/send-participation/route.ts', ['coach_app']],
   ['app/api/competitors/profile/[token]/update/route.ts', ['coach_app']],
+  ['app/api/game-platform/saml/launch/route.ts', ['coach_app', 'coach_student']],
   ['app/api/student/activate/route.ts', ['coach_app']],
   ['app/api/validate-parent-email/route.ts', ['coach_app']],
 ])

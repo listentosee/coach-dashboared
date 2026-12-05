@@ -56,7 +56,19 @@ export const historicalVaultManifest = {
 
 export const historicalVaultWorkloadRoles = ['coach_admin', 'coach_app', 'coach_ingress', 'coach_auth'] as const
 export const vaultWorkloadRoles = [...historicalVaultWorkloadRoles, 'coach_student'] as const
-const roleSchema = z.enum(historicalVaultWorkloadRoles)
+const historicalRoleSchema = z.enum(historicalVaultWorkloadRoles)
+const roleSchema = z.enum(vaultWorkloadRoles)
+const samlRoleMigrationVersion = '20261205120400'
+const samlRoleMigration = 'supabase/migrations/' + samlRoleMigrationVersion + '_saml_vault_readers.sql'
+const samlRoles = ['coach_admin', 'coach_app', 'coach_student'] as const
+const samlReaders = {
+  gamePlatformSamlKey: {
+    secretName: 'GAME_PLATFORM_SAML_PRIVATE_KEY', environmentVariable: 'GAME_PLATFORM_SAML_PRIVATE_KEY', roles: samlRoles,
+  },
+  gamePlatformSamlCertificate: {
+    secretName: 'GAME_PLATFORM_SAML_CERTIFICATE', environmentVariable: 'GAME_PLATFORM_SAML_CERTIFICATE', roles: samlRoles,
+  },
+}
 const studentRoleMigrationVersion = '20261205120350'
 const studentRoleMigration = 'supabase/migrations/' + studentRoleMigrationVersion + '_coach_student_role.sql'
 const issuerIdentity = z.object({ id: z.string().uuid(), subject: z.string().uuid() }).strict()
@@ -64,7 +76,7 @@ const secretName = z.string().regex(/^[A-Z][A-Z0-9_]*$/)
 const readerSchema = z.object({
   secretName,
   environmentVariable: secretName.optional(),
-  roles: z.array(roleSchema).min(1).refine((allowed) => new Set(allowed).size === allowed.length),
+  roles: z.array(historicalRoleSchema).min(1).refine((allowed) => new Set(allowed).size === allowed.length),
 }).strict()
 const historicalManifestFields = z.object({
   formatVersion: z.literal(1),
@@ -105,7 +117,10 @@ const manifestSchema = historicalManifestFields.superRefine((manifest, context) 
 })
 
 const liveManifestSchema = historicalManifestFields.extend({
-  migrationVersion: z.literal(studentRoleMigrationVersion),
+  migrationVersion: z.literal(samlRoleMigrationVersion),
+  readers: z.record(z.string().regex(/^[a-z][a-zA-Z0-9]*$/), readerSchema.extend({
+    roles: z.array(roleSchema).min(1).refine((allowed) => new Set(allowed).size === allowed.length),
+  })),
   issuers: historicalManifestFields.shape.issuers.extend({ coach_student: issuerIdentity }),
 })
 
@@ -147,9 +162,9 @@ export function historicalVaultReaderSource(input: unknown) {
 export function vaultReaderSource(input: unknown) {
   const manifest = liveManifestSchema.parse(input)
   const { coach_student, ...historicalIssuers } = manifest.issuers
-  const originalReaders = Object.entries(historicalVaultManifest.readers).sort()
-  if (JSON.stringify(Object.entries(manifest.readers).sort()) !== JSON.stringify(originalReaders)) {
-    throw new Error('Student role migration keeps the shipped Vault allowlist')
+  const expectedReaders = Object.entries({ ...historicalVaultManifest.readers, ...samlReaders }).sort()
+  if (JSON.stringify(Object.entries(manifest.readers).sort()) !== JSON.stringify(expectedReaders)) {
+    throw new Error('Live Vault allowlist differs from the shipped readers plus the two approved SAML readers')
   }
   const historical = historicalSql().get(singleReaderMigration)!
   readShippedReader(manifestSchema.parse({ ...historicalVaultManifest, issuers: historicalIssuers }), historical)
@@ -162,6 +177,25 @@ export function vaultReaderSource(input: unknown) {
   if (!migration.includes("WHEN 'coach_student' THEN 'https://kms.vercel.com/" + coach_student.id + "'")) {
     throw new Error('Student Data API issuer differs from the forward migration')
   }
+  const samlSql = readFileSync(resolve(repository, samlRoleMigration), 'utf8')
+  const values = vaultAllowlistPairs({ readers: samlReaders })
+    .map(([role, name]) => "  ('" + role + "', '" + name + "')").join(',\n')
+  const expectedSamlSql = `BEGIN;
+
+SET LOCAL search_path = pg_catalog;
+LOCK TABLE public.coach_secret_allowlist IN SHARE ROW EXCLUSIVE MODE;
+
+INSERT INTO public.coach_secret_allowlist (db_role, secret_name) VALUES
+${values}
+ON CONFLICT (db_role, secret_name) DO NOTHING;
+
+GRANT EXECUTE ON FUNCTION public.get_coach_secret(text) TO coach_student;
+
+COMMIT;
+`
+  if (samlSql !== expectedSamlSql) {
+    throw new Error('SAML Vault allowlist or routine grant differs from the forward migration')
+  }
   return readShippedReader(manifest, migration)
 }
 
@@ -171,7 +205,7 @@ export function renderVaultSql(input: unknown) {
   readShippedReader(manifest, baseline)
   const previous = baseline.match(/expected_pairs jsonb := '([^']+)'::jsonb;/)?.[1]
   if (!previous) throw new Error('Missing shipped Vault allowlist')
-  const previousPairs = z.array(z.tuple([roleSchema, secretName])).parse(JSON.parse(previous))
+  const previousPairs = z.array(z.tuple([historicalRoleSchema, secretName])).parse(JSON.parse(previous))
   const retired = new Set<string>(retiredNames)
   const retainedPairs = previousPairs.filter(([role, name]) => role !== 'coach_ingress' || !retired.has(name))
   const nextPairs = vaultAllowlistPairs(manifest)

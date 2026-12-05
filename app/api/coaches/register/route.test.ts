@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   updateUserById: vi.fn(),
   warn: vi.fn(),
   readCredential: vi.fn(),
+  ensureGameHandle: vi.fn(),
 }));
 
 vi.mock('@/lib/secrets', () => ({
@@ -34,6 +35,7 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
   getServiceRoleSupabaseClient: mocks.getServiceRoleSupabaseClient,
 }));
+vi.mock('@/lib/identity/game-handle', () => ({ ensureGameHandle: mocks.ensureGameHandle }));
 vi.mock('@/lib/supabase/auth-admin', () => ({ updateUserById: mocks.updateUserById }));
 vi.mock('@/lib/validation/email-uniqueness', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/validation/email-uniqueness')>(),
@@ -79,6 +81,7 @@ describe('POST /api/coaches/register', () => {
     vi.resetAllMocks();
     vi.stubEnv('GAME_PLATFORM_INTEGRATION_ENABLED', 'false');
     mocks.readCredential.mockResolvedValue('synthetic-provider-credential');
+    mocks.ensureGameHandle.mockResolvedValue('cg-ab2cd3');
     mocks.getUser.mockResolvedValue({ data: { user }, error: null });
     mocks.readProfile.mockResolvedValue({ data: profile, error: null });
     mocks.getServiceRoleSupabaseClient.mockReturnValue({
@@ -138,9 +141,21 @@ describe('POST /api/coaches/register', () => {
 
     expect((await finalizeRegistration()).status).toBe(200);
 
+    expect(mocks.updateById).toHaveBeenCalledBefore(mocks.ensureGameHandle);
+    expect(mocks.ensureGameHandle).toHaveBeenCalledExactlyOnceWith(
+      mocks.getServiceRoleSupabaseClient.mock.results[0].value, { kind: 'coach', id: user.id },
+    );
     expect(mocks.updateById).toHaveBeenCalledBefore(mocks.upsertCoach);
     expect(mocks.updateById).toHaveBeenCalledBefore(mocks.getGameUser);
     expect(mocks.update).toHaveBeenCalledWith({ coach_registration_pending: false });
+  });
+
+  it('completes coach registration if handle allocation must be retried at launch', async () => {
+    mocks.ensureGameHandle.mockRejectedValueOnce(new Error(user.email));
+
+    expect((await finalizeRegistration()).status).toBe(200);
+    expect(mocks.update).toHaveBeenCalledWith({ coach_registration_pending: false });
+    expect(mocks.warn).toHaveBeenCalledExactlyOnceWith('Could not reserve a game handle during coach registration');
   });
 
   it('returns a fixed 503 before profile writes when a required provider credential is unavailable', async () => {

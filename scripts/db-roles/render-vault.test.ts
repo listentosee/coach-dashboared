@@ -32,6 +32,20 @@ describe('Vault allowlist retirement renderer', () => {
     expect(() => vaultReaderSource(invalid)).toThrow(/differs from the shipped reader/)
   })
 
+  it('admits exactly two SAML names to the three approved workload roles', () => {
+    const pairs = vaultAllowlistPairs(liveManifest);
+    expect(pairs).toHaveLength(28);
+    expect(pairs.filter(([role]) => role === 'coach_student')).toEqual([
+      ['coach_student', 'GAME_PLATFORM_SAML_CERTIFICATE'], ['coach_student', 'GAME_PLATFORM_SAML_PRIVATE_KEY'],
+    ]);
+    const expandedStudent = structuredClone(liveManifest);
+    expandedStudent.readers.gamePlatformSso.roles.push('coach_student');
+    expect(() => vaultReaderSource(expandedStudent)).toThrow(/approved SAML readers/);
+    const expandedIngress = structuredClone(liveManifest);
+    expandedIngress.readers.gamePlatformSamlKey.roles.push('coach_ingress');
+    expect(() => vaultReaderSource(expandedIngress)).toThrow(/approved SAML readers/);
+  });
+
   it('rejects unrelated substitutions with the same number of roles and names', () => {
     const candidate = structuredClone(manifest)
     candidate.readers.zohoRefreshToken.roles = ['coach_admin']

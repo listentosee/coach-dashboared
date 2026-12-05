@@ -636,15 +636,15 @@ describe('single Vault reader catalog', () => {
     return differences.join('\n')
   }
 
-  it('accepts the reviewed 22 pairs and isolated reader', () => {
+  it('accepts the reviewed 28 pairs and isolated reader', () => {
     expect(check(vaultCatalog())).toBe('')
   })
 
-  it('rejects Vault reader access for the student role before SAML readers are released', () => {
+  it('requires the student role to have the reviewed SAML reader access', () => {
     const candidate = vaultCatalog()
     const reader = candidate.objects.find((row) => row[2] === 'get_coach_secret')!
-    reader[6].push(['postgres', 'coach_student', privilege.EXECUTE, 0])
-    reader[7].push(['coach_student', privilege.EXECUTE, 0])
+    reader[6] = reader[6].filter(([, role]) => role !== 'coach_student')
+    reader[7] = reader[7].filter(([role]) => role !== 'coach_student')
     expect(check(candidate)).toContain('Unexpected effective Vault reader privilege for coach_student')
   })
 

@@ -506,7 +506,7 @@
 
 **Contract preservation:** coach registration behavior is unchanged (existing tests). The MetaCTF coach `createUser` stays until Phase 2.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(saml): launch and metadata routes` (SHA recorded in `student-p1-task9-report.md`).
 - [ ] **Step 1:** Write the route tests.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Readers, migration, routes, finalizer call.

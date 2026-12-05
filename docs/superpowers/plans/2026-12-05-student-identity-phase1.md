@@ -309,7 +309,7 @@
 
 **Contract preservation:** coach registration through `handle_new_user` is unchanged (existing `app/api/auth/register` tests still pass).
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(students): student auth accounts and hashed activation tokens` (SHA recorded in `student-p1-task5-report.md`).
 - [ ] **Step 1:** Tests:
   - `provisionStudentAccount` calls `createUser` with `{ email: 'cg-…@cyber-guild.org', email_confirm: true, app_metadata: { account_type: 'student' } }` and no `password`;
   - a second call does not call `createUser`;

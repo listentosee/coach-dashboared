@@ -47,7 +47,7 @@ const formSchema = z.object({
   }
 );
 
-export function CompetitorForm({ onSuccess, variant = 'default', disabled = false, disabledTooltip }: { onSuccess?: () => void; variant?: 'default' | 'compact'; disabled?: boolean; disabledTooltip?: string }) {
+export function CompetitorForm({ onSuccess, variant = 'default', disabled = false, disabledTooltip }: { onSuccess?: () => void; variant?: 'default' | 'compact' | 'toolbar'; disabled?: boolean; disabledTooltip?: string }) {
   const [open, setOpen] = useState(false);
   const [profileLink, setProfileLink] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -301,6 +301,11 @@ export function CompetitorForm({ onSuccess, variant = 'default', disabled = fals
         {variant === 'compact' ? (
           <Button size="sm" className="h-8 w-8 p-0" disabled={disabled} title={disabled ? (disabledTooltip || 'Select a coach to edit') : undefined}>
             <Plus className="h-4 w-4" />
+          </Button>
+        ) : variant === 'toolbar' ? (
+          <Button size="sm" className="h-8 gap-1.5" disabled={disabled} title={disabled ? (disabledTooltip || 'Select a coach to edit') : undefined}>
+            <Plus className="h-4 w-4" />
+            Add competitor
           </Button>
         ) : (
           <Button disabled={disabled} title={disabled ? (disabledTooltip || 'Select a coach to edit') : undefined}>

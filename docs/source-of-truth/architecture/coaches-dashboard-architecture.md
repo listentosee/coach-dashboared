@@ -53,6 +53,8 @@ ALTER DATABASE postgres SET "app.jwt_secret" TO 'your-jwt-secret';
 
 -- ENUMS
 CREATE TYPE user_role AS ENUM ('admin', 'coach');
+-- Original design sketch. Current competitor statuses are listed under
+-- "Listing pages: toolbars, tooltips and density" below.
 CREATE TYPE competitor_status AS ENUM ('pending', 'active', 'inactive');
 CREATE TYPE team_status AS ENUM ('forming', 'active', 'archived');
 
@@ -818,6 +820,27 @@ export function CompetitorForm({ onSuccess }: { onSuccess?: () => void }) {
 }
 ```
 
+
+### Listing pages: toolbars, tooltips and density
+
+Adopted 2026-12-05. Applies to the coach dashboard listing pages (Competitors, Teams, Releases) and to every `DataTable`.
+
+- **Toolbar row.** Each listing page opens with one row from `components/dashboard/page-toolbar.tsx`: the title (and an optional info icon) on the left, the page's actions on the right. Competitors: Add competitor, Bulk import (coaches only, as in the sidebar), Teams. Teams: the new-team name, division and Create team. Releases has no page actions; its actions stay on each row.
+- **Count strip.** Counts sit in one row of chips (`CountStrip`), not in stat cards.
+- **No explainer blocks.** Pages do not carry legends, "how to" steps or status definitions as text. Each definition is a tooltip on the element it explains.
+- **Tooltips.** Use `HintTooltip` or `InfoHint` from `components/dashboard/hint-tooltip.tsx`, built on the shadcn/Radix Tooltip in `components/ui/tooltip.tsx`; `TooltipProvider` wraps the dashboard layout. A tooltip opens on hover and on keyboard focus. Tooltip text is a generic definition and never contains student data.
+- **Central text.** Competitor status and compliance text lives in `lib/utils/competitor-status.ts` (`COMPETITOR_STATUS_HINTS`, `getComplianceHint`). Release status and release action text lives in `lib/utils/release-status.ts`. Change wording there, not in pages.
+- **Density.** `DataTable` defaults to `density="compact"` (36px header, 6px cell padding). Pass `density="comfortable"` for the original spacing.
+
+Competitor statuses as derived by `calculateCompetitorStatus` and `public.derive_competitor_status`:
+
+| Value | Label | Meaning |
+|---|---|---|
+| `pending` | Pending | Required profile fields are missing; waiting for the profile update. |
+| `profile` (legacy `compliance`) | Profile | Profile complete. Completing the profile queues game-platform onboarding automatically (`game_platform_onboard_competitors`); the value lasts until that job finishes. |
+| `in_the_game_not_compliant` | In The Game NC | On the game platform; release or agreement not yet signed. |
+| `complete` | In The Game | On the game platform with a signed release or agreement. |
+
 ---
 
 ## Implementation Phases
@@ -1231,5 +1254,5 @@ For questions or clarifications during implementation, refer to this document as
 
 ---
 
-**Last verified:** 2026-12-01 for the admin activity, school geography, certificate audit and survey session reads, using route tests and a local replay based on `b465acc9`. Coach registration and Monday synchronization were also verified on 2026-12-01. The broader component map was verified on 2026-05-03 at `1c60208a`. The Vercel and local application environment names were verified on 2026-12-01 against the cutover source. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
+**Last verified:** 2026-12-05 for the listing-page toolbar, tooltip and density conventions and the competitor status table, against the `feat/dashboard-tooltips-density` source. 2026-12-01 for the admin activity, school geography, certificate audit and survey session reads, using route tests and a local replay based on `b465acc9`. Coach registration and Monday synchronization were also verified on 2026-12-01. The broader component map was verified on 2026-05-03 at `1c60208a`. The Vercel and local application environment names were verified on 2026-12-01 against the cutover source. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
 **Notes:** Updated tech-stack versions (Next 14 → 15.5, React 18.2 → 18.3, Sentry 7 → 8). Switched Adobe Sign references to Zoho Sign across External Services, Phase 4, CORS, env vars, and the API routes table — actual integration lives at `app/api/zoho/**`. Patched the AuthService sample to import `createServerClient` from `@/lib/supabase/server` (not `@supabase/supabase-js`) and noted the `useToast` → Sonner toast migration. Verified `getServiceRoleSupabaseClient`, the wrapper layer, and the middleware sample match `middleware.ts`. Several samples (CompetitorForm, MAINTENANCE_TASKS, /api/health route, component-tree route groups) remain illustrative — they describe design intent, not literal current code.

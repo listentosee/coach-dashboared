@@ -7,7 +7,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { getStatusColor } from '@/components/dashboard/competitor-columns';
-import { getStatusDisplayLabel } from '@/lib/utils/competitor-status';
+import { getStatusDisplayLabel, COMPETITOR_STATUS_HINTS } from '@/lib/utils/competitor-status';
+import { HintTooltip } from '@/components/dashboard/hint-tooltip';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -505,9 +506,11 @@ export default function GamePlatformDashboard() {
           const statusValue = row.original.status ? row.original.status.toLowerCase() : '';
           const statusLabel = row.original.status ? getStatusDisplayLabel(row.original.status) : 'Unknown';
           return (
-            <Badge className={getStatusColor(statusValue)}>
-              {statusLabel}
-            </Badge>
+            <HintTooltip content={COMPETITOR_STATUS_HINTS[statusValue]}>
+              <Badge className={getStatusColor(statusValue)}>
+                {statusLabel}
+              </Badge>
+            </HintTooltip>
           );
         },
       },

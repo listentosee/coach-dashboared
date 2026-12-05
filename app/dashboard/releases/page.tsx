@@ -6,7 +6,10 @@ import { supabase } from '@/lib/supabase/client';
 import { useAdminCoachContext } from '@/lib/admin/useAdminCoachContext';
 import { useSearch } from '@/lib/contexts/SearchContext';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
+import { PageToolbar, CountStrip } from '@/components/dashboard/page-toolbar';
+import { HintTooltip, InfoHint } from '@/components/dashboard/hint-tooltip';
+import { RELEASE_STATUS_HINTS, RELEASE_ACTION_HINTS, getReleaseStatusHint } from '@/lib/utils/release-status';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { DataTable } from '@/components/ui/data-table';
@@ -528,6 +531,14 @@ export default function ReleaseManagementPage() {
 
   const renderStatusBadge = (agreement?: Agreement, hasLegacySigned?: boolean) => {
     const label = getReleaseStatusLabel(agreement, hasLegacySigned);
+    return (
+      <HintTooltip content={getReleaseStatusHint(label)}>
+        {renderStatusBadgeInner(label)}
+      </HintTooltip>
+    );
+  };
+
+  const renderStatusBadgeInner = (label: string) => {
     switch (label) {
       case 'Signed Digitally':
         return <Badge className="bg-emerald-600 text-white"><CheckCircle className="h-3 w-3 mr-1" />{label}</Badge>;
@@ -661,7 +672,6 @@ export default function ReleaseManagementPage() {
 
   const totalCompetitorsCount = analytics?.competitorCount ?? competitors.length
   const releaseEligibleTotal = releaseStatusSummary?.total ?? releaseTotal ?? releaseUniverse.length
-  const releaseLoadedCount = releaseUniverse.length
 
   const searchTermNormalized = searchTerm.trim().toLowerCase()
 
@@ -933,32 +943,34 @@ export default function ReleaseManagementPage() {
                     Generating…
                   </Button>
                 )}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => openUploadModal(agreement)}
-                  className="text-meta-light border-meta-border hover:bg-meta-accent"
-                  disabled={disableAdminAll || uploading}
-                  title={disableAdminAll ? 'Select a coach to edit' : undefined}
-                >
-                  <Upload className="h-4 w-4 mr-1" />
-                  Upload Signed
-                </Button>
+                <HintTooltip content={disableAdminAll ? 'Select a coach to edit' : RELEASE_ACTION_HINTS.uploadSigned} childFocusable>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => openUploadModal(agreement)}
+                    className="text-meta-light border-meta-border hover:bg-meta-accent"
+                    disabled={disableAdminAll || uploading}
+                  >
+                    <Upload className="h-4 w-4 mr-1" />
+                    Upload Signed
+                  </Button>
+                </HintTooltip>
               </>
             )}
             
             {agreement && agreement.status === 'sent' && agreement.metadata?.mode === 'print' && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => openUploadModal(agreement)}
-                disabled={disableAdminAll || uploading}
-                className="text-meta-light border-meta-border hover:bg-meta-accent"
-                title={disableAdminAll ? 'Select a coach to edit' : undefined}
-              >
-                <Upload className="h-4 w-4 mr-1" />
-                Upload Signed
-              </Button>
+              <HintTooltip content={disableAdminAll ? 'Select a coach to edit' : RELEASE_ACTION_HINTS.uploadSigned} childFocusable>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => openUploadModal(agreement)}
+                  disabled={disableAdminAll || uploading}
+                  className="text-meta-light border-meta-border hover:bg-meta-accent"
+                >
+                  <Upload className="h-4 w-4 mr-1" />
+                  Upload Signed
+                </Button>
+              </HintTooltip>
             )}
 
             {agreement && ['sent', 'viewed', 'print_ready'].includes(agreement.status) && (
@@ -981,36 +993,38 @@ export default function ReleaseManagementPage() {
             
             {canStartNewRelease && (
               <>
-                <Button
-                  size="sm"
-                  onClick={() => sendRelease(competitor.id, 'email')}
-                  disabled={disableAdminAll || sending === competitor.id}
-                  className="bg-meta-accent hover:bg-meta-accent/90 text-white"
-                  aria-disabled={disableAdminAll || sending === competitor.id}
-                  title={disableAdminAll ? 'Select a coach to edit' : 'Send for digital signature'}
-                >
-                  {sending === competitor.id ? (
-                    <RefreshCw className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <>
-                      <Send className="h-4 w-4 mr-1" />
-                      Send
-                    </>
-                  )}
-                </Button>
+                <HintTooltip content={disableAdminAll ? 'Select a coach to edit' : RELEASE_ACTION_HINTS.send} childFocusable>
+                  <Button
+                    size="sm"
+                    onClick={() => sendRelease(competitor.id, 'email')}
+                    disabled={disableAdminAll || sending === competitor.id}
+                    className="bg-meta-accent hover:bg-meta-accent/90 text-white"
+                    aria-disabled={disableAdminAll || sending === competitor.id}
+                  >
+                    {sending === competitor.id ? (
+                      <RefreshCw className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <>
+                        <Send className="h-4 w-4 mr-1" />
+                        Send
+                      </>
+                    )}
+                  </Button>
+                </HintTooltip>
                 
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => sendRelease(competitor.id, 'print')}
-                  disabled={disableAdminAll || sending === competitor.id}
-                  className="text-meta-light border-meta-border hover:bg-meta-accent"
-                  aria-disabled={disableAdminAll || sending === competitor.id}
-                  title={disableAdminAll ? 'Select a coach to edit' : 'For manual signature and upload'}
-                >
-                 <FileText className="h-4 w-4 mr-1" />
-                 Print Pre-filled
-                </Button>
+                <HintTooltip content={disableAdminAll ? 'Select a coach to edit' : RELEASE_ACTION_HINTS.printPrefilled} childFocusable>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => sendRelease(competitor.id, 'print')}
+                    disabled={disableAdminAll || sending === competitor.id}
+                    className="text-meta-light border-meta-border hover:bg-meta-accent"
+                    aria-disabled={disableAdminAll || sending === competitor.id}
+                  >
+                   <FileText className="h-4 w-4 mr-1" />
+                   Print Pre-filled
+                  </Button>
+                </HintTooltip>
               </>
             )}
           </div>
@@ -1098,99 +1112,42 @@ export default function ReleaseManagementPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col space-y-4">
-        <div>
-          <h1 className="text-3xl font-bold text-meta-light">Release Management</h1>
-          <div className="text-meta-muted mt-2 space-y-2">
-            <div className="flex items-center gap-2 text-sm">
-              <span className="font-semibold text-yellow-300">ATTENTION:</span>
-              <span className="text-meta-light">Only competitors with a status of</span>
-              <span className="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium bg-blue-100 text-blue-800">profile</span>
-              <span className="text-meta-light">or higher appear here.</span>
-            </div>
-            <p>Manage release forms and track signing status. Only active competitors with complete profiles are listed.</p>
-            <div className="text-sm">
-              <div className="text-meta-light font-medium">How to send:</div>
-              <div>- Digital send: Click Send Release (Email) to email the signer.</div>
-              <div>- Manual send: 1) Click Print Pre-filled to generate a pre-filled PDF, 2) click the pdf download button, 3) print the form, 4) have it signed on paper, 6) then upload it via “Upload Signed Document”.</div>
-            </div>
-          </div>
-          <div className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Card className="bg-meta-card border-meta-border">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-meta-light">Total Competitors</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold text-meta-light">{totalCompetitorsCount}</div>
-                <p className="text-xs text-meta-muted">
-                  All competitors on your roster.
-                </p>
-                <p className="text-[11px] text-meta-muted mt-1">
-                  Release-eligible loaded: {releaseLoadedCount}{releaseEligibleTotal !== releaseLoadedCount ? ` of ${releaseEligibleTotal}` : ''}.
-                </p>
-              </CardContent>
-            </Card>
-            <Card className="bg-meta-card border-meta-border md:col-span-2">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-meta-light">Release Status Legend</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="text-[11px] text-meta-muted mb-3 grid grid-cols-2 gap-y-1 gap-x-4">
-                  <div><span className="text-meta-light">Not Sent:</span> No release has been issued yet.</div>
-                  <div><span className="text-meta-light">Sent:</span> Release dispatched and awaiting completion.</div>
-                  <div><span className="text-meta-light">Signed:</span> Completed release (digital, manual upload, or legacy paperwork).</div>
-                  <div className="col-span-2 text-meta-muted">
-                    <span className="text-meta-light">Signed breakdown:</span>
-                    {' '}
-                    Signed Digitally {releaseStatusCounts.signedDigitally} • Signed Manually {releaseStatusCounts.signedManually} • Signed Legacy {releaseStatusCounts.signedLegacy}
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-                  <div className="bg-meta-dark rounded p-3">
-                    <div className="text-xs text-meta-muted">Not Sent</div>
-                    <div className="text-xl font-bold text-rose-300">{releaseStatusCounts.notSent}</div>
-                  </div>
-                  <div className="bg-meta-dark rounded p-3">
-                    <div className="text-xs text-meta-muted">Sent</div>
-                    <div className="text-xl font-bold text-blue-300">{releaseStatusCounts.sent}</div>
-                  </div>
-                  <div className="bg-meta-dark rounded p-3">
-                    <div className="text-xs text-meta-muted">Signed</div>
-                    <div className="text-xl font-bold text-emerald-300">{releaseStatusCounts.signedTotal}</div>
-                  </div>
-                </div>
-                <p className="text-[11px] text-meta-muted mt-3">
-                  Totals align with release queue ({releaseStatusCounts.notSent + releaseStatusCounts.sent + releaseStatusCounts.signedTotal} of {releaseEligibleTotal} release-eligible competitors).
-                </p>
-              </CardContent>
-            </Card>
-          </div>
-          <ActingAsBanner />
-        </div>
-      </div>
+    <div className="space-y-3">
+      <PageToolbar
+        title="Release Management"
+        info={<InfoHint content={RELEASE_ACTION_HINTS.listScope} label="Who is listed" />}
+      />
+
+      <CountStrip
+        items={[
+          { label: 'Total competitors', value: totalCompetitorsCount },
+          { label: 'Not Sent', value: releaseStatusCounts.notSent, valueClassName: 'text-rose-300', hint: RELEASE_STATUS_HINTS['Not Sent'] },
+          { label: 'Sent', value: releaseStatusCounts.sent, valueClassName: 'text-blue-300', hint: RELEASE_STATUS_HINTS.Sent },
+          { label: 'Signed', value: releaseStatusCounts.signedTotal, valueClassName: 'text-emerald-300', hint: RELEASE_STATUS_HINTS.Signed },
+          { label: 'Digitally', value: releaseStatusCounts.signedDigitally, hint: RELEASE_STATUS_HINTS['Signed Digitally'] },
+          { label: 'Manually', value: releaseStatusCounts.signedManually, hint: RELEASE_STATUS_HINTS['Signed Manually'] },
+          { label: 'Legacy', value: releaseStatusCounts.signedLegacy, hint: RELEASE_STATUS_HINTS['Signed Legacy'] },
+        ]}
+      />
+
+      <ActingAsBanner />
 
       <Card className="bg-meta-card border-meta-border">
-        <CardHeader>
-          <CardTitle className="text-meta-light">Competitors & Release Status</CardTitle>
-          <div className="mt-4 flex items-center justify-between gap-4">
-            <div className="flex items-center space-x-4">
-              <label className="flex items-center space-x-2 text-sm text-meta-light">
-                <input
-                  type="checkbox"
-                  checked={hideCompleted}
-                  onChange={(e) => setHideCompleted(e.target.checked)}
-                  className="rounded border-meta-border bg-meta-card text-meta-accent focus:ring-meta-accent"
-                />
-                <span>Show Only Uncompleted Releases</span>
-              </label>
-            </div>
+        <CardContent className="p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <label className="flex items-center space-x-2 text-sm text-meta-light">
+              <input
+                type="checkbox"
+                checked={hideCompleted}
+                onChange={(e) => setHideCompleted(e.target.checked)}
+                className="rounded border-meta-border bg-meta-card text-meta-accent focus:ring-meta-accent"
+              />
+              <span>Show only uncompleted releases</span>
+            </label>
             <div className="text-sm text-meta-muted whitespace-nowrap">
               Showing {displayedCount} of {totalCount}
             </div>
           </div>
-        </CardHeader>
-        <CardContent>
           <DataTable
             columns={columns}
             data={releaseData.slice(0, isAdminAll ? releaseData.length : visibleCount)}

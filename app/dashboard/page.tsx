@@ -2,12 +2,14 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/lib/supabase/client';
 import { CompetitorForm } from '@/components/dashboard/competitor-form';
 import { CompetitorEditForm } from '@/components/dashboard/competitor-edit-form';
-import { Edit, UserCheck, Gamepad2, Ban, LogIn, Link as LinkIcon, ChevronDown, Copy } from 'lucide-react';
+import { Edit, UserCheck, Gamepad2, Ban, Link as LinkIcon, ChevronDown, Copy, Upload, Users } from 'lucide-react';
+import { PageToolbar, CountStrip, TOOLBAR_BUTTON_CLASS } from '@/components/dashboard/page-toolbar';
+import { getStatusDescription } from '@/lib/utils/competitor-status';
 import { DataTable } from '@/components/ui/data-table';
 import { createCompetitorColumns, Competitor as CompetitorType } from '@/components/dashboard/competitor-columns';
 import { useAdminCoachContext } from '@/lib/admin/useAdminCoachContext';
@@ -748,101 +750,45 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-white-900">Competitors Dashboard</h1>
-        <p className="text-gray-600 mt-2">
-          Manage your competitors and track their progress
-        </p>
-      </div>
-
-      {/* Stats Grid with Quick Actions */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-        <Card className="bg-meta-card border-meta-border">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-meta-light">Total Competitors</CardTitle>
-            {/* Add competitor (tooltip) */}
-            <div title="Create new competitor">
-              <CompetitorForm onSuccess={fetchData} variant="compact" />
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-meta-light">{stats.totalCompetitors}</div>
-            <p className="text-xs text-meta-muted">
-              All competitors in your program
-            </p>
-          </CardContent>
-        </Card>
-
-        {/* Status breakdown replaces the center two blocks */}
-        <Card className="bg-meta-card border-meta-border md:col-span-2">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-meta-light">Status Breakdown</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-[11px] text-meta-muted mb-3 grid grid-cols-2 gap-y-1 gap-x-4">
-              <div><span className="text-meta-light">Pending:</span> Waiting for profile update</div>
-              <div><span className="text-meta-light">Profile:</span> Profile complete; onboarding in progress</div>
-              <div><span className="text-meta-light">In The Game NC:</span> On the game platform; release incomplete</div>
-              <div><span className="text-meta-light">In The Game:</span> On the game platform with completed release</div>
-            </div>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="bg-meta-dark rounded p-3">
-                <div className="text-xs text-meta-muted">Pending</div>
-                <div className="text-xl font-bold text-yellow-400">{stats.pendingCompetitors}</div>
-              </div>
-              <div className="bg-meta-dark rounded p-3">
-                <div className="text-xs text-meta-muted">Profile</div>
-                <div className="text-xl font-bold text-blue-400">{stats.profileCompetitors}</div>
-              </div>
-              <div className="bg-meta-dark rounded p-3">
-                <div className="text-xs text-meta-muted">In The Game NC</div>
-                <div className="text-xl font-bold text-blue-400">{stats.inTheGameNcCompetitors}</div>
-              </div>
-              <div className="bg-meta-dark rounded p-3">
-                <div className="text-xs text-meta-muted">In The Game</div>
-                <div className="text-xl font-bold text-green-400">{stats.activeCompetitors}</div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-meta-card border-meta-border">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-meta-light">Total Teams</CardTitle>
-            <Link href="/dashboard/teams" title="Open team management">
-              <Button size="sm" className="h-8 w-8 p-0 bg-meta-accent hover:bg-blue-600" aria-label="Open team management">
-                <LogIn className="h-4 w-4" />
+    <div className="space-y-3">
+      <PageToolbar
+        title="Competitors"
+        actions={
+          <>
+            <CompetitorForm onSuccess={fetchData} variant="toolbar" />
+            {!isAdmin && (
+              <Button asChild size="sm" className={TOOLBAR_BUTTON_CLASS}>
+                <Link href="/dashboard/bulk-import">
+                  <Upload className="h-4 w-4" />
+                  Bulk import
+                </Link>
               </Button>
-            </Link>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-meta-light">{stats.totalTeams}</div>
-            <p className="text-xs text-meta-muted">
-              Teams you&apos;ve created
-            </p>
-          </CardContent>
-        </Card>
-      </div>
+            )}
+            <Button asChild size="sm" className={TOOLBAR_BUTTON_CLASS}>
+              <Link href="/dashboard/teams">
+                <Users className="h-4 w-4" />
+                Teams
+              </Link>
+            </Button>
+          </>
+        }
+      />
 
+      <CountStrip
+        items={[
+          { label: 'Total', value: stats.totalCompetitors },
+          { label: 'Pending', value: stats.pendingCompetitors, valueClassName: 'text-yellow-400', hint: getStatusDescription('pending') },
+          { label: 'Profile', value: stats.profileCompetitors, valueClassName: 'text-blue-400', hint: getStatusDescription('profile') },
+          { label: 'In The Game NC', value: stats.inTheGameNcCompetitors, valueClassName: 'text-blue-400', hint: getStatusDescription('in_the_game_not_compliant') },
+          { label: 'In The Game', value: stats.activeCompetitors, valueClassName: 'text-green-400', hint: getStatusDescription('complete') },
+          { label: 'Teams', value: stats.totalTeams },
+        ]}
+      />
 
-
-      {/* Competitors List */}
       <Card className="bg-meta-card border-meta-border">
-        <CardHeader>
-          <CardTitle className="text-meta-light">
-            All Competitors ({filteredCompetitors.length})
-          </CardTitle>
-          <CardDescription className="text-meta-muted">
-            {competitors.length === 0 
-              ? 'No competitors added yet. Add your first competitor to get started!'
-              : 'View and manage all competitors in your program'
-            }
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+        <CardContent className="p-3">
           {/* Controls */}
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
             <div className="flex items-center space-x-4">
               <label className="flex items-center space-x-2 text-sm text-meta-light">
                 <input
@@ -851,7 +797,7 @@ export default function DashboardPage() {
                   onChange={(e) => setShowInactive(e.target.checked)}
                   className="rounded border-meta-border bg-meta-card text-meta-accent focus:ring-meta-accent"
                 />
-                <span>Show Inactive Competitors</span>
+                <span>Show inactive</span>
               </label>
               {/* Division filter as simple tabs */}
               {(() => {
@@ -906,7 +852,9 @@ export default function DashboardPage() {
                 )
               })()}
             </div>
-            <div className="text-sm text-meta-muted">Showing {displayedCount} of {totalCount}</div>
+            <div className="text-sm text-meta-muted">
+              {competitors.length === 0 ? 'No competitors yet' : `Showing ${displayedCount} of ${totalCount}`}
+            </div>
           </div>
 
           {/* Data Table */}

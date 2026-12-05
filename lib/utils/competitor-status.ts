@@ -51,21 +51,23 @@ export async function updateAllCompetitorStatuses(supabase: any) {
   return { updated, errors: errorDetails.length, total: competitors.length, errorDetails };
 }
 
-export function getStatusDescription(status: 'pending' | 'profile' | 'in_the_game_not_compliant' | 'complete' | 'compliance'): string {
-  switch (status) {
-    case 'pending':
-      return 'Waiting for profile update';
-    case 'profile':
-      return 'Profile complete; onboarding in progress';
-    case 'in_the_game_not_compliant':
-      return 'On the game platform; release incomplete';
-    case 'compliance':
-      return 'Profile complete; onboarding in progress';
-    case 'complete':
-      return 'In The Game';
-    default:
-      return 'Unknown status';
-  }
+// Tooltip text for each competitor status. Generic definitions only: never student data.
+export const COMPETITOR_STATUS_HINTS: Record<string, string> = {
+  pending: 'Required profile fields are missing; waiting for the profile update.',
+  profile: 'Profile complete; not yet on the game platform.',
+  compliance: 'Profile complete; not yet on the game platform.',
+  in_the_game_not_compliant: 'On the game platform; release or agreement not yet signed.',
+  complete: 'On the game platform with a signed release or agreement.',
+};
+
+export function getStatusDescription(status: string): string {
+  return COMPETITOR_STATUS_HINTS[status] ?? 'Unknown status';
+}
+
+// Tooltip text for the Compliance column pill (18+ sign an agreement, minors a media release).
+export function getComplianceHint(isAdult: boolean, signed: boolean): string {
+  if (isAdult) return signed ? 'Participation agreement signed' : 'Participation agreement not signed';
+  return signed ? 'Media release signed' : 'Media release not signed';
 }
 
 export function getStatusDisplayLabel(status: string): string {

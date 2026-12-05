@@ -5,7 +5,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Edit, UserCheck, Gamepad2, Ban, Link as LinkIcon, ChevronDown, ChevronUp, ChevronsUpDown, Send, FileText, Trophy, Zap } from "lucide-react"
 import { emailTemplates } from "@/components/ui/email-composer"
-import { getStatusDisplayLabel } from "@/lib/utils/competitor-status"
+import { getStatusDisplayLabel, getStatusDescription, getComplianceHint } from "@/lib/utils/competitor-status"
+import { HintTooltip } from "@/components/dashboard/hint-tooltip"
 
 const DIVISION_LABELS: Record<string, string> = {
   middle_school: 'Middle School',
@@ -194,16 +195,20 @@ export const createCompetitorColumns = (
       return (
         <div className="text-center">
           <div className="relative inline-flex items-center">
-            <Badge className={getStatusColor(status)}>
-              {displayLabel}
-            </Badge>
+            <HintTooltip content={getStatusDescription(status)}>
+              <Badge className={getStatusColor(status)}>
+                {displayLabel}
+              </Badge>
+            </HintTooltip>
             {hasActivated && (
-              <span
-                className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-sm"
-                title="MetaCTF account activated"
-              >
-                <Zap className="h-2.5 w-2.5" />
-              </span>
+              <HintTooltip content="Has signed in to MetaCTF" className="absolute -top-1 -right-1">
+                <span
+                  className="flex h-4 w-4 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-sm"
+                  aria-label="Has signed in to MetaCTF"
+                >
+                  <Zap className="h-2.5 w-2.5" />
+                </span>
+              </HintTooltip>
             )}
           </div>
         </div>
@@ -215,19 +220,16 @@ export const createCompetitorColumns = (
     header: "Compliance",
     cell: ({ row }) => {
       const competitor = row.original;
+      // 18+ only needs the participation agreement; under 18 needs the media release
+      const isAdult = Boolean(competitor.is_18_or_over);
+      const signed = Boolean(isAdult ? competitor.participation_agreement_date : competitor.media_release_date);
       return (
         <div className="text-center">
-          {competitor.is_18_or_over ? (
-            // 18+ only needs participation agreement
-            <div className={`px-2 py-1 text-xs font-medium rounded ${competitor.participation_agreement_date ? 'bg-green-600 text-white' : 'bg-red-600 text-white'}`}>
-              Agreement
-            </div>
-          ) : (
-            // Under 18 needs media release
-            <div className={`px-2 py-1 text-xs font-medium rounded ${competitor.media_release_date ? 'bg-green-600 text-white' : 'bg-red-600 text-white'}`}>
-              Release
-            </div>
-          )}
+          <HintTooltip content={getComplianceHint(isAdult, signed)} className="rounded">
+            <span className={`px-2 py-0.5 text-xs font-medium rounded ${signed ? 'bg-green-600 text-white' : 'bg-red-600 text-white'}`}>
+              {isAdult ? 'Agreement' : 'Release'}
+            </span>
+          </HintTooltip>
         </div>
       );
     },

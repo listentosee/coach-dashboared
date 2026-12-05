@@ -1,7 +1,9 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageToolbar } from '@/components/dashboard/page-toolbar';
+import { HintTooltip, InfoHint } from '@/components/dashboard/hint-tooltip';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -844,26 +846,58 @@ export default function TeamsPage() {
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
     >
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-3xl font-bold text-meta-light">Teams</h1>
-          <p className="text-meta-muted mt-2">
-            Manage teams and assign competitors
-          </p>
-          <ActingAsBanner />
-        </div>
+      <div className="space-y-3">
+        <PageToolbar
+          title="Teams"
+          actions={
+            <>
+              <Input
+                placeholder="New team name"
+                aria-label="New team name"
+                value={newTeamName}
+                onChange={(e) => setNewTeamName(e.target.value)}
+                className="h-8 w-48 bg-meta-dark border-meta-border text-meta-light"
+                onKeyDown={(e) => e.key === 'Enter' && createTeam()}
+                disabled={disableAdminAll}
+              />
+              <select
+                value={newTeamDivision}
+                onChange={(e) => setNewTeamDivision(e.target.value as DivisionValue)}
+                className="h-8 bg-meta-dark border border-meta-border text-meta-light text-sm rounded px-2"
+                aria-label="Team division"
+                disabled={isCreatingTeam || disableAdminAll}
+              >
+                <option value="middle_school">Middle School</option>
+                <option value="high_school">High School</option>
+                <option value="college">College</option>
+              </select>
+              <HintTooltip content={disableAdminAll ? 'Select a coach to edit' : undefined} childFocusable>
+                <Button
+                  onClick={createTeam}
+                  disabled={!newTeamName.trim() || isCreatingTeam || disableAdminAll}
+                  size="sm"
+                  className="h-8 gap-1.5"
+                >
+                  <Plus className="h-4 w-4" />
+                  {isCreatingTeam ? 'Creating...' : 'Create team'}
+                </Button>
+              </HintTooltip>
+            </>
+          }
+        />
+        <ActingAsBanner />
 
         {/* Two Column Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
           {/* Available Competitors */}
           <Card className="bg-meta-card border-meta-border">
-            <CardHeader>
-              <CardTitle className="text-meta-light text-lg">Available Competitors</CardTitle>
-              <CardDescription className="text-meta-muted">
-                Drag to teams ({filteredAvailableCompetitors.length})
-              </CardDescription>
+            <CardHeader className="p-3 pb-2">
+              <CardTitle className="flex items-center gap-2 text-meta-light text-base">
+                Available competitors ({filteredAvailableCompetitors.length})
+                <InfoHint content="Drag a competitor onto a team to add them." label="How to assign" />
+              </CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="p-3 pt-0">
               {/* Division Filter */}
               {(() => {
                 const counts = {
@@ -881,8 +915,8 @@ export default function TeamsPage() {
                 ];
 
                 return (
-                  <div className="mb-4">
-                    <div className="text-sm text-meta-light mb-2">Division:</div>
+                  <div className="mb-2 flex items-center gap-2 text-sm">
+                    <span className="text-meta-light">Division:</span>
                     <div className="flex rounded-md overflow-hidden border border-meta-border">
                       {tabs.map(tab => (
                         <button
@@ -923,53 +957,17 @@ export default function TeamsPage() {
 
           {/* Teams */}
           <Card className="bg-meta-card border-meta-border lg:col-span-2">
-            <CardHeader>
-              <CardTitle className="text-meta-light text-lg">Teams</CardTitle>
-              <CardDescription className="text-meta-muted">
-                Current teams ({teams.length})
-              </CardDescription>
+            <CardHeader className="p-3 pb-2">
+              <CardTitle className="text-meta-light text-base">Teams ({teams.length})</CardTitle>
             </CardHeader>
-            <CardContent>
-              {/* Create New Team */}
-              <div className="mb-4 p-3 border border-meta-border rounded-lg">
-              <div className="flex items-center space-x-2">
-                <Input
-                  placeholder="Enter team name"
-                  value={newTeamName}
-                  onChange={(e) => setNewTeamName(e.target.value)}
-                  className="flex-1 bg-meta-dark border-meta-border text-meta-light"
-                  onKeyPress={(e) => e.key === 'Enter' && createTeam()}
-                />
-                <select
-                  value={newTeamDivision}
-                  onChange={(e) => setNewTeamDivision(e.target.value as DivisionValue)}
-                  className="bg-meta-dark border border-meta-border text-meta-light text-sm rounded px-2 py-2"
-                  aria-label="Team division"
-                  disabled={isCreatingTeam || disableAdminAll}
-                >
-                  <option value="middle_school">Middle School</option>
-                  <option value="high_school">High School</option>
-                  <option value="college">College</option>
-                </select>
-                <Button
-                  onClick={createTeam}
-                  disabled={!newTeamName.trim() || isCreatingTeam || disableAdminAll}
-                  size="sm"
-                  className="bg-meta-accent hover:bg-blue-600"
-                    title={disableAdminAll ? 'Select a coach to edit' : 'Create new team'}
-                  >
-                    {isCreatingTeam ? 'Creating...' : <Plus className="h-4 w-4" />}
-                  </Button>
-                </div>
-              </div>
-
+            <CardContent className="p-3 pt-0">
               {/* Teams List */}
               <div className="space-y-3 max-h-96 overflow-y-auto">
                 {teams.length === 0 ? (
                   <div className="text-center py-8 text-meta-muted">
                     <Users className="mx-auto h-8 w-8 mb-2" />
                     <p>No teams created yet</p>
-                    <p className="text-xs">Create your first team above</p>
+                    <p className="text-xs">Create your first team from the toolbar</p>
                   </div>
                 ) : (
                   teams.map((team) => (

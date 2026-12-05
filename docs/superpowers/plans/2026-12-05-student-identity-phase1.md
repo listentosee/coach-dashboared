@@ -104,7 +104,7 @@
 
   Store `saml.key` as `GAME_PLATFORM_SAML_PRIVATE_KEY` and `saml.crt` as `GAME_PLATFORM_SAML_CERTIFICATE`. I check by name and blank/non-blank only.
 
-## Calls for Scott (made while planning; each changes what the spec said)
+## Calls for Scott — approved 2026-12-05 10:10 PST ("Yes, both": the five calls and Codex execution with Claude auditing)
 
 - **C1. Report card stays in Phase 2.** The report card reads Game Platform activity, which only exists after Phase 2 linking. The student dashboard shows "Report card coming soon". (Spec §6.2 put student access in Phase 1.)
 - **C2. Archive restore is not built here.** No restore feature exists today, and the first restore is needed for the 2028 season. Phase 1 bans archived students' accounts (Task 12). The restore goes to `post-lockdown-list.md` on your yes.

@@ -915,7 +915,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
             <div className="space-y-4">
               {[
                 {k: 'pending', label: 'Pending', color: 'bg-yellow-500'},
-                {k: 'profile', label: 'Profile', color: 'bg-blue-500'},
+                {k: 'profile', label: 'Onboarding', color: 'bg-blue-500'},
                 {k: 'in_the_game_not_compliant', label: 'In The Game NC', color: 'bg-blue-500'},
                 {k: 'complete', label: 'In The Game', color: 'bg-green-500'},
               ].map((row) => {

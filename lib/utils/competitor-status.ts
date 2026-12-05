@@ -54,8 +54,8 @@ export async function updateAllCompetitorStatuses(supabase: any) {
 // Tooltip text for each competitor status. Generic definitions only: never student data.
 export const COMPETITOR_STATUS_HINTS: Record<string, string> = {
   pending: 'Required profile fields are missing; waiting for the profile update.',
-  profile: 'Profile complete; not yet on the game platform.',
-  compliance: 'Profile complete; not yet on the game platform.',
+  profile: 'Profile complete; the system is adding them to the game platform.',
+  compliance: 'Profile complete; the system is adding them to the game platform.',
   in_the_game_not_compliant: 'On the game platform; release or agreement not yet signed.',
   complete: 'On the game platform with a signed release or agreement.',
 };
@@ -79,9 +79,9 @@ export function getStatusDisplayLabel(status: string): string {
     case 'pending':
       return 'Pending';
     case 'profile':
-      return 'Profile';
+      return 'Onboarding';
     case 'compliance':
-      return 'Profile';
+      return 'Onboarding';
     default:
       return status;
   }

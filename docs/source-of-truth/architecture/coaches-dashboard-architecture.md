@@ -837,7 +837,7 @@ Competitor statuses as derived by `calculateCompetitorStatus` and `public.derive
 | Value | Label | Meaning |
 |---|---|---|
 | `pending` | Pending | Required profile fields are missing; waiting for the profile update. |
-| `profile` (legacy `compliance`) | Profile | Profile complete. Completing the profile queues game-platform onboarding automatically (`game_platform_onboard_competitors`); the value lasts until that job finishes. |
+| `profile` (legacy `compliance`) | Onboarding | Profile complete; the system is adding them to the game platform. Completing the profile queues `game_platform_onboard_competitors` automatically; coaches no longer provision by hand. The value stays until that job finishes, so a competitor left here points to a failed onboarding. The label was "Profile" before 2026-12-05. |
 | `in_the_game_not_compliant` | In The Game NC | On the game platform; release or agreement not yet signed. |
 | `complete` | In The Game | On the game platform with a signed release or agreement. |
 

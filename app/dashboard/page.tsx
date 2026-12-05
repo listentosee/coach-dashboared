@@ -778,7 +778,7 @@ export default function DashboardPage() {
         items={[
           { label: 'Total', value: stats.totalCompetitors },
           { label: 'Pending', value: stats.pendingCompetitors, valueClassName: 'text-yellow-400', hint: getStatusDescription('pending') },
-          { label: 'Profile', value: stats.profileCompetitors, valueClassName: 'text-blue-400', hint: getStatusDescription('profile') },
+          { label: 'Onboarding', value: stats.profileCompetitors, valueClassName: 'text-blue-400', hint: getStatusDescription('profile') },
           { label: 'In The Game NC', value: stats.inTheGameNcCompetitors, valueClassName: 'text-blue-400', hint: getStatusDescription('in_the_game_not_compliant') },
           { label: 'In The Game', value: stats.activeCompetitors, valueClassName: 'text-green-400', hint: getStatusDescription('complete') },
           { label: 'Teams', value: stats.totalTeams },

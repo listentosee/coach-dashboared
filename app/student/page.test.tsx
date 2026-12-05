@@ -6,9 +6,10 @@ import StudentPage from './page';
 
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(), from: vi.fn(), select: vi.fn(), eq: vi.fn(), single: vi.fn(),
-  workload: vi.fn(), redirect: vi.fn((target: string) => { throw new Error(target); }),
+  workload: vi.fn(), listStudentAnnouncements: vi.fn(), redirect: vi.fn((target: string) => { throw new Error(target); }),
 }));
 
+vi.mock('@/lib/students/announcements', () => ({ listStudentAnnouncements: mocks.listStudentAnnouncements }));
 vi.mock('next/navigation', () => ({ redirect: mocks.redirect }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({ auth: { getUser: mocks.getUser } }),
@@ -31,6 +32,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.getUser.mockResolvedValue({ data: { user }, error: null });
   mocks.workload.mockReturnValue({ from: mocks.from });
+  mocks.listStudentAnnouncements.mockResolvedValue([{
+    id: 'fixture-announcement', subject: 'Fixture announcement', body_markdown: '**Fixture update**',
+    published_at: '2026-12-05T19:30:00Z',
+  }]);
   mocks.from.mockReturnValue({ select: mocks.select });
   mocks.select.mockReturnValue({ eq: mocks.eq });
   mocks.eq.mockReturnValue({ single: mocks.single });
@@ -49,6 +54,11 @@ it('renders the verified student’s name and handle from their own narrow proje
   expect(document.body.textContent).toContain('cg-ab2cd3');
   expect(document.body.textContent).toContain('Scores coming soon');
   expect(document.body.textContent).toContain('Report card coming soon');
+  expect(document.querySelector('h3')?.textContent).toBe('Fixture announcement');
+  expect(mocks.workload).toHaveBeenCalledTimes(1);
+  expect(mocks.listStudentAnnouncements).toHaveBeenCalledExactlyOnceWith(
+    mocks.workload.mock.results[0].value, 'fixture-coach-id',
+  );
   expect(document.querySelector('a')?.textContent).toBe('Enter the game');
   expect(Array.from(document.querySelectorAll('a'), (link) => link.getAttribute('href')))
     .toEqual(['/api/game-platform/saml/launch']);
@@ -73,6 +83,7 @@ it('shows the coach-link instruction by itself while the profile is pending', as
   mocks.single.mockResolvedValueOnce({ data: { ...competitor, status: 'pending' }, error: null });
   const { document } = await view();
   expect(document.body.textContent).toBe('Finish your profile with the link from your coach');
+  expect(mocks.listStudentAnnouncements).not.toHaveBeenCalled();
   expect(document.querySelector('a')).toBeNull();
 });
 

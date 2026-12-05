@@ -591,7 +591,7 @@
 
 **Contract preservation:** existing email campaigns, drafts and history behave as before. `body_html` is still produced for email.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(announcements): post announcements to student dashboards` (SHA recorded in `student-p1-task11-report.md`).
 - [ ] **Step 1:** Tests.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement.

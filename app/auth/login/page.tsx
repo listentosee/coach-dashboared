@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -14,9 +14,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { supabase } from '@/lib/supabase/client';
 import { finalizeCoachRegistration } from '@/lib/coach-registration/finalize';
+import { GAME_HANDLE_PATTERN } from '@/lib/identity/game-handle-format';
+import { normalizeSignInName } from '@/lib/identity/sign-in-name';
 
 const loginSchema = z.object({
-  email: z.string().email('Please enter a valid email address'),
+  email: z.string().trim().min(1, 'Email or game handle is required'),
   password: z.string().min(1, 'Password is required'),
 });
 
@@ -42,6 +44,15 @@ export default function LoginPage() {
     },
   });
 
+  const { setValue } = form;
+  useEffect(() => {
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const handle = fragment.get('handle');
+    if (handle === null) return;
+    if (GAME_HANDLE_PATTERN.test(handle)) setValue('email', handle);
+    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+  }, [setValue]);
+
   const onSubmit = async (values: z.infer<typeof loginSchema>) => {
     const captchaToken = pendingToken.current;
     if (!captchaToken || submitting.current) return;
@@ -52,10 +63,15 @@ export default function LoginPage() {
 
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
-        ...values,
+        email: normalizeSignInName(values.email),
+        password: values.password,
         options: { captchaToken },
       });
       if (error) throw error;
+      if (data.user?.app_metadata?.account_type === 'student') {
+        router.push('/student');
+        return;
+      }
       if (data.user && new URLSearchParams(window.location.search).get('finishRegistration') === '1') {
         const { data: profile } = await supabase.from('profiles')
           .select('coach_registration_pending, must_change_password')
@@ -70,7 +86,7 @@ export default function LoginPage() {
       setError(
         error && typeof error === 'object' && 'code' in error && error.code === 'captcha_failed'
           ? 'Verification failed. Please try again.'
-          : 'Invalid email or password. Please try again.',
+          : 'Invalid email, game handle, or password. Please try again.',
       );
     } finally {
       setCaptchaToken(null);
@@ -105,14 +121,15 @@ export default function LoginPage() {
                 name="email"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="sr-only">Email address</FormLabel>
+                    <FormLabel className="sr-only">Email or game handle</FormLabel>
                     <FormControl>
                       <Input
                         {...field}
-                        type="email"
-                        autoComplete="email"
+                        type="text"
+                        autoComplete="username"
+                        autoCapitalize="none"
                         className="appearance-none relative block w-full px-3 py-2 border border-meta-border placeholder-meta-muted text-meta-light bg-meta-card rounded-md focus:outline-none focus:ring-meta-accent focus:border-meta-accent focus:z-10 sm:text-sm"
-                        placeholder="Email address"
+                        placeholder="Email or game handle"
                       />
                     </FormControl>
                     <FormMessage />

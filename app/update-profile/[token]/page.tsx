@@ -271,6 +271,14 @@ export default function UpdateProfilePage() {
         throw new Error(errorData?.message || 'Failed to update profile');
       }
 
+      const { data } = await response.json().catch(() => ({}));
+      const activation = data?.activation;
+      if (typeof activation?.token === 'string' && typeof activation?.handle === 'string') {
+        const fragment = new URLSearchParams({ t: activation.token, h: activation.handle });
+        router.replace(`/auth/activate#${fragment}`);
+        return;
+      }
+
       setSuccess(true);
     } catch (error: unknown) {
       setError(error instanceof Error ? error.message : 'Failed to update profile');

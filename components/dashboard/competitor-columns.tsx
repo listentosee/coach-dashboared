@@ -40,6 +40,8 @@ export interface Competitor {
   participation_agreement_signed: boolean;
   participation_agreement_date?: string;
   game_platform_onboarding_email?: string | null;
+  game_handle?: string | null;
+  student_sign_in?: 'ready' | 'pending' | null;
   game_platform_id?: string;
   game_platform_synced_at?: string;
   game_platform_sync_error?: string | null;
@@ -131,6 +133,10 @@ export const createCompetitorColumns = (
           <div className="font-medium text-meta-light">
             {competitor.first_name} {competitor.last_name}
           </div>
+          {competitor.game_handle && <div className="text-xs text-meta-muted">{competitor.game_handle}</div>}
+          {competitor.student_sign_in === 'pending' && (
+            <Badge variant="outline" className="mt-1">Sign-in pending</Badge>
+          )}
           {onboardedEmail && (
             <div className="text-xs text-meta-muted">
               {onboardedEmail}

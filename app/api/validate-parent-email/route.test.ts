@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CredentialUnavailableError } from '@/lib/secrets'
 import { POST } from './route';
 
-const mocks = vi.hoisted(() => ({ findActiveProfileUpdateToken: vi.fn(), deliverability: vi.fn() }));
+const mocks = vi.hoisted(() => ({ findActiveProfileUpdateToken: vi.fn(), deliverability: vi.fn(), serviceClient: vi.fn(), scopedClient: vi.fn() }));
 
 vi.mock('@/lib/secrets', () => ({
   CredentialUnavailableError: class CredentialUnavailableError extends Error {},
@@ -12,13 +12,17 @@ vi.mock('@/lib/secrets', () => ({
 vi.mock('@/lib/competitors/profile-update-token', () => ({
   findActiveProfileUpdateToken: mocks.findActiveProfileUpdateToken,
 }));
+vi.mock('@/lib/supabase/server', () => ({ getServiceRoleSupabaseClient: mocks.serviceClient }));
+vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: mocks.scopedClient }));
 vi.mock('@/lib/validation/email-deliverability', () => ({ checkEmailDeliverability: mocks.deliverability }));
 
 const email = 'fixture@example.invalid';
+const scopedClient = { from: vi.fn() };
 
 function check(profileToken?: string) {
   return POST(new NextRequest('https://dashboard.example.invalid/api/validate-parent-email', {
     method: 'POST',
+    headers: { Cookie: 'sb-fixture-auth-token=fixture-student' },
     body: JSON.stringify({ email, profileToken }),
   }), {});
 }
@@ -26,6 +30,7 @@ function check(profileToken?: string) {
 describe('parent email validation', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.scopedClient.mockResolvedValue(scopedClient);
     mocks.findActiveProfileUpdateToken.mockResolvedValue(null);
     mocks.deliverability.mockResolvedValue({ isValid: true });
   });
@@ -50,7 +55,7 @@ describe('parent email validation', () => {
 
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ data: null, error: { code: 'NOT_AUTHENTICATED', message: 'Invalid profile link.' } });
-    expect(mocks.findActiveProfileUpdateToken).toHaveBeenCalledExactlyOnceWith(token);
+    expect(mocks.findActiveProfileUpdateToken).toHaveBeenCalledExactlyOnceWith(token, scopedClient);
     expect(mocks.deliverability).not.toHaveBeenCalled();
   });
 
@@ -67,6 +72,9 @@ describe('parent email validation', () => {
     const response = await check('fixture');
 
     expect(response.status).toBe(200);
+    expect(mocks.scopedClient).toHaveBeenCalledExactlyOnceWith('coach_app');
+    expect(mocks.findActiveProfileUpdateToken).toHaveBeenCalledExactlyOnceWith('fixture', scopedClient);
+    expect(mocks.serviceClient).not.toHaveBeenCalled();
     expect(await response.json()).toEqual({ data: { valid: true }, error: null });
     expect(mocks.deliverability).toHaveBeenCalledExactlyOnceWith(email);
   });

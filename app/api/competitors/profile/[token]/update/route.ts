@@ -4,13 +4,13 @@ import { error as apiError, success } from '@/lib/api/response';
 import { ApiException } from '@/lib/errors';
 import { CredentialUnavailableError } from '@/lib/secrets';
 import { NextRequest, NextResponse } from 'next/server';
-import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
+import { createScopedServerClient } from '@/lib/supabase/scoped-server';
 import { findActiveProfileUpdateToken } from '@/lib/competitors/profile-update-token';
 import { z } from 'zod';
 import { calculateCompetitorStatus } from '@/lib/utils/competitor-status';
 import { logger } from '@/lib/logging/safe-logger';
 import { assertEmailsUnique, EmailConflictError } from '@/lib/validation/email-uniqueness';
-import { maybeAutoOnboardCompetitor } from '@/lib/integrations/game-platform/auto-onboard';
+import { issueActivationToken, provisionStudentAccount } from '@/lib/students/account';
 import { checkEmailDeliverability, type EmailDeliverabilityResult } from '@/lib/validation/email-deliverability';
 import { requestHostnames, verifyTurnstile } from '@/lib/auth/turnstile';
 import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions';
@@ -69,13 +69,13 @@ export const PUT = apiHandler(async (
     }
 
     const { token } = await context.params;
-    const competitorId = await findActiveProfileUpdateToken(token);
+    const supabase = await createScopedServerClient('coach_app');
+    const competitorId = await findActiveProfileUpdateToken(token, supabase);
     if (!competitorId) {
       return apiError("NOT_FOUND", "Profile not found or token expired", 404);
     }
 
     const validatedData = ProfileUpdateSchema.parse(body);
-    const supabase = getServiceRoleSupabaseClient();
     const { data: existingCompetitor, error: fetchError } = await supabase
       .from('competitors')
       .select('parent_email')
@@ -155,31 +155,30 @@ export const PUT = apiHandler(async (
     }
 
     // Calculate and update status
-    const previousStatus = competitor.status;
     const newStatus = calculateCompetitorStatus(competitor);
     const { error: statusError } = await supabase
       .from('competitors')
       .update({ status: newStatus })
       .eq('id', competitorId);
 
+    let activation: { token: string; handle: string } | undefined;
     if (statusError) {
       logger.error('Profile status update failed');
-      // Don't fail the entire request, just log the error
-    } else {
-      await maybeAutoOnboardCompetitor({
-        supabase,
-        competitorId: competitorId,
-        previousStatus,
-        nextStatus: newStatus,
-        userId: null,
-        logger,
-      });
+    } else if (newStatus !== 'pending') {
+      try {
+        const { handle } = await provisionStudentAccount(supabase, competitorId);
+        activation = { token: await issueActivationToken(supabase, competitorId), handle };
+      } catch {
+        logger.error('Student account provisioning failed');
+      }
     }
 
+    const { auth_user_id: _authUserId, game_handle: _gameHandle, ...profile } = competitor;
     return NextResponse.json(success({
-      competitor,
-      message: 'Profile updated successfully'
-    }));
+      competitor: profile,
+      message: 'Profile updated successfully',
+      ...(activation && { activation }),
+    }), { headers: { 'Cache-Control': 'no-store' } });
 
   } catch (error) {
     if (error instanceof ApiException) throw error;

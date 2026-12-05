@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
   competitorReads: vi.fn(),
   update: vi.fn(),
   enqueueJob: vi.fn(),
-  onboard: vi.fn(),
 }));
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock('@/lib/utils/admin-check', () => ({ isUserAdmin: mocks.admin }));
@@ -18,7 +17,6 @@ vi.mock('@/lib/validation/email-uniqueness', () => ({
   EmailConflictError: class extends Error {},
 }));
 vi.mock('@/lib/jobs/queue', () => ({ enqueueJob: mocks.enqueueJob }));
-vi.mock('@/lib/integrations/game-platform/auto-onboard', () => ({ maybeAutoOnboardCompetitor: mocks.onboard }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     auth: { getUser: mocks.session },
@@ -77,7 +75,6 @@ it('uses the prior persisted status and the new database-derived status to enque
     taskType: 'game_platform_onboard_competitors',
     payload: { competitorIds: [competitorId], coachId, initiatedByUserId: coachId, onlyActive: false, source: 'manual' },
   });
-  expect(mocks.onboard).not.toHaveBeenCalled();
 });
 
 it('does not enqueue a profile edit that stays in the same state', async () => {
@@ -85,5 +82,4 @@ it('does not enqueue a profile edit that stays in the same state', async () => {
 
   expect((await put()).status).toBe(200);
   expect(mocks.enqueueJob).not.toHaveBeenCalled();
-  expect(mocks.onboard).not.toHaveBeenCalled();
 });

@@ -1,30 +1,37 @@
 # Game Platform Integration Spec
 
+## Student sign-in in Phase 1
+
+Students start game sign-in from **Enter the game** after completing their profile and activating their student account. The approved partner contract uses just-in-time creation at the first SAML sign-in. Hosted acceptance in the SkillBit Labs test organization is a release gate. The dashboard does not infer a verified Game Platform mapping from sign-in. Existing linked activity follows the canonical mapping, and the JIT lookup and linking job are Phase 2 work. [SkillBit SAML](sso-partner-integration.md#skillbit-saml-launch) · [Student dashboard](../features/student-dashboard.md) · [Phase 2 linking design](../../superpowers/specs/2026-12-04-student-identity-saml-dashboard-design.md#46-skillbit-link-under-jit-creation-d16--phase-2-provisional)
+
+Game handles use `cg-` and six characters from the game-handle alphabet. A shared registry makes a handle unique across coaches and competitors. A handle becomes immutable once set. Student profile completion assigns it, and coach registration attempts assignment after updating the coach profile. The launch route can assign a missing handle under the verified session's workload role, `coach_app` for a coach or `coach_admin` for an administrator. [Handle format](../../../lib/identity/game-handle-format.ts) · [Registry and guards](../../../supabase/migrations/20261205120200_game_handles.sql) · [Coach finalizer](../../../app/api/coaches/register/route.ts) · [SAML launch](../../../app/api/game-platform/saml/launch/route.ts) · [Administrator registry migration](../../../supabase/migrations/20261205120700_admin_game_handles.sql)
+
+Competitor pre-provisioning through MetaCTF `createUser` is switched off. Legacy enqueue callers can still submit the existing job shape. The service returns `skipped_sso_jit` after checking the competitor's scope, and a force-reonboard job leaves mappings and sync fields intact. Coach provisioning and already-linked score and team integrations retain their existing paths. [Service](../../../lib/integrations/game-platform/service.ts) · [Competitor onboarding worker](../../../lib/jobs/handlers/gamePlatformOnboardCompetitors.ts)
+
 ## Verified student activity access
 
 The existing worker and trusted server routes bind a provider user to the actual competitor UUID. An authenticated session may read its own mappings through the existing profile policies. Mapping writes belong to the integration identity. Coach reads of challenge solves, Flash CTF events, and sync state follow that canonical binding and the current competitor owner. The three activity tables admit verified admins for their existing reports and have no anonymous or browser mutation grants. PostgreSQL evaluates the coach's allowed student IDs and the admin check once per activity query.
 
-Dashboard and work-based learning queries resolve linked IDs from the authenticated roster and the same server-owned mapping before using their existing reporting clients. Ordinary coach reports omit activity until onboarding supplies a verified binding. The public shared analytics path continues through its existing authorized aggregate. Internal sync requires its configured secret. Admin operators use the existing worker enqueue route.
+Dashboard and work-based learning queries resolve linked IDs from the authenticated roster and the same server-owned mapping before using their existing reporting clients. Ordinary coach reports show activity only for a verified binding. [Roster and mapping verification](../../../lib/integrations/game-platform/repository.ts) The public shared analytics path continues through its existing authorized aggregate. Internal sync requires its configured secret. Admin operators use the existing worker enqueue route.
 
 When a verified session syncs a team, it reads the current team owner's coach mapping. A missing or pending mapping queues the existing coach-onboarding worker for that owner and returns a fixed connection status before calling the provider or writing sync state. The existing trusted worker and secret-gated sync route explicitly enable provisioning.
 
 The Game Platform Roster at `/dashboard/admin-tools/game-platform-roster` verifies the signed-in admin and uses the same session for the coach list, selected coach's competitors, mapping rows, and six-column sync-state lookup. Only verified bindings contribute sync-state keys. Unlinked students remain in the roster with their mapping review status and no sync activity or linked platform ID. A failed roster query shows a fixed error without a partial roster.
 
 ## 1. Objectives
-- Enable coaches to add profile-complete competitors to the SynED Game Platform (even before releases are complete) and keep platform rosters in sync with our internal data.
+- Give profile-complete students access to the game through SAML and keep existing linked rosters in sync. [SkillBit SAML](sso-partner-integration.md#skillbit-saml-launch)
 - Mirror team structure and roster changes between Coach Dashboard and the Game Platform in near real-time.
 - Provide visibility into Game Platform activity (scores, assignments, sync health) from a dedicated dashboard section.
 
 ## 2. Context & Constraints
 
-**Competitor onboarding from a verified session.** Student creation accepts ordinary roster fields. Platform identifiers are established through onboarding. The provider request uses the checked competitor row's UUID. The service requires that exact identifier and a valid provider user ID in the response before persisting a link. Existing protected canonical links give the worker its repeat-onboarding check. When an owned student becomes eligible from a coach or acting-admin session, the app queues the competitor and coach scope for the background worker and records the verified actor. An unlinked team member is saved locally and queued. After onboarding, the worker synchronizes the student's current team memberships. A linked team member keeps immediate team sync. On team removal the app rechecks competitor ownership before queuing onboarding for remaining memberships and synchronizes the team from which the membership was removed. Successful worker onboarding records the same FERPA disclosure categories as the existing trusted direct onboarding paths.
-- The Game Platform provides REST endpoints under `/integrations/syned/v1/...` requiring an `Authorization` header (token format TBD).
-- Status model: `pending` (profile incomplete) → `profile` (profile complete, not onboarded) → `in_the_game_not_compliant` (onboarded without release) → `complete` (onboarded with release). Legacy `compliance` is treated as `profile` for onboarding eligibility.
+**Competitor status and linking.** `pending` indicates an incomplete profile. A completed profile without a Game Platform mapping is `profile`. With a linked Game Platform ID, release state determines `in_the_game_not_compliant` or `complete`. Legacy `compliance` renders as Profile. [Status calculation and labels](../../../lib/utils/competitor-status.ts)
+- The Game Platform provides REST endpoints under `/integrations/syned/v1/...`. Existing access uses the scoped credential reader. [Game Platform client](../../../lib/integrations/game-platform/client.ts) · [Vault manifest](../../../deploy/db-roles/vault-readers.json)
 - App uses Next.js 15 with React Query, Supabase as primary data store, and role-based gating for coaches/admins.
 - Network access is restricted; remote calls must be proxied through server-side code (Next.js Route Handlers or Server Actions).
 
 ## 3. Success Criteria
-1. Competitors auto-onboard when they reach `profile` status (legacy `compliance` still allowed); onboarding updates status to `in_the_game_not_compliant` or `complete` depending on release completion.
+1. Profile-complete students with a handle can launch SkillBit with SAML. A hosted first sign-in must verify partner-side just-in-time creation. [Launch route](../../../app/api/game-platform/saml/launch/route.ts) · [Release checks](../../superpowers/plans/2026-12-05-student-identity-phase1.md#release-check-after-all-tasks-merge-production)
 2. Team CRUD operations in Coach Dashboard automatically reflect on the Game Platform (create/update roster assignments within 60s).
 3. Dashboard shows synchronized data with last sync timestamps and actionable error states.
 4. Integration code is covered by unit/integration tests plus live API smoke coverage and an operational runbook exists.
@@ -47,7 +54,7 @@ The current `GamePlatformClient` ([lib/integrations/game-platform/client.ts](../
 | Domain                | Game Platform Endpoint                                       | Client method | Notes |
 |----------------------|---------------------------------------------------------------|---------------|-------|
 | Lookup user          | `GET /users` (query: `syned_user_id`)                         | `getUser` | Idempotency check before creation; returns `metactf_user_status`, `metactf_username`. |
-| Create competitor    | `POST /users` (body: `UserCreate`)                            | `createUser` | Requires role, email, `syned_user_id` for idempotency. |
+| Create user          | `POST /users` (body: `UserCreate`)                            | `createUser` | The existing coach provisioning path still calls it. |
 | Reset password       | `POST /auth/send_password_reset_email`                        | `sendPasswordReset` | Trigger via coach actions (optional). |
 | Create team          | `POST /teams` (body: `TeamCreate`)                            | `createTeam` | Needs `syned_coach_user_id`, `syned_team_id`, `division`, `affiliation`. |
 | Delete team          | `POST /teams/delete` (body: `{ syned_team_id }`)              | `deleteTeam` | Only callable when team has no members. |
@@ -64,7 +71,7 @@ The current `GamePlatformClient` ([lib/integrations/game-platform/client.ts](../
 
 ## 6. Supabase Schema Changes
 - `competitors` table
-  - `game_platform_id UUID` (nullable, unique) — remote `syned_user_id`.
+  - `game_platform_id text` (nullable, unique) stores the verified remote `syned_user_id`. [Competitor schema](../../../supabase/migrations/20251020011615_remote_schema.sql) · [Verified mapping helper](../../../lib/integrations/game-platform/repository.ts)
   - `game_platform_sync_error TEXT` — last error message for UI display.
   - `game_platform_synced_at TIMESTAMP` — last successful sync.
 - `teams` table
@@ -95,12 +102,12 @@ The Coach Dashboard JSON routes for the Game Platform use the shared API respons
    - Methods: `getUser`, `createUser`, `sendPasswordReset`, `createTeam`, `deleteTeam`, `assignMemberToTeam`, `unassignMemberFromTeam`, `getTeamAssignments`, `getScores`, `getFlashCtfProgress`.
    - Accepts AbortSignal for cancellation and supports structured logging via `logger` option.
 2. **Service Layer (`lib/integrations/game-platform/service.ts`)**
-   - `onboardCompetitor(competitorId)` orchestrates user creation, Supabase update, status recompute.
+   - `onboardCompetitorToGamePlatform` checks the competitor and coach scope, then returns `skipped_sso_jit`. [Service](../../../lib/integrations/game-platform/service.ts)
    - `syncTeam(teamId)` ensures remote team exists, creates/updates metadata, syncs roster.
    - `deleteTeamFromGamePlatform(teamId)` calls MetaCTF API to delete team, skips if not synced, logs errors but doesn't block local deletion.
    - `syncScores(teamId | null)` fetches ODL scores, stores snapshots.
 3. **Route Handlers (`app/api/game-platform/...`)**
-   - `POST /competitors/{id}`: guard on `status in ('profile', 'compliance')`, invoke service, return updated competitor DTO (UI control disabled; endpoint reserved for manual/admin use).
+   - `POST /api/game-platform/competitors/{id}` keeps the owned-row and integration checks and can queue the legacy job. That job reports a skip under Phase 1. [Route](../../../app/api/game-platform/competitors/%5Bid%5D/route.ts) · [Worker](../../../lib/jobs/handlers/gamePlatformOnboardCompetitors.ts)
    - `POST /teams/{id}/sync`: triggered from UI or background to push latest roster.
    - `DELETE /api/teams/{id}`: validates no members exist, calls Game Platform deletion API, then deletes local record. Returns error if members exist or if local deletion fails. API deletion failures are logged but don't block local cleanup.
    - `POST /scores/sync`: cron endpoint for scheduled score ingestion.
@@ -110,7 +117,7 @@ The Coach Dashboard JSON routes for the Game Platform use the shared API respons
 
 ## 8. Frontend Updates
 - Competitor list row (in `app/dashboard/page.tsx`)
-  - "Add to Game Platform" control remains disabled; tooltip explains auto-onboarding runs when status reaches `profile`.
+  - The coach roster shows game handles and a sign-in pending badge for eligible competitors awaiting account setup. **Enter the game** appears in the coach dashboard header. [Roster columns](../../../components/dashboard/competitor-columns.tsx) · [Coach layout](../../../app/dashboard/layout.tsx)
 - Team management UI
   - Ensure create/update forms propagate division & affiliation (match Game Platform enum values).
   - When members are added/removed, show inline badge for remote sync status (e.g., `Synced`, `Pending`, `Error`).
@@ -193,14 +200,14 @@ Admins can manually trigger syncs via Admin Tools:
 - **Service Tests**: Use Supabase test harness or in-memory substitute to ensure status transitions and DB writes.
 - **Route Tests**: Next.js Route Handler tests verifying auth gating and payload validation.
 - **UI Tests**: Playwright scenarios for enabling/disabling the button, successful sync, and error state display.
-- **Manual QA**: Sandbox token to run through competitor onboarding, team creation, roster edits, and score polling.
+- **Manual QA** verifies first SkillBit sign-in with the test organization and checks existing team creation, roster edits and score polling separately. [Phase 1 release checks](../../superpowers/plans/2026-12-05-student-identity-phase1.md#release-check-after-all-tasks-merge-production)
 
 ## 13. Deployment & Rollout
 - Feature flag the Game Platform integration (e.g., `NEXT_PUBLIC_GAME_PLATFORM_ENABLED`) to allow progressive rollout.
 - Migrate database ahead of code deploy; run data backfills to attach existing external IDs.
 - Deploy client + API wrapper, release to internal testers, monitor logs.
 - After validation, enable feature for all coaches and communicate workflow changes.
-- After deploy, run one-off status recompute and job-queue backfill for existing `profile`/legacy `compliance` competitors with no `game_platform_id`.
+- For Phase 1, verify the new SAML launch with the SkillBit Labs test organization. Existing competitor onboarding backfill jobs settle as skipped. [Release checks](../../superpowers/plans/2026-12-05-student-identity-phase1.md#release-check-after-all-tasks-merge-production) · [Worker](../../../lib/jobs/handlers/gamePlatformOnboardCompetitors.ts)
 
 ## 14. Open Questions
 1. Confirm the expected `Authorization` scheme and token lifecycle (expiry, refresh).
@@ -209,7 +216,9 @@ Admins can manually trigger syncs via Admin Tools:
 4. Clarify ODL score payload structure to define schema and scoreboard calculations.
 5. Are there rate limits or concurrency constraints we must respect when syncing large rosters?
 
-## 15. Implementation Checklist
+## 15. Historical implementation checklist
+
+This records implementation before the student SAML cutover. The Phase 1 section above governs competitor sign-in.
 - [x] Obtain API credentials and sample payloads from SynED/MetaCTF.
 - [x] Implement `GamePlatformClient` scaffold with integration smoke tests.
 - [x] Ship Supabase migrations for new columns/tables and update status triggers.
@@ -234,7 +243,9 @@ Admins can manually trigger syncs via Admin Tools:
   - [x] Scaffold React components (`GlobalStats`, `Leaderboard`, `TeamsGrid`, `AlertsPanel`, `Timeline`) under `app/dashboard/game-platform/` using placeholder data.
   - [x] Wire components to real services once API payloads are confirmed; incorporate loading/error states and "last updated" metadata.
 
-## 17. MetaCTF API Update – Refactoring Plan
+## 17. MetaCTF API Update – Historical Refactoring Plan
+
+The completed provisioning checklist records the earlier integration. The Phase 1 section above specifies current competitor sign-in.
 
 ### 17.1 API Contract Deltas (Dec 2024)
 - `GET /integrations/syned/v1/users`: new lookup by `syned_user_id`; response includes `metactf_user_status` and `metactf_username`.
@@ -816,6 +827,8 @@ Coach-facing report under Coach Tools (`/dashboard/work-based-learning-hours`) t
 ---
 
 **Earlier verification:** 2026-12-01 for the onboarding and team handoffs, game activity scope, and report projection using synthetic application tests and local replay. The verified admin roster session and exact P11 mapping and sync-state projections were checked locally. Hosted roster preview verification follows P11. Earlier verification 2026-05-03 against commit `5b49f3ef`. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
-**Notes:** Verified client surface (10 methods), retry config (3 attempts), env vars (`GAME_PLATFORM_API_TOKEN`, `GAME_PLATFORM_API_BASE_URL`), and sync-job structure against `lib/integrations/game-platform/*` and `lib/jobs/handlers/gamePlatform*`. Updated §5 API surface to include `getUser`, `unassignMemberFromTeam`, `getFlashCtfProgress`. Added as-built note in §7 (paths live under `lib/integrations/game-platform/`, not `lib/game-platform/`). Flagged §20 (batched sync) as design-future — no `batching.ts` exists yet and `game_platform_sync_runs` lacks the proposed batch columns. Open concern: `lib/integrations/game-platform/service.ts` still uses raw `createClient` with the service-role key in several places (lines 503, 1157, 1629, 1735) rather than `getServiceRoleSupabaseClient()`; route handlers have migrated, services have not.
+**Notes:** Verified client surface (10 methods), retry config (3 attempts), env vars (`GAME_PLATFORM_API_TOKEN`, `GAME_PLATFORM_API_BASE_URL`), and sync-job structure against `lib/integrations/game-platform/*` and `lib/jobs/handlers/gamePlatform*`. Updated §5 API surface to include `getUser`, `unassignMemberFromTeam`, `getFlashCtfProgress`. Added as-built note in §7 (paths live under `lib/integrations/game-platform/`, not `lib/game-platform/`). Flagged §20 (batched sync) as design-future — no `batching.ts` exists yet and `game_platform_sync_runs` lacks the proposed batch columns. The server workload helper now supplies scoped data access in the service. [Service](../../../lib/integrations/game-platform/service.ts) · [Central workload client](../../../lib/supabase/server.ts)
 
-**Last verified:** 2026-12-03 for B7c. Local route tests verified the coach and acting-coach ownership queries and the response envelope.
+B7c verification on 2026-12-03 covered coach and acting-coach ownership queries and the response envelope.
+
+**Last verified:** 2026-12-05 against Phase 1 baseline `a9c4562c` and the subsequent administrator-role migration. The competitor service and worker skips, handle allocation and SAML signature were verified with local tests and fixtures. Hosted JIT acceptance remains a release check.

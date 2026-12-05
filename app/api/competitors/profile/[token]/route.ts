@@ -4,7 +4,7 @@ import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
-import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
+import { createScopedServerClient } from '@/lib/supabase/scoped-server';
 import { findActiveProfileUpdateToken } from '@/lib/competitors/profile-update-token';
 import { logger } from '@/lib/logging/safe-logger';
 
@@ -17,12 +17,12 @@ export const GET = apiHandler(async (
 
   try {
     const { token } = await context.params;
-    const competitorId = await findActiveProfileUpdateToken(token);
+    const supabase = await createScopedServerClient('coach_app');
+    const competitorId = await findActiveProfileUpdateToken(token, supabase);
     if (!competitorId) {
       return apiError("NOT_FOUND", "Profile not found or token expired", 404);
     }
 
-    const supabase = getServiceRoleSupabaseClient();
     const { data: competitor, error } = await supabase
       .from('competitors')
       .select('*')
@@ -35,9 +35,8 @@ export const GET = apiHandler(async (
       return apiError("NOT_FOUND", "Profile not found or token expired", 404);
     }
 
-    return NextResponse.json(success({
-      profile: competitor
-    }));
+    const { auth_user_id: _authUserId, game_handle: _gameHandle, ...profile } = competitor;
+    return NextResponse.json(success({ profile }));
 
   } catch (caught) {
     if (caught instanceof ApiException) throw caught;

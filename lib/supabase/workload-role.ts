@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { cookies } from 'next/headers'
 
-type WorkloadRole = 'coach_app' | 'coach_admin'
+type WorkloadRole = 'coach_app' | 'coach_admin' | 'coach_student'
 type RoleSessionClient = {
   auth: Pick<SupabaseClient['auth'], 'getUser'>
   from: SupabaseClient['from']
@@ -35,10 +35,14 @@ export async function resolveWorkloadRole(
     const supabase = createSessionClient()
     const verified = await supabase.auth.getUser()
     if (verified.error || !verified.data.user) return 'coach_app'
-    const profile = await supabase.from('profiles').select('role').eq('id', verified.data.user.id).maybeSingle()
-    if (profile.error || !profile.data) return 'coach_app'
-
-    const role = profile.data.role === 'admin' ? 'coach_admin' : 'coach_app'
+    let role: WorkloadRole
+    if (verified.data.user.app_metadata?.account_type === 'student') {
+      role = 'coach_student'
+    } else {
+      const profile = await supabase.from('profiles').select('role').eq('id', verified.data.user.id).maybeSingle()
+      if (profile.error || !profile.data) return 'coach_app'
+      role = profile.data.role === 'admin' ? 'coach_admin' : 'coach_app'
+    }
     if (cachedRoles.size >= cacheLimit) {
       const oldest = cachedRoles.keys().next()
       if (!oldest.done) cachedRoles.delete(oldest.value)

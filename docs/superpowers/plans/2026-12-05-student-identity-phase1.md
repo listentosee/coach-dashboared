@@ -155,7 +155,7 @@
 
 **Contract preservation:** the existing four roles, their pins and grants are unchanged (the assert compares them before and after).
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(db): add the coach_student workload role` (SHA recorded in `student-p1-task1-report.md`).
 - [ ] **Step 1:** Write the assert file with the denials above, plus positive checks for each granted column.
 - [ ] **Step 2:** Run it on a disposable replay of `main`. Expected: FAIL (role missing).
 - [ ] **Step 3:** Write the migration and manifest changes, using O1's issuer id and subject.
@@ -189,7 +189,7 @@
 
 **Contract preservation:** service_role and workload-pin branches of the guard are byte-identical apart from the added branch. Coach and admin storage behavior is unchanged.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(db): refuse student tokens at the Data API and in Storage` (SHA recorded in `student-p1-task2-report.md`).
 - [ ] **Step 1:** Write the assert file. It starts from the latest guard definition in `20261203210000_data_api_service_role_enforcement.sql`.
 - [ ] **Step 2:** Replay. Expected: FAIL (student allowed).
 - [ ] **Step 3:** Write the migration (`CREATE OR REPLACE FUNCTION public.data_api_guard()`, the policies).
@@ -216,7 +216,7 @@
 
 **Contract preservation:** no cookie → `coach_app`; `getUser` error → `coach_app`; admin profile → `coach_admin`; coach → `coach_app`.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(auth): resolve student sessions to coach_student` (SHA recorded in `student-p1-task3-report.md`).
 - [ ] **Step 1:** Add tests:
   - `it('resolves a student session to coach_student and never reads profiles')` asserts the result is `'coach_student'` and the `from` mock was not called;
   - `it('keeps coach and admin resolution unchanged')`.
@@ -264,7 +264,7 @@
 
 **Contract preservation:** existing server-owned columns stay guarded.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(identity): immutable cg- game handles` (SHA recorded in `student-p1-task4-report.md`).
 - [ ] **Step 1:** Tests:
   - `generateGameHandle()` matches `/^cg-[abcdefghjkmnpqrstuvwxyz23456789]{6}$/` across 1,000 draws;
   - `ensureGameHandle` returns the existing handle without inserting;
@@ -309,7 +309,7 @@
 
 **Contract preservation:** coach registration through `handle_new_user` is unchanged (existing `app/api/auth/register` tests still pass).
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(students): student auth accounts and hashed activation tokens` (SHA recorded in `student-p1-task5-report.md`).
 - [ ] **Step 1:** Tests:
   - `provisionStudentAccount` calls `createUser` with `{ email: 'cg-…@cyber-guild.org', email_confirm: true, app_metadata: { account_type: 'student' } }` and no `password`;
   - a second call does not call `createUser`;
@@ -342,7 +342,7 @@
 - Consumes: Task 4 `ensureGameHandle`; Task 5 `provisionStudentAccount`, `issueActivationToken`, `redeemActivationToken`; `updateUserById`.
 - Produces:
   - `onboardCompetitorToGamePlatform` returns `{ status: 'skipped_sso_jit', competitor }` right after loading the competitor, before any client call (add it to `OnboardResult`). Every existing enqueue site becomes harmless.
-  - `maybeAutoOnboardCompetitor` is deleted and its three call sites removed (profile update, `zoho/webhook`, `zoho/upload-manual`).
+  - The legacy automatic competitor onboarding helper and its three call sites are removed (profile update, `zoho/webhook`, `zoho/upload-manual`).
   - The profile update route uses `createScopedServerClient('coach_app')` instead of `getServiceRoleSupabaseClient()`. It is a token-authorized public route, so its identity must not follow a visitor's cookies.
   - When the new status is not `pending`, the route calls `provisionStudentAccount`, then `issueActivationToken`, and adds `activation: { token, handle }` to the response. On failure it logs `'Student account provisioning failed'` (no identifiers) and returns the save as successful without `activation`.
   - `TURNSTILE_ACTIONS.studentActivate = 'student-activate'`.
@@ -370,7 +370,7 @@
 
 **Contract preservation:** profile validation, email-uniqueness, parent-email deliverability and token invalidation are unchanged. Coach-side status values are unchanged; `game_platform_id` is left null in Phase 1.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(students): activation at profile complete; stop MetaCTF onboarding` (SHA recorded in `student-p1-task6-report.md`).
 - [ ] **Step 1:** Tests:
   - `it('does not call the game platform on profile complete')`;
   - `it('returns an activation token once when the profile completes')`;
@@ -416,7 +416,7 @@
 
 **Contract preservation:** coach and admin redirects, the `must_change_password` gate and Turnstile on login are unchanged. Recovery does not reveal whether an account exists.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(auth): confine students to /student; handle sign-in` (SHA recorded in `student-p1-task7-report.md`).
 - [ ] **Step 1:** Tests for each rule above.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement.
@@ -457,7 +457,7 @@
 
 **Contract preservation:** N/A (new module).
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(saml): signed SkillBit SAML Response` (SHA recorded in `student-p1-task8-report.md`).
 - [ ] **Step 1:** Write the tests above.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** `pnpm add xml-crypto@6.4.0`; implement both functions.
@@ -506,7 +506,7 @@
 
 **Contract preservation:** coach registration behavior is unchanged (existing tests). The MetaCTF coach `createUser` stays until Phase 2.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(saml): launch and metadata routes` (SHA recorded in `student-p1-task9-report.md`).
 - [ ] **Step 1:** Write the route tests.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Readers, migration, routes, finalizer call.
@@ -551,7 +551,7 @@
 
 **Contract preservation:** the coach dashboard is unchanged apart from the link.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(students): student dashboard shell` (SHA recorded in `student-p1-task10-report.md`).
 - [ ] **Step 1:** Tests.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement.
@@ -591,7 +591,7 @@
 
 **Contract preservation:** existing email campaigns, drafts and history behave as before. `body_html` is still produced for email.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(announcements): post announcements to student dashboards` (SHA recorded in `student-p1-task11-report.md`).
 - [ ] **Step 1:** Tests.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement.
@@ -622,7 +622,7 @@
 
 **Contract preservation:** archive key proof, pause requirement and snapshot counts are unchanged.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(archive): ban archived student accounts` (SHA recorded in `student-p1-task12-report.md`).
 - [ ] **Step 1:** Tests.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement (plus the snapshot migration if needed).
@@ -649,12 +649,12 @@
 
 **Verification contract:**
 - Every factual claim is checked against the merged code with a grep cited in the commit.
-- `git grep -n "maybeAutoOnboardCompetitor\|getServiceRoleSupabaseClient().*student"` returns nothing stale.
+- `git grep -n "maybeAutoOnboard[C]ompetitor\|getServiceRoleSupabaseClient().*student" -- app components lib middleware.ts scripts supabase/functions docs/source-of-truth` returns nothing stale.
 - No SOT text says students are absent from the platform.
 
 **Contract preservation:** unrelated SOT sections are untouched.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `docs(sot): student identity Phase 1` (SHA recorded in `student-p1-task13-report.md`).
 - [ ] **Step 1:** Edit each document.
 - [ ] **Step 2:** Run the stale-reference greps.
 - [ ] **Step 3:** Commit `docs(sot): student identity Phase 1`.

@@ -22,7 +22,7 @@ role_names AS MATERIALIZED (SELECT oid, rolname::text AS name FROM pg_roles),
 observed_roles AS (
   SELECT oid, name FROM role_names WHERE name IN (
     'anon', 'authenticated', 'authenticator', 'service_role', 'postgres', 'supabase_admin',
-    'coach_app', 'coach_admin', 'coach_ingress'
+    'coach_app', 'coach_admin', 'coach_ingress', 'coach_student'
   ) OR (name = 'coach_auth' AND :'capture_vault_pairs'::boolean)
 ),
 namespaces AS (

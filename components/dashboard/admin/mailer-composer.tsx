@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -18,6 +18,9 @@ type DryRunResult = {
 }
 
 type SendResult = {
+  postedToDashboard: boolean
+  emailQueued: boolean
+  emailRequested: boolean
   campaignId: string
   recipientCount: number
   skippedCount: number
@@ -37,6 +40,8 @@ export function MailerComposer({ coaches = [], drafts = [], templateToLoad, onTe
   const [preview, setPreview] = useState(false)
   const [coachId, setCoachId] = useState('')
   const [audience, setAudience] = useState<'game_platform' | 'all'>('game_platform')
+  const [sendEmail, setSendEmail] = useState(true)
+  const [postToDashboard, setPostToDashboard] = useState(false)
   const [dryRunLoading, setDryRunLoading] = useState(false)
   const [dryRunResult, setDryRunResult] = useState<DryRunResult | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -60,6 +65,8 @@ export function MailerComposer({ coaches = [], drafts = [], templateToLoad, onTe
   }, [templateToLoad, onTemplateLoaded])
 
   const canSubmit = subject.trim().length > 0 && body.trim().length > 0
+  const canDeliver = canSubmit && (sendEmail || postToDashboard) && (!sendEmail || dryRunResult !== null)
+  const deliveryLabel = sendEmail ? (postToDashboard ? 'Send and publish' : 'Send Email') : 'Publish to dashboards'
   const selectedCoach = coaches.find((c) => c.id === coachId) ?? null
   const coachLabel = selectedCoach ? (selectedCoach.full_name || selectedCoach.email || selectedCoach.id) : null
 
@@ -70,7 +77,7 @@ export function MailerComposer({ coaches = [], drafts = [], templateToLoad, onTe
       const res = await fetch('/api/messaging/announcements/competitors/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subject, body, dryRun: true, coachId: coachId || undefined, audience }),
+        body: JSON.stringify({ subject, body, dryRun: true, coachId: coachId || undefined, audience, sendEmail, postToDashboard }),
       })
       if (!res.ok) {
         const errBody = await res.json().catch(() => null)
@@ -87,7 +94,7 @@ export function MailerComposer({ coaches = [], drafts = [], templateToLoad, onTe
     } finally {
       setDryRunLoading(false)
     }
-  }, [subject, body, coachId, audience])
+  }, [subject, body, coachId, audience, sendEmail, postToDashboard])
 
   const handleSend = useCallback(async () => {
     setSendLoading(true)
@@ -96,14 +103,19 @@ export function MailerComposer({ coaches = [], drafts = [], templateToLoad, onTe
       const res = await fetch('/api/messaging/announcements/competitors/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subject, body, coachId: coachId || undefined, audience }),
+        body: JSON.stringify({ subject, body, coachId: coachId || undefined, audience, sendEmail, postToDashboard }),
       })
       if (!res.ok) {
         const errBody = await res.json().catch(() => null)
         throw new Error(errBody?.error?.message || 'Failed to send competitor announcement')
       }
       const { data } = await res.json()
+      const emailQueued = data.emailQueued ?? sendEmail
+      const postedToDashboard = data.postedToDashboard === true
       setSendResult({
+        postedToDashboard,
+        emailQueued,
+        emailRequested: sendEmail,
         campaignId: data.campaignId,
         recipientCount: data.recipientCount,
         skippedCount: data.skippedCount,
@@ -113,14 +125,18 @@ export function MailerComposer({ coaches = [], drafts = [], templateToLoad, onTe
         await fetch(`/api/messaging/announcements/competitors/drafts/${activeDraftId}`, { method: 'DELETE' }).catch(() => {})
         setActiveDraftId(null)
       }
-      toast.success('Competitor announcement queued for delivery')
+      if (postedToDashboard) {
+        toast.success('Announcement posted to student dashboards')
+      } else {
+        toast.success('Competitor announcement queued for delivery')
+      }
       router.refresh()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to send competitor announcement')
     } finally {
       setSendLoading(false)
     }
-  }, [subject, body, coachId, audience, activeDraftId, router])
+  }, [subject, body, coachId, audience, sendEmail, postToDashboard, activeDraftId, router])
 
   const handleSaveDraft = useCallback(async () => {
     setDraftSaving(true)
@@ -189,6 +205,8 @@ export function MailerComposer({ coaches = [], drafts = [], templateToLoad, onTe
     setPreview(false)
     setCoachId('')
     setAudience('game_platform')
+    setSendEmail(true)
+    setPostToDashboard(false)
     setDryRunResult(null)
     setConfirmOpen(false)
     setSendResult(null)
@@ -203,14 +221,21 @@ export function MailerComposer({ coaches = [], drafts = [], templateToLoad, onTe
           <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
           <div className="space-y-1">
             <p className="text-sm font-medium text-emerald-200">
-              Competitor announcement queued for email delivery.
+              {sendResult.postedToDashboard
+                ? sendResult.emailQueued ? 'Announcement posted to student dashboards and queued for email delivery.' : 'Announcement posted to student dashboards.'
+                : 'Competitor announcement queued for email delivery.'}
             </p>
-            <div className="text-xs text-slate-400 space-y-0.5">
-              <div>Recipients queued: <span className="font-medium text-slate-200">{sendResult.recipientCount}</span></div>
-              {sendResult.skippedCount > 0 && (
-                <div>Skipped: <span className="font-medium text-yellow-400">{sendResult.skippedCount}</span></div>
-              )}
-            </div>
+            {sendResult.emailRequested && !sendResult.emailQueued && (
+              <p role="alert" className="text-xs text-yellow-300">Email queueing could not be confirmed. Check campaign history before sending again.</p>
+            )}
+            {sendResult.emailQueued && (
+              <div className="text-xs text-slate-400 space-y-0.5">
+                <div>Recipients queued: <span className="font-medium text-slate-200">{sendResult.recipientCount}</span></div>
+                {sendResult.skippedCount > 0 && (
+                  <div>Skipped: <span className="font-medium text-yellow-400">{sendResult.skippedCount}</span></div>
+                )}
+              </div>
+            )}
           </div>
         </div>
         <Button variant="secondary" onClick={handleReset}>
@@ -222,45 +247,70 @@ export function MailerComposer({ coaches = [], drafts = [], templateToLoad, onTe
 
   return (
     <div className="relative space-y-4">
-      {/* Info banner */}
-      <div className="flex items-center gap-2 rounded-md border border-slate-600 bg-slate-800/60 px-3 py-2 text-sm text-slate-300">
-        <Mail className="h-4 w-4 shrink-0 text-slate-400" />
-        <span>
-          {audience === 'all'
-            ? coachId && coachLabel
-              ? `Email will be sent to all of ${coachLabel}'s active competitors.`
-              : 'Email will be sent to all active competitors.'
-            : coachId && coachLabel
-              ? `Email will be sent to ${coachLabel}'s competitors on the game platform.`
-              : 'Email will be sent to all competitors on the game platform.'}
-        </span>
-      </div>
+      <fieldset className="flex flex-wrap gap-x-6 gap-y-2">
+        <legend className="mb-2 text-sm font-medium text-slate-200">Delivery</legend>
+        <label className="flex items-center gap-2 text-sm text-slate-200">
+          <input
+            type="checkbox"
+            checked={sendEmail}
+            disabled={sendLoading || dryRunLoading}
+            onChange={(event) => { setSendEmail(event.target.checked); setDryRunResult(null) }}
+          />
+          Send email
+        </label>
+        <label className="flex items-center gap-2 text-sm text-slate-200">
+          <input
+            type="checkbox"
+            checked={postToDashboard}
+            disabled={sendLoading || dryRunLoading}
+            onChange={(event) => { setPostToDashboard(event.target.checked); setDryRunResult(null) }}
+          />
+          Post to student dashboards
+        </label>
+      </fieldset>
 
-      {/* Audience filter */}
-      <div className="flex items-center gap-2">
-        <label htmlFor="audience-filter" className="text-sm text-slate-400 shrink-0">Audience:</label>
-        <select
-          id="audience-filter"
-          value={audience}
-          onChange={(e) => { setAudience(e.target.value as 'game_platform' | 'all'); setDryRunResult(null) }}
-          className="flex-1 rounded-md border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-200"
-        >
-          <option value="game_platform">Game platform competitors only</option>
-          <option value="all">All active competitors</option>
-        </select>
-      </div>
+      {sendEmail && (
+        <>
+          <div className="flex items-center gap-2 rounded-md border border-slate-600 bg-slate-800/60 px-3 py-2 text-sm text-slate-300">
+            <Mail className="h-4 w-4 shrink-0 text-slate-400" />
+            <span>
+              {audience === 'all'
+                ? coachId && coachLabel
+                  ? `Email will be sent to all of ${coachLabel}'s active competitors.`
+                  : 'Email will be sent to all active competitors.'
+                : coachId && coachLabel
+                  ? `Email will be sent to ${coachLabel}'s competitors on the game platform.`
+                  : 'Email will be sent to all competitors on the game platform.'}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <label htmlFor="audience-filter" className="text-sm text-slate-400 shrink-0">Email audience:</label>
+            <select
+              id="audience-filter"
+              value={audience}
+              disabled={sendLoading || dryRunLoading}
+              onChange={(event) => { setAudience(event.target.value as 'game_platform' | 'all'); setDryRunResult(null) }}
+              className="flex-1 rounded-md border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-200"
+            >
+              <option value="game_platform">Game platform competitors only</option>
+              <option value="all">All active competitors</option>
+            </select>
+          </div>
+        </>
+      )}
 
       {/* Coach filter */}
       {coaches.length > 0 && (
         <div className="flex items-center gap-2">
-          <label htmlFor="coach-filter" className="text-sm text-slate-400 shrink-0">Send to:</label>
+          <label htmlFor="coach-filter" className="text-sm text-slate-400 shrink-0">{postToDashboard ? 'Coach:' : 'Send to:'}</label>
           <select
             id="coach-filter"
             value={coachId}
+            disabled={sendLoading || dryRunLoading}
             onChange={(e) => { setCoachId(e.target.value); setDryRunResult(null) }}
             className="flex-1 rounded-md border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-200"
           >
-            <option value="">All competitors</option>
+            <option value="">{postToDashboard ? 'All coaches' : 'All competitors'}</option>
             {coaches.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.full_name || c.email || c.id}
@@ -321,7 +371,7 @@ export function MailerComposer({ coaches = [], drafts = [], templateToLoad, onTe
       </div>
 
       {/* Dry-run result */}
-      {dryRunResult && (
+      {sendEmail && dryRunResult && (
         <div className="rounded-md border border-slate-600 bg-slate-800/60 px-3 py-2 text-sm text-slate-300 space-y-1">
           <div>Recipients: <span className="font-medium text-slate-100">{dryRunResult.recipientCount}</span></div>
           {dryRunResult.skippedCount > 0 && (
@@ -337,7 +387,7 @@ export function MailerComposer({ coaches = [], drafts = [], templateToLoad, onTe
       )}
 
       {/* Actions */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {/* Draft controls - left side */}
         <Button
           variant="outline"
@@ -374,18 +424,20 @@ export function MailerComposer({ coaches = [], drafts = [], templateToLoad, onTe
         <div className="flex-1" />
 
         {/* Send controls - right side */}
-        <Button
-          variant="secondary"
-          onClick={() => void handleDryRun()}
-          disabled={dryRunLoading || sendLoading || !canSubmit}
-        >
-          {dryRunLoading ? 'Loading...' : 'Preview Recipients'}
-        </Button>
+        {sendEmail && (
+          <Button
+            variant="secondary"
+            onClick={() => void handleDryRun()}
+            disabled={dryRunLoading || sendLoading || !canSubmit}
+          >
+            {dryRunLoading ? 'Loading...' : 'Preview Recipients'}
+          </Button>
+        )}
         <Button
           onClick={() => setConfirmOpen(true)}
-          disabled={sendLoading || dryRunLoading || !canSubmit || dryRunResult === null}
+          disabled={sendLoading || dryRunLoading || !canDeliver}
         >
-          {sendLoading ? 'Sending...' : 'Send Email'}
+          {sendLoading ? 'Submitting…' : deliveryLabel}
         </Button>
       </div>
 
@@ -396,8 +448,13 @@ export function MailerComposer({ coaches = [], drafts = [], templateToLoad, onTe
             <div className="flex items-start gap-3">
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-yellow-400" />
               <div className="space-y-2">
-                <h3 className="text-base font-semibold text-slate-100">Confirm Send</h3>
-                <p className="text-sm text-slate-300">
+                <h3 className="text-base font-semibold text-slate-100">{sendEmail ? 'Confirm Send' : 'Confirm publication'}</h3>
+                {postToDashboard && (
+                  <p className="text-sm text-slate-300">
+                    {coachLabel ? `Post to student dashboards for ${coachLabel}?` : 'Post to all student dashboards?'}
+                  </p>
+                )}
+                {sendEmail && <p className="text-sm text-slate-300">
                   Send email to <span className="font-semibold text-slate-100">{dryRunResult?.recipientCount ?? '?'}</span>{' '}
                   {coachId && coachLabel
                     ? audience === 'all'
@@ -406,8 +463,8 @@ export function MailerComposer({ coaches = [], drafts = [], templateToLoad, onTe
                     : audience === 'all'
                       ? `active competitor${(dryRunResult?.recipientCount ?? 0) !== 1 ? 's' : ''}`
                       : `game platform competitor${(dryRunResult?.recipientCount ?? 0) !== 1 ? 's' : ''}`}?
-                </p>
-                {(dryRunResult?.skippedCount ?? 0) > 0 && (
+                </p>}
+                {sendEmail && (dryRunResult?.skippedCount ?? 0) > 0 && (
                   <p className="text-xs text-slate-400">
                     {dryRunResult!.skippedCount} competitor{dryRunResult!.skippedCount !== 1 ? 's' : ''} will be skipped due to missing or invalid email.
                   </p>
@@ -420,7 +477,7 @@ export function MailerComposer({ coaches = [], drafts = [], templateToLoad, onTe
                 Cancel
               </Button>
               <Button onClick={() => void handleSend()}>
-                Confirm Send
+                {sendEmail ? 'Confirm Send' : 'Publish'}
               </Button>
             </div>
           </div>

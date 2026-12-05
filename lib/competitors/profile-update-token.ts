@@ -1,7 +1,8 @@
-import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
-export async function findActiveProfileUpdateToken(token: string): Promise<string | null> {
-  const supabase = getServiceRoleSupabaseClient();
+export async function findActiveProfileUpdateToken(
+  token: string, supabase: Pick<SupabaseClient, 'from'>,
+): Promise<string | null> {
   const { data, error } = await supabase
     .from('competitors')
     .select('id, profile_update_token_expires')

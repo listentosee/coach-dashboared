@@ -1,14 +1,13 @@
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import vaultManifest from '../../deploy/db-roles/vault-readers.json'
-import { vaultReaderSource, vaultWorkloadRoles } from './render-vault'
+import { historicalVaultManifest, historicalVaultReaderSource, historicalVaultWorkloadRoles } from './render-vault'
 
 const repository = resolve(__dirname, '../..')
 export const b6Version = '20261203210000'
 const migration = 'supabase/migrations/' + b6Version + '_data_api_service_role_enforcement.sql'
 export const b6Schemas = ['public', 'student_archive', 'team_image_security'] as const
-export const dataApiGuardRoles = ['authenticator', 'anon', 'authenticated', 'service_role', ...vaultWorkloadRoles] as const
+export const dataApiGuardRoles = ['authenticator', 'anon', 'authenticated', 'service_role', ...historicalVaultWorkloadRoles] as const
 export const b6RetiredPolicies = [
   ['admin_alert_queue', 'admin_alert_queue_service_rw'],
   ['agreements', 'service_role_full_access'],
@@ -21,11 +20,11 @@ export const b6RetiredPolicies = [
   ['job_worker_runs', 'job_worker_runs_service_role_full'],
 ] as const
 
-export function renderDataApiGuardSource(manifest = vaultManifest) {
-  vaultReaderSource(manifest)
-  const issuerCases = vaultWorkloadRoles.map((role) =>
+export function renderDataApiGuardSource(manifest = historicalVaultManifest) {
+  historicalVaultReaderSource(manifest)
+  const issuerCases = historicalVaultWorkloadRoles.map((role) =>
     "      WHEN '" + role + "' THEN 'https://kms.vercel.com/" + manifest.issuers[role].id + "'").join('\n')
-  const workloads = vaultWorkloadRoles.map((role) => "'" + role + "'").join(', ')
+  const workloads = historicalVaultWorkloadRoles.map((role) => "'" + role + "'").join(', ')
   return `
 DECLARE
   v_claims jsonb;

@@ -31,8 +31,13 @@ const job: JobRecord<'game_platform_onboard_competitors'> = {
 
 function fixture(rows: Array<{ id: string }>) {
   const queriedBackfill = vi.fn();
+  const deleteMapping = vi.fn();
+  const updateCompetitor = vi.fn();
   const query = {
     select: () => query,
+    delete: deleteMapping.mockImplementation(() => query),
+    update: updateCompetitor.mockImplementation(() => query),
+    maybeSingle: async () => ({ data: rows[0], error: null }),
     in: () => query,
     eq: () => query,
     is: queriedBackfill.mockImplementation(() => query),
@@ -45,6 +50,8 @@ function fixture(rows: Array<{ id: string }>) {
   return {
     supabase,
     queriedBackfill,
+    deleteMapping,
+    updateCompetitor,
     logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   };
 }
@@ -86,6 +93,20 @@ describe('queued competitor onboarding', () => {
     const result = await handleGamePlatformOnboardCompetitors(job, fixture([{ id: competitorId }]));
 
     expect(result).toMatchObject({ status: 'succeeded', output: { skipped: 1 } });
+    expect(mocks.logDisclosure).not.toHaveBeenCalled();
+  });
+  it('counts force-reonboard targets as skipped without clearing existing Game Platform fields', async () => {
+    mocks.onboardCompetitor.mockResolvedValue({ status: 'skipped_sso_jit' });
+    const context = fixture([{ id: competitorId }]);
+
+    const result = await handleGamePlatformOnboardCompetitors({
+      ...job,
+      payload: { ...job.payload, forceReonboard: true },
+    }, context);
+
+    expect(result).toMatchObject({ status: 'succeeded', output: { processed: 1, synced: 0, skipped: 1, failed: 0 } });
+    expect(context.deleteMapping).not.toHaveBeenCalled();
+    expect(context.updateCompetitor).not.toHaveBeenCalled();
     expect(mocks.logDisclosure).not.toHaveBeenCalled();
   });
 });

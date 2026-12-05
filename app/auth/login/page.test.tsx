@@ -45,10 +45,20 @@ describe('login after coach password setup', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.callbackError = null;
+    window.history.replaceState({}, '', '/auth/login');
   });
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it('prefills a game handle from the fragment and preserves the query when clearing it', () => {
+    window.history.replaceState({}, '', '/auth/login?finishRegistration=1#handle=cg-ab2cd3');
+    render(<LoginPage />);
+
+    expect((screen.getByLabelText('Email or game handle') as HTMLInputElement).value).toBe('cg-ab2cd3');
+    expect(window.location.hash).toBe('');
+    expect(window.location.search).toBe('?finishRegistration=1');
   });
 
   it('links to account registration and password recovery', () => {
@@ -86,7 +96,7 @@ describe('login after coach password setup', () => {
     expect(button.disabled).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'Solve CAPTCHA' }));
-    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'fixture@example.invalid' } });
+    fireEvent.change(screen.getByLabelText('Email or game handle'), { target: { value: 'fixture@example.invalid' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fixture-password' } });
     const form = button.closest('form')!;
     await act(async () => {
@@ -117,7 +127,7 @@ describe('login after coach password setup', () => {
     render(<LoginPage />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Solve CAPTCHA' }));
-    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'fixture@example.invalid' } });
+    fireEvent.change(screen.getByLabelText('Email or game handle'), { target: { value: 'fixture@example.invalid' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fixture-password' } });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
@@ -127,4 +137,30 @@ describe('login after coach password setup', () => {
     if (calls) expect(requests).toHaveBeenCalledWith('/api/coaches/register', expect.objectContaining({ method: 'POST' }));
     expect(mocks.router.push).toHaveBeenCalledWith('/dashboard');
   });
+
+  it.each(['CG-AB2CD3', 'cg-ab2cd3 ', 'cg-ab2cd3@cyber-guild.org', 'CG-AB2CD3@CYBER-GUILD.ORG'])(
+    'signs a student in using a handle identity (%s)',
+    async (input) => {
+      window.history.replaceState({}, '', '/auth/login?finishRegistration=1');
+      mocks.signInWithPassword.mockResolvedValue({
+        error: null,
+        data: { user: { id: 'student-fixture', app_metadata: { account_type: 'student' } } },
+      });
+      render(<LoginPage />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Solve CAPTCHA' }));
+      fireEvent.change(screen.getByLabelText('Email or game handle'), { target: { value: input } });
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fixture-password' } });
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+      });
+
+      expect(mocks.signInWithPassword).toHaveBeenCalledExactlyOnceWith({
+        email: 'cg-ab2cd3@cyber-guild.org', password: 'fixture-password', options: { captchaToken: 'fixture-captcha' },
+      });
+      expect(mocks.router.push).toHaveBeenCalledWith('/student');
+      expect(mocks.readProfile).not.toHaveBeenCalled();
+      expect(mocks.resetCaptcha).toHaveBeenCalledTimes(1);
+    },
+  );
 });

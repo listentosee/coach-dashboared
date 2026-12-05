@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { apiHandler } from '@/lib/api/handler';
 import { rejectPublicRateLimit } from '@/lib/api/public-rate-limit';
 import { error as apiError, success } from '@/lib/api/response';
+import { createScopedServerClient } from '@/lib/supabase/scoped-server';
 import { findActiveProfileUpdateToken } from '@/lib/competitors/profile-update-token';
 import { CredentialUnavailableError } from '@/lib/secrets';
 import { checkEmailDeliverability } from '@/lib/validation/email-deliverability';
@@ -21,7 +22,10 @@ export const POST = apiHandler(async (request: NextRequest) => {
   const body = requestSchema.parse(await request.json().catch(() => null));
   let activeProfileLink = false;
   try {
-    activeProfileLink = !!body.profileToken && !!(await findActiveProfileUpdateToken(body.profileToken));
+    if (body.profileToken) {
+      const supabase = await createScopedServerClient('coach_app');
+      activeProfileLink = !!(await findActiveProfileUpdateToken(body.profileToken, supabase));
+    }
   } catch {
     apiError('INTERNAL_ERROR', 'Unable to verify profile link.', 500);
   }

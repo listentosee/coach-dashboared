@@ -8,7 +8,6 @@ import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase
 import { cookies } from 'next/headers'
 import { logger } from '@/lib/logging/safe-logger';
 import { getZohoAccessToken } from '../_lib/token';
-import { maybeAutoOnboardCompetitor } from '@/lib/integrations/game-platform/auto-onboard';
 
 const manualUploadSchema = z.object({
   file: z.instanceof(File),
@@ -215,23 +214,12 @@ export const POST = apiHandler(async (req: NextRequest) => {
 
     if (updatedCompetitor) {
       const { calculateCompetitorStatus } = await import('@/lib/utils/competitor-status');
-      const previousStatus = updatedCompetitor.status;
       const newStatus = calculateCompetitorStatus(updatedCompetitor);
       
       await supabase
         .from('competitors')
         .update({ status: newStatus })
         .eq('id', agreement.competitor_id);
-
-      await maybeAutoOnboardCompetitor({
-        supabase,
-        competitorId: agreement.competitor_id,
-        previousStatus,
-        nextStatus: newStatus,
-        coachContextId: isAdmin ? actingCoachId : user.id,
-        userId: user.id,
-        logger,
-      });
     }
 
     return NextResponse.json(success({

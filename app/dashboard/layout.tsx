@@ -20,6 +20,7 @@ import {
   ExternalLink,
   BookOpen
 } from 'lucide-react';
+import { EnterGameButton } from '@/components/student/enter-game-button';
 import AdminToolsLink from '@/components/dashboard/admin-tools-link';
 import SingleSessionGuard from '@/components/SingleSessionGuard';
 import AdminContextSwitcher from '@/components/admin/AdminContextSwitcher';
@@ -280,6 +281,9 @@ function DashboardLayoutInner({
           {/* Admin-only: Context switcher renders nothing for non-admins */}
           <AdminContextSwitcher />
           <div className="flex-1 min-h-0">
+            <div className="mb-4 flex justify-end">
+              <EnterGameButton />
+            </div>
             {children}
           </div>
         </div>

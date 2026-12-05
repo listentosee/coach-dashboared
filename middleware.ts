@@ -1,4 +1,3 @@
-import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { createMiddlewareSupabase } from '@/lib/supabase/middleware';
 
@@ -7,12 +6,22 @@ export async function middleware(req: NextRequest) {
 
   const { data: { user } } = await ms.supabase.auth.getUser();
 
+  const { pathname } = req.nextUrl;
+  const isStudent = user?.app_metadata?.account_type === 'student';
+
+  if (pathname === '/student' || pathname.startsWith('/student/')) {
+    if (!user) return ms.redirect(new URL('/auth/login', req.url));
+    return isStudent ? ms.response() : ms.redirect(new URL('/dashboard', req.url));
+  }
+
   // Protect dashboard routes
-  if (req.nextUrl.pathname.startsWith('/dashboard')) {
+  if (pathname.startsWith('/dashboard')) {
     if (!user) {
       console.log('[middleware] No session for path', req.nextUrl.pathname, 'cookies:', req.cookies.getAll().length);
       return ms.redirect(new URL('/auth/login', req.url));
     }
+
+    if (isStudent) return ms.redirect(new URL('/student', req.url));
 
     const { data: profile, error } = await ms.supabase
       .from('profiles')
@@ -37,5 +46,5 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/dashboard/:path*']
+  matcher: ['/dashboard/:path*', '/student/:path*']
 };

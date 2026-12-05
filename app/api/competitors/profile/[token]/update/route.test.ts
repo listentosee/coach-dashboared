@@ -8,12 +8,16 @@ const mocks = vi.hoisted(() => ({
   verifyTurnstile: vi.fn(),
   requestHostnames: vi.fn(),
   serviceClient: vi.fn(),
+  scopedClient: vi.fn(),
+  from: vi.fn(),
   eq: vi.fn(),
   gt: vi.fn(),
   maybeSingle: vi.fn(),
   update: vi.fn(),
   assertEmailsUnique: vi.fn(),
-  maybeAutoOnboardCompetitor: vi.fn(),
+  provisionStudentAccount: vi.fn(),
+  issueActivationToken: vi.fn(),
+  calculateCompetitorStatus: vi.fn(),
   checkEmailDeliverability: vi.fn(),
 }));
 
@@ -27,25 +31,25 @@ vi.mock('@/lib/competitors/profile-update-token', () => ({
   findActiveProfileUpdateToken: mocks.findActiveProfileUpdateToken,
 }));
 vi.mock('@/lib/supabase/server', () => ({ getServiceRoleSupabaseClient: mocks.serviceClient }));
+vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: mocks.scopedClient }));
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: vi.fn() } }));
-vi.mock('@/lib/utils/competitor-status', () => ({ calculateCompetitorStatus: () => 'fixture-status' }));
+vi.mock('@/lib/utils/competitor-status', () => ({ calculateCompetitorStatus: mocks.calculateCompetitorStatus }));
 vi.mock('@/lib/validation/email-uniqueness', () => ({
   assertEmailsUnique: mocks.assertEmailsUnique,
   EmailConflictError: class extends Error {},
 }));
-vi.mock('@/lib/integrations/game-platform/auto-onboard', () => ({
-  maybeAutoOnboardCompetitor: mocks.maybeAutoOnboardCompetitor,
-}));
+vi.mock('@/lib/students/account', () => ({ provisionStudentAccount: mocks.provisionStudentAccount, issueActivationToken: mocks.issueActivationToken }));
 vi.mock('@/lib/validation/email-deliverability', () => ({
   checkEmailDeliverability: mocks.checkEmailDeliverability,
 }));
 
 let fixtureClient = 0;
+const scopedClient = { from: mocks.from };
 
 function updateProfile(parentEmail?: string, captchaToken: string | null = 'fixture-profile-captcha') {
   return PUT(new NextRequest('https://dashboard.example.invalid/api/competitors/profile/fixture-token/update', {
     method: 'PUT',
-    headers: { 'x-vercel-forwarded-for': `192.0.2.${fixtureClient}` },
+    headers: { 'x-vercel-forwarded-for': `192.0.2.${fixtureClient}`, Cookie: 'sb-fixture-auth-token=fixture-student' },
     body: JSON.stringify({
       first_name: 'Fixture', last_name: 'Fixture', grade: '12', gender: 'fixture',
       race: 'fixture', ethnicity: 'fixture', years_competing: 0, level_of_technology: 'fixture',
@@ -67,7 +71,10 @@ describe('competitor profile token update', () => {
       maybeSingle: mocks.maybeSingle,
       update: mocks.update.mockImplementation(() => query),
     };
-    mocks.serviceClient.mockReturnValue({ from: () => query });
+    mocks.from.mockReturnValue(query);
+    mocks.scopedClient.mockResolvedValue(scopedClient);
+    mocks.serviceClient.mockReturnValue(scopedClient);
+    mocks.calculateCompetitorStatus.mockReturnValue('pending');
   });
 
   it.each([null, 'fixture-wrong-action'])('requires the profile update challenge before any lookup (%s)', async (captchaToken) => {
@@ -127,7 +134,6 @@ describe('competitor profile token update', () => {
     expect(mocks.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       profile_update_token: null, profile_update_token_expires: null,
     }));
-    expect(mocks.maybeAutoOnboardCompetitor).not.toHaveBeenCalled();
   });
 
   it('keeps an active token usable when guardian verification rejects the new address', async () => {
@@ -144,7 +150,6 @@ describe('competitor profile token update', () => {
     expect(response.status).toBe(422);
     expect(await response.json()).toMatchObject({ data: null, error: { code: 'PARENT_EMAIL_INVALID', details: { field: 'parent_email' } } });
     expect(mocks.update).not.toHaveBeenCalled();
-    expect(mocks.maybeAutoOnboardCompetitor).not.toHaveBeenCalled();
 
     mocks.verifyTurnstile.mockResolvedValueOnce(false);
     const replay = await updateProfile('corrected-guardian@example.invalid', firstCaptcha);
@@ -162,6 +167,45 @@ describe('competitor profile token update', () => {
     expect(mocks.update.mock.calls[0][0]).toMatchObject({
       profile_update_token: null, profile_update_token_expires: null,
     });
+  });
+
+  it('saves through coach_app for a visitor carrying student cookies and issues activation once', async () => {
+    mocks.findActiveProfileUpdateToken.mockResolvedValue('fixture');
+    mocks.maybeSingle
+      .mockResolvedValueOnce({ data: { parent_email: null }, error: null })
+      .mockResolvedValueOnce({ data: { id: 'fixture', status: 'pending' }, error: null })
+      .mockResolvedValueOnce({ data: null, error: null });
+    mocks.calculateCompetitorStatus.mockReturnValue('profile');
+    mocks.provisionStudentAccount.mockResolvedValue({ handle: 'cg-ab2cd3' });
+    mocks.issueActivationToken.mockResolvedValue('synthetic-activation');
+
+    const response = await updateProfile();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: { activation: { token: 'synthetic-activation', handle: 'cg-ab2cd3' } } });
+    expect(mocks.scopedClient).toHaveBeenCalledExactlyOnceWith('coach_app');
+    expect(mocks.findActiveProfileUpdateToken).toHaveBeenCalledExactlyOnceWith('fixture-token', scopedClient);
+    expect(mocks.serviceClient).not.toHaveBeenCalled();
+    expect(mocks.provisionStudentAccount).toHaveBeenCalledExactlyOnceWith(scopedClient, 'fixture');
+    expect(mocks.issueActivationToken).toHaveBeenCalledExactlyOnceWith(scopedClient, 'fixture');
+
+    const replay = await updateProfile();
+    expect(replay.status).toBe(404);
+    expect(mocks.issueActivationToken).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a completed profile save successful if account provisioning fails', async () => {
+    mocks.findActiveProfileUpdateToken.mockResolvedValue('fixture');
+    mocks.maybeSingle
+      .mockResolvedValueOnce({ data: { parent_email: null }, error: null })
+      .mockResolvedValueOnce({ data: { id: 'fixture', status: 'pending' }, error: null });
+    mocks.calculateCompetitorStatus.mockReturnValue('profile');
+    mocks.provisionStudentAccount.mockRejectedValue(new Error('synthetic provider detail'));
+
+    const response = await updateProfile();
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).not.toHaveProperty('activation');
+    expect(mocks.provisionStudentAccount).toHaveBeenCalledOnce();
+    expect(mocks.issueActivationToken).not.toHaveBeenCalled();
   });
 
   it('preserves recorded guardian verification when the normalized address is unchanged', async () => {

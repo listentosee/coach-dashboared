@@ -8,6 +8,7 @@ export const TURNSTILE_ACTIONS = Object.freeze({
   changePassword: 'change-password',
   adminSetup: 'admin-setup',
   profileUpdate: 'profile-update',
+  studentActivate: 'student-activate',
   sendParticipation: 'send-participation',
 } as const);
 

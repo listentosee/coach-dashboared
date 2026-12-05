@@ -46,7 +46,7 @@ WITH violations AS (
           p.oid IS NOT DISTINCT FROM pg_catalog.to_regprocedure('public.data_api_guard()')::oid
           AND p.prosecdef AND p.proowner = 'postgres'::regrole AND p.proconfig = ARRAY['search_path=""']
           AND pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex')
-            = '08e3fb54f86b1f3c09665e5a1beadc508f23671c6279176e0fce9b78971653ec'
+            = '046987c5cb4a60c5142a57ce8a75971ec201d201312be5ca68ec6583a0ffd51e'
           AND EXISTS (
             SELECT FROM pg_catalog.pg_db_role_setting s
             WHERE s.setrole = 'authenticator'::regrole AND s.setdatabase = 0

@@ -7,8 +7,7 @@ import { centralGrantRows } from './render-central-workload'
 import activeManifest from '../../deploy/db-roles/coach-role-grants.json'
 import { parseActiveGrantManifest } from './render-active'
 import vaultReaders from '../../deploy/db-roles/vault-readers.json'
-import { compareActiveCatalogs, compareCatalogs, inspectSingleVaultReader, parseCatalog, privilege, runCatalogDrift, type CatalogSnapshot } from './drift'
-
+import { compareActiveCatalogs, compareCatalogs, inspectSingleVaultReader, parseCatalog, privilege, runCatalogDrift, vaultReaderRoles, type CatalogSnapshot } from './drift'
 import { vaultAllowlistPairs, vaultReaderSource, vaultWorkloadRoles } from './render-vault'
 
 const baselineRoles = ['anon', 'authenticated', 'authenticator', 'postgres', 'service_role', 'supabase_admin'] as const
@@ -623,8 +622,8 @@ describe('single Vault reader catalog', () => {
     result.objects.push(
       ['relation', 'public', 'coach_secret_allowlist', null, 'postgres', ['r', true, false, false, false], [], []],
       ['routine', 'public', 'get_coach_secret', 'p_name text', 'postgres', ['f', true, 'text', false, 'plpgsql', 's', false],
-        [['postgres', 'postgres', execute, 0], ...vaultWorkloadRoles.map((role): [string, string, number, number] =>
-          ['postgres', role, execute, 0])], vaultWorkloadRoles.map((role) => [role, execute, 0])],
+        [['postgres', 'postgres', execute, 0], ...vaultReaderRoles.map((role): [string, string, number, number] =>
+          ['postgres', role, execute, 0])], vaultReaderRoles.map((role) => [role, execute, 0])],
     )
     result.routineSources.push(['public', 'get_coach_secret', 'p_name text',
       createHash('sha256').update(vaultReaderSource(vaultReaders)).digest('hex'), false, false, false])
@@ -639,6 +638,14 @@ describe('single Vault reader catalog', () => {
 
   it('accepts the reviewed 22 pairs and isolated reader', () => {
     expect(check(vaultCatalog())).toBe('')
+  })
+
+  it('rejects Vault reader access for the student role before SAML readers are released', () => {
+    const candidate = vaultCatalog()
+    const reader = candidate.objects.find((row) => row[2] === 'get_coach_secret')!
+    reader[6].push(['postgres', 'coach_student', privilege.EXECUTE, 0])
+    reader[7].push(['coach_student', privilege.EXECUTE, 0])
+    expect(check(candidate)).toContain('Unexpected effective Vault reader privilege for coach_student')
   })
 
   it('rejects substitutions that preserve the pair count, source drift and expanded Auth Admin access', () => {

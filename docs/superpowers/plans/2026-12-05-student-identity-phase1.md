@@ -155,7 +155,7 @@
 
 **Contract preservation:** the existing four roles, their pins and grants are unchanged (the assert compares them before and after).
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(db): add the coach_student workload role` (SHA recorded in `student-p1-task1-report.md`).
 - [ ] **Step 1:** Write the assert file with the denials above, plus positive checks for each granted column.
 - [ ] **Step 2:** Run it on a disposable replay of `main`. Expected: FAIL (role missing).
 - [ ] **Step 3:** Write the migration and manifest changes, using O1's issuer id and subject.

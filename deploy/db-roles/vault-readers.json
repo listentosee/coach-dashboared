@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "migrationVersion": "20261203190900",
+  "migrationVersion": "20261205120350",
   "gatewayRole": "authenticator",
   "definerOwner": "postgres",
   "audience": "authenticated",
@@ -20,6 +20,10 @@
     "coach_auth": {
       "id": "bac3f85a-3bc9-4ade-8677-11dc0027b950",
       "subject": "c30e9d00-14c6-4abc-bea4-f88360fa96e0"
+    },
+    "coach_student": {
+      "id": "532cfaa1-5339-435d-ae9d-fa906cc01abb",
+      "subject": "121b82f4-19d9-4aff-86cc-f0376f1da679"
     }
   },
   "readers": {

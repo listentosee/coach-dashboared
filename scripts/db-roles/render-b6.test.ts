@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import manifest from '../../deploy/db-roles/vault-readers.json'
+import { historicalVaultManifest as manifest } from './render-vault'
 import { b6RetiredPolicies, b6Version, renderB6Sql, renderCompetitorGuard, renderDataApiGuardSource } from './render-b6'
 
 describe('B6 Data API enforcement contract', () => {
@@ -25,7 +25,7 @@ describe('B6 Data API enforcement contract', () => {
     const publicProbe = readFileSync('deploy/db-roles/anon-lockout-production-probe.sql', 'utf8')
     const drift = readFileSync('scripts/db-roles/anon-lockout-drift.ts', 'utf8')
     const guards = [
-      ['20261205120100_student_data_boundary.sql', 'data_api_guard'],
+      ['20261205120350_coach_student_role.sql', 'data_api_guard'],
       ['20261205120300_student_accounts.sql', 'guard_competitor_server_owned_writes'],
     ]
     for (const [migration, name] of guards) {

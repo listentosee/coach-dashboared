@@ -18,8 +18,47 @@ const historicalMigrations = [
   ['supabase/migrations/20261203160824_vault_env_secret_names.sql', '853a9ef2e2b5121d111de4aafd230d0e2e8096d3a6f6e1d17d732e373dbde487'],
   [singleReaderMigration, '300dc596eb0077859db29909bad2a8d5fd951ca56abbe5f013c45ac01228d8ca'],
 ] as const
-export const vaultWorkloadRoles = ['coach_admin', 'coach_app', 'coach_ingress', 'coach_auth'] as const
-const roleSchema = z.enum(vaultWorkloadRoles)
+// Inputs for the already-applied scheduler-retirement and B6 renders.
+export const historicalVaultManifest = {
+  formatVersion: 1,
+  migrationVersion: '20261203190900',
+  gatewayRole: 'authenticator',
+  definerOwner: 'postgres',
+  audience: 'authenticated',
+  issuers: {
+    coach_app: { id: 'cee292e6-a611-4282-8b6d-04ae1c3f71f3', subject: 'e5b33835-4f37-46e6-96f2-397fe15c92b9' },
+    coach_admin: { id: '4f54d39d-a664-4401-9440-cb3ccfb7e5c3', subject: '5dbdf99b-90f8-457e-bbc6-a02bee8700de' },
+    coach_ingress: { id: 'c053a77e-5841-462f-bf1d-35c63d440b3e', subject: 'bd6b2755-98b8-42e3-aba8-ada6f16ac234' },
+    coach_auth: { id: 'bac3f85a-3bc9-4ade-8677-11dc0027b950', subject: 'c30e9d00-14c6-4abc-bea4-f88360fa96e0' },
+  },
+  readers: {
+    authAdminKey: { secretName: 'DB_SUPABASE_AUTH_ADMIN_KEY', roles: ['coach_auth'] },
+    abstractEmail: { secretName: 'ABSTRACT_EMAIL_API_KEY', environmentVariable: 'ABSTRACT_EMAIL_API_KEY', roles: ['coach_app'] },
+    adminCreationHash: { secretName: 'ADMIN_CREATION_KEY_HASH', environmentVariable: 'ADMIN_CREATION_KEY_HASH', roles: ['coach_ingress'] },
+    archiveExecutionHash: { secretName: 'ARCHIVE_EXECUTION_KEY_HASH', environmentVariable: 'ARCHIVE_EXECUTION_KEY_HASH', roles: ['coach_admin'] },
+    cybernuggetsSso: { secretName: 'CYBERNUGGETS_PARTNER_SECRET', environmentVariable: 'CYBERNUGGETS_PARTNER_SECRET', roles: ['coach_app'] },
+    filloutEnrichment: { secretName: 'FILLOUT_API_KEY', environmentVariable: 'FILLOUT_API_KEY', roles: ['coach_app'] },
+    filloutVerify: { secretName: 'FILLOUT_WEBHOOK_SECRET', environmentVariable: 'FILLOUT_WEBHOOK_SECRET', roles: ['coach_ingress'] },
+    gamePlatformApi: { secretName: 'GAME_PLATFORM_API_TOKEN', environmentVariable: 'GAME_PLATFORM_API_TOKEN', roles: ['coach_app'] },
+    gamePlatformSso: { secretName: 'GAME_PLATFORM_SSO_KEY', environmentVariable: 'GAME_PLATFORM_SSO_KEY', roles: ['coach_app'] },
+    googleImage: { secretName: 'GOOGLE_API_KEY', environmentVariable: 'GOOGLE_API_KEY', roles: ['coach_app', 'coach_admin'] },
+    internalAutomation: { secretName: 'INTERNAL_AUTOMATION_SECRET', environmentVariable: 'INTERNAL_AUTOMATION_SECRET', roles: ['coach_app', 'coach_ingress'] },
+    mondayApi: { secretName: 'MONDAY_API_TOKEN', environmentVariable: 'MONDAY_API_TOKEN', roles: ['coach_app'] },
+    sendgridMail: { secretName: 'SENDGRID_API_KEY', environmentVariable: 'SENDGRID_API_KEY', roles: ['coach_app', 'coach_admin'] },
+    sendgridVerify: { secretName: 'SENDGRID_EVENT_WEBHOOK_TOKEN', environmentVariable: 'SENDGRID_EVENT_WEBHOOK_TOKEN', roles: ['coach_ingress'] },
+    turnstileVerify: { secretName: 'TURNSTILE_SECRET_KEY', environmentVariable: 'TURNSTILE_SECRET_KEY', roles: ['coach_ingress'] },
+    zohoClientId: { secretName: 'ZOHO_CLIENT_ID', environmentVariable: 'ZOHO_CLIENT_ID', roles: ['coach_app'] },
+    zohoClientSecret: { secretName: 'ZOHO_CLIENT_SECRET', environmentVariable: 'ZOHO_CLIENT_SECRET', roles: ['coach_app'] },
+    zohoRefreshToken: { secretName: 'ZOHO_REFRESH_TOKEN', environmentVariable: 'ZOHO_REFRESH_TOKEN', roles: ['coach_app'] },
+    zohoVerify: { secretName: 'ZOHO_WEBHOOK_SECRET', environmentVariable: 'ZOHO_WEBHOOK_SECRET', roles: ['coach_ingress'] },
+  },
+}
+
+export const historicalVaultWorkloadRoles = ['coach_admin', 'coach_app', 'coach_ingress', 'coach_auth'] as const
+export const vaultWorkloadRoles = [...historicalVaultWorkloadRoles, 'coach_student'] as const
+const roleSchema = z.enum(historicalVaultWorkloadRoles)
+const studentRoleMigrationVersion = '20261205120350'
+const studentRoleMigration = 'supabase/migrations/' + studentRoleMigrationVersion + '_coach_student_role.sql'
 const issuerIdentity = z.object({ id: z.string().uuid(), subject: z.string().uuid() }).strict()
 const secretName = z.string().regex(/^[A-Z][A-Z0-9_]*$/)
 const readerSchema = z.object({
@@ -27,7 +66,7 @@ const readerSchema = z.object({
   environmentVariable: secretName.optional(),
   roles: z.array(roleSchema).min(1).refine((allowed) => new Set(allowed).size === allowed.length),
 }).strict()
-const manifestSchema = z.object({
+const historicalManifestFields = z.object({
   formatVersion: z.literal(1),
   migrationVersion: z.literal(migrationVersion),
   gatewayRole: z.literal('authenticator'),
@@ -37,7 +76,8 @@ const manifestSchema = z.object({
     coach_admin: issuerIdentity, coach_app: issuerIdentity, coach_ingress: issuerIdentity, coach_auth: issuerIdentity,
   }).strict(),
   readers: z.record(z.string().regex(/^[a-z][a-zA-Z0-9]*$/), readerSchema),
-}).strict().superRefine((manifest, context) => {
+}).strict()
+const manifestSchema = historicalManifestFields.superRefine((manifest, context) => {
   const readers = Object.entries(manifest.readers)
   function issue(message: string) {
     context.addIssue({ code: 'custom', path: ['readers'], message })
@@ -58,10 +98,15 @@ const manifestSchema = z.object({
   }
   if (!manifest.readers.authAdminKey) issue('Missing Auth Admin reader')
   for (const field of ['id', 'subject'] as const) {
-    if (new Set(Object.values(manifest.issuers).map((issuer) => issuer[field].toLowerCase())).size !== vaultWorkloadRoles.length) {
+    if (new Set(Object.values(manifest.issuers).map((issuer) => issuer[field].toLowerCase())).size !== historicalVaultWorkloadRoles.length) {
       context.addIssue({ code: 'custom', path: ['issuers'], message: 'Duplicate workload issuer ' + field })
     }
   }
+})
+
+const liveManifestSchema = historicalManifestFields.extend({
+  migrationVersion: z.literal(studentRoleMigrationVersion),
+  issuers: historicalManifestFields.shape.issuers.extend({ coach_student: issuerIdentity }),
 })
 
 export function vaultAllowlistPairs(manifest: {
@@ -83,8 +128,9 @@ function historicalSql() {
   }))
 }
 
-function readShippedReader(manifest: z.infer<typeof manifestSchema>, baseline: string) {
-  const source = baseline.match(/^AS \$function\$([\s\S]*?)^\$function\$;/m)?.[1]
+function readShippedReader(manifest: { issuers: Record<string, { id: string; subject: string }> }, baseline: string) {
+  const definition = baseline.split('FUNCTION public.get_coach_secret(p_name text)')[1]
+  const source = definition?.match(/^AS \$function\$([\s\S]*?)^\$function\$;/m)?.[1]
   if (!source) throw new Error('Missing shipped Vault reader definition')
   for (const [role, { id, subject }] of Object.entries(manifest.issuers)) {
     if (!source.includes("('" + role + "', 'https://kms.vercel.com/" + id + "', '" + subject + "')")) {
@@ -94,8 +140,29 @@ function readShippedReader(manifest: z.infer<typeof manifestSchema>, baseline: s
   return source
 }
 
-export function vaultReaderSource(input: unknown) {
+export function historicalVaultReaderSource(input: unknown) {
   return readShippedReader(manifestSchema.parse(input), historicalSql().get(singleReaderMigration)!)
+}
+
+export function vaultReaderSource(input: unknown) {
+  const manifest = liveManifestSchema.parse(input)
+  const { coach_student, ...historicalIssuers } = manifest.issuers
+  const originalReaders = Object.entries(historicalVaultManifest.readers).sort()
+  if (JSON.stringify(Object.entries(manifest.readers).sort()) !== JSON.stringify(originalReaders)) {
+    throw new Error('Student role migration keeps the shipped Vault allowlist')
+  }
+  const historical = historicalSql().get(singleReaderMigration)!
+  readShippedReader(manifestSchema.parse({ ...historicalVaultManifest, issuers: historicalIssuers }), historical)
+  for (const field of ['id', 'subject'] as const) {
+    if (Object.values(historicalIssuers).some((issuer) => issuer[field].toLowerCase() === coach_student[field].toLowerCase())) {
+      throw new Error('Duplicate workload issuer ' + field)
+    }
+  }
+  const migration = readFileSync(resolve(repository, studentRoleMigration), 'utf8')
+  if (!migration.includes("WHEN 'coach_student' THEN 'https://kms.vercel.com/" + coach_student.id + "'")) {
+    throw new Error('Student Data API issuer differs from the forward migration')
+  }
+  return readShippedReader(manifest, migration)
 }
 
 export function renderVaultSql(input: unknown) {
@@ -178,11 +245,12 @@ function main(args: string[]) {
     throw new Error('Usage: render-vault.ts [--check]')
   }
   const manifest: unknown = JSON.parse(readFileSync(resolve(repository, manifestPath), 'utf8'))
-  const { sql, sha256 } = renderVaultSql(manifest)
+  vaultReaderSource(manifest)
+  const { sql, sha256 } = renderVaultSql(historicalVaultManifest)
   const generated = resolve(repository, generatedPath)
   const migration = resolve(repository, migrationPath)
   if (args[0] === '--check') {
-    const problems = checkVaultArtifacts(manifest, readFileSync(generated, 'utf8'), readFileSync(migration, 'utf8'))
+    const problems = checkVaultArtifacts(historicalVaultManifest, readFileSync(generated, 'utf8'), readFileSync(migration, 'utf8'))
     if (problems.length > 0) throw new Error(problems.join('\n'))
   } else {
     writeVaultArtifacts(sql, generated, migration)

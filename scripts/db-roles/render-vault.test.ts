@@ -3,9 +3,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { checkVaultArtifacts, renderVaultSql, vaultAllowlistPairs, vaultReaderSource, writeVaultArtifacts } from './render-vault'
+import { checkVaultArtifacts, historicalVaultManifest as manifest, historicalVaultReaderSource, renderVaultSql, vaultAllowlistPairs, vaultReaderSource, writeVaultArtifacts } from './render-vault'
 
-const manifest = JSON.parse(readFileSync('deploy/db-roles/vault-readers.json', 'utf8'))
+const liveManifest = JSON.parse(readFileSync('deploy/db-roles/vault-readers.json', 'utf8'))
 
 describe('Vault allowlist retirement renderer', () => {
   it('renders an exact and repeatable two-pair retirement from the reviewed manifest', () => {
@@ -23,6 +23,15 @@ describe('Vault allowlist retirement renderer', () => {
     expect(sql).not.toMatch(/(?:CREATE|ALTER|DROP) FUNCTION|\b(?:INSERT INTO|UPDATE|DELETE FROM) vault\./)
   })
 
+  it('ties the live student issuer to the forward guard and next Vault reader', () => {
+    const { id, subject } = liveManifest.issuers.coach_student
+    expect(vaultReaderSource(liveManifest)).toContain("('coach_student', 'https://kms.vercel.com/" + id + "', '" + subject + "')")
+    expect(() => vaultReaderSource({ ...liveManifest, migrationVersion: manifest.migrationVersion })).toThrow()
+    const invalid = structuredClone(liveManifest)
+    invalid.issuers.coach_student.subject = '11111111-1111-4111-8111-111111111111'
+    expect(() => vaultReaderSource(invalid)).toThrow(/differs from the shipped reader/)
+  })
+
   it('rejects unrelated substitutions with the same number of roles and names', () => {
     const candidate = structuredClone(manifest)
     candidate.readers.zohoRefreshToken.roles = ['coach_admin']
@@ -36,7 +45,7 @@ describe('Vault allowlist retirement renderer', () => {
   })
 
   it('puts the shipped gateway identity check ahead of the allowlist and Vault lookup', () => {
-    const source = vaultReaderSource(manifest)
+    const source = historicalVaultReaderSource(manifest)
     const historical = readFileSync('supabase/migrations/20261203145911_auth_admin_workload.sql', 'utf8')
     const originalGuard = historical.match(/^BEGIN\n  IF session_user[\s\S]+?(?=\nEND;\n\$identity\$;)/m)?.[0]
     expect(originalGuard).toBeTruthy()

@@ -2,12 +2,12 @@ import { createHash } from 'node:crypto'
 import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
-import { inspectSingleVaultReader, parseCatalog, privilege, type CatalogSnapshot } from './drift'
+import { inspectSingleVaultReader, parseCatalog, privilege, vaultReaderRoles, type CatalogSnapshot } from './drift'
 import { parseActiveGrantManifest } from './render-active'
 import { centralGrantRows } from './render-central-workload'
-import { vaultWorkloadRoles } from './render-vault'
 import { b6RetiredPolicies, b6Schemas, dataApiGuardRoles } from './render-b6'
 
+const currentDataApiGuardRoles = [...dataApiGuardRoles, 'coach_student'] as const
 const preservedSessionRoles = ['authenticated', 'service_role'] as const
 const preservedRoles = [...preservedSessionRoles, 'coach_app', 'coach_admin', 'coach_ingress'] as const
 const preserved = new Set<string>(preservedRoles)
@@ -34,7 +34,7 @@ const retiredExposedSchemas = new Set(['net', 'cron'])
 const enforcementSchemas = new Set<string>(b6Schemas)
 const guardObjectKey = JSON.stringify(['routine', 'data_api_guard', ''])
 // These fingerprints track the latest reviewed forward migrations.
-const dataApiGuardHash = '08e3fb54f86b1f3c09665e5a1beadc508f23671c6279176e0fce9b78971653ec'
+const dataApiGuardHash = '046987c5cb4a60c5142a57ce8a75971ec201d201312be5ca68ec6583a0ffd51e'
 const competitorGuardHash = 'c25bff3a590c8932eb717bc8aeb018a8fb924abb11c1577337a3644720bdf9ab'
 type PgNetRetirement = { exposedSchemas: readonly string[] }
 
@@ -458,14 +458,14 @@ function inspectPhaseCCleanup(
 function inspectB6Enforcement(candidate: CatalogSnapshot, differences: string[]) {
   const guards = candidate.objects.filter(([kind, schema, name]) => kind === 'routine' && schema === 'public' && name === 'data_api_guard')
   const guard = guards[0]
-  const expectedGrants = ['postgres', ...dataApiGuardRoles].map(role => ['postgres', role, privilege.EXECUTE, 0])
+  const expectedGrants = ['postgres', ...currentDataApiGuardRoles].map(role => ['postgres', role, privilege.EXECUTE, 0])
   if (guards.length !== 1 || !guard || guard[3] !== '' || guard[4] !== 'postgres'
     || !equals(guard[6], expectedGrants) || key(guard[5]) !== key(['f', true, 'void', false, 'plpgsql', 'v', false])
     || key(candidate.dataApiGuard?.settings ?? []) !== key([['all', 'authenticator', 'pgrst.db_pre_request=public.data_api_guard']])
     || key(candidate.dataApiGuard?.functionSettings ?? []) !== key(['search_path=""'])
     || !candidate.routineSources.some(([schema, name, signature, hash]) =>
       schema === 'public' && name === 'data_api_guard' && signature === '' && hash === dataApiGuardHash)
-    || dataApiGuardRoles.some((role) => !guard[7].some((entry) => key(entry) === key([role, privilege.EXECUTE, 0])))) {
+    || currentDataApiGuardRoles.some((role) => !guard[7].some((entry) => key(entry) === key([role, privilege.EXECUTE, 0])))) {
     differences.push('B6 Data API hook definition, ACL or registration drift')
   }
   if (!candidate.routineSources.some(([schema, name, signature, hash]) =>
@@ -519,7 +519,7 @@ export function compareAnonLockout(
     // Extend the reviewed public contract without rewriting the historical production receipt.
     objects.set(key(['relation', 'coach_secret_allowlist', null]), { grantRows: [], metadata: ['postgres', 'r', true, false] })
     objects.set(key(['routine', 'get_coach_secret', 'p_name text']), {
-      grantRows: vaultWorkloadRoles.map((role) => ['postgres', role, privilege.EXECUTE, 0]),
+      grantRows: vaultReaderRoles.map((role) => ['postgres', role, privilege.EXECUTE, 0]),
       metadata: ['postgres', 'f', true],
     })
     inspectSingleVaultReader(candidate, retirement?.exposedSchemas ?? [], differences, b6Enforcement)
@@ -527,7 +527,7 @@ export function compareAnonLockout(
   if (b6Enforcement) {
     for (const object of objects.values()) object.grantRows = object.grantRows.filter(([, role]) => role !== 'service_role')
     objects.set(guardObjectKey, {
-      grantRows: dataApiGuardRoles.map((role) => ['postgres', role, privilege.EXECUTE, 0]),
+      grantRows: currentDataApiGuardRoles.map((role) => ['postgres', role, privilege.EXECUTE, 0]),
       metadata: ['postgres', 'f', true],
     })
     inspectB6Enforcement(candidate, differences)

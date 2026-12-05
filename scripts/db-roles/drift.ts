@@ -7,6 +7,9 @@ import { parseActiveGrantManifest } from './render-active'
 import { vaultAllowlistPairs, vaultReaderSource, vaultWorkloadRoles } from './render-vault'
 
 const subjectRoles = ['anon', 'authenticated', 'authenticator', 'service_role', 'postgres', 'supabase_admin'] as const
+const readerPairs = vaultAllowlistPairs(vaultReaders)
+export const vaultReaderRoles = vaultWorkloadRoles.filter((role) => readerPairs.some(([allowed]) => allowed === role))
+
 const workloadRoles = ['coach_app', 'coach_admin'] as const
 const isWorkload = (name: string) => name === 'coach_app' || name === 'coach_admin'
 const activeRoles = [...workloadRoles, 'coach_ingress'] as const
@@ -257,6 +260,7 @@ export function parseCatalog(raw: unknown): CatalogSnapshot {
   const observedWorkloads = hasActiveProof ? activeRoles : workloadRoles
   const observers = new Set<string>([...subjectRoles, ...observedWorkloads.filter((role) => roleIds.has(role))])
   if (Array.isArray(value.vaultAllowlist) && roleIds.has('coach_auth')) observers.add('coach_auth')
+  if (roleIds.has('coach_student')) observers.add('coach_student')
   if (hasVault && value.vaultAllowlist !== null) {
     section(value.vaultAllowlist, 'vaultAllowlist', (row) => tuple(row, 2) && text(row[0]) && text(row[1]), keyOf)
   }
@@ -774,7 +778,7 @@ export function inspectSingleVaultReader(
   const routines = snapshot.objects.filter(([kind, schema, name]) =>
     kind === 'routine' && schema === 'public' && name === 'get_coach_secret')
   const reader = routines[0]
-  const expectedGrants = ['postgres', ...vaultWorkloadRoles].map((role) => ['postgres', role, privilege.EXECUTE, 0])
+  const expectedGrants = ['postgres', ...vaultReaderRoles].map((role) => ['postgres', role, privilege.EXECUTE, 0])
   const expectedSource = createHash('sha256').update(vaultReaderSource(vaultReaders)).digest('hex')
   if (routines.length !== 1 || !reader || reader[3] !== 'p_name text' || reader[4] !== 'postgres'
     || !sameSet(reader[6], expectedGrants)
@@ -786,7 +790,7 @@ export function inspectSingleVaultReader(
   }
   for (const role of [...vaultWorkloadRoles, 'anon', 'authenticated', 'service_role', 'authenticator']) {
     const allowed = reader?.[7].find(([principal]) => principal === role)
-    const expected = vaultWorkloadRoles.some((workload) => workload === role) ? [role, privilege.EXECUTE, 0] : undefined
+    const expected = vaultReaderRoles.some((workload) => workload === role) ? [role, privilege.EXECUTE, 0] : undefined
     if (!snapshot.effectiveRoles.includes(role) || keyOf(allowed ?? []) !== keyOf(expected ?? [])) {
       differences.push('Unexpected effective Vault reader privilege for ' + role)
     }

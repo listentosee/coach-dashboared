@@ -16,7 +16,6 @@ vi.mock('@/lib/secrets', () => ({
 }));
 vi.mock('@/lib/supabase/server', () => ({ getServiceRoleSupabaseClient: mocks.service }));
 vi.mock('../_lib/token', () => ({ getZohoAccessToken: mocks.getZohoAccessToken }));
-vi.mock('@/lib/integrations/game-platform/auto-onboard', () => ({ maybeAutoOnboardCompetitor: vi.fn() }));
 
 const key = 'fixture-verifier-key';
 const body = '{"requests":{"request_id":"fixture-request","request_status":"completed"}}';

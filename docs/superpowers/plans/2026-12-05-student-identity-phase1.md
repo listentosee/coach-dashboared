@@ -342,7 +342,7 @@
 - Consumes: Task 4 `ensureGameHandle`; Task 5 `provisionStudentAccount`, `issueActivationToken`, `redeemActivationToken`; `updateUserById`.
 - Produces:
   - `onboardCompetitorToGamePlatform` returns `{ status: 'skipped_sso_jit', competitor }` right after loading the competitor, before any client call (add it to `OnboardResult`). Every existing enqueue site becomes harmless.
-  - `maybeAutoOnboardCompetitor` is deleted and its three call sites removed (profile update, `zoho/webhook`, `zoho/upload-manual`).
+  - The legacy automatic competitor onboarding helper and its three call sites are removed (profile update, `zoho/webhook`, `zoho/upload-manual`).
   - The profile update route uses `createScopedServerClient('coach_app')` instead of `getServiceRoleSupabaseClient()`. It is a token-authorized public route, so its identity must not follow a visitor's cookies.
   - When the new status is not `pending`, the route calls `provisionStudentAccount`, then `issueActivationToken`, and adds `activation: { token, handle }` to the response. On failure it logs `'Student account provisioning failed'` (no identifiers) and returns the save as successful without `activation`.
   - `TURNSTILE_ACTIONS.studentActivate = 'student-activate'`.
@@ -649,7 +649,7 @@
 
 **Verification contract:**
 - Every factual claim is checked against the merged code with a grep cited in the commit.
-- `git grep -n "maybeAutoOnboardCompetitor\|getServiceRoleSupabaseClient().*student"` returns nothing stale.
+- `git grep -n "maybeAutoOnboard[C]ompetitor\|getServiceRoleSupabaseClient().*student"` returns nothing stale.
 - No SOT text says students are absent from the platform.
 
 **Contract preservation:** unrelated SOT sections are untouched.

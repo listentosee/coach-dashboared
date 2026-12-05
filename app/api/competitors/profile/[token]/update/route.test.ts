@@ -15,7 +15,6 @@ const mocks = vi.hoisted(() => ({
   maybeSingle: vi.fn(),
   update: vi.fn(),
   assertEmailsUnique: vi.fn(),
-  maybeAutoOnboardCompetitor: vi.fn(),
   provisionStudentAccount: vi.fn(),
   issueActivationToken: vi.fn(),
   calculateCompetitorStatus: vi.fn(),
@@ -38,9 +37,6 @@ vi.mock('@/lib/utils/competitor-status', () => ({ calculateCompetitorStatus: moc
 vi.mock('@/lib/validation/email-uniqueness', () => ({
   assertEmailsUnique: mocks.assertEmailsUnique,
   EmailConflictError: class extends Error {},
-}));
-vi.mock('@/lib/integrations/game-platform/auto-onboard', () => ({
-  maybeAutoOnboardCompetitor: mocks.maybeAutoOnboardCompetitor,
 }));
 vi.mock('@/lib/students/account', () => ({ provisionStudentAccount: mocks.provisionStudentAccount, issueActivationToken: mocks.issueActivationToken }));
 vi.mock('@/lib/validation/email-deliverability', () => ({
@@ -138,7 +134,6 @@ describe('competitor profile token update', () => {
     expect(mocks.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       profile_update_token: null, profile_update_token_expires: null,
     }));
-    expect(mocks.maybeAutoOnboardCompetitor).not.toHaveBeenCalled();
   });
 
   it('keeps an active token usable when guardian verification rejects the new address', async () => {
@@ -155,7 +150,6 @@ describe('competitor profile token update', () => {
     expect(response.status).toBe(422);
     expect(await response.json()).toMatchObject({ data: null, error: { code: 'PARENT_EMAIL_INVALID', details: { field: 'parent_email' } } });
     expect(mocks.update).not.toHaveBeenCalled();
-    expect(mocks.maybeAutoOnboardCompetitor).not.toHaveBeenCalled();
 
     mocks.verifyTurnstile.mockResolvedValueOnce(false);
     const replay = await updateProfile('corrected-guardian@example.invalid', firstCaptcha);
@@ -191,7 +185,6 @@ describe('competitor profile token update', () => {
     expect(mocks.scopedClient).toHaveBeenCalledExactlyOnceWith('coach_app');
     expect(mocks.findActiveProfileUpdateToken).toHaveBeenCalledExactlyOnceWith('fixture-token', scopedClient);
     expect(mocks.serviceClient).not.toHaveBeenCalled();
-    expect(mocks.maybeAutoOnboardCompetitor).not.toHaveBeenCalled();
     expect(mocks.provisionStudentAccount).toHaveBeenCalledExactlyOnceWith(scopedClient, 'fixture');
     expect(mocks.issueActivationToken).toHaveBeenCalledExactlyOnceWith(scopedClient, 'fixture');
 

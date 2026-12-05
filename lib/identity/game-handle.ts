@@ -1,19 +1,20 @@
 import { randomInt } from "node:crypto";
 import type { AnySupabaseClient } from "../integrations/game-platform/repository";
 
-export const GAME_HANDLE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
-export const GAME_HANDLE_PATTERN = new RegExp(`^cg-[${GAME_HANDLE_ALPHABET}]{6}$`);
-export const GAME_HANDLE_DOMAIN = "cyber-guild.org";
+import { GAME_HANDLE_ALPHABET } from "./game-handle-format";
+
+export {
+  GAME_HANDLE_ALPHABET,
+  GAME_HANDLE_DOMAIN,
+  GAME_HANDLE_PATTERN,
+  gameHandleEmail,
+} from "./game-handle-format";
 
 type GameHandleOwner = { kind: "competitor" | "coach"; id: string };
 
 export function generateGameHandle(): string {
   const suffix = Array.from({ length: 6 }, () => GAME_HANDLE_ALPHABET[randomInt(GAME_HANDLE_ALPHABET.length)]);
   return `cg-${suffix.join("")}`;
-}
-
-export function gameHandleEmail(handle: string): string {
-  return `${handle}@${GAME_HANDLE_DOMAIN}`;
 }
 
 async function reserveGameHandle(supabase: AnySupabaseClient, owner: GameHandleOwner): Promise<string> {

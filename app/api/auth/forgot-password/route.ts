@@ -6,6 +6,7 @@ import { ApiException } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createServerClient } from '@/lib/supabase/server';
+import { isGameHandleDomainEmail } from '@/lib/identity/sign-in-name';
 
 const recoverySchema = z.object({
   email: z.string().trim().email().max(254).toLowerCase(),
@@ -20,6 +21,7 @@ export const POST = apiHandler(async (request: NextRequest) => {
   const body = contentType === 'application/json' ? await request.json().catch(() => null) : null;
   const { email, captchaToken } = recoverySchema.parse(body);
   const accepted = NextResponse.json(success({ ok: true }), { status: 202 });
+  if (isGameHandleDomainEmail(email)) return accepted;
   const { origin } = new URL(request.url);
   const redirect = new URL('/auth/callback', origin);
   redirect.searchParams.set('next', '/auth/set-password');

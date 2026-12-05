@@ -416,7 +416,7 @@
 
 **Contract preservation:** coach and admin redirects, the `must_change_password` gate and Turnstile on login are unchanged. Recovery does not reveal whether an account exists.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(auth): confine students to /student; handle sign-in` (SHA recorded in `student-p1-task7-report.md`).
 - [ ] **Step 1:** Tests for each rule above.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement.

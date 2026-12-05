@@ -9,15 +9,17 @@ vi.mock('@/lib/supabase/server', () => ({
 
 const origin = 'https://coach.test';
 const email = 'fixture@example.invalid';
+let fixtureClient = 0;
 
 function request(value: string, contentType = 'application/json', captchaToken: string | null = 'fixture-turnstile-token') {
   return new NextRequest(`${origin}/api/auth/forgot-password`, {
-    method: 'POST', headers: { 'Content-Type': contentType }, body: JSON.stringify(captchaToken === null ? { email: value } : { email: value, captchaToken }),
+    method: 'POST', headers: { 'Content-Type': contentType, 'x-vercel-forwarded-for': `192.0.2.${fixtureClient}` }, body: JSON.stringify(captchaToken === null ? { email: value } : { email: value, captchaToken }),
   });
 }
 
 describe('POST /api/auth/forgot-password', () => {
   beforeEach(() => {
+    fixtureClient++;
     vi.resetAllMocks();
     resetPasswordForEmail.mockResolvedValue({ error: null });
   });
@@ -64,4 +66,27 @@ describe('POST /api/auth/forgot-password', () => {
     expect((await POST(request(email, 'text/plain'), {})).status).toBe(422);
     expect(resetPasswordForEmail).not.toHaveBeenCalled();
   });
+
+  it.each([' CG-AB2CD3@Cyber-Guild.org ', 'staff@cyber-guild.org'])(
+    'returns the generic success response without sending recovery for %s',
+    async (address) => {
+      const response = await POST(request(address), {});
+
+      expect(response.status).toBe(202);
+      expect(await response.json()).toEqual({ data: { ok: true }, error: null });
+      expect(resetPasswordForEmail).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['coach@example.org', 'someone@notcyber-guild.org'])(
+    'keeps password recovery enabled for %s',
+    async (address) => {
+      const response = await POST(request(address), {});
+
+      expect(response.status).toBe(202);
+      expect(resetPasswordForEmail).toHaveBeenCalledExactlyOnceWith(address, {
+        redirectTo: expect.any(String), captchaToken: 'fixture-turnstile-token',
+      });
+    },
+  );
 });

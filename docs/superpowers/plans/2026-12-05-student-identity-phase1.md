@@ -23,6 +23,7 @@
 - All database access goes through the central helpers (`getServiceRoleSupabaseClient`, `createScopedServerClient` via `lib/secrets`, `lib/supabase/auth-admin.ts`). The user-session client (`createServerClient`) is used only for `auth.getUser()` in student code.
 
 - Student session scope (Scott, 2026-12-05 10:08 PST, spec D20): "If their dashboard access is compromised it should only allow the attacker into the gaming platform. Never into the Coach Dashboard system." The one-time profile link is the only path to demographic data and is never reachable from the student dashboard. `coach_student` holds no INSERT, UPDATE or DELETE except `activity_logs` INSERT.
+- Profile completion is the gate to the dashboard (Scott, 2026-12-05 10:08 PST): "Completing that data is the gate to access their dashboard." The account and activation token are issued only by a completing save on the one-time link; `/student` and the launch route also refuse a student whose competitor `status` is `pending`.
 
 ## Review Focus
 
@@ -131,7 +132,7 @@
   - `ScopedDatabaseRole` now includes `'coach_student'` (derived from `issuers`).
   - Guard pin for `coach_student` → `https://kms.vercel.com/<O1 issuer id>`.
 - Grants (column-level, plus `central_student_select_<table>` `USING (true)` policies):
-  - `competitors (id, first_name, game_handle, coach_id, auth_user_id)`: SELECT.
+  - `competitors (id, first_name, game_handle, coach_id, auth_user_id, status)`: SELECT.
   - `competitor_announcement_campaigns (id, subject, body_markdown, post_to_dashboard, audience_coach_id, published_at)`: SELECT.
   - `activity_logs`: INSERT.
 
@@ -482,7 +483,7 @@
     1. Calls `getUser()` (401 if signed out).
     2. Gets `role` from `resolveWorkloadRole(...)`.
     3. Gets the subject:
-       - student: competitor `.eq('auth_user_id', user.id)` → `{ handle: game_handle, firstName: first_name, synedUserId: id }`;
+       - student: competitor `.eq('auth_user_id', user.id)` → `{ handle: game_handle, firstName: first_name, synedUserId: id }`; 403 `'Finish your profile first.'` when `status = 'pending'`;
        - coach/admin: profile `.eq('id', user.id)` → `ensureGameHandle({kind:'coach'})`, with `synedUserId` = profile id.
     4. Returns 409 `'Your game account is not ready yet.'` without a handle.
     5. Reads both credentials with `readCredential(op, role)` (503 on `CredentialUnavailableError`).
@@ -527,7 +528,7 @@
 - Consumes: Task 3, Task 11 `AnnouncementsPanel`.
 - Produces: `/student`, a server component that:
   - calls `getUser()`;
-  - reads its own competitor row (`first_name, game_handle, coach_id`) with `getServiceRoleSupabaseClient()` and `.eq('auth_user_id', user.id).single()`;
+  - reads its own competitor row (`first_name, game_handle, coach_id, status`) and shows only "Finish your profile with the link from your coach" when `status = 'pending'` with `getServiceRoleSupabaseClient()` and `.eq('auth_user_id', user.id).single()`;
   - shows a header with first name and handle;
   - shows `ScoresCard` with the text "Scores coming soon";
   - shows the report card placeholder "Report card coming soon" (C1);

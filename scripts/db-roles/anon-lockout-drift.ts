@@ -6,7 +6,7 @@ import { inspectSingleVaultReader, parseCatalog, privilege, type CatalogSnapshot
 import { parseActiveGrantManifest } from './render-active'
 import { centralGrantRows } from './render-central-workload'
 import { vaultWorkloadRoles } from './render-vault'
-import { b6RetiredPolicies, b6Schemas, dataApiGuardRoles, renderCompetitorGuard, renderDataApiGuardSource } from './render-b6'
+import { b6RetiredPolicies, b6Schemas, dataApiGuardRoles } from './render-b6'
 
 const preservedSessionRoles = ['authenticated', 'service_role'] as const
 const preservedRoles = [...preservedSessionRoles, 'coach_app', 'coach_admin', 'coach_ingress'] as const
@@ -33,6 +33,9 @@ const retiredPublicRoutines = new Map([
 const retiredExposedSchemas = new Set(['net', 'cron'])
 const enforcementSchemas = new Set<string>(b6Schemas)
 const guardObjectKey = JSON.stringify(['routine', 'data_api_guard', ''])
+// These fingerprints track the latest reviewed forward migrations.
+const dataApiGuardHash = '08e3fb54f86b1f3c09665e5a1beadc508f23671c6279176e0fce9b78971653ec'
+const competitorGuardHash = 'c25bff3a590c8932eb717bc8aeb018a8fb924abb11c1577337a3644720bdf9ab'
 type PgNetRetirement = { exposedSchemas: readonly string[] }
 
 type CatalogObject = CatalogSnapshot['objects'][number]
@@ -456,19 +459,17 @@ function inspectB6Enforcement(candidate: CatalogSnapshot, differences: string[])
   const guards = candidate.objects.filter(([kind, schema, name]) => kind === 'routine' && schema === 'public' && name === 'data_api_guard')
   const guard = guards[0]
   const expectedGrants = ['postgres', ...dataApiGuardRoles].map(role => ['postgres', role, privilege.EXECUTE, 0])
-  const guardHash = createHash('sha256').update(renderDataApiGuardSource()).digest('hex')
   if (guards.length !== 1 || !guard || guard[3] !== '' || guard[4] !== 'postgres'
     || !equals(guard[6], expectedGrants) || key(guard[5]) !== key(['f', true, 'void', false, 'plpgsql', 'v', false])
     || key(candidate.dataApiGuard?.settings ?? []) !== key([['all', 'authenticator', 'pgrst.db_pre_request=public.data_api_guard']])
     || key(candidate.dataApiGuard?.functionSettings ?? []) !== key(['search_path=""'])
     || !candidate.routineSources.some(([schema, name, signature, hash]) =>
-      schema === 'public' && name === 'data_api_guard' && signature === '' && hash === guardHash)
+      schema === 'public' && name === 'data_api_guard' && signature === '' && hash === dataApiGuardHash)
     || dataApiGuardRoles.some((role) => !guard[7].some((entry) => key(entry) === key([role, privilege.EXECUTE, 0])))) {
     differences.push('B6 Data API hook definition, ACL or registration drift')
   }
-  const competitorHash = createHash('sha256').update(renderCompetitorGuard().source).digest('hex')
   if (!candidate.routineSources.some(([schema, name, signature, hash]) =>
-    schema === 'public' && name === 'guard_competitor_server_owned_writes' && signature === '' && hash === competitorHash)) {
+    schema === 'public' && name === 'guard_competitor_server_owned_writes' && signature === '' && hash === competitorGuardHash)) {
     differences.push('B6 competitor workflow trigger guard drift')
   }
   for (const row of candidate.objects) {

@@ -189,7 +189,7 @@
 
 **Contract preservation:** service_role and workload-pin branches of the guard are byte-identical apart from the added branch. Coach and admin storage behavior is unchanged.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(db): refuse student tokens at the Data API and in Storage` (SHA recorded in `student-p1-task2-report.md`).
 - [ ] **Step 1:** Write the assert file. It starts from the latest guard definition in `20261203210000_data_api_service_role_enforcement.sql`.
 - [ ] **Step 2:** Replay. Expected: FAIL (student allowed).
 - [ ] **Step 3:** Write the migration (`CREATE OR REPLACE FUNCTION public.data_api_guard()`, the policies).

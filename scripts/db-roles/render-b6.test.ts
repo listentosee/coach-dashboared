@@ -16,11 +16,25 @@ describe('B6 Data API enforcement contract', () => {
     expect(source).toContain("RAISE SQLSTATE 'PGRST'")
     for (const key of ['CD403', 'CD401', 'X-CD-Guard']) expect(source).toContain(key)
     expect(source).not.toMatch(/system_settings|guard_hits|EXCEPTION WHEN OTHERS/)
-    const publicProbe = readFileSync('deploy/db-roles/anon-lockout-production-probe.sql', 'utf8')
-    expect(publicProbe).toContain(createHash('sha256').update(source).digest('hex'))
     const other = structuredClone(manifest)
     other.issuers.coach_ingress.id = '11111111-1111-4111-8111-111111111111'
     expect(() => renderDataApiGuardSource(other)).toThrow(/differs from the shipped reader/)
+  })
+
+  it('pins the current Phase 1 guard definitions in the catalog checks', () => {
+    const publicProbe = readFileSync('deploy/db-roles/anon-lockout-production-probe.sql', 'utf8')
+    const drift = readFileSync('scripts/db-roles/anon-lockout-drift.ts', 'utf8')
+    const guards = [
+      ['20261205120100_student_data_boundary.sql', 'data_api_guard'],
+      ['20261205120300_student_accounts.sql', 'guard_competitor_server_owned_writes'],
+    ]
+    for (const [migration, name] of guards) {
+      const sql = readFileSync('supabase/migrations/' + migration, 'utf8')
+      const source = sql.split('CREATE OR REPLACE FUNCTION public.' + name + '()')[1].split('$function$')[1]
+      const hash = createHash('sha256').update(source).digest('hex')
+      expect(drift).toContain(hash)
+      if (name === 'data_api_guard') expect(publicProbe).toContain(hash)
+    }
   })
 
   it('renders the signed-off migration and only the given trust-list change', () => {

@@ -216,7 +216,7 @@
 
 **Contract preservation:** no cookie → `coach_app`; `getUser` error → `coach_app`; admin profile → `coach_admin`; coach → `coach_app`.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(auth): resolve student sessions to coach_student` (SHA recorded in `student-p1-task3-report.md`).
 - [ ] **Step 1:** Add tests:
   - `it('resolves a student session to coach_student and never reads profiles')` asserts the result is `'coach_student'` and the `from` mock was not called;
   - `it('keeps coach and admin resolution unchanged')`.

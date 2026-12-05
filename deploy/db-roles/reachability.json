@@ -464,7 +464,7 @@
     "lib/supabase/scoped-server.ts": "2012f953c28d5d05c913696ea4a014a56ddc4eb2defe5efa8c9107fedbf030af",
     "lib/supabase/scoped-token.ts": "fa5fbde7c182850c9ee380424c18dcd831e18d83843a94a29e64e8adf095b761",
     "lib/supabase/server.ts": "ea9c578e70bf00090e21213845a22cadb19d1e772340ce97f1e77109ea8bfdf6",
-    "lib/supabase/workload-role.ts": "08457ad0cce014c0211ae9ade53e48055141eb68dfde72f48f84592e945bd40f",
+    "lib/supabase/workload-role.ts": "6e4c5e5fe18a2dc00036b905ad8f0ddf2a80e2eabac66121d038e81b45771a1a",
     "lib/team-images/build-prompt.ts": "4b97f592d206c1a571cddf65907d52aeca17ec93674183d4e421dd43fdef72ea",
     "lib/team-images/generate.ts": "c10b56dfef0e7651b65f14d59befaa4334205a608cb59df940c8342ba74ba540",
     "lib/team-images/log-operation-failure.ts": "1ebbe202591cfe546faa9c6c39546a805bd9dcccb77f1e8bb7a5ed0d4beddf47",

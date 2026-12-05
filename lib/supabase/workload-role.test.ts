@@ -37,6 +37,51 @@ describe('resolveWorkloadRole', () => {
     expect(mocks.from).toHaveBeenCalledExactlyOnceWith('profiles')
   })
 
+  it('resolves and caches a verified student without reading profiles', async () => {
+    mocks.getUser.mockResolvedValue({
+      data: { user: { id: 'fixture-student', app_metadata: { account_type: 'student' } } },
+      error: null,
+    })
+
+    expect(await resolveWorkloadRole(project, getClient)).toBe('coach_student')
+    expect(await resolveWorkloadRole(project, getClient)).toBe('coach_student')
+    expect(mocks.getUser).toHaveBeenCalledOnce()
+    expect(mocks.from).not.toHaveBeenCalled()
+  })
+
+  it('does not classify caller-writable user metadata as a student account', async () => {
+    mocks.getUser.mockResolvedValue({
+      data: { user: { id: 'fixture-coach', user_metadata: { account_type: 'student' } } },
+      error: null,
+    })
+    mocks.getProfile.mockResolvedValue({ data: { role: 'coach' }, error: null })
+
+    expect(await resolveWorkloadRole(project, getClient)).toBe('coach_app')
+    expect(mocks.from).toHaveBeenCalledExactlyOnceWith('profiles')
+  })
+
+  it('isolates a cached student role from a coach session and re-verifies it after expiry', async () => {
+    vi.useFakeTimers()
+    const studentCookie = 'fixture-student-' + session
+    setCookie(studentCookie)
+    mocks.getUser.mockResolvedValueOnce({
+      data: { user: { id: 'fixture-student', app_metadata: { account_type: 'student' } } },
+      error: null,
+    })
+    mocks.getProfile.mockResolvedValue({ data: { role: 'coach' }, error: null })
+
+    expect(await resolveWorkloadRole(project, getClient)).toBe('coach_student')
+    setCookie()
+    expect(await resolveWorkloadRole(project, getClient)).toBe('coach_app')
+    setCookie(studentCookie)
+    expect(await resolveWorkloadRole(project, getClient)).toBe('coach_student')
+    expect(mocks.from).toHaveBeenCalledOnce()
+
+    vi.advanceTimersByTime(60_001)
+    expect(await resolveWorkloadRole(project, getClient)).toBe('coach_app')
+    expect(mocks.getUser).toHaveBeenCalledTimes(3)
+  })
+
   it('verifies and hashes a chunked admin session', async () => {
     mocks.cookies.mockResolvedValue({ getAll: () => [
       { name: cookieName + '.1', value: 'fixture-second-' + session },

@@ -93,6 +93,26 @@ describe('GET /api/coach-library/[id]/download', () => {
     },
   )
 
+  it('returns no coach document or Storage bytes after the Data API refuses a student session', async () => {
+    getUser.mockResolvedValue({
+      data: { user: { id: 'fixture-student', app_metadata: { account_type: 'student' } } },
+      error: null,
+    })
+    readDocument.mockResolvedValue({
+      data: null,
+      error: { code: 'CD403', details: 'student', message: 'Student accounts may not use the Data API' },
+    })
+
+    const response = await callRoute()
+
+    expect(getUser).toHaveBeenCalledOnce()
+    expect(from).toHaveBeenCalledExactlyOnceWith('coach_library_documents')
+    expect(response.status).toBe(404)
+    expect(await response.json()).toEqual({ error: 'Document not found' })
+    expect(storageFrom).not.toHaveBeenCalled()
+    expect(getServiceRoleSupabaseClient).not.toHaveBeenCalled()
+  })
+
   it('rejects an unknown document before Storage', async () => {
     readDocument.mockResolvedValue({ data: null, error: { message: 'Synthetic missing row' } })
 

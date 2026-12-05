@@ -551,7 +551,7 @@
 
 **Contract preservation:** the coach dashboard is unchanged apart from the link.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `feat(students): student dashboard shell` (SHA recorded in `student-p1-task10-report.md`).
 - [ ] **Step 1:** Tests.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement.

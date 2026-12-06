@@ -977,7 +977,7 @@ export default function ReleaseManagementPage() {
             )}
 
             {agreement && ['sent', 'viewed', 'print_ready'].includes(agreement.status) && (
-              <HintTooltip content={withDisabledReason('Cancel digital flow and reset', disableAdminAll ? ALL_COACHES_REASON : null)} childFocusable={!(disableAdminAll || canceling === agreement.id)}>
+              <HintTooltip content={withDisabledReason('Cancel the request and reset to Not Sent, so you can resend or print', disableAdminAll ? ALL_COACHES_REASON : null)} childFocusable={!(disableAdminAll || canceling === agreement.id)}>
                 <Button
                   size="sm"
                   variant="outline"

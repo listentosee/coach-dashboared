@@ -75,6 +75,8 @@ export const COMPETITOR_ACTION_HINTS = {
   // Game platform onboarding is automatic; these describe state, not an action.
   gameRegistered: 'On the game platform. The system added them automatically.',
   gameWaiting: 'Not on the game platform yet. The system adds them once the profile is complete.',
+  // Profile complete but no student account yet (student_sign_in = 'pending'), so the student cannot enter the game.
+  signInPending: "Sign-in pending: the student account isn't set up yet, so the student can't enter the game",
 } as const;
 
 export function getStatusDescription(status: string): string {

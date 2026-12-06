@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { createServerClient } from '@/lib/supabase/server';
 import { TeamImageGeneratorClient } from './team-image-generator-client';
+import { PageToolbar } from '@/components/dashboard/page-toolbar';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,12 +21,7 @@ export default async function TeamImageGeneratorPage() {
 
   return (
     <div className="container mx-auto py-6 px-4 space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-meta-light">Team Image Generator</h1>
-        <p className="text-meta-muted mt-2">
-          AI-generate team images for teams without a photo. Review and accept, regenerate, or reject each candidate.
-        </p>
-      </div>
+      <PageToolbar title="Team Image Generator" />
       <TeamImageGeneratorClient />
     </div>
   );

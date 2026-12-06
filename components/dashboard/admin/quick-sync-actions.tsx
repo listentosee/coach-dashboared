@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { PlayCircle, Loader2, CheckCircle2, XCircle, Timer } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -151,9 +151,6 @@ export function QuickSyncActions({ className }: QuickSyncActionsProps) {
     <Card className={className}>
       <CardHeader className="pb-3">
         <CardTitle className="text-foreground">Quick Sync Actions</CardTitle>
-        <CardDescription className="text-muted-foreground">
-          Trigger common sync patterns with a single click
-        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {/* Sync Pattern Buttons */}

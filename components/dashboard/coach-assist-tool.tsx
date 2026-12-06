@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { supabase } from '@/lib/supabase/client';
 
 interface Coach {
@@ -78,9 +78,6 @@ export default function CoachAssistTool() {
     <Card>
       <CardHeader>
         <CardTitle>👥 Coach Access Assistant</CardTitle>
-        <CardDescription>
-          Admin-only password reset. Issue a temporary password; the coach signs in and is forced to set a new one.
-        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="rounded-md border p-3 text-sm bg-amber-50 border-amber-200 text-amber-900">

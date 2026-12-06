@@ -1,9 +1,10 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { RefreshCw, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
+import { PageToolbar } from '@/components/dashboard/page-toolbar';
 
 export default function NiceFrameworkPage() {
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
@@ -67,20 +68,11 @@ export default function NiceFrameworkPage() {
 
   return (
     <div className="p-6 space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold">NICE Framework Reference Data</h1>
-        <p className="text-muted-foreground mt-2">
-          Manage NIST NICE Framework work role translations
-        </p>
-      </div>
+      <PageToolbar title="NICE Framework Reference Data" />
 
       <Card>
         <CardHeader>
           <CardTitle>Work Roles Lookup Table</CardTitle>
-          <CardDescription>
-            Fetches NICE Framework data from NIST to translate work role codes (e.g., &quot;DD-WRL-003&quot;)
-            into human-readable titles (e.g., &quot;Secure Software Development&quot;)
-          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           {/* Stats */}

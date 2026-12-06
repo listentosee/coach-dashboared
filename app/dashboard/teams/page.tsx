@@ -905,7 +905,7 @@ export default function TeamsPage() {
             <CardHeader className="p-3 pb-2">
               <CardTitle className="flex items-center gap-2 text-meta-light text-base">
                 Available competitors ({filteredAvailableCompetitors.length})
-                <InfoHint content="Drag a competitor onto a team to add them." label="How to assign" />
+                <InfoHint content="Drag a competitor onto a team. Division must match; one team per competitor; up to 6 members." label="How to assign" />
               </CardTitle>
             </CardHeader>
             <CardContent className="p-3 pt-0">

@@ -4,7 +4,7 @@ export const RELEASE_STATUS_HINTS: Record<string, string> = {
   Sent: 'Sent for signature; awaiting completion.',
   Viewed: 'Opened by the signer; not yet signed.',
   'Print Ready': 'Prepared for hand signature; awaiting upload.',
-  'Signed Digitally': 'Signed through Zoho Sign.',
+  'Signed Digitally': 'Signed online by the parent/guardian or adult competitor.',
   'Signed Manually': 'Hand-signed copy uploaded.',
   'Signed Legacy': 'Signed before digital releases; recorded by date only.',
   Declined: 'The signer declined to sign.',

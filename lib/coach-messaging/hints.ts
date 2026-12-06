@@ -11,11 +11,15 @@ export const MESSAGING_HINTS = {
   compose: 'New message',
   pin: 'Keep this conversation at the top of your inbox (up to 10).',
   unpin: 'Unpin conversation',
-  // Mute only records muted_until; it does not change email alerts (verified in code 2026-12-05).
-  mute: 'Marks the conversation muted. It does not change email alerts.',
+  // Mute sets muted_until: the unread email digest and admin alert emails skip the conversation;
+  // posting is not blocked (20261206004500).
+  mute: 'Stop email alerts for this conversation. You can still read and reply.',
   unmute: 'Unmute conversation',
   flag: 'Flag message',
   unflag: 'Unflag message',
+  // The send route queues an immediate admin_alert_dispatch email for admins in the conversation
+  // who have not muted it.
+  highPriority: 'Admins in this conversation get an email right away. Admins who muted it are skipped.',
   archiveConversation: 'Archive this conversation for you. A new message brings it back.',
   restoreMessage: 'Restore message',
   restoreConversation: 'Restore entire conversation',

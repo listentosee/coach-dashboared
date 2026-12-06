@@ -1,12 +1,13 @@
 "use client"
 
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
-import { forwardRef } from 'react'
+import React, { forwardRef } from 'react'
 import { cn } from '@/lib/utils'
 import { ConversationActions } from './conversation-actions'
 import { Flag } from 'lucide-react'
 import { HintTooltip } from '@/components/dashboard/hint-tooltip'
 import { MESSAGING_HINTS } from '@/lib/coach-messaging/hints'
+import { HighPriorityBadge } from './high-priority-badge'
 
 export type MessageListItemProps = {
   displayName: string
@@ -23,6 +24,7 @@ export type MessageListItemProps = {
   isFlagged?: boolean
   isPinned?: boolean
   isMuted?: boolean
+  highPriority?: boolean
   onFlagToggle?: (messageId: string, flagged: boolean) => void
   onArchive?: (conversationId: string) => void
   onPinToggle?: (conversationId: string, pinned: boolean) => void
@@ -30,7 +32,7 @@ export type MessageListItemProps = {
 } & ButtonHTMLAttributes<HTMLButtonElement>
 
 export const MessageListItem = forwardRef<HTMLButtonElement, MessageListItemProps>(function MessageListItem(
-  { displayName, timestamp, preview, avatarColorClass, initials, unread = false, active = false, detailFooter, actions, className, conversationId, messageId, isFlagged, isPinned, isMuted, onFlagToggle, onArchive, onPinToggle, onMuteToggle, onClick, ...props },
+  { displayName, timestamp, preview, avatarColorClass, initials, unread = false, active = false, detailFooter, actions, className, conversationId, messageId, isFlagged, isPinned, isMuted, highPriority = false, onFlagToggle, onArchive, onPinToggle, onMuteToggle, onClick, ...props },
   ref,
 ) {
   const handleFlagToggle = (e: React.MouseEvent) => {
@@ -81,6 +83,7 @@ export const MessageListItem = forwardRef<HTMLButtonElement, MessageListItemProp
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-xs">
             <span className="truncate font-medium text-meta-light">{displayName}</span>
+            {highPriority ? <HighPriorityBadge /> : null}
             {unread ? <span className="inline-block h-2 w-2 rounded-full bg-blue-400" /> : null}
           </div>
           {preview ? <div className="text-[11px] text-meta-muted line-clamp-2">{preview}</div> : null}

@@ -11,6 +11,7 @@ import type { CoachConversation, CoachMessage, ThreadGroup as DerivedThreadGroup
 import { ArrowDownNarrowWide, ArrowUpNarrowWide, ArchiveRestore, BellOff, ChevronDown, Megaphone, MessageSquare, Pin, Search, Users, X } from 'lucide-react'
 import { HintTooltip } from '@/components/dashboard/hint-tooltip'
 import { MESSAGING_HINTS } from '@/lib/coach-messaging/hints'
+import { isMutedAt } from '@/lib/coach-messaging/mute'
 import { Input } from '@/components/ui/input'
 
 const typeIconMap: Record<ConversationType, typeof MessageSquare> = {
@@ -430,10 +431,10 @@ export function CoachInboxPane({
     return count
   }, [messagesByConversation, currentUserId, readMessageIds])
 
-  const isConversationMuted = useCallback((conversation: CoachConversation) => {
-    if (!conversation.muted_until) return false
-    return new Date(conversation.muted_until) > new Date()
-  }, [])
+  const isConversationMuted = useCallback(
+    (conversation: CoachConversation) => isMutedAt(conversation.muted_until),
+    [],
+  )
 
   const listEmptyState = (() => {
     if (loading || (viewMode === 'archived' && archivedLoading)) return 'Loading messages…'
@@ -592,6 +593,7 @@ export function CoachInboxPane({
                           preview={plainTextSnippet(message.body)}
                           avatarColorClass={avatarColorForId(message.sender_id)}
                           initials={initialsForName(message.sender_name || message.sender_email || '')}
+                          highPriority={message.high_priority === true}
                           actions={onArchivedRestore ? (
                             <ArchivedActions onRestore={() => onArchivedRestore(message.conversation_id, message.id)} />
                           ) : undefined}
@@ -671,6 +673,7 @@ export function CoachInboxPane({
                                   initials={initialsForName(message.sender_name || message.sender_email || '')}
                                   unread={isUnread}
                                   active={isSelected}
+                                  highPriority={message.high_priority === true}
                                   onClick={() => handleMessageSelect(conversation, message, threadMessages, summary.root_id, threadSubject)}
                                   detailFooter={
                                     <div className="mt-1 text-[10px] text-meta-muted">
@@ -744,6 +747,7 @@ export function CoachInboxPane({
                               initials={initialsForName(message.sender_name || message.sender_email || '')}
                               unread={isUnread}
                               active={isSelected}
+                              highPriority={message.high_priority === true}
                               onClick={() => handleMessageSelect(conversation, message, threadMessages, group.rootId, threadSubject)}
                               detailFooter={
                                 <div className="mt-1 text-[10px] text-meta-muted">
@@ -800,6 +804,7 @@ export function CoachInboxPane({
                       conversationId={conversation.id}
                       messageId={latestMessage.id}
                       isFlagged={latestMessage.flagged}
+                      highPriority={latestMessage.high_priority === true}
                       isPinned={true}
                       isMuted={muted}
                       onFlagToggle={onFlagToggle}
@@ -840,6 +845,7 @@ export function CoachInboxPane({
                   conversationId={conversation.id}
                   messageId={message.id}
                   isFlagged={message.flagged}
+                  highPriority={message.high_priority === true}
                   isPinned={pinnedConversationIds.has(conversation.id)}
                   isMuted={muted}
                   onFlagToggle={onFlagToggle}

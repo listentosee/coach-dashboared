@@ -13,7 +13,8 @@ const adminPhone = '(866) 420-4573 x802'
 const adminSignature = ['Mayors Cup Administration', adminEmail, adminPhone]
 
 export const REGISTRATION_SEASON = {
-  introText: 'Register once to get your Coach Dashboard. You can add students and teams at any time.',
+  introGreeting: 'Welcome, coach!',
+  introText: 'Register once to set up your Coach Dashboard. Then add your students and teams so they can practice for competitions throughout the year.',
   waiverText: 'All participants (or parent/guardians) must sign a liability waiver and release form (this will be provided upon participant registration by the coach). You will designate which participants are 18 or older when you add them in your Dashboard.',
   feeText: '$500 Fee per coach - Fee waived for all public K-12 middle schools and high schools. Private schools, charter schools, and college teams are required to pay the fee. Scholarships will be available depending on funding.',
   paymentUrl,

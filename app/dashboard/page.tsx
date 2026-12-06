@@ -10,6 +10,7 @@ import { CompetitorEditForm } from '@/components/dashboard/competitor-edit-form'
 import { Edit, UserCheck, Gamepad2, Ban, Link as LinkIcon, ChevronDown, Copy, Upload, Users } from 'lucide-react';
 import { PageToolbar, CountStrip, TOOLBAR_BUTTON_CLASS } from '@/components/dashboard/page-toolbar';
 import { EnterGameButton } from '@/components/student/enter-game-button';
+import { HintTooltip } from '@/components/dashboard/hint-tooltip';
 import { getStatusDescription } from '@/lib/utils/competitor-status';
 import { ALL_COACHES_REASON } from '@/lib/utils/disabled-reason';
 import { DataTable } from '@/components/ui/data-table';
@@ -758,19 +759,25 @@ export default function DashboardPage() {
         actions={
           <>
             <CompetitorForm onSuccess={fetchData} variant="toolbar" />
-            <Button asChild size="sm" className={TOOLBAR_BUTTON_CLASS}>
-              <Link href="/dashboard/bulk-import">
-                <Upload className="h-4 w-4" />
-                Bulk import
-              </Link>
-            </Button>
-            <Button asChild size="sm" className={TOOLBAR_BUTTON_CLASS}>
-              <Link href="/dashboard/teams">
-                <Users className="h-4 w-4" />
-                Teams
-              </Link>
-            </Button>
-            <EnterGameButton size="sm" className="h-8" />
+            <HintTooltip content="Bulk import: add or update many competitors from a CSV or Excel file" childFocusable>
+              <Button asChild size="sm" className={TOOLBAR_BUTTON_CLASS}>
+                <Link href="/dashboard/bulk-import">
+                  <Upload className="h-4 w-4" />
+                  Bulk import
+                </Link>
+              </Button>
+            </HintTooltip>
+            <HintTooltip content="Teams: create teams and assign competitors, up to 6 per team in the same division" childFocusable>
+              <Button asChild size="sm" className={TOOLBAR_BUTTON_CLASS}>
+                <Link href="/dashboard/teams">
+                  <Users className="h-4 w-4" />
+                  Teams
+                </Link>
+              </Button>
+            </HintTooltip>
+            <HintTooltip content="Coach access to the game platform using your dashboard account" childFocusable>
+              <EnterGameButton size="sm" className="h-8" />
+            </HintTooltip>
           </>
         }
       />

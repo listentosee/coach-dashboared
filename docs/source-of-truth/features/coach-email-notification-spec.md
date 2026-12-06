@@ -64,7 +64,7 @@ fetch_unread_alert_candidates
 
 ## Registration emails
 
-The registration finish route sends the summary and exactly one fee email to the verified coach after Monday and enabled MetaCTF synchronization succeed. This flow uses the app SendGrid sender with the name `IE Mayors Cyber Cup Administrator` and the From and Reply-To address `cyber@syned.org`. The season configuration provides the subjects and copy. Each message has plain text and HTML with escaped coach-supplied values. [Season configuration](../../../lib/constants/registration-season.ts) · [Rendering](../../../lib/coach-registration/emails.ts)
+The registration finish route sends the summary and exactly one fee email to the verified coach after the Monday upsert succeeds. This flow uses the app SendGrid sender with the name `IE Mayors Cyber Cup Administrator` and the From and Reply-To address `cyber@syned.org`. The season configuration provides the subjects and copy. Each message has plain text and HTML with escaped coach-supplied values. [Season configuration](../../../lib/constants/registration-season.ts) · [Rendering](../../../lib/coach-registration/emails.ts)
 
 | Kind | When it sends | Subject |
 | --- | --- | --- |
@@ -77,7 +77,7 @@ Before each send, the route checks `activity_logs` for the verified user's `coac
 
 Registration rendering, provider payloads, and finish retries were verified locally through `55051b8f` on 2026-12-05. Verify the sender and both messages on each fee path during the [hosted release checks](../operations/coach-self-registration-deploy-runbook.md#10-release-the-v2-registration-form).
 
-**Last verified:** 2026-05-03 against commit `e5b937b9`. The Vercel unread-route environment names were verified against the route source on 2026-12-01. On 2026-12-03 local fixtures verified email delivery tracking with the app sender, and PostgreSQL replay verified the unread selector and schedule-preserving job rename. On 2026-12-03 the scheduler cutover preserved the unread route’s automation credential and header. Hosted delivery remains a release check.
+**Last verified:** 2026-12-05 for the registration email trigger, which no longer waits on MetaCTF, in route tests. 2026-05-03 against commit `e5b937b9`. The Vercel unread-route environment names were verified against the route source on 2026-12-01. On 2026-12-03 local fixtures verified email delivery tracking with the app sender, and PostgreSQL replay verified the unread selector and schedule-preserving job rename. On 2026-12-03 the scheduler cutover preserved the unread route’s automation credential and header. Hosted delivery remains a release check.
 **Notes:** Verified profiles columns, `alert_log` table + RLS, RPC signature for `fetch_unread_alert_candidates` (matches migration `20251119140000_update_fetch_unread_alert_candidates.sql`), `/api/internal/notifications/unread` route, and `coach_alert_digest` handler in `lib/jobs/handlers/coachAlertDigest.ts`. The automation secret and Vercel bypass header preserve the existing internal request admission.
 
 History: delivery design before the 2026-12-03 retirement — [archived specification](../../history/sot/retired-text-message-notifications.md).

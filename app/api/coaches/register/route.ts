@@ -9,32 +9,13 @@ import { ApiException, AuthError } from '@/lib/errors';
 import { NextResponse } from 'next/server';
 import { readCredential, CredentialUnavailableError } from '@/lib/secrets';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
-import { GamePlatformClient } from '@/lib/integrations/game-platform/client';
 import { logger } from '@/lib/logging/safe-logger';
 import { MondayClient, type MondayCoachRecord } from '@/lib/integrations/monday';
 import { MondayError, mondayFailureReason } from '@/lib/integrations/monday/errors';
-import {
-  upsertGamePlatformProfile,
-  type GamePlatformSyncStatus,
-} from '@/lib/integrations/game-platform/repository';
-import { AuditLogger } from '@/lib/audit/audit-logger';
 import { registrationMetaV2Schema } from '@/lib/validation/coach-registration';
 import { assertEmailsUnique, EmailConflictError } from '@/lib/validation/email-uniqueness';
 
 type ServiceClient = ReturnType<typeof getServiceRoleSupabaseClient>;
-
-function normalizeStatus(status?: string | null): GamePlatformSyncStatus {
-  switch (status) {
-    case 'approved':
-    case 'user_created':
-    case 'pending':
-    case 'denied':
-    case 'error':
-      return status;
-    default:
-      return 'pending';
-  }
-}
 
 async function syncMonday(supabase: ServiceClient, userId: string, coach: MondayCoachRecord, apiToken: string) {
   try {
@@ -49,69 +30,6 @@ async function syncMonday(supabase: ServiceClient, userId: string, coach: Monday
   } catch (error) {
     // A fixed reason code only: provider messages can echo the coach's details.
     logger.warn('Could not sync coach registration to Monday', { reason: mondayFailureReason(error) });
-    return false;
-  }
-}
-
-async function syncMetaCTF(
-  supabase: ServiceClient,
-  userId: string,
-  coach: Pick<MondayCoachRecord, 'firstName' | 'lastName' | 'email'>,
-  schoolName: string | null,
-  apiToken: string,
-) {
-  try {
-    const client = new GamePlatformClient({ token: apiToken });
-    const lookup = { syned_user_id: userId };
-    let response: Awaited<ReturnType<GamePlatformClient['getUser'] | GamePlatformClient['createUser']>>;
-    try {
-      response = await client.getUser(lookup);
-    } catch (error) {
-      if (!(error && typeof error === 'object' && 'status' in error && error.status === 404)) throw error;
-
-      const payload = {
-        first_name: coach.firstName || 'Coach',
-        last_name: coach.lastName || 'User',
-        email: coach.email,
-        preferred_username:
-          `${coach.firstName}.${coach.lastName}`.toLowerCase().replace(/[^a-z0-9._-]/g, '') || userId,
-        role: 'coach' as const,
-        ...lookup,
-        syned_school_id: schoolName || 'Unknown School',
-        syned_region_id: 'IE',
-      };
-      response = await client.createUser(payload);
-      await AuditLogger.logAction(supabase, {
-        user_id: userId,
-        action: 'data_disclosed_game_platform',
-        entity_type: 'coach',
-        entity_id: userId,
-        metadata: { disclosure_type: 'coach_registration', fields: Object.keys(payload) },
-      });
-    }
-
-    const syncedUserId = response.syned_user_id;
-    if (!syncedUserId) return false;
-
-    const syncedAt = new Date().toISOString();
-    const { error } = await supabase.from('profiles').update({
-      game_platform_user_id: syncedUserId,
-      game_platform_last_synced_at: syncedAt,
-    }).eq('id', userId);
-    if (error) logger.warn('Could not record MetaCTF sync on the coach profile');
-
-    await upsertGamePlatformProfile(supabase, {
-      coachId: userId,
-      metactfRole: 'coach',
-      syncedUserId,
-      metactfUserId: response.metactf_user_id ?? null,
-      metactfUsername: response.metactf_username ?? null,
-      status: normalizeStatus(response.metactf_user_status),
-      lastSyncedAt: syncedAt,
-    });
-    return !error;
-  } catch {
-    logger.warn('Could not sync coach registration to MetaCTF');
     return false;
   }
 }
@@ -189,7 +107,7 @@ export const POST = apiHandler(async () => {
 
     const { data: profile, error: profileError } = await supabase
       .from('profiles')
-      .select('role, full_name, first_name, last_name, school_name, mobile_number, coach_registration_pending, must_change_password, registration_meta, live_scan_completed, mandated_reporter_completed')
+      .select('role, full_name, first_name, last_name, mobile_number, coach_registration_pending, must_change_password, registration_meta, live_scan_completed, mandated_reporter_completed')
       .eq('id', user.id)
       .single();
     if (profileError || !profile) throw profileError ?? new Error('Coach profile is missing');
@@ -214,12 +132,7 @@ export const POST = apiHandler(async () => {
     const lastName = profile.last_name ?? '';
     const fullName = profile.full_name?.trim() || [firstName, lastName].join(' ').trim();
     const region = 'IE';
-    const [mondayToken, gamePlatformToken] = await Promise.all([
-      readCredential('mondayApi', 'coach_app'),
-      process.env.GAME_PLATFORM_INTEGRATION_ENABLED === 'true'
-        ? readCredential('gamePlatformApi', 'coach_app')
-        : null,
-    ]);
+    const mondayToken = await readCredential('mondayApi', 'coach_app');
     const { error: updateError } = await service.from('profiles')
       .update({ full_name: fullName, region })
       .eq('id', user.id);
@@ -240,10 +153,8 @@ export const POST = apiHandler(async () => {
       mandatedReporterCompleted: profile.mandated_reporter_completed === true,
       meta: registrationMeta.data,
     };
-    const [mondaySynced, metaCTFSynced] = await Promise.all([
-      syncMonday(service, user.id, coach, mondayToken),
-      gamePlatformToken === null || syncMetaCTF(service, user.id, coach, profile.school_name, gamePlatformToken),
-    ]);
+    // Coaches get their game account at their first SAML launch, not here.
+    const mondaySynced = await syncMonday(service, user.id, coach, mondayToken);
 
     const { error: activityError } = await service.from('activity_logs').insert({
       user_id: user.id,
@@ -253,7 +164,7 @@ export const POST = apiHandler(async () => {
     });
     if (activityError) logger.warn('Could not record coach registration activity');
 
-    if (mondaySynced && metaCTFSynced &&
+    if (mondaySynced &&
         await sendRegistrationEmails(service, user.id, coach) &&
         await clearRegistrationMetadata(user.id)) {
       const { error } = await service.from('profiles')

@@ -29,6 +29,10 @@ const otherAdmission: Record<string, OtherAdmission> = {
     checks: ['NextResponse.json'],
     reason: 'Public static liveness response; no input, no records',
   },
+  'GET app/api/public/schools/route.ts': {
+    checks: ['rejectPublicRateLimit', 'MondayClient.searchSchools'],
+    reason: 'Public California school directory. Fixed board, projection and result limit',
+  },
   'GET app/api/competitors/profile/[token]/route.ts': {
     checks: ['findActiveProfileUpdateToken'],
     reason: 'Active profile link capability and token-scoped record lookup',
@@ -84,6 +88,7 @@ const rateLimitTargets = new Set([
   'GET app/api/certificates/claim/[token]/status/route.ts',
   'GET app/api/certificates/download/[token]/route.ts',
   'GET app/api/competitors/profile/[token]/route.ts',
+  'GET app/api/public/schools/route.ts',
   'POST app/api/competitors/profile/[token]/send-participation/route.ts',
   'PUT app/api/competitors/profile/[token]/update/route.ts',
   'POST app/api/validate-parent-email/route.ts',

@@ -12,7 +12,7 @@ External system contracts — game platform (MetaCTF, NICE), Zoho Sign, SSO part
 | [zoho-sign-integration.md](./zoho-sign-integration.md) | Zoho Sign agreements/release-form integration | 2026-05-03 (`5b49f3ef`) 2026-12-01: verified the consent-field ownership contract in local replay. 2026-12-01: updated the current application environment names. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md). 2026-12-03 verified the parent-probe sender contract locally. 2026-12-03 B7c verified the dashboard response contracts and signed webhook schema locally. 2026-12-03 B7d verified the profile error envelope and SendGrid event validation. |
 | [zoho-manual-completion-coding-spec.md](./zoho-manual-completion-coding-spec.md) | Print-and-sign manual completion path | 2026-05-03 (`5b49f3ef`) 2026-12-03 B7c verified the multipart schema and dashboard response envelope. |
 | [sso-partner-integration.md](./sso-partner-integration.md) | CyberNuggets HMAC, SkillBit SAML, and the MetaCTF HS256 retirement gate | 2026-05-03 (`5b49f3ef`) 2026-12-05 (`1e27069d`) verified generated-certificate SAML signing and Vault ACL with local fixtures. Hosted SkillBit checks remain pending. |
-| [monday-integration.md](./monday-integration.md) | Coach registration board, fixed columns, and email-based upsert | 2026-12-05 (`5b8c3cd2`) verified locally. Hosted sync is pending. |
+| [monday-integration.md](./monday-integration.md) | Coach registration board, fixed columns, and email-based upsert | 2026-12-05 (`5b8c3cd2`) verified locally. Hosted sync is pending. 2026-12-05 verified the public CA school lookup and Connect Boards payload locally. |
 
 ## Phase 2 reconciliation notes
 

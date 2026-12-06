@@ -153,6 +153,15 @@
     "proof": "The Vercel build emits this POST with a private schedule/v1beta trigger. Verify the hosted schedule target and the paused worker result before queue activation."
   },
   {
+    "path": "app/api/public/schools/route.ts",
+    "line": 11,
+    "column": 31,
+    "issue": "ingress",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Scott approved signed-out access to this fixed California school lookup on 2026-12-05. The limiter and bounded query run before the existing coach_app credential reader. Mocked tests verify the board, CA filter and six-field projection. Fable owns hosted verification of the issuer and fixed lookup."
+  },
+  {
     "path": "app/api/sendgrid/events/route.ts",
     "line": 38,
     "column": 1,

@@ -6,6 +6,7 @@ export const MONDAY_COACH_COLUMNS = {
   email: 'text_mkttf3pv',
   phone: 'phone',
   schoolName: 'text_mkttvm6j',
+  schoolRelation: 'board_relation_mktt2wjr',
   organization: 'text',
   street: 'text_mktt1k86',
   city: 'text_mkttvb24',
@@ -82,6 +83,10 @@ export function buildCoachColumnValues(input: MondayCoachRecord, operation: 'cre
     if (trimmed) values[column] = trimmed;
   }
 
+  if (meta.school?.monday_school_id) {
+    values[columns.schoolRelation] = { item_ids: [meta.school.monday_school_id] };
+  }
+
   const phone = toMondayPhone(input.mobileNumber);
   if (phone) values[columns.phone] = phone;
   if (meta.participation_years?.length) values[columns.participationYears] = { labels: meta.participation_years };
@@ -91,7 +96,7 @@ export function buildCoachColumnValues(input: MondayCoachRecord, operation: 'cre
   if (input.mandatedReporterCompleted) values[columns.mandatedReporterCompleted] = { checked: 'true' };
   values[columns.status] = { labels: [coachStatusLabel(meta)] };
 
-  // Monday accepts null for all four mapped types: text, phone, dropdown, and checkbox.
+  // Monday accepts null for the mapped text, phone, dropdown, checkbox and connect boards columns.
   if (operation === 'update') {
     for (const column of Object.values(columns)) {
       if (column !== columns.email && !Object.hasOwn(values, column)) values[column] = null;

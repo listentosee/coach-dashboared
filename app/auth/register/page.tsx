@@ -2,6 +2,8 @@
 
 import React, { type FormEvent, useRef, useState } from 'react'
 import Link from 'next/link'
+import { SchoolNameLookup } from './school-name-lookup'
+import type { SchoolLookupMatch } from '@/lib/validation/school-lookup'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Button } from '@/components/ui/button'
@@ -23,7 +25,6 @@ const choiceClass = 'mt-0.5 h-4 w-4 shrink-0 accent-blue-500'
 const linkClass = 'text-sm font-medium text-blue-400 underline-offset-4 hover:text-blue-300 hover:underline'
 const selectClass = 'min-h-10 w-full rounded-md border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-800 disabled:cursor-not-allowed disabled:opacity-50'
 const schoolFields = [
-  { name: 'school.name', label: 'School Name', autoComplete: 'organization', required: true },
   { name: 'school.street', label: 'School Street Address', autoComplete: 'street-address', required: true },
   { name: 'school.city', label: 'School City', autoComplete: 'address-level2', required: true },
   { name: 'school.state', label: 'School State', autoComplete: 'address-level1', required: true },
@@ -50,7 +51,8 @@ export default function RegisterPage() {
   const captchaTokenRef = useRef<string | null>(null)
   const widgetRef = useRef<TurnstileWidgetHandle>(null)
   const submittingRef = useRef(false)
-  const { register, handleSubmit, watch, getFieldState, formState: { errors, isSubmitting } } = useForm<CoachRegistration>({
+  const schoolId = useRef<string | undefined>(undefined)
+  const { register, handleSubmit, watch, setValue, getFieldState, formState: { errors, isSubmitting } } = useForm<CoachRegistration>({
     resolver: zodResolver(coachRegistrationSchema),
     shouldUnregister: true,
     defaultValues: {
@@ -73,6 +75,21 @@ export default function RegisterPage() {
     setCaptchaToken(token)
   }
 
+  function clearSchoolSelection() {
+    schoolId.current = undefined
+  }
+
+  function pickSchool(school: SchoolLookupMatch) {
+    schoolId.current = school.id
+    const options = { shouldDirty: true, shouldValidate: true }
+    setValue('school.name', school.name, options)
+    setValue('school.street', school.street, options)
+    setValue('school.city', school.city, options)
+    setValue('school.state', 'CA', options)
+    setValue('school.zip', school.zip, options)
+    setValue('school.district', school.district, options)
+  }
+
   async function submit(values: CoachRegistration) {
     const token = captchaTokenRef.current
     if (!token) return
@@ -84,7 +101,11 @@ export default function RegisterPage() {
       const result = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...values, captchaToken: token }),
+        body: JSON.stringify({
+          ...values,
+          ...(values.school && schoolId.current && { school: { ...values.school, monday_school_id: schoolId.current } }),
+          captchaToken: token,
+        }),
       })
       if (result.status === 409) {
         setError('That email cannot be used for a new registration. Sign in or use another email.')
@@ -180,7 +201,7 @@ export default function RegisterPage() {
               <legend className="text-base font-semibold">Organization type *</legend>
               {organizationOptions.map(option => (
                 <label className="flex items-start gap-2 text-sm" key={option}>
-                  <input type="radio" className={choiceClass} value={option} {...register('organizationType')} />
+                  <input type="radio" className={choiceClass} value={option} {...register('organizationType', { onChange: clearSchoolSelection })} />
                   {option}
                 </label>
               ))}
@@ -192,6 +213,18 @@ export default function RegisterPage() {
                 <legend className="mb-3 text-base font-semibold">
                   {organizationType === organizationOptions[0] ? 'School details' : 'Organization details'}
                 </legend>
+                {organizationType === organizationOptions[0] && (
+                  <div className="space-y-2">
+                    <Label htmlFor="school.name">School Name *</Label>
+                    <SchoolNameLookup
+                      className={fieldClass}
+                      field={register('school.name')}
+                      onEdit={clearSchoolSelection}
+                      onPick={pickSchool}
+                    />
+                    <FieldError message={errors.school?.name?.message} />
+                  </div>
+                )}
                 {organizationDetails.map(field => (
                   <div className="space-y-2" key={field.name}>
                     <Label htmlFor={field.name}>{field.label}{field.required && ' *'}</Label>

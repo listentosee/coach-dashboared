@@ -218,6 +218,14 @@
       "role": "verified-session"
     },
     {
+      "path": "app/api/monday/webhook/route.ts",
+      "line": 70,
+      "column": 22,
+      "origin": "scoped",
+      "factory": "getServiceRoleSupabaseClient",
+      "role": "verified-session"
+    },
+    {
       "path": "app/api/sendgrid/events/route.ts",
       "line": 78,
       "column": 20,
@@ -3582,6 +3590,123 @@
               "check": "admin-check"
             }
           ]
+        }
+      ]
+    },
+    {
+      "path": "app/api/monday/webhook/route.ts",
+      "line": 71,
+      "column": 58,
+      "kind": "table",
+      "object": "public.profiles",
+      "verbs": [
+        "select"
+      ],
+      "projections": [
+        "id, email, last_name"
+      ],
+      "embeds": [],
+      "argumentKeys": null,
+      "writeColumns": [],
+      "origins": [
+        {
+          "path": "app/api/monday/webhook/route.ts",
+          "line": 70,
+          "column": 22,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        }
+      ],
+      "unresolvedOrigin": false,
+      "ingresses": [
+        {
+          "path": "app/api/monday/webhook/route.ts",
+          "line": 28,
+          "column": 1,
+          "entry": "POST",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "path": "app/api/monday/webhook/route.ts",
+      "line": 82,
+      "column": 59,
+      "kind": "table",
+      "object": "public.activity_logs",
+      "verbs": [
+        "select"
+      ],
+      "projections": [
+        "id"
+      ],
+      "embeds": [],
+      "argumentKeys": null,
+      "writeColumns": [],
+      "origins": [
+        {
+          "path": "app/api/monday/webhook/route.ts",
+          "line": 70,
+          "column": 22,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        }
+      ],
+      "unresolvedOrigin": false,
+      "ingresses": [
+        {
+          "path": "app/api/monday/webhook/route.ts",
+          "line": 28,
+          "column": 1,
+          "entry": "POST",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "path": "app/api/monday/webhook/route.ts",
+      "line": 105,
+      "column": 31,
+      "kind": "table",
+      "object": "public.activity_logs",
+      "verbs": [
+        "insert"
+      ],
+      "projections": [],
+      "embeds": [],
+      "argumentKeys": null,
+      "writeColumns": [
+        {
+          "verb": "insert",
+          "columns": [
+            "action",
+            "entity_id",
+            "entity_type",
+            "metadata",
+            "user_id"
+          ]
+        }
+      ],
+      "origins": [
+        {
+          "path": "app/api/monday/webhook/route.ts",
+          "line": 70,
+          "column": 22,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        }
+      ],
+      "unresolvedOrigin": false,
+      "ingresses": [
+        {
+          "path": "app/api/monday/webhook/route.ts",
+          "line": 28,
+          "column": 1,
+          "entry": "POST",
+          "evidence": []
         }
       ]
     },
@@ -15128,6 +15253,13 @@
           ]
         },
         {
+          "path": "app/api/monday/webhook/route.ts",
+          "line": 28,
+          "column": 1,
+          "entry": "POST",
+          "evidence": []
+        },
+        {
           "path": "app/api/public/schools/route.ts",
           "line": 11,
           "column": 31,
@@ -17709,6 +17841,7 @@
     "app/api/messaging/conversations/[id]/messages/route.ts": "59af0db8ea554e1d3b5140249e2f4a377fd1369df1b2083d7c99b76cb3457f54",
     "app/api/messaging/read-status/route.ts": "382b2ae5f5f0c840650bfe208c973622a70a94774f9fce627dcf9125baf90e8c",
     "app/api/metactf/sso/route.ts": "155fa7d9c16318f296f11ec16ec7bbbd7f9705d2e442a7dd439bc6019c8534d7",
+    "app/api/monday/webhook/route.ts": "0d020beab950b2dc9a4f876d8b69cf43604e0e7eae306a7350cbe2a8c3935877",
     "app/api/public/schools/route.ts": "05bceac9a25b17d318e84a70d90e1bb2dac0a8375b943fffe3ea83beb3eaa8e7",
     "app/api/sendgrid/events/route.ts": "3fbafd96eea33f4678cb8187078cee9e0191daf82f95211ab08d2232375a77cf",
     "app/api/student/activate/route.ts": "6e9429cd7e097602015b9bcb44997173689bd1c8c8c43003ba3d2970f12cac59",
@@ -17776,10 +17909,11 @@
     "lib/certificates/public.ts": "606d52a3cfffe7c90298f6da640fe99bb6adb81312e86981b99e1210d7d474ca",
     "lib/coach-messaging/log-operation-failure.ts": "906297cc50020cdadaa9a2ca5fbffba4faa6afc08113a852594986c4fedaed46",
     "lib/coach-messaging/mute.ts": "15d5b93cd0ec149975fd72a74cbaee637e8a12e7a865e590818d86b17e53964c",
-    "lib/coach-registration/emails.ts": "95d66d408f681f42ed4b11dea29bc735a225dfefbaf22b7ad7787c3ef96349cd",
+    "lib/coach-registration/emails.ts": "a36eb04a3b28ccdc0534801505132168cdcb5966bb38db7583b6b62ee78609f8",
     "lib/competitors/profile-update-token.ts": "610d999d5c688f432950666f9ffa76a729923ec0fa2d66e30ae71324bcc7571f",
     "lib/constants/enums.ts": "95ed573b4e673e42bbf0d7b7f3f288d7a58bc857beb35181859409dfc7daa061",
-    "lib/constants/registration-season.ts": "2a7d5c6b05b9ad94a445a8d7dddb4eb686046ddef3fbfbdf7b79698033c8cba4",
+    "lib/constants/registration-season.ts": "518a1e412360f885a0d3e2ddce3118d73bea84dfe25b9a32b7c26315c180b197",
+    "lib/constants/registration-welcome-html.ts": "3b730238d49705d20f7a4a0ff44486e3dd24f2e4dbdc2fa978c63a5a24ee511e",
     "lib/errors/index.ts": "d0a83433da13c358b24ed2d1e6b20e8049c8a19051e3570f9162196d55ff1e7f",
     "lib/identity/game-handle-format.ts": "88e76ca186980b24889dd57eacf9b55e225d4c05de81c4f0c2b35d933d07f95c",
     "lib/identity/game-handle.ts": "b040c6c966346cb474b8dfb168d6719f0c30b3e3fa6f1d6734d32c11a7d4488e",
@@ -17792,9 +17926,9 @@
     "lib/integrations/game-platform/saml/response.ts": "a44e117b1bc0cc6cfa184e4ab5ddaa3ebba83b834f8f35c5bf7a47053cdcd696",
     "lib/integrations/game-platform/service.ts": "a79f8f8619e0a29b71d545825ab983a571b190ff81cfda67e3f49eaae923f269",
     "lib/integrations/gemini/image.ts": "57ca29cb83ebcff6050663f13dc9182b22941f75d7469c6f5d9c1985c6b8fab5",
-    "lib/integrations/monday.ts": "c877665d90417bf5ccee82bceb4c64aa35e451a10b8c0a6e23d2102ded60fc05",
+    "lib/integrations/monday.ts": "f3428945ad069fd2073547bd9131fdc317a96ae93d944b3d1b4a6d4958a0f662",
     "lib/integrations/monday/board-mapper.ts": "88738e17415178afc297ce22d986ec44aa096450ca8bcd0566a876a405f67760",
-    "lib/integrations/monday/coach-columns.ts": "650e3c43ad6544b8ca07beac5d7bb6ddd97b7f3865f2fa8f07079791475ed814",
+    "lib/integrations/monday/coach-columns.ts": "f62278a31fae1cc3b022ee3d5dce6469be78749b101c81a94e51b04784406c41",
     "lib/integrations/monday/errors.ts": "b7be0d270ed21f4b43f0859291e22fe90716e3bdaa7e182bcf0ca17ccf65335e",
     "lib/integrations/sendgrid/send-email-alert.ts": "c4fdea4c9f6c825da323ff39698bc203b1a5f99d6bdd9e795a38b5c6d3b9a6ea",
     "lib/integrations/zoho/oauth.ts": "55f3f432d199a87d2a8280952082276d059a507883135fdfb6d6bd23f02b3ecf",
@@ -17838,7 +17972,7 @@
     "lib/utils/competitor-division.ts": "cfd06ebd17ff3fe1641b564b520e606668df40858a221fcddcc84fa8588113d4",
     "lib/utils/competitor-status.ts": "eb2b5ed1b6518c26b4b3b5d33bd13083e62a42fd65553e1b53a0c9f1a090f4d4",
     "lib/utils/import-normalize.ts": "84bf36b8f148a3f968b78d4ba6a69f12071e7c70c8cf98e6c258e565a01cfca9",
-    "lib/validation/coach-registration.ts": "e8bbc7d325d10a0afad363cfbdfa0183b44dc33204fc370898996e0d9977d189",
+    "lib/validation/coach-registration.ts": "9152533a6b03dc3cfee0dc520b473bf752824339430ee840cd9946b64059f71b",
     "lib/validation/email-deliverability.ts": "477505d00fccf560f35ee9e4d924ccd18447d6f0e7e85a544a3280fb70e4a028",
     "lib/validation/email-uniqueness.ts": "12af2ea7c95d0ca14286cb6728aa0ccc34fa8bc3e61ce6e5f71c0a0ff105d115",
     "lib/validation/school-lookup.ts": "740b233c62a0eea8f06c57d4381fef604bb1120af2a82cae610d905dff00e4c1",

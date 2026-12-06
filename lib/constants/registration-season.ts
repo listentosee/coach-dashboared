@@ -1,5 +1,7 @@
 import type { RegistrationEmailKind } from '@/lib/validation/coach-registration'
 
+import { registrationWelcomeHtml } from './registration-welcome-html'
+
 const year = 2026
 const paymentUrl = 'https://inlandempire.fcsuite.com/erp/donate/list/event?event_date_id=2815'
 const paymentContact = {
@@ -87,6 +89,10 @@ export const REGISTRATION_SEASON = {
 <p>If you are successful in raising funds, please let us know so we may update your registration. Once funds are received, or a scholarship approved, you will be sent an email with access to the Coach Dashboard where you will register your students for the competition.</p>
 <p>If you have any questions, please email ${adminEmail}</p>
 <p>${adminSignature.join('<br>')}</p>`,
+    },
+    welcome: {
+      subject: 'Ready, Set, Go Coaches!!!',
+      body: registrationWelcomeHtml,
     },
   } satisfies Record<RegistrationEmailKind, { subject: string; body: string }>,
 }

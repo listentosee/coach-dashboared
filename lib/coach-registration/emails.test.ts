@@ -133,6 +133,22 @@ describe('registration email rendering', () => {
     expect(result.text).toContain('Dear Fixture,')
   })
 
+  it('renders the approved welcome and keeps both dashboard destinations in the text part', () => {
+    const { subject, html, text } = renderRegistrationEmail('welcome', { lastName: '<Coach>&' })
+    expect(subject).toBe('Ready, Set, Go Coaches!!!')
+    expect(html).toContain('Greetings, coach &lt;Coach&gt;&amp;,')
+    expect(html).toContain('Your registration is complete and your Coach Dashboard is ready.')
+    expect(html).toContain('Sign in with the email address and password you used to register.')
+    expect(html).toContain('Training materials and the workflow document are in the Coach Library on your dashboard.')
+    expect(html).toContain('href="https://coach.cyber-guild.org/dashboard/library"')
+    expect(html).toContain('src="https://cdn.mcauto-images-production.sendgrid.net/')
+    expect(html).not.toMatch(/vimeo\.com|syned\.org\/learn|<Coach>|\{\{\w+\}\}/)
+    expect(text).toContain('COACH LIBRARY (https://coach.cyber-guild.org/dashboard/library)')
+    expect(text).toContain('COACH DASHBOARD (https://coach.cyber-guild.org)')
+    expect(text).toContain('Greetings, coach <Coach>&,')
+    expect(text).not.toMatch(/@media|&nbsp;/)
+  })
+
   it('includes the payment destination in both versions of the payment email', () => {
     const result = renderRegistrationEmail('payment', { ...coach, meta: payment })
     expect(result.html).toContain(`href="${REGISTRATION_SEASON.paymentUrl}"`)

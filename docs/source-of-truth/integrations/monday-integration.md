@@ -32,9 +32,10 @@ An existing item is updated with `change_multiple_column_values`. An unmatched c
 | `text_mktz10ba` | Scholarship amount | string |
 | `text_mktzk7y2` / `text_mktzz749` | Scholarship reason / other funding | string |
 | `text4` | Comments | string |
-| `dropdown_mkwhth7p` | Status: `Submitted` (fee waived), `Payment`, or `Scholarship` | `{ labels: [...] }` |
+| `dropdown_mkwhth7p` | Form State: `Submitted` (fee waived), `Payment`, or `Scholarship` | `{ labels: [...] }` |
+| `status5` | Status: `Form Submision` (fee waived), `Payment Confirmation Needed`, or `Scholarship Approval` | `{ label }` |
 
-Creates omit unset values and unchecked boxes. Updates send `null` for each unset mapped column except Email, which always carries the verified email. This clears prior school fields when the coach switches to Other and prior scholarship fields when the fee path changes. The board must already contain the dropdown labels. The payload contains coach and organization details and the aggregate Over 18 response. The school relation drives the District mirror when the coach selects a directory result. The entered district is also stored in the profile answers. Manual entry omits the relation on create and clears an existing relation on update. [Monday Connect Boards](https://developer.monday.com/api-reference/reference/connect#clear) [Column mapping code](../../../lib/integrations/monday/coach-columns.ts) · [Registration design](../../superpowers/specs/2026-12-05-coach-registration-rebuild-design.md#4-the-finish-step-post-apicoachesregister)
+Creates omit unset values and unchecked boxes. Updates send `null` for each unset mapped column except Email, which always carries the verified email. This clears prior school fields when the coach switches to Other and prior scholarship fields when the fee path changes. Form State and Status always carry values. The board must already contain those labels. The payload contains coach and organization details and the aggregate Over 18 response. The school relation drives the District mirror when the coach selects a directory result. The entered district is also stored in the profile answers. Manual entry omits the relation on create and clears an existing relation on update. [Monday Connect Boards](https://developer.monday.com/api-reference/reference/connect#clear) [Column mapping code](../../../lib/integrations/monday/coach-columns.ts) · [Registration design](../../superpowers/specs/2026-12-05-coach-registration-rebuild-design.md#4-the-finish-step-post-apicoachesregister)
 
 ## Public school lookup
 
@@ -46,4 +47,14 @@ The CA Education form waits 300 ms after typing a qualifying name. Choosing a ma
 
 The public lookup and relation behavior were verified with mocked Monday responses on 2026-12-05. Hosted verification is pending.
 
-Last verified on 2026-12-05 against `57f31118` for fixed-column sync and `5b8c3cd2` for update clearing. Verification used local tests and Fable's read-only board metadata report. Hosted registration sync remains a [release check](../operations/coach-self-registration-deploy-runbook.md#10-release-the-v2-registration-form).
+## Welcome webhook
+
+When a board operator sets Status to `Completed`, board automation `484471888` can POST to `/api/monday/webhook?key=<MONDAY_WEBHOOK_SECRET>`. The endpoint applies the public IP rate limit at the shared-egress budget (120 requests per minute), so a bulk Status change is not throttled, and checks the URL key against the `coach_ingress` Vault reader using a constant-time comparison before reading JSON. An authorized verification request echoes the Monday challenge.
+
+The endpoint uses the event's board and item IDs to re-read the item with the `coach_app` Monday credential. It reads the board ID and `status5` text. The board must be Registered Coaches (`9846525471`) and the current Status must be exactly `Completed`. With the central signed-out client, the webhook finds a matching finalized v2 coach profile and sends the welcome to its email address. [Webhook route](../../../app/api/monday/webhook/route.ts) · [Monday webhooks](https://developer.monday.com/api-reference/reference/webhooks)
+
+A recorded welcome receipt suppresses later sends. The route retries through Monday on a failed item lookup or send. After SendGrid accepts the email, the route acknowledges the event even if writing the receipt fails. Two simultaneous Completed events can both send before either writes a receipt. A later event can also send another welcome following a receipt write failure. Fable accepted both cases on 2026-12-06.
+
+After merge, the owner adds the matching Vault secret and points and activates the existing automation or recreates it. The three create-time Status rules and the default-value rule can be disabled because finalization writes those values.
+
+Last verified on 2026-12-06 with mocked Status writes, Monday lookup, and welcome delivery. The hosted webhook remains a release check. Previously verified on 2026-12-05 against `57f31118` for fixed-column sync and `5b8c3cd2` for update clearing. Verification used local tests and Fable's read-only board metadata report. Hosted registration sync remains a [release check](../operations/coach-self-registration-deploy-runbook.md#10-release-the-v2-registration-form).

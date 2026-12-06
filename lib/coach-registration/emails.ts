@@ -66,7 +66,6 @@ function summaryValues(ctx: RegistrationEmailContext): Record<string, string> {
   }
 
   return {
-    lastName: escapeHtml(ctx.lastName),
     email: escapeHtml(ctx.email),
     mobileNumber: escapeHtml(ctx.mobileNumber),
     organizationDetails,
@@ -96,20 +95,26 @@ export function selectRegistrationEmails(meta: RegistrationMetaV2): Registration
 }
 
 export function renderRegistrationEmail(
-  kind: RegistrationEmailKind,
-  ctx: RegistrationEmailContext,
+  ...[kind, ctx]: [kind: 'welcome', ctx: { lastName: string }] |
+    [kind: RegistrationEmailKind, ctx: RegistrationEmailContext]
 ): { subject: string; html: string; text: string } {
   const { subject, body } = REGISTRATION_SEASON.emails[kind]
   const values: Record<string, string> = {
-    firstName: escapeHtml(ctx.firstName),
-    ...(kind === 'summary' && summaryValues(ctx)),
+    lastName: escapeHtml(ctx.lastName),
+    ...('firstName' in ctx && {
+      firstName: escapeHtml(ctx.firstName),
+      ...(kind === 'summary' && summaryValues(ctx)),
+    }),
   }
   const html = body.replace(/\{\{(\w+)\}\}/g, (_, key: string) =>
     Object.hasOwn(values, key) ? values[key] : '',
   )
 
   // Only the template and answer labels contribute markup. Decode answers after removing tags.
-  const text = html
+  const textSource = kind === 'welcome'
+    ? html.replace(/^[\s\S]*?<body\b[^>]*>/i, '').replace(/<!--[\s\S]*?-->/g, '').replace(/&nbsp;/g, ' ')
+    : html
+  const text = textSource
     .replace(/<a href="([^"]+)"[^>]*>(.*?)<\/a>/g, '$2 ($1)')
     .replace(/<br>/g, '\n')
     .replace(/<\/p>\n?/g, '\n\n')

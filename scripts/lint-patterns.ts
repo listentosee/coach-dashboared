@@ -41,6 +41,10 @@ const otherAdmission: Record<string, OtherAdmission> = {
     checks: ['findActiveProfileUpdateToken'],
     reason: 'Active profile link capability before the deliverability check',
   },
+  'POST app/api/monday/webhook/route.ts': {
+    checks: ['crypto.timingSafeEqual', 'monday.getCoachItemStatus', 'sendEmailAlert'],
+    reason: 'Monday board automation webhook. URL key, item re-read, receipt-gated send',
+  },
   'POST app/api/zoho/webhook/route.ts': {
     checks: ['crypto.timingSafeEqual'],
     reason: 'Zoho HMAC for state changes. Unsigned test receives a static acknowledgement',
@@ -66,6 +70,7 @@ const envelopeExempt: Record<string, string> = {
   'GET app/api/metactf/sso/route.ts': 'MetaCTF SSO redirect',
   'GET app/api/cybernuggets/sso/route.ts': 'Cybernuggets SSO redirect',
   'POST app/api/sendgrid/events/route.ts': 'SendGrid event webhook acknowledgement',
+  'POST app/api/monday/webhook/route.ts': 'Monday URL challenge and webhook acknowledgement',
   'POST app/api/zoho/webhook/route.ts': 'Zoho webhook acknowledgement',
   'GET app/api/certificates/fillout/webhook/route.ts': 'Fillout webhook liveness response',
   'POST app/api/certificates/fillout/webhook/route.ts': 'Fillout webhook acknowledgement',
@@ -89,6 +94,7 @@ const rateLimitTargets = new Set([
   'GET app/api/certificates/download/[token]/route.ts',
   'GET app/api/competitors/profile/[token]/route.ts',
   'GET app/api/public/schools/route.ts',
+  'POST app/api/monday/webhook/route.ts',
   'POST app/api/competitors/profile/[token]/send-participation/route.ts',
   'PUT app/api/competitors/profile/[token]/update/route.ts',
   'POST app/api/validate-parent-email/route.ts',
@@ -404,7 +410,7 @@ lines.push(
   '',
   '---',
   '',
-  '**Last verified** on 2026-12-03 for B7d. The enforcing gate matched all 132 method exports. The inventory records the approved public rate limits, named admission capabilities, and file, redirect, and provider response contracts.',
+  '**Last verified** on 2026-12-06. The enforcing gate includes the Monday welcome webhook, its public rate limit and URL key, and its provider response contract.',
 );
 const output = lines.join('\n') + '\n';
 const destination = path.join(root, inventoryPath);

@@ -118,7 +118,7 @@ export const coachRegistrationSchema = z.object({
 }))
 
 export type CoachRegistration = z.infer<typeof coachRegistrationSchema>
-export type RegistrationEmailKind = 'summary' | 'fee_waived' | 'payment' | 'scholarship'
+export type RegistrationEmailKind = 'summary' | 'fee_waived' | 'payment' | 'scholarship' | 'welcome'
 
 export const registrationMetaV2Schema = z.object({
   version: z.literal(2),

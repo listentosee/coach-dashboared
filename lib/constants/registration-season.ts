@@ -2,7 +2,6 @@ import type { RegistrationEmailKind } from '@/lib/validation/coach-registration'
 
 import { registrationWelcomeHtml } from './registration-welcome-html'
 
-const year = 2026
 const paymentUrl = 'https://inlandempire.fcsuite.com/erp/donate/list/event?event_date_id=2815'
 const paymentContact = {
   name: 'Kelsey Bates',
@@ -14,11 +13,7 @@ const adminPhone = '(866) 420-4573 x802'
 const adminSignature = ['Mayors Cup Administration', adminEmail, adminPhone]
 
 export const REGISTRATION_SEASON = {
-  year,
-  eventDate: 'April 25, 2026',
-  location: 'Virtual Event',
-  registrationDeadline: 'February 28, 2026',
-  introText: 'This registration is the first step for coaches. We encourage you to recruit new players.',
+  introText: 'Register once to get your Coach Dashboard. You can add students and teams at any time.',
   waiverText: 'All participants (or parent/guardians) must sign a liability waiver and release form (this will be provided upon participant registration by the coach). You will designate which participants are 18 or older when you add them in your Dashboard.',
   feeText: '$500 Fee per coach - Fee waived for all public K-12 middle schools and high schools. Private schools, charter schools, and college teams are required to pay the fee. Scholarships will be available depending on funding.',
   paymentUrl,
@@ -39,7 +34,7 @@ export const REGISTRATION_SEASON = {
     summary: {
       subject: 'Thank you for completing "IE California Mayors Cyber Cup Coach\'s Registration"',
       body: `<p>Dear {{firstName}},</p>
-<p>Thank you for registering for the ${year} Inland Empire California Mayors Cyber Cup (CMCC).</p>
+<p>Thank you for registering for the Inland Empire California Mayors Cyber Cup (CMCC).</p>
 <p>The registration information you provided is shown below. Check your email for further information and instructions.</p>
 <p>IE CMCC Administration<br>${adminEmail}<br>${adminPhone}</p>
 <p><u>Coach</u></p>
@@ -60,8 +55,8 @@ export const REGISTRATION_SEASON = {
     fee_waived: {
       subject: 'Registration Confirmation',
       body: `<p>Dear {{firstName}},</p>
-<p>Thank you for your registration for the ${year} Inland Empire Mayors Cyber Cup season. This is a note confirming the receipt of your registration information. You will receive further instructions when your registration information has been reviewed.</p>
-<p>We look forward to having your participation this year.</p>
+<p>Thank you for registering for the Inland Empire Mayors Cyber Cup. This is a note confirming the receipt of your registration information. You will receive further instructions when your registration information has been reviewed.</p>
+<p>We look forward to your participation.</p>
 <p>The IE Mayors Cup team<br>${adminEmail}<br>Website: <a href="https://iemayorscup.com" rel="noopener noreferrer" target="_blank">iemayorscup.com</a></p>`,
     },
     payment: {

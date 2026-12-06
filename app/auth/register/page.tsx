@@ -165,11 +165,6 @@ export default function RegisterPage() {
         <CardHeader className="border-b border-slate-700">
           <CardTitle>Coach registration</CardTitle>
           <CardDescription className="text-slate-400">Complete the form to receive a verification link by email.</CardDescription>
-          <dl className="mt-2 space-y-1 text-sm text-slate-200">
-            <div><dt className="inline font-semibold">Date </dt><dd className="inline">{REGISTRATION_SEASON.eventDate}</dd></div>
-            <div><dt className="inline font-semibold">Location </dt><dd className="inline">{REGISTRATION_SEASON.location}</dd></div>
-            <div><dt className="inline font-semibold">Registration deadline </dt><dd className="inline">{REGISTRATION_SEASON.registrationDeadline}</dd></div>
-          </dl>
           <p className="text-sm text-slate-300">{REGISTRATION_SEASON.introText}</p>
         </CardHeader>
         <CardContent className="pt-6">

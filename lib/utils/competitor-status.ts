@@ -65,7 +65,7 @@ export const COMPETITOR_STATUS_HINTS: Record<string, string> = {
 // Wording follows the Coach Library guides, checked against the code (link: 7-day, single-use RPC).
 export const COMPETITOR_ACTION_HINTS = {
   viewReportCard: 'View report card',
-  sendRelease: 'Email the release for digital signature: to the parent/guardian, or to the competitor if 18+',
+  sendRelease: 'Email the release for digital signature (to the parent/guardian, or to the competitor if 18+)',
   edit: 'Edit basic info (name, 18+, division, grade, emails)',
   profileLink: 'Make a new profile link and email it to the student. Single use, expires in 7 days, replaces the old link',
   assignTeam: 'Assign to a team',

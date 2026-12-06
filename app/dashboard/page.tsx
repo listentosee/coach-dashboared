@@ -821,7 +821,6 @@ export default function DashboardPage() {
                           key={opt.value}
                           onClick={() => setDivisionFilter(opt.value as any)}
                           className={`px-3 py-1 ${divisionFilter === opt.value ? 'bg-meta-accent text-white' : 'bg-meta-card text-meta-light hover:bg-meta-dark'}`}
-                          title={`Show ${opt.label} division`}
                         >
                           {opt.label}
                         </button>
@@ -840,7 +839,6 @@ export default function DashboardPage() {
                               key={opt.value}
                               onClick={() => setCollegeTrackFilter(opt.value as 'all' | 'traditional' | 'adult_ed')}
                               className={`px-3 py-1 ${collegeTrackFilter === opt.value ? 'bg-amber-500 text-white' : 'bg-meta-card text-meta-light hover:bg-meta-dark'}`}
-                              title={`Show ${opt.label}`}
                             >
                               {opt.label}
                             </button>

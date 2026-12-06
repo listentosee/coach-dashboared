@@ -527,7 +527,6 @@ export default function UpdateProfilePage() {
                                   onClick={sendParticipation}
                                   disabled={sending || saving || !participationCaptchaReady || !(personalWatch && /.+@.+\..+/.test(String(personalWatch).trim()))}
                                   className="bg-meta-accent hover:bg-blue-600 whitespace-nowrap"
-                                  title="Send participation agreement to your personal email"
                                 >
                                   {sending ? 'Sending…' : 'Send for Signature'}
                                 </Button>

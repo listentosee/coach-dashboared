@@ -275,7 +275,8 @@ function DroppableTeamCard({
 
               {/* Upload/Change Overlay */}
               {!team.image_url ? (
-                <label className="absolute inset-0 cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity" title={disableActions ? (tooltip || 'Select a coach to edit') : 'Upload team image'}>
+                <HintTooltip content={disableActions ? (tooltip || 'Select a coach to edit') : 'Upload team image'} className="absolute inset-0 rounded">
+                <label className="absolute inset-0 cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity" aria-label="Upload team image">
                   <input
                     type="file"
                     accept="image/*"
@@ -287,10 +288,12 @@ function DroppableTeamCard({
                     <Upload className="h-6 w-6 text-white" />
                   </div>
                 </label>
+                </HintTooltip>
               ) : (
                 <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity">
                   <div className="w-24 h-24 rounded bg-black/70 flex items-center justify-center gap-2">
-                    <label className="cursor-pointer" title={disableActions ? (tooltip || 'Select a coach to edit') : 'Change image'}>
+                    <HintTooltip content={disableActions ? (tooltip || 'Select a coach to edit') : 'Change image'} className="rounded">
+                    <label className="cursor-pointer" aria-label="Change team image">
                       <input
                         type="file"
                         accept="image/*"
@@ -300,14 +303,17 @@ function DroppableTeamCard({
                       />
                       <Upload className="h-5 w-5 text-white hover:text-blue-300" />
                     </label>
-                    <button
-                      onClick={() => onRemoveImage(team.id)}
-                      disabled={imageUploading || !!disableActions}
-                      className="text-white hover:text-red-300 disabled:opacity-50"
-                      title={disableActions ? (tooltip || 'Select a coach to edit') : 'Remove image'}
-                    >
-                      <X className="h-5 w-5" />
-                    </button>
+                    </HintTooltip>
+                    <HintTooltip content={disableActions ? (tooltip || 'Select a coach to edit') : 'Remove image'} childFocusable={!(imageUploading || disableActions)}>
+                      <button
+                        onClick={() => onRemoveImage(team.id)}
+                        disabled={imageUploading || !!disableActions}
+                        className="text-white hover:text-red-300 disabled:opacity-50"
+                        aria-label="Remove team image"
+                      >
+                        <X className="h-5 w-5" />
+                      </button>
+                    </HintTooltip>
                   </div>
                 </div>
               )}
@@ -322,18 +328,20 @@ function DroppableTeamCard({
             </div>
           </div>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => onDeleteTeam(team.id)}
-            disabled={team.member_count > 0 || !!disableActions}
-            className={`text-red-600 border-red-300 hover:bg-red-50 h-6 w-6 p-0 ${
-              (team.member_count > 0 || disableActions) ? 'opacity-50 cursor-not-allowed' : ''
-            }`}
-            title={disableActions ? (tooltip || 'Select a coach to edit') : (team.member_count > 0 ? 'Remove all members first' : 'Delete team')}
-          >
-            <X className="h-3 w-3" />
-          </Button>
+          <HintTooltip content={disableActions ? (tooltip || 'Select a coach to edit') : (team.member_count > 0 ? 'Remove all members first' : 'Delete team')} childFocusable={!(team.member_count > 0 || disableActions)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onDeleteTeam(team.id)}
+              disabled={team.member_count > 0 || !!disableActions}
+              className={`text-red-600 border-red-300 hover:bg-red-50 h-6 w-6 p-0 ${
+                (team.member_count > 0 || disableActions) ? 'opacity-50 cursor-not-allowed' : ''
+              }`}
+              aria-label="Delete team"
+            >
+              <X className="h-3 w-3" />
+            </Button>
+          </HintTooltip>
         </div>
 
         {/* Expanded Content */}
@@ -351,16 +359,18 @@ function DroppableTeamCard({
                       <span className="text-meta-light">
                         {member.competitor.first_name} {member.competitor.last_name}
                       </span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => onRemoveMember(team.id, member.competitor_id)}
-                        className="text-red-600 border-red-300 hover:bg-red-50 h-5 w-5 p-0"
-                        disabled={!!disableActions}
-                        title={disableActions ? (tooltip || 'Select a coach to edit') : 'Remove from team'}
-                      >
-                        <Minus className="h-3 w-3" />
-                      </Button>
+                      <HintTooltip content={disableActions ? (tooltip || 'Select a coach to edit') : 'Remove from team'} childFocusable={!disableActions}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => onRemoveMember(team.id, member.competitor_id)}
+                          className="text-red-600 border-red-300 hover:bg-red-50 h-5 w-5 p-0"
+                          disabled={!!disableActions}
+                          aria-label="Remove from team"
+                        >
+                          <Minus className="h-3 w-3" />
+                        </Button>
+                      </HintTooltip>
                     </div>
                   ))
                 )}
@@ -923,7 +933,6 @@ export default function TeamsPage() {
                           key={tab.value}
                           onClick={() => setDivisionFilter(tab.value)}
                           className={`px-3 py-1 ${divisionFilter === tab.value ? 'bg-meta-accent text-white' : 'bg-meta-card text-meta-light hover:bg-meta-dark'}`}
-                          title={`Show ${tab.label}`}
                         >
                           {tab.label}
                         </button>

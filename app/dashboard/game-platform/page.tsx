@@ -953,18 +953,20 @@ export default function GamePlatformDashboard() {
                           </td>
                           <td className="py-2 pr-3 text-right">
                             {entry && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={(e: React.MouseEvent) => {
-                                  e.stopPropagation();
-                                  router.push(`/dashboard/game-platform/report-card/${entry.competitorId}`);
-                                }}
-                                title="View Report Card"
-                                className="p-1 text-meta-light hover:text-meta-accent"
-                              >
-                                <FileText className="h-4 w-4" />
-                              </Button>
+                              <HintTooltip content={'View Report Card'} childFocusable>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={(e: React.MouseEvent) => {
+                                    e.stopPropagation();
+                                    router.push(`/dashboard/game-platform/report-card/${entry.competitorId}`);
+                                  }}
+                                  aria-label="View Report Card"
+                                  className="p-1 text-meta-light hover:text-meta-accent"
+                                >
+                                  <FileText className="h-4 w-4" />
+                                </Button>
+                              </HintTooltip>
                             )}
                           </td>
                         </tr>
@@ -1041,20 +1043,22 @@ export default function GamePlatformDashboard() {
                     <span className="line-clamp-2">{team ? team.name : '—'}</span>
                     <div className="shrink-0 flex flex-col items-end gap-1">
                       {team?.isEmpty ? (
-                        <span
-                          className="rounded-full border border-slate-400/50 bg-slate-500/15 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-slate-200"
-                          title="This team has no rostered members"
-                        >
-                          Empty
-                        </span>
+                        <HintTooltip content={'This team has no rostered members'}>
+                          <span
+                            className="rounded-full border border-slate-400/50 bg-slate-500/15 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-slate-200"
+                          >
+                            Empty
+                          </span>
+                        </HintTooltip>
                       ) : null}
                       {team?.allFirstTimers ? (
-                        <span
-                          className="rounded-full border border-emerald-500/50 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-emerald-200"
-                          title="Every non-pending competitor on this team is in their first season"
-                        >
-                          All First-Timers
-                        </span>
+                        <HintTooltip content={'Every non-pending competitor on this team is in their first season'}>
+                          <span
+                            className="rounded-full border border-emerald-500/50 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-emerald-200"
+                          >
+                            All First-Timers
+                          </span>
+                        </HintTooltip>
                       ) : null}
                     </div>
                   </CardTitle>
@@ -1089,25 +1093,26 @@ export default function GamePlatformDashboard() {
                         : ''}
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    className="group flex w-full items-center justify-between rounded-sm text-left text-meta-muted transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-meta-accent/60 focus-visible:ring-offset-2 focus-visible:ring-offset-meta-card"
-                    onClick={() => {
-                      if (!team) return;
-                      setSelectedTeam(team);
-                      setTeamInitialDataset('ctf');
-                      setTeamDrilldownOpen(true);
-                    }}
-                    title="Total Flash CTF event entries across all team members. Click for per-member breakdown."
-                  >
-                    <span className="group-hover:text-meta-light">CTF Competitions</span>
-                    <span className="font-semibold text-meta-accent group-hover:underline">
-                      {team ? formatNumber(team.totalFlashCtfEvents ?? 0) : '—'}
-                      {team && (team.totalFlashCtfPoints ?? 0) > 0
-                        ? ` • ${formatNumber(team.totalFlashCtfPoints ?? 0)} pts`
-                        : ''}
-                    </span>
-                  </button>
+                  <HintTooltip content={'Total Flash CTF event entries across all team members. Click for per-member breakdown.'} childFocusable>
+                    <button
+                      type="button"
+                      className="group flex w-full items-center justify-between rounded-sm text-left text-meta-muted transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-meta-accent/60 focus-visible:ring-offset-2 focus-visible:ring-offset-meta-card"
+                      onClick={() => {
+                        if (!team) return;
+                        setSelectedTeam(team);
+                        setTeamInitialDataset('ctf');
+                        setTeamDrilldownOpen(true);
+                      }}
+                    >
+                      <span className="group-hover:text-meta-light">CTF Competitions</span>
+                      <span className="font-semibold text-meta-accent group-hover:underline">
+                        {team ? formatNumber(team.totalFlashCtfEvents ?? 0) : '—'}
+                        {team && (team.totalFlashCtfPoints ?? 0) > 0
+                          ? ` • ${formatNumber(team.totalFlashCtfPoints ?? 0)} pts`
+                          : ''}
+                      </span>
+                    </button>
+                  </HintTooltip>
                   {team && team.pendingMembers > 0 ? (
                     <button
                       className="text-xs text-amber-400 hover:underline"

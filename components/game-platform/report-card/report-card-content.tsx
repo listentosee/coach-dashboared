@@ -1,4 +1,5 @@
 'use client';
+import { HintTooltip } from '@/components/dashboard/hint-tooltip';
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -115,14 +116,16 @@ export default function ReportCardContent({ competitorId }: { competitorId: stri
           </Button>
 
           <div className="flex gap-2 print:hidden">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={handleDownloadPDF}
-              title="Download as PDF"
-            >
-              <FileDown className="h-5 w-5" />
-            </Button>
+            <HintTooltip content={'Download as PDF'} childFocusable>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={handleDownloadPDF}
+                aria-label="Download as PDF"
+              >
+                <FileDown className="h-5 w-5" />
+              </Button>
+            </HintTooltip>
           </div>
         </div>
       )}
@@ -189,13 +192,13 @@ export default function ReportCardContent({ competitorId }: { competitorId: stri
                 </div>
                 <div className="flex flex-col gap-2">
                   {data.nistCoverage.rolesCovered.map((role: { code: string; name: string }) => (
-                    <div
-                      key={role.code}
-                      className="w-full px-3 py-2 rounded-md text-sm bg-blue-50 text-blue-900 border border-blue-200"
-                      title={role.code}
-                    >
-                      {role.name}
-                    </div>
+                    <HintTooltip key={role.code} content={role.code} className="w-full rounded-md">
+                      <div
+                        className="w-full px-3 py-2 rounded-md text-sm bg-blue-50 text-blue-900 border border-blue-200"
+                      >
+                        {role.name}
+                      </div>
+                    </HintTooltip>
                   ))}
                 </div>
               </div>

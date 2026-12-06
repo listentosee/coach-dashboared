@@ -17,6 +17,7 @@ export const RELEASE_ACTION_HINTS = {
   printPrefilled: 'Creates a pre-filled PDF to print and sign on paper.',
   uploadSigned: 'Upload the hand-signed copy to complete the release.',
   listScope: 'Lists active competitors whose profile is complete.',
+  parentEmailInvalid: 'Parent email is invalid. Have the student fix it in their profile, then cancel and resend the agreement.',
 } as const;
 
 export function getReleaseStatusHint(label: string): string | undefined {

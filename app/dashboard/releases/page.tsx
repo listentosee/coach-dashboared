@@ -800,13 +800,12 @@ export default function ReleaseManagementPage() {
         const parentEmailInvalid = !competitor.is_18_or_over && competitor.parent_email_is_valid === false
 
         const invalidEmailBadge = parentEmailInvalid ? (
-          <Badge
-            className="bg-red-600 text-white"
-            title={competitor.parent_email_invalid_reason || 'Parent email is invalid. Have the student fix it in their profile, then cancel and resend the agreement.'}
-          >
-            <AlertCircle className="h-3 w-3 mr-1" />
-            Parent Email Invalid
-          </Badge>
+          <HintTooltip content={RELEASE_ACTION_HINTS.parentEmailInvalid}>
+            <Badge className="bg-red-600 text-white">
+              <AlertCircle className="h-3 w-3 mr-1" />
+              Parent Email Invalid
+            </Badge>
+          </HintTooltip>
         ) : null;
 
         if (!agreement) {
@@ -904,33 +903,35 @@ export default function ReleaseManagementPage() {
         return (
           <div className="flex items-center space-x-2">
             {agreement?.signed_pdf_path && isSignedStatus && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => downloadPDF(agreement.id, `${competitor.first_name} ${competitor.last_name}`)}
-                className="text-meta-light border-meta-border hover:bg-meta-accent"
-                disabled={disableAdminAll}
-                title={disableAdminAll ? 'Select a coach to edit' : undefined}
-              >
-                <Download className="h-4 w-4 mr-1" />
-                PDF
-              </Button>
+              <HintTooltip content={disableAdminAll ? 'Select a coach to edit' : undefined} childFocusable={!disableAdminAll}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => downloadPDF(agreement.id, `${competitor.first_name} ${competitor.last_name}`)}
+                  className="text-meta-light border-meta-border hover:bg-meta-accent"
+                  disabled={disableAdminAll}
+                >
+                  <Download className="h-4 w-4 mr-1" />
+                  PDF
+                </Button>
+              </HintTooltip>
             )}
             
             {agreement && agreement.status === 'print_ready' && (
               <>
                 {agreement.signed_pdf_path ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => downloadPDF(agreement.id, `${competitor.first_name} ${competitor.last_name} - Print Ready`)}
-                    className="text-meta-light border-meta-border hover:bg-meta-accent"
-                    disabled={disableAdminAll}
-                    title={disableAdminAll ? 'Select a coach to edit' : undefined}
-                  >
-                    <Download className="h-4 w-4 mr-1" />
-                    Download Print
-                  </Button>
+                  <HintTooltip content={disableAdminAll ? 'Select a coach to edit' : undefined} childFocusable={!disableAdminAll}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => downloadPDF(agreement.id, `${competitor.first_name} ${competitor.last_name} - Print Ready`)}
+                      className="text-meta-light border-meta-border hover:bg-meta-accent"
+                      disabled={disableAdminAll}
+                    >
+                      <Download className="h-4 w-4 mr-1" />
+                      Download Print
+                    </Button>
+                  </HintTooltip>
                 ) : (
                   <HintTooltip content="Generating PDF; refresh shortly">
                     <Button
@@ -975,21 +976,22 @@ export default function ReleaseManagementPage() {
             )}
 
             {agreement && ['sent', 'viewed', 'print_ready'].includes(agreement.status) && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => cancelAgreement(agreement, competitor)}
-                disabled={disableAdminAll || canceling === agreement.id}
-                className="text-meta-light border-meta-border hover:bg-meta-accent"
-                title={disableAdminAll ? 'Select a coach to edit' : 'Cancel digital flow and reset'}
-              >
-                {canceling === agreement.id ? (
-                  <RefreshCw className="h-4 w-4 mr-1 animate-spin" />
-                ) : (
-                  <Ban className="h-4 w-4 mr-1" />
-                )}
-                Cancel & Reset
-              </Button>
+              <HintTooltip content={disableAdminAll ? 'Select a coach to edit' : 'Cancel digital flow and reset'} childFocusable={!(disableAdminAll || canceling === agreement.id)}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => cancelAgreement(agreement, competitor)}
+                  disabled={disableAdminAll || canceling === agreement.id}
+                  className="text-meta-light border-meta-border hover:bg-meta-accent"
+                >
+                  {canceling === agreement.id ? (
+                    <RefreshCw className="h-4 w-4 mr-1 animate-spin" />
+                  ) : (
+                    <Ban className="h-4 w-4 mr-1" />
+                  )}
+                  Cancel & Reset
+                </Button>
+              </HintTooltip>
             )}
             
             {canStartNewRelease && (

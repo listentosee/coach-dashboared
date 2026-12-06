@@ -289,7 +289,8 @@ Column report: _pending_
 - Consumes: Task 2's `REGISTRATION_SEASON`, `RegistrationMetaV2` and `RegistrationEmailKind`.
 - Produces:
   - `selectRegistrationEmails(meta: RegistrationMetaV2): RegistrationEmailKind[]`. It always returns `summary`, plus exactly one of `fee_waived`, `payment` or `scholarship`.
-  - `renderRegistrationEmail(kind, ctx: { firstName: string; lastName: string; email: string; mobileNumber: string; meta: RegistrationMetaV2 }): { subject: string; html: string; text: string }`.
+  - `renderRegistrationEmail(kind, ctx: { firstName: string; lastName: string; email: string; mobileNumber: string; liveScanCompleted: boolean; mandatedReporterCompleted: boolean; meta: RegistrationMetaV2 }): { subject: string; html: string; text: string }`.
+  - Fable answer 2 requires the two profile booleans in the render context. Task 6 passes the profile values for the summary screening lines.
   - A new optional field on `EmailAlertInput`: `replyTo?: string`. It is sent as `reply_to: { email }`.
 
 **Risk:** normal. The send happens in Task 6.
@@ -302,9 +303,9 @@ Column report: _pending_
 
 **Contract preservation:** the existing `sendEmailAlert` callers' payloads are unchanged when `replyTo` is absent.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** see report
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - `selects summary plus fee_waived for the waived option`.
   - `selects summary plus payment for Payment`.
   - `selects summary plus scholarship for Scholarship`.
@@ -312,10 +313,10 @@ Column report: _pending_
   - `escapes coach-supplied values in html`: the input `<b>&"x"` renders as `&lt;b&gt;&amp;&quot;x&quot;` (Review Focus 3).
   - `subjects match the spec table`.
   - `sendEmailAlert adds reply_to only when replyTo is given`.
-- [ ] **Step 2: Run** `pnpm exec vitest run lib/coach-registration lib/integrations/sendgrid`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Write one `escapeHtml(value: string): string` in `emails.ts`; there is no shared helper today. The text part is the plain-text version of the same content.
-- [ ] **Step 4: Run** the tests. Expected: PASS.
-- [ ] **Step 5: Commit** with message `Registration: summary and fee-path emails`, ending with the `SOT: none — SOT updated in Task 7` trailer.
+- [x] **Step 2: Run** `pnpm exec vitest run lib/coach-registration lib/integrations/sendgrid`. Expected: FAIL.
+- [x] **Step 3: Implement.** Write one `escapeHtml(value: string): string` in `emails.ts`; there is no shared helper today. The text part is the plain-text version of the same content.
+- [x] **Step 4: Run** the tests. Expected: PASS.
+- [x] **Step 5: Commit** with message `Registration: summary and fee-path emails`, ending with the `SOT: none — SOT updated in Task 7` trailer.
 
 ### Task 6: The finish step orchestration
 

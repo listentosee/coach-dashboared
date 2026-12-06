@@ -8,6 +8,7 @@ export interface EmailAlertInput {
   templateData?: Record<string, unknown>;
   fromEmail?: string;
   fromName?: string;
+  replyTo?: string;
   coachId?: string;
   subject?: string;
   text?: string;
@@ -31,6 +32,7 @@ export async function sendEmailAlert(input: EmailAlertInput): Promise<Response> 
     };
     const envelope = {
       from: { email: input.fromEmail || defaultFromEmail, name: input.fromName || defaultFromName },
+      ...(input.replyTo ? { reply_to: { email: input.replyTo } } : {}),
       ...(process.env.SENDGRID_SANDBOX_MODE === 'true' ? { mail_settings: { sandbox_mode: { enable: true } } } : {}),
     };
 

@@ -65,6 +65,19 @@ describe('SendGrid email alert', () => {
     });
   });
 
+  it.each([
+    { subject: 'Fixture subject', text: 'Fixture content' },
+    { templateId },
+  ])('sets the optional reply-to at the message level', async message => {
+    const replyTo = 'reply@example.invalid';
+    const result = await sendEmailAlert({ ...message, to: recipient, replyTo });
+
+    expect(result.ok).toBe(true);
+    expect(sentPayload()).toMatchObject({
+      reply_to: { email: replyTo },
+    });
+  });
+
   it('passes the boolean sandbox flag and uses an explicit template', async () => {
     vi.stubEnv('SENDGRID_SANDBOX_MODE', 'true');
     vi.stubEnv('SENDGRID_FROM_NAME', 'Configured name');

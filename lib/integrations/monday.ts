@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
-import { MondayBoardMapper } from './monday/board-mapper';
-import { MondayError, mondayGraphqlReason } from './monday/errors';
+import { logger } from '@/lib/logging/safe-logger';
+import {
+  buildCoachColumnValues, MONDAY_COACH_COLUMNS, toMondayPhone, type MondayCoachRecord,
+} from './monday/coach-columns';
+import { MondayError, mondayGraphqlDetail, mondayGraphqlReason } from './monday/errors';
+
+export type { MondayCoachRecord } from './monday/coach-columns';
 
 export interface MondayCoachUpsertProfile {
   email: string;
@@ -16,62 +21,44 @@ export interface MondayCoachUpsertProfile {
   mondayCoachId?: string | null;
 }
 
+interface MondayEmailItem {
+  id: string;
+  column_values?: Array<{ text?: string | null }>;
+}
+
 interface MondayEmailPage {
   cursor: string | null;
-  items: Array<{ id: string; column_values: Array<{ email?: string | null }> }>;
+  items: MondayEmailItem[];
 }
+
+const exactEmailFields = 'cursor items { id }';
+const textEmailFields = 'cursor items { id column_values(ids: ["' + MONDAY_COACH_COLUMNS.email + '"]) { ... on TextValue { text } } }';
 
 export class MondayClient {
   private apiToken: string;
   private boardId: string;
   private baseUrl = 'https://api.monday.com/v2';
-  private boardMapper: MondayBoardMapper;
 
   constructor(apiToken: string) {
     this.apiToken = apiToken;
     this.boardId = process.env.MONDAY_BOARD_ID!;
-    this.boardMapper = MondayBoardMapper.getInstance();
 
     if (!this.apiToken) {
       throw new MondayError('Monday API credential is required', 'missing_config');
     }
-    if (!this.boardId) {
-      throw new MondayError('MONDAY_BOARD_ID environment variable is required', 'missing_config');
+    if (this.boardId !== '9846525471') {
+      throw new MondayError('MONDAY_BOARD_ID must identify the configured coach registration board', 'missing_config');
     }
   }
 
-  async upsertCoach(profile: MondayCoachUpsertProfile): Promise<string> {
+  async upsertCoach(profile: MondayCoachRecord | MondayCoachUpsertProfile): Promise<string> {
     const email = profile.email.trim().toLowerCase();
-    const columnIds = await this.boardMapper.getColumnIds(this.boardId, [
-      'Email', 'First Name', 'Last Name', 'School Name', 'Organization', 'Phone', 'Division', 'Region',
-    ], this.apiToken);
-    const emailColumnId = columnIds.get('Email');
-    if (!email || !emailColumnId) {
-      throw new MondayError('Monday coach upsert requires an email and a mapped Email column', 'missing_email_column');
-    }
+    if (!email) throw new MondayError('Monday coach upsert requires an email', 'missing_email_column');
 
-    const itemId = profile.mondayCoachId || await this.findItemIdByEmail(email, emailColumnId);
-    const schoolColumnId = columnIds.get('School Name') ?? columnIds.get('Organization');
-    const identityValues = [
-      [columnIds.get('First Name'), profile.firstName],
-      [columnIds.get('Last Name'), profile.lastName],
-      [schoolColumnId, profile.schoolName?.trim() || profile.organization],
-      [columnIds.get('Division'), profile.division],
-      [columnIds.get('Region'), profile.region],
-    ];
-    const columnValues: Record<string, string | Record<string, string>> = {
-      [emailColumnId]: { email, text: email },
-    };
-
-    for (const [columnId, value] of identityValues) {
-      if (columnId && value?.trim()) columnValues[columnId] = value.trim();
-    }
-
-    const phoneColumnId = columnIds.get('Phone');
-    const phone = profile.mobileNumber?.trim();
-    if (phoneColumnId && phone) {
-      columnValues[phoneColumnId] = { phone, countryShortName: profile.phoneCountryCode ?? 'US' };
-    }
+    const itemId = profile.mondayCoachId || await this.findItemIdByEmail(email);
+    const columnValues = 'meta' in profile
+      ? buildCoachColumnValues(profile)
+      : this.legacyCoachColumnValues(profile, email);
 
     const variables = { boardId: this.boardId, columnValues: JSON.stringify(columnValues) };
     if (itemId) {
@@ -103,47 +90,87 @@ export class MondayClient {
     return result.create_item.id;
   }
 
-  private async findItemIdByEmail(email: string, emailColumnId: string): Promise<string | null> {
-    const itemFields = `
-      cursor
-      items {
-        id
-        column_values(ids: [$emailColumnId]) {
-          ... on EmailValue { email }
-        }
-      }
-    `;
-    const result = await this.requestGraphql<{ boards: Array<{ items_page: MondayEmailPage }> }>(
-      `query FindCoachByEmail($boardId: ID!, $emailColumnId: String!, $filter: ItemsQuery!) {
+  // Task 6 switches the finish route to the v2 record and removes this adapter.
+  private legacyCoachColumnValues(profile: MondayCoachUpsertProfile, email: string): Record<string, unknown> {
+    const columns = MONDAY_COACH_COLUMNS;
+    const text = {
+      [columns.email]: email,
+      [columns.firstName]: profile.firstName,
+      [columns.lastName]: profile.lastName,
+      [columns.schoolName]: profile.schoolName,
+      [columns.organization]: profile.organization,
+      [columns.region]: profile.region,
+    };
+    const values: Record<string, unknown> = {};
+    for (const [column, value] of Object.entries(text)) {
+      const trimmed = value?.trim();
+      if (trimmed) values[column] = trimmed;
+    }
+    const phone = toMondayPhone(profile.mobileNumber ?? '');
+    if (phone) values[columns.phone] = phone;
+    return values;
+  }
+
+  private async findItemIdByEmail(email: string): Promise<string | null> {
+    const exact = await this.requestGraphql<{ items_page_by_column_values: MondayEmailPage | null }>(
+      `query FindCoachByEmail($boardId: ID!, $columns: [ItemsPageByColumnValuesQuery!]!) {
+        items_page_by_column_values(board_id: $boardId, columns: $columns) { ${exactEmailFields} }
+      }`,
+      { boardId: this.boardId, columns: [{ column_id: MONDAY_COACH_COLUMNS.email, column_values: [email] }] },
+    );
+    if (!exact.items_page_by_column_values) {
+      throw new MondayError('Monday did not return the coach board', 'board_not_returned');
+    }
+    const exactMatch = await this.firstMatchingEmailItem(exact.items_page_by_column_values, exactEmailFields, () => true);
+    if (exactMatch) return exactMatch;
+
+    // The exact lookup matches the entire stored Text value. Check padded legacy entries on a miss.
+    const fallback = await this.requestGraphql<{ boards: Array<{ items_page: MondayEmailPage | null }> }>(
+      `query FindCoachByPaddedEmail($boardId: ID!, $filter: ItemsQuery!) {
         boards(ids: [$boardId]) {
-          items_page(query_params: $filter) { ${itemFields} }
+          items_page(query_params: $filter) { ${textEmailFields} }
         }
       }`,
       {
         boardId: this.boardId,
-        emailColumnId,
-        filter: { rules: [{ column_id: emailColumnId, compare_value: [email], operator: 'contains_text' }] },
+        filter: { rules: [{ column_id: MONDAY_COACH_COLUMNS.email, compare_value: [email], operator: 'contains_text' }] },
       },
     );
+    const fallbackPage = fallback.boards?.[0]?.items_page;
+    if (!fallbackPage) throw new MondayError('Monday did not return the coach board', 'board_not_returned');
+    return this.firstMatchingEmailItem(fallbackPage, textEmailFields, item =>
+      item.column_values?.some(value => value.text?.trim().toLowerCase() === email) ?? false,
+    );
+  }
 
-    let page = result.boards?.[0]?.items_page;
-    if (!page) throw new MondayError('Monday did not return the coach board', 'board_not_returned');
-
+  private async firstMatchingEmailItem(
+    firstPage: MondayEmailPage,
+    itemFields: string,
+    matches: (item: MondayEmailItem) => boolean,
+  ): Promise<string | null> {
+    let firstId: string | null = null;
+    let count = 0;
+    let page = firstPage;
     for (;;) {
-      const match = page.items.find(item =>
-        item.column_values.some(value => value.email?.trim().toLowerCase() === email),
-      );
-      if (match) return match.id;
-      if (!page.cursor) return null;
-
-      const next = await this.requestGraphql<{ next_items_page: MondayEmailPage }>(
-        `query NextCoachEmailPage($cursor: String!, $emailColumnId: String!) {
+      if (!Array.isArray(page.items)) throw new MondayError('Monday did not return the coach items', 'invalid_response');
+      for (const item of page.items) {
+        if (matches(item)) {
+          firstId ??= item.id;
+          count += 1;
+        }
+      }
+      if (!page.cursor) break;
+      const next = await this.requestGraphql<{ next_items_page: MondayEmailPage | null }>(
+        `query NextCoachEmailPage($cursor: String!) {
           next_items_page(cursor: $cursor) { ${itemFields} }
         }`,
-        { cursor: page.cursor, emailColumnId },
+        { cursor: page.cursor },
       );
+      if (!next.next_items_page) throw new MondayError('Monday did not return the coach items', 'invalid_response');
       page = next.next_items_page;
     }
+    if (count > 1) logger.warn('Multiple Monday coach items matched registration', { count });
+    return firstId;
   }
 
   private async requestGraphql<T>(
@@ -151,6 +178,8 @@ export class MondayClient {
     variables: Record<string, unknown>,
     idempotencyKey?: string,
   ): Promise<T> {
+    const operation = /^\s*(?:query|mutation)\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(query)?.[1];
+    const detail = operation ? { operation } : {};
     const response = await fetch(this.baseUrl, {
       method: 'POST',
       cache: 'no-store',
@@ -158,19 +187,19 @@ export class MondayClient {
       headers: {
         Authorization: this.apiToken,
         'Content-Type': 'application/json',
-        'API-Version': '2024-01',
+        'API-Version': '2026-10',
         ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
       },
       body: JSON.stringify({ query, variables }),
     });
     if (!response.ok) {
-      throw new MondayError(`Monday API returned HTTP ${response.status}`, `http_${response.status}`);
+      throw new MondayError(`Monday API returned HTTP ${response.status}`, `http_${response.status}`, detail);
     }
 
     const result: { data?: T; errors?: unknown[] } | null = await response.json().catch(() => null);
-    if (!result) throw new MondayError('Monday GraphQL request failed', 'invalid_response');
+    if (!result) throw new MondayError('Monday GraphQL request failed', 'invalid_response', detail);
     if (!result.data || result.errors?.length) {
-      throw new MondayError('Monday GraphQL request failed', mondayGraphqlReason(result.errors));
+      throw new MondayError('Monday GraphQL request failed', mondayGraphqlReason(result.errors), { ...detail, ...mondayGraphqlDetail(result.errors) });
     }
     return result.data;
   }

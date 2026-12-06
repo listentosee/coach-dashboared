@@ -125,7 +125,7 @@ The step runs after the coach verifies their email and sets a password, as it do
 
 1. Profile update and game handle (unchanged).
 2. **Monday upsert:**
-   - Look up the item by email with `items_page_by_column_values` on the email text column `text_mkttf3pv`.
+   - Look up the item by email with `items_page_by_column_values` on the email text column `text_mkttf3pv`. On an exact miss, search only that Text column with `contains_text` and accept a match only after trimming and lowercasing the returned text (Fable answer 3). Use the first match and log only the count when a lookup path returns duplicates.
    - Then run `change_multiple_column_values`, or `create_item` with item name = full name.
    - Save the item id to `profiles.monday_coach_id`.
 3. **MetaCTF** (unchanged).
@@ -138,7 +138,7 @@ The step runs after the coach verifies their email and sets a password, as it do
 
 ### Monday column map
 
-Monday column map for board `9846525471`, taken from the export's `writeQuery.config.mappings`. Column types are inferred from the id prefixes. That inference is a hypothesis until the live check in §6.
+Monday column map for board `9846525471`, based on the export's `writeQuery.config.mappings` and confirmed by Fable's read-only board metadata report. Scott approved the address correction in `docs/superpowers/codex/coachreg2-columns-approval.md` (C1).
 
 | Column id | Value | Format |
 |---|---|---|
@@ -148,8 +148,10 @@ Monday column map for board `9846525471`, taken from the export's `writeQuery.co
 | `phone` | Mobile, as E.164 `+1…` | `{ phone, countryShortName: "US" }` |
 | `text_mkttvm6j` | School Name (CA Education) | string |
 | `text` | Organization (Other) | string |
-| `text_mktt1k86` | School address on one line (CA Education) or Organization street (Other) | string |
-| `text_mkttvb24` / `text_mkttdfpj` | City / Zip (Other) | string |
+| `text_mktt1k86` | School or Organization Street Address | string |
+| `text_mkttvb24` | School or Organization City | string |
+| `text_mkttdfpj` | School State (CA Education only) | string |
+| `text_mkttdvrk` | School or Organization ZIP | string |
 | `text_mktvd29t` | Region (CA Education) | string |
 | `text_mkttw6qp` | Alternate mailing address | string |
 | `text_mktzc1y9` | Participated before (Yes/No) | string |

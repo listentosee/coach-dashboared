@@ -112,7 +112,7 @@
 
 **Contract preservation:** no item data is read, so no PII is involved.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** see `coachreg2-columns.md`
 
 - [ ] **Step 1: Get board structure access.** The local `.env` Monday token returns `NOT_AUTHENTICATED` (checked 2026-12-05). Ask Scott for one of two options:
   - Authorize the Monday MCP connector (`/mcp`), so the query can run here.
@@ -121,7 +121,7 @@
 - [ ] **Step 3: Record the column report** below. The hypothesis under test is that `text_mkttf3pv` (Email) is `text`. If any type differs from spec §4, stop and amend spec §4 and Task 4 before continuing.
 - [ ] **Step 4: Commit** with message `Plan: record the Monday coach board column report`.
 
-Column report: _pending_
+Column report: see `docs/superpowers/codex/coachreg2-columns.md` and the approved C1 correction in `docs/superpowers/codex/coachreg2-columns-approval.md` in the shared collaboration folder. Fable confirmed the column types and all participation, experience and status labels using board metadata. Scott approved separate street, city, state and ZIP writes for CA Education and street, city and ZIP for Other.
 
 ### Task 2: Season config and the v2 registration schema
 
@@ -232,6 +232,7 @@ Column report: _pending_
 - Create: `lib/integrations/monday/coach-columns.ts`
 - Modify: `lib/integrations/monday.ts`
 - Modify: `lib/integrations/monday/errors.ts`
+- Amend spec §4 and record the approved column report in the plan (C1).
 - Test: `lib/integrations/monday.test.ts`, `lib/integrations/monday/coach-columns.test.ts` (new)
 
 **Interfaces:**
@@ -241,8 +242,8 @@ Column report: _pending_
   - `coachStatusLabel(meta: RegistrationMetaV2): 'Submitted' | 'Payment' | 'Scholarship'`.
   - `toMondayPhone(raw: string): { phone: string; countryShortName: 'US' } | null`.
   - `buildCoachColumnValues(input: MondayCoachRecord): Record<string, unknown>`.
-- Produces the type `MondayCoachRecord = { email, firstName, lastName, fullName, mobileNumber, meta: RegistrationMetaV2, mondayCoachId?: string | null }`.
-- Changes the signature in `monday.ts` to `MondayClient.upsertCoach(record: MondayCoachRecord): Promise<string>`.
+- Produces the type `MondayCoachRecord = { email, firstName, lastName, fullName, mobileNumber, liveScanCompleted: boolean, mandatedReporterCompleted: boolean, meta: RegistrationMetaV2, mondayCoachId?: string | null }`.
+- `MondayClient.upsertCoach` accepts the v2 record and the existing legacy input temporarily. Per Fable answer 3, Task 6 passes both verified-profile booleans and removes the legacy input and adapter.
 - Produces from `errors.ts` the PR #142 detail:
   - `MondayErrorDetail { operation?, columnId?, columnType?, validationCode? }`;
   - `mondayFailureDetail(error: unknown): MondayErrorDetail`.
@@ -250,7 +251,7 @@ Column report: _pending_
 
 **Risk:** high — external writes to the production board.
 
-**Prior-art use:** Monday `items_page_by_column_values(board_id, columns: [{ column_id: "text_mkttf3pv", column_values: [email] }])`, `create_item(item_name)` and `change_multiple_column_values`.
+**Prior-art use:** Monday `items_page_by_column_values(board_id, columns: [{ column_id: "text_mkttf3pv", column_values: [email] }])`, `create_item(item_name)` and `change_multiple_column_values`. On an exact miss, Fable answer 3 approves a fallback through `items_page` with `contains_text` and an equality check after trimming and lowercasing the returned text. Paginate each path and emit only a match count if duplicates exist.
 
 **PAT markers:** none — the repo is not opted in.
 
@@ -262,10 +263,10 @@ Column report: _pending_
 - `MondayError` reason codes.
 - `redirect: 'error'` and `cache: 'no-store'`.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** see report
 
-- [ ] **Step 1: Bring in PR #142.** Run `git checkout origin/fix/monday-sync-column-detail -- lib/integrations/monday/errors.ts`, then apply the regex above. Port that PR's error tests from `lib/integrations/monday.test.ts` and drop its `deploy/db-roles/reachability.json` change.
-- [ ] **Step 2: Write failing tests:**
+- [x] **Step 1: Bring in PR #142.** Run `git checkout origin/fix/monday-sync-column-detail -- lib/integrations/monday/errors.ts`, then apply the regex above. Port that PR's error tests from `lib/integrations/monday.test.ts` and drop its `deploy/db-roles/reachability.json` change.
+- [x] **Step 2: Write failing tests:**
   - `buildCoachColumnValues writes every mapped column in its documented format`. One CA Education fixture and one Other fixture, each with an exact `toEqual` on the object. Checkboxes are `{ checked: 'true' }`; unchecked is `null`. Dropdowns are `{ labels: [...] }`. Empty values are omitted.
   - `toMondayPhone normalizes US formats and returns null for blank or invalid`. Cover the four inputs from Review Focus 2.
   - `coachStatusLabel maps fee waived, payment and scholarship`.
@@ -273,10 +274,10 @@ Column report: _pending_
   - `upsertCoach creates an item named with the full name when none matches`.
   - `requests use API-Version 2026-10`.
   - `a ColumnValueException carries operation and column detail but no values`.
-- [ ] **Step 3: Run** `pnpm exec vitest run lib/integrations/monday`. Expected: FAIL.
-- [ ] **Step 4: Implement** the produced interfaces. In `monday.ts`, remove the `boardMapper` use and `findItemIdByEmail`'s `EmailValue` fragment, and read the item `id` only.
-- [ ] **Step 5: Run** the tests. Expected: PASS.
-- [ ] **Step 6: Commit** with message `Monday: coach upsert by fixed column ids on API 2026-10`, ending with the `SOT: none — SOT updated in Task 7` trailer.
+- [x] **Step 3: Run** `pnpm exec vitest run lib/integrations/monday`. Expected: FAIL.
+- [x] **Step 4: Implement** the produced interfaces. In `monday.ts`, remove the `boardMapper` use and `findItemIdByEmail`'s `EmailValue` fragment, and read the item `id` only in the exact lookup. On an exact miss, read the fixed Email Text column for the approved whitespace fallback.
+- [x] **Step 5: Run** the tests. Expected: PASS.
+- [x] **Step 6: Commit** with message `Monday: coach upsert by fixed column ids on API 2026-10`, ending with the `SOT: none — SOT updated in Task 7` trailer.
 
 ### Task 5: Registration emails
 

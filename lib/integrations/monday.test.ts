@@ -1,139 +1,187 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { feeOptions } from '@/lib/validation/coach-registration'
 import { MondayClient } from './monday'
-import { MondayError, mondayFailureReason } from './monday/errors'
+import { type MondayCoachRecord } from './monday/coach-columns'
+import { MondayError, mondayFailureDetail, mondayFailureReason } from './monday/errors'
 
-const getColumnIds = vi.hoisted(() => vi.fn())
+const { warn } = vi.hoisted(() => ({ warn: vi.fn() }))
+vi.mock('@/lib/logging/safe-logger', () => ({ logger: { warn } }))
+vi.mock('./monday/board-mapper', () => {
+  throw new Error('Coach upsert should use the fixed board columns')
+})
 
-vi.mock('./monday/board-mapper', () => ({
-  MondayBoardMapper: { getInstance: () => ({ getColumnIds }) },
-}))
-
-const profile = {
+const boardId = '9846525471'
+const profile: MondayCoachRecord = {
   email: 'fixture@example.invalid',
   fullName: 'Fixture Coach',
   firstName: 'Fixture',
   lastName: 'Coach',
-  schoolName: 'Fixture School',
   mobileNumber: '+12025550169',
-  division: 'High School',
-  region: 'West',
+  liveScanCompleted: false,
+  mandatedReporterCompleted: false,
+  meta: {
+    version: 2,
+    school: { name: 'Fixture School', street: '123 Example Avenue', city: 'Fixture City', state: 'CA', zip: '00001', district: 'Fixture District' },
+    shipping_address_choice: 'Organization Address',
+    participated_before: false,
+    experience: ['Cyber Coach'],
+    all_students_over_18: false,
+    fee_option: feeOptions[0],
+    comments: '',
+  },
 }
-const columns = new Map([
-  ['Email', 'email'],
-  ['First Name', 'first_name'],
-  ['Last Name', 'last_name'],
-  ['School Name', 'school'],
-  ['Organization', 'organization'],
-  ['Phone', 'phone'],
-  ['Division', 'division'],
-  ['Region', 'region'],
-])
 const fetchMock = vi.fn()
 
 function response(data: unknown) {
   return Response.json({ data })
 }
 
-function emailPage(items: Array<{ id: string; column_values: Array<{ email: string }> }>, cursor: string | null = null) {
+function exactPage(items: { id: string }[], cursor: string | null = null) {
+  return response({ items_page_by_column_values: { items, cursor } })
+}
+
+function textPage(items: { id: string; column_values: { text: string }[] }[], cursor: string | null = null) {
   return response({ boards: [{ items_page: { items, cursor } }] })
 }
 
 function requestAt(index: number) {
   const [url, options] = fetchMock.mock.calls[index]
   expect(url).toBe('https://api.monday.com/v2')
-  expect(options.method).toBe('POST')
+  expect(options).toMatchObject({ method: 'POST', redirect: 'error', cache: 'no-store' })
   const headers = new Headers(options.headers)
   expect(headers.get('Authorization')).toBe('fixture-token')
-  expect(headers.get('API-Version')).toBe('2024-01')
+  expect(headers.get('API-Version')).toBe('2026-10')
   return { headers, ...JSON.parse(options.body) }
 }
 
 describe('MondayClient.upsertCoach', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    vi.stubEnv('MONDAY_BOARD_ID', '100')
+    vi.stubEnv('MONDAY_BOARD_ID', boardId)
     vi.stubGlobal('fetch', fetchMock)
-    vi.spyOn(console, 'log').mockImplementation(() => {})
-    getColumnIds.mockResolvedValue(columns)
   })
 
   afterEach(() => {
-    vi.restoreAllMocks()
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
   })
 
-  it('creates a new item with structured identity columns when no email matches', async () => {
-    fetchMock
-      .mockResolvedValueOnce(emailPage([]))
+  it('looks up by the normalized email text column and updates an existing item', async () => {
+    fetchMock.mockResolvedValueOnce(exactPage([{ id: '301' }]))
+      .mockResolvedValueOnce(response({ change_multiple_column_values: { id: '301' } }))
+
+    await expect(new MondayClient('fixture-token').upsertCoach({ ...profile, email: '  FIXTURE@example.invalid  ' })).resolves.toBe('301')
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const lookup = requestAt(0)
+    expect(lookup.query).toContain('items_page_by_column_values')
+    expect(lookup.query).not.toMatch(/EmailValue|column_values\s*\{/)
+    expect(lookup.variables).toEqual({
+      boardId,
+      columns: [{ column_id: 'text_mkttf3pv', column_values: [profile.email] }],
+    })
+    const update = requestAt(1)
+    expect(update.query).toContain('change_multiple_column_values')
+    expect(update.query).not.toContain('create_labels_if_missing')
+    expect(update.variables.itemId).toBe('301')
+    expect(JSON.parse(update.variables.columnValues)).toMatchObject({ text_mkttf3pv: profile.email })
+  })
+
+  it('creates an item named with the full name when neither lookup matches', async () => {
+    fetchMock.mockResolvedValueOnce(exactPage([]))
+      .mockResolvedValueOnce(textPage([{ id: 'partial', column_values: [{ text: 'xfixture@example.invalid' }] }]))
       .mockResolvedValueOnce(response({ create_item: { id: '200' } }))
 
     await expect(new MondayClient('fixture-token').upsertCoach(profile)).resolves.toBe('200')
 
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    const lookup = requestAt(0)
-    expect(lookup.query).toContain('items_page')
-    expect(lookup.variables).toMatchObject({
-      boardId: '100',
-      filter: { rules: [{ column_id: 'email', operator: 'contains_text', compare_value: [profile.email] }] },
-    })
-    const create = requestAt(1)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    const create = requestAt(2)
     expect(create.query).toContain('create_item')
+    expect(create.query).not.toContain('create_labels_if_missing')
     expect(create.headers.get('Idempotency-Key')).toMatch(/^[a-f0-9]{64}$/)
-    expect(create.variables).toMatchObject({ boardId: '100', itemName: profile.fullName })
-    expect(JSON.parse(create.variables.columnValues)).toEqual({
-      email: { email: profile.email, text: profile.email },
-      first_name: profile.firstName,
-      last_name: profile.lastName,
-      school: profile.schoolName,
+    expect(create.variables).toMatchObject({ boardId, itemName: profile.fullName })
+    expect(JSON.parse(create.variables.columnValues)).toMatchObject({
+      text_mkttf3pv: profile.email,
+      text_mkttvm6j: profile.meta.school?.name,
       phone: { phone: profile.mobileNumber, countryShortName: 'US' },
-      division: profile.division,
-      region: profile.region,
     })
   })
 
-  it('updates the exact email match regardless of status and rejects a partial match', async () => {
-    fetchMock.mockResolvedValueOnce(emailPage([
-      { id: '300', column_values: [{ email: 'other-fixture@example.invalid' }] },
-      { id: '301', column_values: [{ email: 'FIXTURE@example.invalid' }] },
-    ])).mockResolvedValueOnce(response({ change_multiple_column_values: { id: '301' } }))
+  it('updates a whitespace-padded stored email without selecting a substring lookalike', async () => {
+    fetchMock.mockResolvedValueOnce(exactPage([]))
+      .mockResolvedValueOnce(textPage([
+        { id: 'substring', column_values: [{ text: 'xfixture@example.invalid' }] },
+        { id: 'padded', column_values: [{ text: '  Fixture@Example.INVALID ' }] },
+      ]))
+      .mockResolvedValueOnce(response({ change_multiple_column_values: { id: 'padded' } }))
 
-    await expect(new MondayClient('fixture-token').upsertCoach(profile)).resolves.toBe('301')
+    await expect(new MondayClient('fixture-token').upsertCoach(profile)).resolves.toBe('padded')
 
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(requestAt(0).query).not.toMatch(/status/i)
-    const update = requestAt(1)
-    expect(update.query).toContain('change_multiple_column_values')
-    expect(update.query).not.toContain('create_item')
-    expect(update.variables.itemId).toBe('301')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    const fallback = requestAt(1)
+    expect(fallback.query).toContain('... on TextValue')
+    expect(fallback.query).toContain('column_values(ids: ["text_mkttf3pv"])')
+    expect(fallback.variables).toEqual({
+      boardId,
+      filter: { rules: [{ column_id: 'text_mkttf3pv', compare_value: [profile.email], operator: 'contains_text' }] },
+    })
+    expect(requestAt(2).variables.itemId).toBe('padded')
   })
 
-  it('updates a server-supplied item directly and falls back to the Organization column', async () => {
-    getColumnIds.mockResolvedValueOnce(new Map([...columns].filter(([name]) => name !== 'School Name')))
+  it('updates the first exact match and warns with only the count, including subsequent pages', async () => {
+    fetchMock.mockResolvedValueOnce(exactPage([{ id: 'first' }], 'cursor'))
+      .mockResolvedValueOnce(response({ next_items_page: { items: [{ id: 'second' }], cursor: null } }))
+      .mockResolvedValueOnce(response({ change_multiple_column_values: { id: 'first' } }))
+
+    await expect(new MondayClient('fixture-token').upsertCoach(profile)).resolves.toBe('first')
+
+    expect(requestAt(1).variables).toEqual({ cursor: 'cursor' })
+    expect(requestAt(2).variables.itemId).toBe('first')
+    expect(warn).toHaveBeenCalledExactlyOnceWith('Multiple Monday coach items matched registration', { count: 2 })
+  })
+
+  it('updates the first fallback match and warns with only the count', async () => {
+    fetchMock.mockResolvedValueOnce(exactPage([]))
+      .mockResolvedValueOnce(textPage([
+        { id: 'first', column_values: [{ text: ' FIXTURE@EXAMPLE.INVALID' }] },
+        { id: 'second', column_values: [{ text: 'fixture@example.invalid ' }] },
+      ]))
+      .mockResolvedValueOnce(response({ change_multiple_column_values: { id: 'first' } }))
+
+    await expect(new MondayClient('fixture-token').upsertCoach(profile)).resolves.toBe('first')
+    expect(requestAt(2).variables.itemId).toBe('first')
+    expect(warn).toHaveBeenCalledExactlyOnceWith('Multiple Monday coach items matched registration', { count: 2 })
+  })
+
+  it('updates a server-supplied item directly', async () => {
     fetchMock.mockResolvedValueOnce(response({ change_multiple_column_values: { id: '400' } }))
 
     await expect(new MondayClient('fixture-token').upsertCoach({ ...profile, mondayCoachId: '400' })).resolves.toBe('400')
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    const update = requestAt(0)
-    expect(update.query).toContain('change_multiple_column_values')
-    expect(update.variables.itemId).toBe('400')
-    expect(JSON.parse(update.variables.columnValues)).toMatchObject({ organization: profile.schoolName })
+    expect(requestAt(0).variables.itemId).toBe('400')
   })
 
-  it('checks subsequent lookup pages before creating a duplicate', async () => {
-    fetchMock
-      .mockResolvedValueOnce(emailPage([], 'fixture-cursor'))
-      .mockResolvedValueOnce(response({
-        next_items_page: { items: [{ id: '500', column_values: [{ email: profile.email }] }], cursor: null },
-      }))
-      .mockResolvedValueOnce(response({ change_multiple_column_values: { id: '500' } }))
+  it('temporarily syncs the existing finish caller through the fixed identity columns', async () => {
+    fetchMock.mockResolvedValueOnce(response({ change_multiple_column_values: { id: '400' } }))
 
-    await expect(new MondayClient('fixture-token').upsertCoach(profile)).resolves.toBe('500')
+    await expect(new MondayClient('fixture-token').upsertCoach({
+      email: profile.email,
+      firstName: profile.firstName,
+      lastName: profile.lastName,
+      fullName: profile.fullName,
+      mobileNumber: profile.mobileNumber,
+      schoolName: 'Fixture School',
+      mondayCoachId: '400',
+    })).resolves.toBe('400')
 
-    expect(requestAt(1).query).toContain('next_items_page')
-    expect(requestAt(1).variables.cursor).toBe('fixture-cursor')
-    expect(requestAt(2).query).toContain('change_multiple_column_values')
+    expect(JSON.parse(requestAt(0).variables.columnValues)).toEqual({
+      text_mkttf3pv: profile.email,
+      text_mktt5k6q: profile.firstName,
+      text_mktt59zh: profile.lastName,
+      text_mkttvm6j: 'Fixture School',
+      phone: { phone: profile.mobileNumber, countryShortName: 'US' },
+    })
   })
 
   it('throws on an HTTP failure without proceeding to a mutation', async () => {
@@ -168,14 +216,64 @@ describe('MondayClient.upsertCoach', () => {
     expect(mondayFailureReason(error)).not.toContain(profile.email)
   })
 
-  it('names a non-JSON reply, a missing Email column and missing configuration', async () => {
+  it('names a non-JSON reply, missing email and missing configuration', async () => {
     fetchMock.mockResolvedValueOnce(new Response('<html>', { status: 200 }))
     await expect(new MondayClient('fixture-token').upsertCoach(profile)).rejects.toMatchObject({ reason: 'invalid_response' })
 
-    getColumnIds.mockResolvedValueOnce(new Map())
-    await expect(new MondayClient('fixture-token').upsertCoach(profile)).rejects.toMatchObject({ reason: 'missing_email_column' })
+    await expect(new MondayClient('fixture-token').upsertCoach({ ...profile, email: ' ' }))
+      .rejects.toMatchObject({ reason: 'missing_email_column' })
 
     expect(() => new MondayClient('')).toThrow(expect.objectContaining({ reason: 'missing_config' }))
+    for (const configuredBoard of ['', '100']) {
+      vi.stubEnv('MONDAY_BOARD_ID', configuredBoard)
+      expect(() => new MondayClient('fixture-token')).toThrow(expect.objectContaining({ reason: 'missing_config' }))
+    }
+  })
+
+  it('reports the operation and the rejected column by identifier, with no submitted value', async () => {
+    fetchMock.mockResolvedValueOnce(exactPage([]))
+      .mockResolvedValueOnce(textPage([]))
+      .mockResolvedValueOnce(Response.json({
+        errors: [{
+          message: 'invalid value ' + profile.mobileNumber + ' for ' + profile.email,
+          extensions: {
+            code: 'ColumnValueException',
+            error_data: {
+              column_id: 'phone_mk1',
+              column_type: 'phone',
+              column_validation_error_code: 'invalidPhone',
+              column_value: profile.mobileNumber,
+              column_name: profile.email,
+            },
+          },
+        }],
+      }))
+
+    const error = await new MondayClient('fixture-token').upsertCoach(profile).catch((caught: unknown) => caught)
+    expect(mondayFailureReason(error)).toBe('graphql_ColumnValueException')
+    expect(mondayFailureDetail(error)).toEqual({
+      operation: 'CreateCoach', columnId: 'phone_mk1', columnType: 'phone', validationCode: 'invalidPhone',
+    })
+    const surfaced = JSON.stringify([String(error), mondayFailureReason(error), mondayFailureDetail(error)])
+    expect(surfaced).not.toContain(profile.mobileNumber)
+    expect(surfaced).not.toContain(profile.email)
+  })
+
+  it('drops identifier fields that are not identifier-shaped', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({
+      errors: [{ extensions: { code: 'ColumnValueException', error_data: { column_id: profile.email, column_type: 7 } } }],
+    }))
+
+    const error = await new MondayClient('fixture-token').upsertCoach(profile).catch((caught: unknown) => caught)
+    expect(mondayFailureDetail(error)).toEqual({ operation: 'FindCoachByEmail' })
+  })
+
+  it('names the operation on an HTTP failure and gives no detail for foreign errors', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }))
+
+    const error = await new MondayClient('fixture-token').upsertCoach(profile).catch((caught: unknown) => caught)
+    expect(mondayFailureDetail(error)).toEqual({ operation: 'FindCoachByEmail' })
+    expect(mondayFailureDetail(new Error(profile.email))).toEqual({})
   })
 })
 

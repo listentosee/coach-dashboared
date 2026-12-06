@@ -2,6 +2,8 @@
 
 import React, { useState } from 'react';
 import { ArrowUpDown, ArrowUp, ArrowDown, ChevronDown, ChevronRight } from 'lucide-react';
+import { HintTooltip } from '@/components/dashboard/hint-tooltip';
+import { GAME_PLATFORM_HINTS } from '@/components/game-platform/game-platform-hints';
 
 interface ChallengeDetail {
   name: string;
@@ -121,7 +123,7 @@ export default function MonthlyCtfMomentum({ data, onEventClick }: Props) {
                 onClick={() => handleSort('ctfs')}
               >
                 <div className="flex items-center justify-center gap-1">
-                  CTFs
+                  <HintTooltip content={GAME_PLATFORM_HINTS.flashCtfEvents} className="rounded-sm">CTFs</HintTooltip>
                   <SortIcon column="ctfs" />
                 </div>
               </th>
@@ -130,7 +132,7 @@ export default function MonthlyCtfMomentum({ data, onEventClick }: Props) {
                 onClick={() => handleSort('score')}
               >
                 <div className="flex items-center justify-end gap-1">
-                  Total Score
+                  <HintTooltip content={GAME_PLATFORM_HINTS.flashCtfTotalScore} className="rounded-sm">Total Score</HintTooltip>
                   <SortIcon column="score" />
                 </div>
               </th>
@@ -170,8 +172,12 @@ export default function MonthlyCtfMomentum({ data, onEventClick }: Props) {
                           <thead>
                             <tr className="text-meta-muted">
                               <th className="text-left py-1 px-2 font-normal">Event</th>
-                              <th className="text-center py-1 px-2 font-normal">Challenges</th>
-                              <th className="text-right py-1 px-2 font-normal">Score</th>
+                              <th className="text-center py-1 px-2 font-normal">
+                                <HintTooltip content={GAME_PLATFORM_HINTS.flashCtfEventChallenges} className="rounded-sm">Challenges</HintTooltip>
+                              </th>
+                              <th className="text-right py-1 px-2 font-normal">
+                                <HintTooltip content={GAME_PLATFORM_HINTS.flashCtfEventScore} className="rounded-sm">Score</HintTooltip>
+                              </th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-meta-border/20">

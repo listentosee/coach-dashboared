@@ -308,10 +308,12 @@ export default function RegisterPage() {
                     <input type="checkbox" className={choiceClass} {...register('liveScanCompleted')} />
                     I have completed a Live Scan for the organization I coach for.
                   </label>
+                  <FieldError message={errors.liveScanCompleted?.message} />
                   <label className="flex items-start gap-2 text-sm">
                     <input type="checkbox" className={choiceClass} {...register('mandatedReporterCompleted')} />
                     I have completed Mandated Reporter training within the past 2 years.
                   </label>
+                  <FieldError message={errors.mandatedReporterCompleted?.message} />
                 </>
               )}
             </fieldset>

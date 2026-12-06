@@ -54,8 +54,8 @@ const registration = {
   feeOption: 'K-12 public school in Inland Empire (fee waived)',
   comments: '',
   allStudentsOver18: false,
-  liveScanCompleted: false,
-  mandatedReporterCompleted: false,
+  liveScanCompleted: true,
+  mandatedReporterCompleted: true,
   captchaToken,
 }
 
@@ -106,8 +106,8 @@ describe('POST /api/auth/register', () => {
           mobile_number: '',
           school_name: 'Fixture School',
           organization_type: registration.organizationType,
-          live_scan_completed: false,
-          mandated_reporter_completed: false,
+          live_scan_completed: true,
+          mandated_reporter_completed: true,
           registration_meta: {
             version: 2,
             school: { ...school, name: 'Fixture School' },

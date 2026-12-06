@@ -110,6 +110,15 @@ export const coachRegistrationSchema = z.object({
       ? 'Enter the scholarship details.'
       : 'Scholarship details are only accepted for a scholarship request.' })
   }
+  // Coaches of minors must confirm both safeguards; the form cannot be submitted without them.
+  if (!value.allStudentsOver18 && !value.liveScanCompleted) {
+    context.addIssue({ code: 'custom', path: ['liveScanCompleted'],
+      message: 'Confirm your Live Scan, or check All Students are Over 18 Years Old.' })
+  }
+  if (!value.allStudentsOver18 && !value.mandatedReporterCompleted) {
+    context.addIssue({ code: 'custom', path: ['mandatedReporterCompleted'],
+      message: 'Confirm your Mandated Reporter training, or check All Students are Over 18 Years Old.' })
+  }
 }).transform(value => ({
   ...value,
   participationYears: value.participated === 'Yes' ? value.participationYears : [],

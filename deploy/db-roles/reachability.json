@@ -17972,7 +17972,7 @@
     "lib/utils/competitor-division.ts": "cfd06ebd17ff3fe1641b564b520e606668df40858a221fcddcc84fa8588113d4",
     "lib/utils/competitor-status.ts": "eb2b5ed1b6518c26b4b3b5d33bd13083e62a42fd65553e1b53a0c9f1a090f4d4",
     "lib/utils/import-normalize.ts": "84bf36b8f148a3f968b78d4ba6a69f12071e7c70c8cf98e6c258e565a01cfca9",
-    "lib/validation/coach-registration.ts": "9152533a6b03dc3cfee0dc520b473bf752824339430ee840cd9946b64059f71b",
+    "lib/validation/coach-registration.ts": "51bdbaa835ddb5b0e687ecd6bae6493f18d492d709d34b3276be5bcc64cba92e",
     "lib/validation/email-deliverability.ts": "477505d00fccf560f35ee9e4d924ccd18447d6f0e7e85a544a3280fb70e4a028",
     "lib/validation/email-uniqueness.ts": "12af2ea7c95d0ca14286cb6728aa0ccc34fa8bc3e61ce6e5f71c0a0ff105d115",
     "lib/validation/school-lookup.ts": "740b233c62a0eea8f06c57d4381fef604bb1120af2a82cae610d905dff00e4c1",

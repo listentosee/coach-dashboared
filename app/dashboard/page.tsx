@@ -756,14 +756,12 @@ export default function DashboardPage() {
         actions={
           <>
             <CompetitorForm onSuccess={fetchData} variant="toolbar" />
-            {!isAdmin && (
-              <Button asChild size="sm" className={TOOLBAR_BUTTON_CLASS}>
-                <Link href="/dashboard/bulk-import">
-                  <Upload className="h-4 w-4" />
-                  Bulk import
-                </Link>
-              </Button>
-            )}
+            <Button asChild size="sm" className={TOOLBAR_BUTTON_CLASS}>
+              <Link href="/dashboard/bulk-import">
+                <Upload className="h-4 w-4" />
+                Bulk import
+              </Link>
+            </Button>
             <Button asChild size="sm" className={TOOLBAR_BUTTON_CLASS}>
               <Link href="/dashboard/teams">
                 <Users className="h-4 w-4" />

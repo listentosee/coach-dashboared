@@ -21,8 +21,8 @@ DECLARE
   coach_id uuid := gen_random_uuid();
 BEGIN
   INSERT INTO auth.users (id) VALUES (coach_id);
-  INSERT INTO public.profiles (id, email, role)
-  VALUES (coach_id, coach_id::text || '@example.invalid', 'coach')
+  INSERT INTO public.profiles (id, email, role, full_name, first_name, last_name, school_name)
+  VALUES (coach_id, coach_id::text || '@example.invalid', 'coach', 'Fixture Coach', 'Fixture', 'Coach', 'Fixture School')
   ON CONFLICT (id) DO NOTHING;
 
   SET LOCAL ROLE authenticated;

@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { getStatusColor } from '@/components/dashboard/competitor-columns';
 import { getStatusDisplayLabel, COMPETITOR_STATUS_HINTS } from '@/lib/utils/competitor-status';
-import { HintTooltip } from '@/components/dashboard/hint-tooltip';
+import { HintTooltip, InfoHint } from '@/components/dashboard/hint-tooltip';
+import { GAME_PLATFORM_HINTS } from '@/components/game-platform/game-platform-hints';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -120,8 +121,10 @@ interface StatCard {
   label: string;
   value: string;
   hint?: string;
+  /** Tooltip on the label: what the count means. */
+  tip?: string;
   accent: string;
-  secondary?: { label: string; value: string };
+  secondary?: { label: string; value: string; tip?: string };
 }
 
 const rosterStatusStyles: Record<TeamMemberRosterEntry['status'], string> = {
@@ -228,32 +231,38 @@ export default function GamePlatformDashboard() {
         label: 'Active on Platform (14d)',
         value: formatNumber(dashboard.global.activeRecently),
         hint: `${formatNumber(dashboard.global.totalCompetitors)} total competitors`,
+        tip: GAME_PLATFORM_HINTS.activeOnPlatform,
         accent: 'from-sky-500/40 via-sky-400/10 to-transparent',
       },
       {
         label: 'Synced Competitors',
         value: formatNumber(dashboard.global.syncedCompetitors),
         hint: `${formatNumber(dashboard.global.totalCompetitors - dashboard.global.syncedCompetitors)} awaiting sync`,
+        tip: GAME_PLATFORM_HINTS.syncedCompetitors,
         accent: 'from-emerald-500/40 via-emerald-400/10 to-transparent',
       },
       {
         label: 'Challenges Solved',
         value: formatNumber(dashboard.global.totalOdlChallenges),
+        tip: GAME_PLATFORM_HINTS.challengesSolved,
         accent: 'from-fuchsia-500/40 via-fuchsia-400/10 to-transparent',
         secondary: {
           label: 'CTF Challenges',
           value: formatNumber(dashboard.global.totalCtfChallenges),
+          tip: GAME_PLATFORM_HINTS.ctfChallenges,
         },
       },
       {
         label: `CTF Participants (${rangeLabel})`,
         value: formatNumber(dashboard.global.monthlyCtfParticipants),
+        tip: GAME_PLATFORM_HINTS.ctfParticipants,
         accent: 'from-amber-500/40 via-amber-400/10 to-transparent',
       },
       {
         label: 'Last Sync',
         value: dashboard.global.lastSyncedAt ? relativeFromNow(dashboard.global.lastSyncedAt) : 'Never',
         hint: dashboard.global.lastSyncedAt ? new Date(dashboard.global.lastSyncedAt).toLocaleString() : undefined,
+        tip: GAME_PLATFORM_HINTS.lastSync,
         accent: 'from-indigo-500/40 via-indigo-400/10 to-transparent',
       },
     ];
@@ -764,11 +773,15 @@ export default function GamePlatformDashboard() {
             <div key={stat.label} className="relative overflow-hidden rounded border border-meta-border bg-meta-card">
               <div className="absolute inset-x-0 -top-10 h-32 bg-gradient-to-br from-transparent to-meta-accent/40 blur-2xl opacity-60" />
               <div className={cn('relative p-4 space-y-3 bg-meta-card/80 backdrop-blur', 'bg-gradient-to-br', stat.accent)}>
-                <div className="text-xs uppercase tracking-wide text-meta-muted">{stat.label}</div>
+                <div className="text-xs uppercase tracking-wide text-meta-muted">
+                  <HintTooltip content={stat.tip} className="rounded-sm">{stat.label}</HintTooltip>
+                </div>
                 <div className="text-3xl font-semibold text-meta-light">{stat.value}</div>
                 {stat.secondary && (
                   <div className="space-y-1 border-t border-meta-border/60 pt-2">
-                    <div className="text-xs uppercase tracking-wide text-meta-muted">{stat.secondary.label}</div>
+                    <div className="text-xs uppercase tracking-wide text-meta-muted">
+                      <HintTooltip content={stat.secondary.tip} className="rounded-sm">{stat.secondary.label}</HintTooltip>
+                    </div>
                     <div className="text-2xl font-semibold text-meta-light">{stat.secondary.value}</div>
                   </div>
                 )}
@@ -953,7 +966,7 @@ export default function GamePlatformDashboard() {
                           </td>
                           <td className="py-2 pr-3 text-right">
                             {entry && (
-                              <HintTooltip content={'View Report Card'} childFocusable>
+                              <HintTooltip content={GAME_PLATFORM_HINTS.viewReportCard} childFocusable>
                                 <Button
                                   variant="ghost"
                                   size="sm"
@@ -961,7 +974,7 @@ export default function GamePlatformDashboard() {
                                     e.stopPropagation();
                                     router.push(`/dashboard/game-platform/report-card/${entry.competitorId}`);
                                   }}
-                                  aria-label="View Report Card"
+                                  aria-label={GAME_PLATFORM_HINTS.viewReportCard}
                                   className="p-1 text-meta-light hover:text-meta-accent"
                                 >
                                   <FileText className="h-4 w-4" />
@@ -980,7 +993,10 @@ export default function GamePlatformDashboard() {
 
           <Card className="border-meta-border bg-meta-card">
             <CardHeader>
-              <CardTitle>Flash CTF Summary</CardTitle>
+              <CardTitle className="flex items-center gap-2">
+                Flash CTF Summary
+                <InfoHint content={GAME_PLATFORM_HINTS.flashCtfHowTo} label="How to use" />
+              </CardTitle>
               <CardDescription>Student participation and scores across Flash CTF events</CardDescription>
             </CardHeader>
             <CardContent>

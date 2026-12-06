@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest'
+import { REGISTRATION_SEASON } from '@/lib/constants/registration-season'
+import {
+  experienceOptions, feeOptions, paymentChoiceOptions, scholarshipAmountOptions,
+  type RegistrationEmailKind, type RegistrationMetaV2,
+} from '@/lib/validation/coach-registration'
+import { renderRegistrationEmail, selectRegistrationEmails } from './emails'
+
+const waived: RegistrationMetaV2 = {
+  version: 2,
+  school: {
+    name: 'Fixture School',
+    street: '123 Example Street',
+    city: 'Example City',
+    state: 'CA',
+    zip: '00001',
+    district: 'Fixture District',
+    region: 'Fixture Region',
+  },
+  shipping_address_choice: 'Organization Address',
+  participated_before: false,
+  experience: [experienceOptions[0]],
+  all_students_over_18: false,
+  fee_option: feeOptions[0],
+  comments: '',
+}
+
+const payment: RegistrationMetaV2 = {
+  ...waived,
+  fee_option: feeOptions[1],
+  payment_choice: paymentChoiceOptions[1],
+}
+
+const scholarship: RegistrationMetaV2 = {
+  ...waived,
+  fee_option: feeOptions[1],
+  payment_choice: paymentChoiceOptions[0],
+  scholarship: {
+    amount: scholarshipAmountOptions[0],
+    reason: 'Fixture scholarship reason',
+    other_funding: 'Fixture funding sources',
+  },
+}
+
+const coach = {
+  firstName: 'Fixture',
+  lastName: 'Coach',
+  email: 'coach@example.invalid',
+  mobileNumber: '+19515550100',
+  liveScanCompleted: true,
+  mandatedReporterCompleted: false,
+}
+
+describe('registration email selection', () => {
+  it.each([
+    ['fee_waived', waived],
+    ['payment', payment],
+    ['scholarship', scholarship],
+  ] as const)('selects the summary and exactly one %s email', (kind, meta) => {
+    expect(selectRegistrationEmails(meta)).toEqual(['summary', kind])
+  })
+})
+
+describe('registration email rendering', () => {
+  it('summarizes the school branch and submitted answers without obsolete form fields', () => {
+    const meta: RegistrationMetaV2 = {
+      ...scholarship,
+      shipping_address_choice: 'Other',
+      alternate_address: 'Fixture mailing address',
+      participated_before: true,
+      participation_years: ['2018', '2025'],
+      comments: 'Fixture comment',
+    }
+    const { html, text } = renderRegistrationEmail('summary', { ...coach, meta })
+
+    for (const body of [html, text]) {
+      for (const value of [
+        'Fixture Coach', coach.email, coach.mobileNumber, 'Fixture School', '123 Example Street',
+        'Example City', 'CA', '00001', 'Fixture District', 'Fixture Region', 'Fixture mailing address',
+        '2018', '2025', experienceOptions[0], feeOptions[1], paymentChoiceOptions[0],
+        'I have completed a Live Scan for the organization I coach for. Yes',
+        'I have completed Mandated Reporter training within the past 2 years. No',
+        scholarshipAmountOptions[0], 'Fixture scholarship reason', 'Fixture funding sources', 'Fixture comment',
+      ]) {
+        expect(body).toContain(value)
+      }
+      expect(body).not.toMatch(/Division|Number of Teams|Number of Players|Team over 18|\{\{\w+\}\}/)
+    }
+    expect(text).not.toMatch(/<\/?(?:p|u|br)\b/)
+  })
+
+  it('uses the Other branch and renders only the fields used by that submission', () => {
+    const meta: RegistrationMetaV2 = {
+      ...waived,
+      school: undefined,
+      organization: { name: 'Fixture Organization', street: '456 Example Road', city: 'Example City', zip: '00002' },
+      all_students_over_18: true,
+    }
+    const { text } = renderRegistrationEmail('summary', { ...coach, meta })
+    expect(text).toContain('Fixture Organization')
+    expect(text).toContain('456 Example Road')
+    expect(text).toContain('All Students are Over 18 Years Old: Yes')
+    expect(text).not.toMatch(/School Name|District|Region|Alternate Shipping Address|Participation Years|Scholarship Amount|Live Scan|Mandated Reporter/)
+  })
+
+  it('escapes coach-supplied values both inside summary blocks and in the template', () => {
+    const answer = '<b>&"x"'
+    const meta: RegistrationMetaV2 = {
+      ...scholarship,
+      school: { ...waived.school!, name: answer },
+      scholarship: { ...scholarship.scholarship!, reason: answer },
+      comments: 'Literal {{firstName}} and &lt;b&gt;',
+    }
+    const { html, text } = renderRegistrationEmail('summary', { ...coach, firstName: answer, meta })
+
+    expect(html).toContain('Dear &lt;b&gt;&amp;&quot;x&quot;')
+    expect(html).toContain('School Name: &lt;b&gt;&amp;&quot;x&quot;')
+    expect(html).toContain('Reason for needing a scholarship: &lt;b&gt;&amp;&quot;x&quot;')
+    expect(html).not.toContain(answer)
+    expect(text).toContain(`School Name: ${answer}`)
+    expect(text).toContain('Literal {{firstName}} and &lt;b&gt;')
+  })
+
+  it.each<[RegistrationEmailKind, string]>([
+    ['summary', 'Thank you for completing "IE California Mayors Cyber Cup Coach\'s Registration"'],
+    ['fee_waived', 'Registration Confirmation'],
+    ['payment', 'Mayors Cup Registration'],
+    ['scholarship', 'Mayors Cup Scholarship Request Received'],
+  ])('uses the approved subject and greeting for %s', (kind, subject) => {
+    const result = renderRegistrationEmail(kind, { ...coach, meta: waived })
+    expect(result.subject).toBe(subject)
+    expect(result.html).toContain('Dear Fixture,')
+    expect(result.text).toContain('Dear Fixture,')
+  })
+
+  it('includes the payment destination in both versions of the payment email', () => {
+    const result = renderRegistrationEmail('payment', { ...coach, meta: payment })
+    expect(result.html).toContain(`href="${REGISTRATION_SEASON.paymentUrl}"`)
+    expect(result.text).toContain(REGISTRATION_SEASON.paymentUrl)
+    expect(result.text).toContain(REGISTRATION_SEASON.paymentContact.email)
+  })
+})

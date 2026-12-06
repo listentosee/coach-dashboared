@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest'
+import { experienceOptions, feeOptions, paymentChoiceOptions, scholarshipAmountOptions } from '@/lib/validation/coach-registration'
+import { buildCoachColumnValues, coachStatusLabel, toMondayPhone, type MondayCoachRecord } from './coach-columns'
+
+const schoolCoach: MondayCoachRecord = {
+  email: ' FIXTURE@example.invalid ',
+  firstName: 'Fixture',
+  lastName: 'Coach',
+  fullName: 'Fixture Coach',
+  mobileNumber: '(951) 555-0100',
+  liveScanCompleted: true,
+  mandatedReporterCompleted: false,
+  meta: {
+    version: 2,
+    school: {
+      name: 'Fixture School',
+      street: '123 Example Avenue',
+      city: 'Fixture City',
+      state: 'CA',
+      zip: '00001',
+      district: 'Fixture District',
+      region: 'Fixture Region',
+    },
+    shipping_address_choice: 'Other',
+    alternate_address: 'Fixture mailing address',
+    participated_before: true,
+    participation_years: ['2018', '2025'],
+    experience: [experienceOptions[0], experienceOptions[2]],
+    all_students_over_18: false,
+    fee_option: feeOptions[0],
+    comments: 'Fixture note',
+  },
+}
+
+const otherCoach: MondayCoachRecord = {
+  ...schoolCoach,
+  mobileNumber: '',
+  liveScanCompleted: false,
+  mandatedReporterCompleted: false,
+  meta: {
+    version: 2,
+    organization: {
+      name: 'Fixture Organization',
+      street: '456 Example Road',
+      city: 'Fixture City',
+      zip: '00002',
+    },
+    shipping_address_choice: 'Organization Address',
+    participated_before: false,
+    experience: [experienceOptions[1]],
+    all_students_over_18: true,
+    fee_option: feeOptions[1],
+    payment_choice: paymentChoiceOptions[0],
+    scholarship: {
+      amount: scholarshipAmountOptions[0],
+      reason: 'Fixture reason',
+      other_funding: 'Fixture other funding',
+    },
+    comments: ' ',
+  },
+}
+
+describe('Monday coach columns', () => {
+  it('writes every mapped school value in the documented format', () => {
+    expect(buildCoachColumnValues(schoolCoach)).toEqual({
+      text_mktt5k6q: 'Fixture',
+      text_mktt59zh: 'Coach',
+      text_mkttf3pv: 'fixture@example.invalid',
+      phone: { phone: '+19515550100', countryShortName: 'US' },
+      text_mkttvm6j: 'Fixture School',
+      text_mktt1k86: '123 Example Avenue',
+      text_mkttvb24: 'Fixture City',
+      text_mkttdfpj: 'CA',
+      text_mkttdvrk: '00001',
+      text_mktvd29t: 'Fixture Region',
+      text_mkttw6qp: 'Fixture mailing address',
+      text_mktzc1y9: 'Yes',
+      dropdown_mktvb7nm: { labels: ['2018', '2025'] },
+      dropdown_mktzzsav: { labels: [experienceOptions[0], experienceOptions[2]] },
+      boolean_mkv7bk75: { checked: 'true' },
+      text_mktzba06: feeOptions[0],
+      text4: 'Fixture note',
+      dropdown_mkwhth7p: { labels: ['Submitted'] },
+    })
+  })
+
+  it('writes every mapped Other value, with a ZIP and no State', () => {
+    expect(buildCoachColumnValues(otherCoach)).toEqual({
+      text_mktt5k6q: 'Fixture',
+      text_mktt59zh: 'Coach',
+      text_mkttf3pv: 'fixture@example.invalid',
+      text: 'Fixture Organization',
+      text_mktt1k86: '456 Example Road',
+      text_mkttvb24: 'Fixture City',
+      text_mkttdvrk: '00002',
+      text_mktzc1y9: 'No',
+      dropdown_mktzzsav: { labels: [experienceOptions[1]] },
+      boolean_mkv78cb7: { checked: 'true' },
+      text_mktzba06: feeOptions[1],
+      text_mktza4ca: paymentChoiceOptions[0],
+      text_mktz10ba: scholarshipAmountOptions[0],
+      text_mktzk7y2: 'Fixture reason',
+      text_mktzz749: 'Fixture other funding',
+      dropdown_mkwhth7p: { labels: ['Scholarship'] },
+    })
+  })
+
+  it.each(['(951) 555-0100', '951-555-0100', '+1 951 555 0100'])('normalizes %s to a US phone value', number => {
+    expect(toMondayPhone(number)).toEqual({ phone: '+19515550100', countryShortName: 'US' })
+  })
+
+  it.each(['', '   ', '555-0100', '+44 20 7946 0958', '951A5550100'])('omits blank or invalid phone value %j', number => {
+    expect(toMondayPhone(number)).toBeNull()
+  })
+
+  it('maps the fee path to the board status label', () => {
+    expect(coachStatusLabel(schoolCoach.meta)).toBe('Submitted')
+    expect(coachStatusLabel(otherCoach.meta)).toBe('Scholarship')
+    expect(coachStatusLabel({ ...otherCoach.meta, payment_choice: paymentChoiceOptions[1], scholarship: undefined })).toBe('Payment')
+  })
+})

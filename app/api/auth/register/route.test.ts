@@ -32,15 +32,23 @@ const origin = 'https://coach.example.invalid'
 const email = 'coach@example.invalid'
 const captchaToken = 'fixture-captcha'
 const recordId = '6affea17-3fde-4973-bb3d-de4bf4cdce73'
+const school = {
+  name: '  Fixture School  ',
+  street: 'Fixture Street',
+  city: 'Fixture City',
+  state: 'CA',
+  zip: '00001',
+  district: 'Fixture District',
+}
 const registration = {
   firstName: ' Fixture ',
   lastName: 'Coach',
   email: 'COACH@EXAMPLE.INVALID',
   mobileNumber: '',
-  schoolName: '  Fixture School  ',
+  school,
   organizationType: 'CA Education Institution (In IE Region)',
   shipping: 'Organization Address',
-  alternateAddress: { address: '', city: '', state: '', zip: '' },
+  alternateAddress: '',
   participated: 'No',
   experience: ['Cyber Coach'],
   feeOption: 'K-12 public school in Inland Empire (fee waived)',
@@ -101,6 +109,8 @@ describe('POST /api/auth/register', () => {
           live_scan_completed: false,
           mandated_reporter_completed: false,
           registration_meta: {
+            version: 2,
+            school: { ...school, name: 'Fixture School' },
             experience: ['Cyber Coach'],
             participated_before: false,
             fee_option: registration.feeOption,
@@ -113,6 +123,52 @@ describe('POST /api/auth/register', () => {
     })
   })
 
+  it('sends v2 meta and the derived school_name for the Other branch', async () => {
+    const otherOrganization = { name: ' Fixture Organization ', street: 'Fixture Street', city: 'Fixture City', zip: '00002' }
+    const response = await register({
+      organizationType: 'Other',
+      school: undefined,
+      organization: otherOrganization,
+      allStudentsOver18: true,
+      liveScanCompleted: true,
+      mandatedReporterCompleted: true,
+    })
+
+    expect(response.status).toBe(200)
+    expect(mocks.signInWithOtp).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      options: expect.objectContaining({
+        data: expect.objectContaining({
+          school_name: 'Fixture Organization',
+          live_scan_completed: false,
+          mandated_reporter_completed: false,
+          registration_meta: {
+            version: 2,
+            organization: { ...otherOrganization, name: 'Fixture Organization' },
+            shipping_address_choice: 'Organization Address',
+            participated_before: false,
+            experience: ['Cyber Coach'],
+            all_students_over_18: true,
+            fee_option: registration.feeOption,
+            comments: '',
+          },
+        }),
+      }),
+    }))
+  })
+
+  it('rejects a hidden branch without returning registration answers', async () => {
+    const hidden = { name: 'Hidden Fixture Name', street: 'Hidden Fixture Street', city: 'Fixture City', zip: '00002' }
+    const response = await register({ organization: hidden })
+
+    expect(response.status).toBe(422)
+    expect(await response.json()).toEqual({
+      data: null,
+      error: { code: 'VALIDATION_ERROR', message: 'Invalid request data', details: ['custom'] },
+    })
+    expect(mocks.findEmailConflicts).not.toHaveBeenCalled()
+    expect(mocks.signInWithOtp).not.toHaveBeenCalled()
+  })
+
   it('rejects invalid fields or missing token before any service call', async () => {
     expect((await register({ shipping: 'Other' })).status).toBe(422)
     expect((await register({ captchaToken: undefined })).status).toBe(422)
@@ -122,7 +178,7 @@ describe('POST /api/auth/register', () => {
   })
 
   it.each([undefined, '', '   '])('refuses a missing or empty school name (%j) before any service call', async schoolName => {
-    expect((await register({ schoolName })).status).toBe(422)
+    expect((await register({ school: { ...school, name: schoolName } })).status).toBe(422)
     expect(mocks.findEmailConflicts).not.toHaveBeenCalled()
     expect(mocks.signInWithOtp).not.toHaveBeenCalled()
   })

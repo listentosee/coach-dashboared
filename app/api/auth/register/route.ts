@@ -9,7 +9,7 @@ import { CredentialUnavailableError } from '@/lib/secrets/errors'
 import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions'
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
 import { getUserById } from '@/lib/supabase/auth-admin'
-import { coachRegistrationSchema } from '@/lib/validation/coach-registration'
+import { buildRegistrationMeta, coachRegistrationSchema, registrationSchoolName } from '@/lib/validation/coach-registration'
 import { findEmailConflicts, normalizeEmail } from '@/lib/validation/email-uniqueness'
 
 const tokenSchema = z.string().trim().min(1).max(2048)
@@ -81,19 +81,11 @@ export const POST = apiHandler(async (request: NextRequest) => {
           first_name: values.firstName,
           last_name: values.lastName,
           mobile_number: values.mobileNumber,
-          school_name: values.schoolName,
+          school_name: registrationSchoolName(values),
           organization_type: values.organizationType,
           live_scan_completed: values.liveScanCompleted,
           mandated_reporter_completed: values.mandatedReporterCompleted,
-          registration_meta: {
-            experience: values.experience,
-            participated_before: values.participated === 'Yes',
-            fee_option: values.feeOption,
-            shipping_address_choice: values.shipping,
-            ...(values.shipping === 'Other' ? { alternate_address: values.alternateAddress } : {}),
-            comments: values.comments,
-            all_students_over_18: values.allStudentsOver18,
-          },
+          registration_meta: buildRegistrationMeta(values),
         },
       },
     })

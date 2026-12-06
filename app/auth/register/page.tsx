@@ -11,15 +11,33 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { TurnstileWidget, type TurnstileWidgetHandle } from '@/components/auth/turnstile-widget'
 import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions'
+import { REGISTRATION_SEASON } from '@/lib/constants/registration-season'
 import {
-  addressFields, coachRegistrationSchema, experienceOptions, feeOptions, organizationOptions,
-  shippingOptions, type CoachRegistration,
+  coachRegistrationSchema, experienceOptions, feeOptions, organizationOptions, participationYearOptions,
+  paymentChoiceOptions, scholarshipAmountOptions, shippingOptions, type CoachRegistration,
 } from '@/lib/validation/coach-registration'
 
 // The site's dark theme in Tailwind's slate palette (globals.css meta colors).
 const fieldClass = 'border-slate-600 bg-slate-900 text-slate-50 placeholder:text-slate-400 ring-offset-slate-800 focus-visible:ring-blue-500'
 const choiceClass = 'mt-0.5 h-4 w-4 shrink-0 accent-blue-500'
 const linkClass = 'text-sm font-medium text-blue-400 underline-offset-4 hover:text-blue-300 hover:underline'
+const selectClass = 'min-h-10 w-full rounded-md border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-800 disabled:cursor-not-allowed disabled:opacity-50'
+const schoolFields = [
+  { name: 'school.name', label: 'School Name', autoComplete: 'organization', required: true },
+  { name: 'school.street', label: 'School Street Address', autoComplete: 'street-address', required: true },
+  { name: 'school.city', label: 'School City', autoComplete: 'address-level2', required: true },
+  { name: 'school.state', label: 'School State', autoComplete: 'address-level1', required: true },
+  { name: 'school.zip', label: 'School ZIP Code', autoComplete: 'postal-code', required: true },
+  { name: 'school.district', label: 'District', required: true },
+  { name: 'school.region', label: 'Region', required: false },
+] as const
+const organizationFields = [
+  { name: 'organization.name', label: 'Organization', autoComplete: 'organization', required: true },
+  { name: 'organization.street', label: 'Organization Mailing Street Address', autoComplete: 'street-address', required: true },
+  { name: 'organization.city', label: 'Organization City', autoComplete: 'address-level2', required: true },
+  { name: 'organization.zip', label: 'Organization ZIP Code', autoComplete: 'postal-code', required: true },
+] as const
+
 
 function FieldError({ message }: { message?: string }) {
   return message ? <p className="text-sm text-red-400" role="alert">{message}</p> : null
@@ -32,16 +50,23 @@ export default function RegisterPage() {
   const captchaTokenRef = useRef<string | null>(null)
   const widgetRef = useRef<TurnstileWidgetHandle>(null)
   const submittingRef = useRef(false)
-  const { register, handleSubmit, watch, formState: { errors, isSubmitting } } = useForm<CoachRegistration>({
+  const { register, handleSubmit, watch, getFieldState, formState: { errors, isSubmitting } } = useForm<CoachRegistration>({
     resolver: zodResolver(coachRegistrationSchema),
+    shouldUnregister: true,
     defaultValues: {
-      firstName: '', lastName: '', email: '', mobileNumber: '', schoolName: '',
-      alternateAddress: { address: '', city: '', state: '', zip: '' },
-      experience: [], comments: '',
+      firstName: '', lastName: '', email: '', mobileNumber: '',
+      participationYears: [], experience: [], comments: '',
       allStudentsOver18: false, liveScanCompleted: false, mandatedReporterCompleted: false,
     },
   })
+  const organizationType = watch('organizationType')
   const shipping = watch('shipping')
+  const participated = watch('participated')
+  const allStudentsOver18 = watch('allStudentsOver18')
+  const feeOption = watch('feeOption')
+  const paymentChoice = watch('paymentChoice')
+  const organizationDetails = organizationType === organizationOptions[0] ? schoolFields : organizationFields
+  const feeDue = Boolean(feeOption && feeOption !== feeOptions[0])
 
   function updateCaptchaToken(token: string | null) {
     captchaTokenRef.current = token
@@ -119,6 +144,12 @@ export default function RegisterPage() {
         <CardHeader className="border-b border-slate-700">
           <CardTitle>Coach registration</CardTitle>
           <CardDescription className="text-slate-400">Complete the form to receive a verification link by email.</CardDescription>
+          <dl className="mt-2 space-y-1 text-sm text-slate-200">
+            <div><dt className="inline font-semibold">Date </dt><dd className="inline">{REGISTRATION_SEASON.eventDate}</dd></div>
+            <div><dt className="inline font-semibold">Location </dt><dd className="inline">{REGISTRATION_SEASON.location}</dd></div>
+            <div><dt className="inline font-semibold">Registration deadline </dt><dd className="inline">{REGISTRATION_SEASON.registrationDeadline}</dd></div>
+          </dl>
+          <p className="text-sm text-slate-300">{REGISTRATION_SEASON.introText}</p>
         </CardHeader>
         <CardContent className="pt-6">
           <form noValidate onSubmit={onSubmit} className="space-y-6 [color-scheme:dark]">
@@ -126,27 +157,22 @@ export default function RegisterPage() {
               <legend className="mb-3 text-base font-semibold">Coach information</legend>
               <div className="space-y-2">
                 <Label htmlFor="first-name">First Name *</Label>
-                <Input id="first-name" className={fieldClass} autoComplete="given-name" required {...register('firstName')} />
+                <Input id="first-name" className={fieldClass} maxLength={200} autoComplete="given-name" required {...register('firstName')} />
                 <FieldError message={errors.firstName?.message} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="last-name">Last Name *</Label>
-                <Input id="last-name" className={fieldClass} autoComplete="family-name" required {...register('lastName')} />
+                <Input id="last-name" className={fieldClass} maxLength={200} autoComplete="family-name" required {...register('lastName')} />
                 <FieldError message={errors.lastName?.message} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="coach-email">Coach Email *</Label>
-                <Input id="coach-email" className={fieldClass} type="email" autoComplete="email" required {...register('email')} />
+                <Input id="coach-email" className={fieldClass} maxLength={200} type="email" autoComplete="email" required {...register('email')} />
                 <FieldError message={errors.email?.message} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="coach-mobile">Coach Mobile Number</Label>
-                <Input id="coach-mobile" className={fieldClass} type="tel" autoComplete="tel" {...register('mobileNumber')} />
-              </div>
-              <div className="space-y-2 sm:col-span-2">
-                <Label htmlFor="school-name">School or organization name *</Label>
-                <Input id="school-name" className={fieldClass} autoComplete="organization" required {...register('schoolName')} />
-                <FieldError message={errors.schoolName?.message} />
+                <Input id="coach-mobile" className={fieldClass} maxLength={200} type="tel" autoComplete="tel" {...register('mobileNumber')} />
               </div>
             </fieldset>
 
@@ -161,6 +187,29 @@ export default function RegisterPage() {
               <FieldError message={errors.organizationType?.message} />
             </fieldset>
 
+            {organizationType && (
+              <fieldset disabled={isSubmitting} className="grid gap-4 sm:grid-cols-2" key={organizationType}>
+                <legend className="mb-3 text-base font-semibold">
+                  {organizationType === organizationOptions[0] ? 'School details' : 'Organization details'}
+                </legend>
+                {organizationDetails.map(field => (
+                  <div className="space-y-2" key={field.name}>
+                    <Label htmlFor={field.name}>{field.label}{field.required && ' *'}</Label>
+                    <Input
+                      id={field.name}
+                      className={fieldClass}
+                      autoComplete={'autoComplete' in field ? field.autoComplete : undefined}
+                      maxLength={200}
+                      required={field.required}
+                      {...register(field.name)}
+                    />
+                    <FieldError message={getFieldState(field.name).error?.message} />
+                  </div>
+                ))}
+                <FieldError message={(organizationType === organizationOptions[0] ? errors.school : errors.organization)?.message} />
+              </fieldset>
+            )}
+
             <fieldset disabled={isSubmitting} className="space-y-2">
               <legend className="text-base font-semibold">Ship coins/awards to? *</legend>
               {shippingOptions.map(option => (
@@ -171,20 +220,10 @@ export default function RegisterPage() {
               ))}
               <FieldError message={errors.shipping?.message} />
               {shipping === 'Other' && (
-                <div className="grid gap-4 rounded-md border border-slate-700 bg-slate-900/40 p-4 sm:grid-cols-2">
-                  {addressFields.map(field => (
-                    <div className="space-y-2" key={field.key}>
-                      <Label htmlFor={`alternate-${field.key}`}>{field.label}</Label>
-                      <Input
-                        id={`alternate-${field.key}`}
-                        className={fieldClass}
-                        autoComplete={field.autoComplete}
-                        required
-                        {...register(`alternateAddress.${field.key}`)}
-                      />
-                      <FieldError message={errors.alternateAddress?.[field.key]?.message} />
-                    </div>
-                  ))}
+                <div className="space-y-2">
+                  <Label htmlFor="alternate-address">Alternate Address for Mailing *</Label>
+                  <Textarea id="alternate-address" className={fieldClass} maxLength={1000} required {...register('alternateAddress')} />
+                  <FieldError message={errors.alternateAddress?.message} />
                 </div>
               )}
             </fieldset>
@@ -199,6 +238,21 @@ export default function RegisterPage() {
               ))}
               <FieldError message={errors.participated?.message} />
             </fieldset>
+
+            {participated === 'Yes' && (
+              <fieldset disabled={isSubmitting} className="space-y-2">
+                <legend className="text-base font-semibold">Participation Years</legend>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {participationYearOptions.map(year => (
+                    <label className="flex items-start gap-2 text-sm" key={year}>
+                      <input type="checkbox" className={choiceClass} value={year} {...register('participationYears')} />
+                      {year}
+                    </label>
+                  ))}
+                </div>
+                <FieldError message={errors.participationYears?.message} />
+              </fieldset>
+            )}
 
             <fieldset disabled={isSubmitting} className="space-y-2">
               <legend className="text-base font-semibold">Experience *</legend>
@@ -215,39 +269,90 @@ export default function RegisterPage() {
 
             <fieldset disabled={isSubmitting} className="space-y-2">
               <legend className="text-base font-semibold">Verification</legend>
+              <p className="text-sm text-slate-300">{REGISTRATION_SEASON.waiverText}</p>
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" className={choiceClass} {...register('allStudentsOver18')} />
                 All Students are Over 18 Years Old
               </label>
-              <label className="flex items-start gap-2 text-sm">
-                <input type="checkbox" className={choiceClass} {...register('liveScanCompleted')} />
-                I have completed a Live Scan.
-              </label>
-              <label className="flex items-start gap-2 text-sm">
-                <input type="checkbox" className={choiceClass} {...register('mandatedReporterCompleted')} />
-                I have completed Mandated Reporter training.
-              </label>
+              {!allStudentsOver18 && (
+                <>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" className={choiceClass} {...register('liveScanCompleted')} />
+                    I have completed a Live Scan for the organization I coach for.
+                  </label>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" className={choiceClass} {...register('mandatedReporterCompleted')} />
+                    I have completed Mandated Reporter training within the past 2 years.
+                  </label>
+                </>
+              )}
+            </fieldset>
+
+            <fieldset disabled={isSubmitting} className="space-y-4">
+              <legend className="text-base font-semibold">Registration fee</legend>
+              <p className="text-sm text-slate-300">{REGISTRATION_SEASON.feeText}</p>
+              <div className="space-y-2">
+                <Label htmlFor="registration-fee">Registration Fee Option *</Label>
+                <select id="registration-fee" className={selectClass} defaultValue="" required {...register('feeOption')}>
+                  <option value="" disabled>Select a fee option</option>
+                  {feeOptions.map(option => <option value={option} key={option}>{option}</option>)}
+                </select>
+                <FieldError message={errors.feeOption?.message} />
+              </div>
+
+              {feeDue && (
+                <div className="space-y-2">
+                  <Label htmlFor="payment-choice">Payment Choice *</Label>
+                  <select id="payment-choice" className={selectClass} defaultValue="" required {...register('paymentChoice')}>
+                    <option value="" disabled>Select a payment choice</option>
+                    {paymentChoiceOptions.map(option => <option value={option} key={option}>{option}</option>)}
+                  </select>
+                  <FieldError message={errors.paymentChoice?.message} />
+                </div>
+              )}
+
+              {feeDue && paymentChoice === paymentChoiceOptions[0] && (
+                <fieldset className="space-y-4 rounded-md border border-slate-700 bg-slate-900/40 p-4">
+                  <legend className="px-1 text-sm font-semibold">Scholarship request</legend>
+                  <div className="space-y-2">
+                    <Label htmlFor="scholarship-amount">Scholarship Amount *</Label>
+                    <select id="scholarship-amount" className={selectClass} defaultValue="" required {...register('scholarship.amount')}>
+                      <option value="" disabled>Select a scholarship amount</option>
+                      {scholarshipAmountOptions.map(option => <option value={option} key={option}>{option}</option>)}
+                    </select>
+                    <FieldError message={errors.scholarship?.amount?.message} />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="scholarship-reason">Reason for needing a scholarship *</Label>
+                    <Textarea id="scholarship-reason" className={fieldClass} maxLength={1000} required {...register('scholarship.reason')} />
+                    <FieldError message={errors.scholarship?.reason?.message} />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="scholarship-funding">Other funding sources sought *</Label>
+                    <Textarea id="scholarship-funding" className={fieldClass} maxLength={1000} required {...register('scholarship.otherFunding')} />
+                    <FieldError message={errors.scholarship?.otherFunding?.message} />
+                  </div>
+                  <FieldError message={errors.scholarship?.message} />
+                </fieldset>
+              )}
+
+              {feeDue && paymentChoice === paymentChoiceOptions[1] && (
+                <div className="space-y-2 rounded-md border border-slate-700 bg-slate-900/40 p-4 text-sm text-slate-300">
+                  <a href={REGISTRATION_SEASON.paymentUrl} target="_blank" rel="noopener noreferrer" className={linkClass}>
+                    Registration Payment Site
+                  </a>
+                  <p>{REGISTRATION_SEASON.paymentText.destination}</p>
+                  <p>{REGISTRATION_SEASON.paymentText.instructions}</p>
+                  <p>{REGISTRATION_SEASON.paymentText.donation}</p>
+                  <p>{REGISTRATION_SEASON.paymentText.returnToForm}</p>
+                </div>
+              )}
             </fieldset>
 
             <div className="space-y-2">
-              <Label htmlFor="registration-fee">Registration Fee Option *</Label>
-              <select
-                id="registration-fee"
-                className="min-h-10 w-full rounded-md border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
-                defaultValue=""
-                disabled={isSubmitting}
-                required
-                {...register('feeOption')}
-              >
-                <option value="" disabled>Select a fee option</option>
-                {feeOptions.map(option => <option value={option} key={option}>{option}</option>)}
-              </select>
-              <FieldError message={errors.feeOption?.message} />
-            </div>
-
-            <div className="space-y-2">
               <Label htmlFor="registration-comments">Comments</Label>
-              <Textarea id="registration-comments" className={fieldClass} disabled={isSubmitting} {...register('comments')} />
+              <Textarea id="registration-comments" className={fieldClass} maxLength={1000} disabled={isSubmitting} {...register('comments')} />
+              <FieldError message={errors.comments?.message} />
             </div>
 
             <FieldError message={error} />

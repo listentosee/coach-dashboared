@@ -1,6 +1,6 @@
 # Coach Self-Registration Deploy Runbook
 
-This runbook covers the rollout of coach email confirmation and self-service password recovery. Use the [authentication standard](../architecture/authentication-standards.md#coach-registration-and-password-reset) for the application contract.
+This runbook covers coach registration, email confirmation and self-service password recovery. Use the [authentication standard](../architecture/authentication-standards.md#coach-registration-and-password-reset) for the application contract.
 
 The original registration rollout deployed the app and two database migrations together. For the email template cutover, first verify `/auth/confirm` on the intended deployment. Update the Auth settings and templates in steps 3–5 on that project, then redeem synthetic confirmation and recovery emails as described in step 7.
 
@@ -136,9 +136,7 @@ Use `smtp.sendgrid.net` as the custom SMTP host in Supabase. Confirm that the ta
 
 ## 6. Capture the school or organization name
 
-The coach registration form requires a school or organization name. The registration endpoint sends the trimmed value as `school_name`, and the Auth signup trigger copies it into `profiles.school_name`. Sending a release requires the profile value because the Zoho template uses it.
-
-Coaches who registered before this change keep any blank school name until an admin or the existing Monday workflow fills it. A blank school value is omitted from the Monday upsert, and MetaCTF uses its existing `Unknown School` fallback.
+The v2 registration form requires the school name for CA Education or the organization name for Other. The registration endpoint sends the selected name as `school_name`, and the Auth signup trigger copies it into `profiles.school_name`. Sending a release requires the profile value because the Zoho template uses it. Monday stores the name in the column for the selected branch and clears any prior name in the other column during an update. Existing profiles can retain a blank `school_name` until an admin or the existing Monday workflow fills it. MetaCTF uses its existing `Unknown School` fallback for those profiles.
 
 ## 7. Verify profile account state before release
 
@@ -166,6 +164,17 @@ For the confirmation-button release, first verify a genuine production challenge
 4. Verify that Supabase rejects password sign-in, OTP, and recovery requests that lack a CAPTCHA token. In the production browser, solve and submit sign-in, registration, and forgot password with approved synthetic accounts. Verify that a wrong password lets the user solve again. Confirm the set-password flows and the signed-in settings change-password flow. Save and retry use fresh tokens. Check successful registration and recovery after enabling CAPTCHA because these requests forward the token to Auth from the app server.
 5. To roll back Supabase enforcement, turn off CAPTCHA in Bot and Abuse Protection and verify sign-in, registration, and recovery. App-verified admin and profile requests still require Turnstile. If those forms also need rollback, revert the application deployment under the normal release process.
 
+
+## 10. Release the v2 registration form
+
+1. Before merge, Fable checks the tracked [receipt migration `20261206034016`](../../../supabase/migrations/20261206034016_coach_registration_email_receipts.sql) in Supabase Preview and runs the [receipt assertion](../../../supabase/migrations/__tests__/20261206034016_coach_registration_email_receipts.assert.sql) there using the approved connection that can switch roles. It verifies scoped receipt reads, browser insert rejection for the reserved action, and normal audit inserts. The Supabase GitHub integration applies the migration. See the [migration runbook](./db-migration-runbook.md).
+2. In a read-only board check, confirm the target is `9846525471`, the preview and production `MONDAY_BOARD_ID` match, and the [fixed column IDs, types and dropdown labels](../integrations/monday-integration.md#fixed-column-map) still agree with the board. Include Email Text, the School and Other address columns, and the three status labels. Confirm the SendGrid sender for `cyber@syned.org` is verified in the account used by the application.
+3. Three pending v1 test profiles (created 2026-12-02 and 2026-12-04) stay for testing (Scott, 2026-12-05). After the deploy, Fable replaces each `profiles.registration_meta` with synthetic v2 answers, one per fee path (waived, payment, scholarship), checked against `registrationMetaV2Schema` first. Signing in at `/auth/login?finishRegistration=1` then runs the finish route, which creates each Monday item and sends that path's emails. Leave any other pending profiles for individual reconciliation.
+4. After the release owner authorizes the merge, wait for both the matching Vercel deployment and Supabase migration success. Record the deployed revision and migration version before reopening registration checks.
+5. Register one approved synthetic coach for each fee path. Redeem the confirmation, set a password, and verify one summary and one matching email for waived fee, payment and scholarship. Verify the sender and Reply-To, the conditional fields, and the subjects in the [email spec](../features/coach-email-notification-spec.md#registration-emails).
+6. Verify each coach has one Monday item matched by verified email, the expected mapped fields and status, and the matching profile item ID. Exercise an existing synthetic item with obsolete conditional values and confirm the v2 update clears them. Check enabled MetaCTF sync, both receipt kinds, cleared signup metadata, and the completed profile state. Record safe outcomes without email tokens or submitted answers.
+
+The v2 behavior and migrations were verified locally through `5b8c3cd2` on 2026-12-05. The hosted checks above are release-owner steps.
 
 ---
 

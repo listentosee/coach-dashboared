@@ -6,6 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { Button } from '@/components/ui/button';
 import { HintTooltip } from '@/components/dashboard/hint-tooltip';
+import { ALL_COACHES_REASON, withDisabledReason } from '@/lib/utils/disabled-reason';
 import {
   Dialog,
   DialogContent,
@@ -298,7 +299,7 @@ export function CompetitorForm({ onSuccess, variant = 'default', disabled = fals
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <HintTooltip content={disabled ? (disabledTooltip || 'Select a coach to edit') : undefined} childFocusable={!disabled}>
+      <HintTooltip content={withDisabledReason('Add competitor', disabled ? (disabledTooltip || ALL_COACHES_REASON) : null)} childFocusable={!disabled}>
       <DialogTrigger asChild>
         {variant === 'compact' ? (
           <Button size="sm" className="h-8 w-8 p-0" disabled={disabled} aria-label="Add competitor">

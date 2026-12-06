@@ -10,6 +10,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { PageToolbar, CountStrip } from '@/components/dashboard/page-toolbar';
 import { HintTooltip, InfoHint } from '@/components/dashboard/hint-tooltip';
 import { RELEASE_STATUS_HINTS, RELEASE_ACTION_HINTS, getReleaseStatusHint } from '@/lib/utils/release-status';
+import { ALL_COACHES_REASON, withDisabledReason } from '@/lib/utils/disabled-reason';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { DataTable } from '@/components/ui/data-table';
@@ -903,7 +904,7 @@ export default function ReleaseManagementPage() {
         return (
           <div className="flex items-center space-x-2">
             {agreement?.signed_pdf_path && isSignedStatus && (
-              <HintTooltip content={disableAdminAll ? 'Select a coach to edit' : undefined} childFocusable={!disableAdminAll}>
+              <HintTooltip content={withDisabledReason('Download the signed PDF', disableAdminAll ? ALL_COACHES_REASON : null)} childFocusable={!disableAdminAll}>
                 <Button
                   size="sm"
                   variant="outline"
@@ -920,7 +921,7 @@ export default function ReleaseManagementPage() {
             {agreement && agreement.status === 'print_ready' && (
               <>
                 {agreement.signed_pdf_path ? (
-                  <HintTooltip content={disableAdminAll ? 'Select a coach to edit' : undefined} childFocusable={!disableAdminAll}>
+                  <HintTooltip content={withDisabledReason('Download the pre-filled PDF to print', disableAdminAll ? ALL_COACHES_REASON : null)} childFocusable={!disableAdminAll}>
                     <Button
                       size="sm"
                       variant="outline"
@@ -945,7 +946,7 @@ export default function ReleaseManagementPage() {
                     </Button>
                   </HintTooltip>
                 )}
-                <HintTooltip content={disableAdminAll ? 'Select a coach to edit' : RELEASE_ACTION_HINTS.uploadSigned} childFocusable>
+                <HintTooltip content={withDisabledReason(RELEASE_ACTION_HINTS.uploadSigned, disableAdminAll ? ALL_COACHES_REASON : null)} childFocusable>
                   <Button
                     size="sm"
                     variant="outline"
@@ -961,7 +962,7 @@ export default function ReleaseManagementPage() {
             )}
             
             {agreement && agreement.status === 'sent' && agreement.metadata?.mode === 'print' && (
-              <HintTooltip content={disableAdminAll ? 'Select a coach to edit' : RELEASE_ACTION_HINTS.uploadSigned} childFocusable>
+              <HintTooltip content={withDisabledReason(RELEASE_ACTION_HINTS.uploadSigned, disableAdminAll ? ALL_COACHES_REASON : null)} childFocusable>
                 <Button
                   size="sm"
                   variant="outline"
@@ -976,7 +977,7 @@ export default function ReleaseManagementPage() {
             )}
 
             {agreement && ['sent', 'viewed', 'print_ready'].includes(agreement.status) && (
-              <HintTooltip content={disableAdminAll ? 'Select a coach to edit' : 'Cancel digital flow and reset'} childFocusable={!(disableAdminAll || canceling === agreement.id)}>
+              <HintTooltip content={withDisabledReason('Cancel digital flow and reset', disableAdminAll ? ALL_COACHES_REASON : null)} childFocusable={!(disableAdminAll || canceling === agreement.id)}>
                 <Button
                   size="sm"
                   variant="outline"
@@ -996,7 +997,7 @@ export default function ReleaseManagementPage() {
             
             {canStartNewRelease && (
               <>
-                <HintTooltip content={disableAdminAll ? 'Select a coach to edit' : RELEASE_ACTION_HINTS.send} childFocusable>
+                <HintTooltip content={withDisabledReason(RELEASE_ACTION_HINTS.send, disableAdminAll ? ALL_COACHES_REASON : null)} childFocusable>
                   <Button
                     size="sm"
                     onClick={() => sendRelease(competitor.id, 'email')}
@@ -1015,7 +1016,7 @@ export default function ReleaseManagementPage() {
                   </Button>
                 </HintTooltip>
                 
-                <HintTooltip content={disableAdminAll ? 'Select a coach to edit' : RELEASE_ACTION_HINTS.printPrefilled} childFocusable>
+                <HintTooltip content={withDisabledReason(RELEASE_ACTION_HINTS.printPrefilled, disableAdminAll ? ALL_COACHES_REASON : null)} childFocusable>
                   <Button
                     size="sm"
                     variant="outline"

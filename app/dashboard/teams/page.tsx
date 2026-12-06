@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageToolbar } from '@/components/dashboard/page-toolbar';
 import { HintTooltip, InfoHint } from '@/components/dashboard/hint-tooltip';
+import { ALL_COACHES_REASON, withDisabledReason } from '@/lib/utils/disabled-reason';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -275,7 +276,7 @@ function DroppableTeamCard({
 
               {/* Upload/Change Overlay */}
               {!team.image_url ? (
-                <HintTooltip content={disableActions ? (tooltip || 'Select a coach to edit') : 'Upload team image'} className="absolute inset-0 rounded">
+                <HintTooltip content={withDisabledReason('Upload team image', disableActions ? (tooltip || ALL_COACHES_REASON) : null)} className="absolute inset-0 rounded">
                 <label className="absolute inset-0 cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity" aria-label="Upload team image">
                   <input
                     type="file"
@@ -292,7 +293,7 @@ function DroppableTeamCard({
               ) : (
                 <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity">
                   <div className="w-24 h-24 rounded bg-black/70 flex items-center justify-center gap-2">
-                    <HintTooltip content={disableActions ? (tooltip || 'Select a coach to edit') : 'Change image'} className="rounded">
+                    <HintTooltip content={withDisabledReason('Change image', disableActions ? (tooltip || ALL_COACHES_REASON) : null)} className="rounded">
                     <label className="cursor-pointer" aria-label="Change team image">
                       <input
                         type="file"
@@ -304,7 +305,7 @@ function DroppableTeamCard({
                       <Upload className="h-5 w-5 text-white hover:text-blue-300" />
                     </label>
                     </HintTooltip>
-                    <HintTooltip content={disableActions ? (tooltip || 'Select a coach to edit') : 'Remove image'} childFocusable={!(imageUploading || disableActions)}>
+                    <HintTooltip content={withDisabledReason('Remove image', disableActions ? (tooltip || ALL_COACHES_REASON) : null)} childFocusable={!(imageUploading || disableActions)}>
                       <button
                         onClick={() => onRemoveImage(team.id)}
                         disabled={imageUploading || !!disableActions}
@@ -328,7 +329,7 @@ function DroppableTeamCard({
             </div>
           </div>
 
-          <HintTooltip content={disableActions ? (tooltip || 'Select a coach to edit') : (team.member_count > 0 ? 'Remove all members first' : 'Delete team')} childFocusable={!(team.member_count > 0 || disableActions)}>
+          <HintTooltip content={withDisabledReason('Delete team', disableActions ? (tooltip || ALL_COACHES_REASON) : team.member_count > 0 ? 'remove all members first' : null)} childFocusable={!(team.member_count > 0 || disableActions)}>
             <Button
               variant="outline"
               size="sm"
@@ -359,7 +360,7 @@ function DroppableTeamCard({
                       <span className="text-meta-light">
                         {member.competitor.first_name} {member.competitor.last_name}
                       </span>
-                      <HintTooltip content={disableActions ? (tooltip || 'Select a coach to edit') : 'Remove from team'} childFocusable={!disableActions}>
+                      <HintTooltip content={withDisabledReason('Remove from team', disableActions ? (tooltip || ALL_COACHES_REASON) : null)} childFocusable={!disableActions}>
                         <Button
                           size="sm"
                           variant="outline"
@@ -881,7 +882,7 @@ export default function TeamsPage() {
                 <option value="high_school">High School</option>
                 <option value="college">College</option>
               </select>
-              <HintTooltip content={disableAdminAll ? 'Select a coach to edit' : undefined} childFocusable>
+              <HintTooltip content={withDisabledReason('Create team', disableAdminAll ? ALL_COACHES_REASON : null)} childFocusable>
                 <Button
                   onClick={createTeam}
                   disabled={!newTeamName.trim() || isCreatingTeam || disableAdminAll}
@@ -989,7 +990,7 @@ export default function TeamsPage() {
                       onImageUpload={uploadTeamImage}
                       onRemoveImage={removeTeamImage}
                       disableActions={disableAdminAll}
-                      tooltip="Select a coach to edit"
+                      tooltip={ALL_COACHES_REASON}
                     />
                   ))
                 )}

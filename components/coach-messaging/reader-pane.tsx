@@ -202,6 +202,7 @@ export function CoachReaderPane({ selection, currentUserId = '', userRole = 'coa
                   createdAt={new Date(msg.created_at).toLocaleString()}
                   body={msg.body}
                   highlightQuery={readerSearch}
+                  highPriority={msg.high_priority === true}
                 />
               ))}
             </div>
@@ -210,6 +211,7 @@ export function CoachReaderPane({ selection, currentUserId = '', userRole = 'coa
               senderName={selection.message.sender_name || selection.message.sender_email || 'Unknown sender'}
               createdAt={new Date(selection.message.created_at).toLocaleString()}
               body={selection.message.body}
+              highPriority={selection.message.high_priority === true}
             />
           )
         ) : (

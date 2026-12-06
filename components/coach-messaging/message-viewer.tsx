@@ -1,14 +1,17 @@
 "use client"
 
+import React from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
+import { HighPriorityBadge } from './high-priority-badge'
 
 export type MessageViewerProps = {
   senderName: string
   createdAt: string
   body: string
   highlightQuery?: string
+  highPriority?: boolean
 }
 
 function HighlightedText({ text, query }: { text: string; query: string }) {
@@ -29,7 +32,7 @@ function HighlightedText({ text, query }: { text: string; query: string }) {
   )
 }
 
-export function MessageViewer({ senderName, createdAt, body, highlightQuery }: MessageViewerProps) {
+export function MessageViewer({ senderName, createdAt, body, highlightQuery, highPriority = false }: MessageViewerProps) {
   // When highlighting is active, render as plain text with highlights
   // rather than markdown (since highlighting within markdown elements is complex)
   const showHighlighted = !!highlightQuery?.trim()
@@ -42,6 +45,7 @@ export function MessageViewer({ senderName, createdAt, body, highlightQuery }: M
         </span>
         <span className="mx-1">&bull;</span>
         {createdAt}
+        {highPriority ? <HighPriorityBadge className="ml-2" /> : null}
       </div>
       <div className="prose prose-invert markdown-body max-w-none text-sm">
         {showHighlighted ? (

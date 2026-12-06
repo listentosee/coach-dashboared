@@ -6,6 +6,7 @@
 - **RPC** `public.fetch_unread_alert_candidates(p_window_minutes int DEFAULT 1440, p_coach_id uuid DEFAULT NULL, p_force boolean DEFAULT false, p_roles text[] DEFAULT ARRAY['coach'])`
   - Returns unread candidates with the email address and preference fields.
   - Filters by unread count changes/cooldown; `p_roles` limits roles (use `NULL` or include `coach`).
+  - Counts unread messages by read receipt, leaving out conversations the recipient has muted (`conversation_members.muted_until` in the future). Since `20261206004500` it runs as its owner (`SECURITY DEFINER`) so the `coach_app` workload can count without EXECUTE on `count_unread_by_receipts`; `caller_may_act_as` still limits a signed-in caller to their own row. Grants are unchanged (`authenticated`, `coach_app`, `coach_admin`).
 
 ## Email sender
 - The app’s `lib/integrations/sendgrid/send-email-alert.ts` module sends the selected address using the `coach_app` Vault reader for `sendgridMail`. Input here is `{ to, templateData, coachId }`. This is the same application sender used by admin alerts and verified in the B8 delivery check.
@@ -33,6 +34,7 @@
 - Coaches receive unread-count email alerts when their preference allows it.
 - Override is honored: if `email_alert_address` is set, all coach alerts use it; otherwise base `email`.
 - Cooldown/unread gating handled by `fetch_unread_alert_candidates`; `force` bypasses cooldown but still requires unread > 0.
+- Muted conversations do not count toward the digest. A coach whose only unread messages are in muted conversations gets no digest.
 
 ## Flow Diagram (Messaging + Job Queue)
 ```
@@ -68,3 +70,5 @@ History: delivery design before the 2026-12-03 retirement — [archived specific
 **B7d verification** on 2026-12-03 covered the route and job envelope, the provider failure summary, and retry handling when the route cannot read its credential.
 
 **B8 A6 verification** on 2026-12-03 confirmed hosted delivery through the shared application sender with an admin alert. The weekly coach digest remains a separate hosted check.
+
+**Mute change** on 2026-12-06 (`20261206004500`): the candidate count skips muted conversations and runs as its owner. Before it, the 2026-12-05 production catalog showed `coach_app` without EXECUTE on `count_unread_by_receipts` and `count_unread_messages`, which the function called; the digest's last run was 2026-11-30, before that grant state. Checked by the local replay assertion only; the hosted weekly digest is still unverified.

@@ -12,7 +12,7 @@
 ## Enqueue Flow (per-message)
 - Route: `POST /api/messaging/conversations/[id]/messages`
   - After inserting a message, uses the central database client to:
-    - Select `conversation_members` for the conversation (excluding sender).
+    - Select `conversation_members` for the conversation (excluding sender and members whose `muted_until` is in the future).
     - Filter members with `profiles.role = 'admin'`.
     - Upsert rows into `admin_alert_queue` for each admin recipient and the new `message_id`.
   - Message send is not blocked if enqueue fails (errors logged).
@@ -27,7 +27,7 @@
   - On success, deletes processed queue rows for that recipient/message_ids to avoid resends.
   - Summary output includes per-recipient results.
 - Scheduling: create a recurring job (`admin_alert_dispatch`) via Admin Tools → Job Queue; recommend every 5 minutes.
-- High-priority bypass: when `POST /api/messaging/conversations/[id]/messages` is called with `highPriority: true`, the route enqueues an immediate `admin_alert_dispatch` job (`force: true`, `windowMinutes: 5`) in addition to writing to the queue, so latency-sensitive notifications do not wait for the recurring tick.
+- High-priority bypass: when `POST /api/messaging/conversations/[id]/messages` is called with `highPriority: true`, the route enqueues an immediate `admin_alert_dispatch` job (`force: true`, `windowMinutes: 5`) in addition to writing to the queue, so latency-sensitive notifications do not wait for the recurring tick. Admins who muted the conversation are not queued, so a high-priority message reaches only unmuted admins; if none remain, no job is enqueued. Inbox rows and the reader show a "High priority" badge.
 
 ## Email sender
 
@@ -74,3 +74,5 @@ job_queue (admin_alert_dispatch)
 History: delivery design before the 2026-12-03 retirement — [archived specification](../../history/sot/retired-text-message-notifications.md).
 
 **Last verified** on 2026-12-03 for B8 A6. The hosted worker dispatched the test alert through the in-app sender and the recipient confirmed delivery.
+
+**Mute change** on 2026-12-06: the send route skips admins whose `muted_until` is in the future (`lib/coach-messaging/send-route-alerts.test.ts`). Not yet checked against a hosted send.

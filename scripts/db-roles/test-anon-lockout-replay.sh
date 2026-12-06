@@ -202,6 +202,10 @@ SQL
       run_sql supabase_admin < supabase/migrations/__tests__/20261204033500_profile_account_state.assert.sql
       run_sql supabase_admin < supabase/migrations/__tests__/20261201201300_bind_message_sender.assert.sql
       ;;
+    20261206004500_mute_skips_alerts_allows_replies.sql)
+      run_sql postgres < "$migration"
+      run_sql supabase_admin < supabase/migrations/__tests__/20261206004500_mute_skips_alerts_allows_replies.assert.sql
+      ;;
     20261202211000_scope_zoho_webhook_completion.sql)
       test "$(run_sql postgres -c "SELECT EXISTS (SELECT FROM storage.buckets
         WHERE id = 'signatures' AND public IS FALSE)")" = t

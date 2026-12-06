@@ -7,7 +7,9 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import MarkdownEditor from '@/components/ui/markdown-editor'
 import { useMemo, useRef, useState } from 'react'
-import { ChevronDown, X } from 'lucide-react'
+import { ChevronDown, Info, X } from 'lucide-react'
+import { HintTooltip } from '@/components/dashboard/hint-tooltip'
+import { MESSAGING_HINTS } from '@/lib/coach-messaging/hints'
 import type { CoachComposerController, ComposerMode } from '@/lib/coach-messaging/use-coach-composer'
 import type { CoachDirectoryUser } from '@/lib/coach-messaging/types'
 
@@ -240,13 +242,18 @@ export function CoachComposerModal({ controller, directory }: CoachComposerModal
           </div>
 
           {mode !== 'announcement' ? (
-            <label className="flex items-center gap-2 text-xs text-meta-muted">
-              <Checkbox
-                checked={highPriority}
-                onCheckedChange={(checked) => setHighPriority(!!checked)}
-              />
-              <span>High priority</span>
-            </label>
+            <div className="flex items-center gap-2 text-xs text-meta-muted">
+              <label className="flex items-center gap-2">
+                <Checkbox
+                  checked={highPriority}
+                  onCheckedChange={(checked) => setHighPriority(!!checked)}
+                />
+                <span>High priority (email admins now)</span>
+              </label>
+              <HintTooltip content={MESSAGING_HINTS.highPriority}>
+                <Info className="h-3.5 w-3.5" aria-label="About high priority" />
+              </HintTooltip>
+            </div>
           ) : null}
 
           <div className="min-h-0 rounded-md border border-meta-border bg-meta-dark/60 p-1">

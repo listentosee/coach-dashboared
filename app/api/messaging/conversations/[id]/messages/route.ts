@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { logMessagingFailure } from '@/lib/coach-messaging/log-operation-failure'
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
 import { enqueueJob } from '@/lib/jobs/queue'
+import { isMutedAt } from '@/lib/coach-messaging/mute'
 
 // Fetch messages for a conversation (RLS enforced)
 export const GET = apiHandler(async (
@@ -140,17 +141,19 @@ export const POST = apiHandler(async (
       return apiError("FORBIDDEN", "Failed to send message", 403)
     }
 
-    // Enqueue admin alerts for this conversation (exclude sender). Use service-role client because RLS on queue is service-only.
+    // Enqueue admin alerts for this conversation (exclude the sender and members who muted it).
     try {
       const serviceClient = getServiceRoleSupabaseClient();
 
       const { data: members } = await serviceClient
         .from('conversation_members')
-        .select('user_id')
+        .select('user_id, muted_until')
         .eq('conversation_id', id)
         .neq('user_id', user.id);
 
-      const memberIds = (members || []).map((m: any) => m.user_id);
+      const memberIds = (members || [])
+        .filter((m: any) => !isMutedAt(m.muted_until))
+        .map((m: any) => m.user_id);
       if (memberIds.length > 0) {
         const { data: admins } = await serviceClient
           .from('profiles')

@@ -400,7 +400,8 @@ Column report: see `docs/superpowers/codex/coachreg2-columns.md` and the approve
 
 **PAT markers:** none — the repo is not opted in.
 
-**Verification contract:** all of these exit 0:
+**Verification contract:** run the following checks. Fable accepted the documented baseline exceptions for full lint and unit.
+
 - `pnpm lint`
 - `pnpm test:unit`
 - `pnpm db:roles:check`
@@ -410,12 +411,12 @@ In addition, `grep -rn "EmailValue\|2024-01\|getColumnIds(this.boardId" lib/inte
 
 **Contract preservation:** each SOT claim is checked against the final code. The `Last verified` footers name the commit.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Implementation handoff:** source-of-truth commit `5365649f`. Fable owns Step 5.
 
 - [x] **Step 1: Edit each document.** Describe shipped behavior in the present tense, citing file paths and the spec's column map, subjects and states.
 - [x] **Step 2: Check for stale text.** `grep -rn "registration_meta\|upsertCoach\|Monday" docs/source-of-truth` and fix any contradiction.
-- [ ] **Step 3: Run the verification contract.** If needed, run `pnpm exec tsx scripts/db-roles/scan.ts --candidate` and copy only the changed fingerprint lines.
-  - The role check and local Vercel preview build passed. Full lint reported one error and three warnings. Full unit ran 978 tests and reported seven messaging failures. The affected files are unchanged from `7190b43`. The full verification gate remains pending Fable’s disposition.
+- [x] **Step 3: Run the verification contract.** If needed, run `pnpm exec tsx scripts/db-roles/scan.ts --candidate` and copy only the changed fingerprint lines.
+  - The role check and local Vercel preview build passed. Full lint reported one error and three warnings. Full unit ran 978 tests and reported seven messaging failures. Fable accepted the existing lint findings on 2026-12-05 and reproduced the same seven `resolveRecipients` failures on `main` at `f6488a6`. Those failures are tracked in the shared backlog. All 97 focused registration tests passed.
 - [x] **Step 4: Commit** with message `Registration rebuild: source of truth and reachability`.
 - [ ] **Step 5: Push and open the PR.**
   - The PR body identifies the tracked receipt migration `20261206034016` and the Supabase Preview assertion. Fable owns the push, PR and hosted checks.

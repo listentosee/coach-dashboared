@@ -154,9 +154,6 @@ export function SchoolGeoManager({ rows }: { rows: SchoolGeoManagerRow[] }) {
       <Card className="border-meta-border bg-meta-dark/60">
         <CardHeader>
           <CardTitle className="text-meta-light">Coach School Geo</CardTitle>
-          <CardDescription>
-            Review and edit the stored `school_geo` JSON payload without using the Supabase table editor.
-          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="relative max-w-xl">

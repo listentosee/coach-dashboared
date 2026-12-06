@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import type { CoachLibraryDocument } from '@/components/coach-library/CoachLibraryModal'
 import { supabase } from '@/lib/supabase/client'
 import { Loader2, Upload, RefreshCcw, Trash2, FilePenLine, Copy } from 'lucide-react'
+import { PageToolbar } from '@/components/dashboard/page-toolbar';
 
 export function CoachLibraryManager() {
   const [documents, setDocuments] = useState<CoachLibraryDocument[]>([])
@@ -212,12 +213,7 @@ export function CoachLibraryManager() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-foreground">Coach Library</h1>
-        <p className="text-sm text-muted-foreground">
-          Manage the resource documents available to coaches. Upload new guides, replace existing versions, or remove outdated files. Changes are reflected immediately for all coaches.
-        </p>
-      </div>
+      <PageToolbar title="Coach Library" />
 
       <form onSubmit={handleUpload} className="rounded-md border border-border bg-card/60 p-4 space-y-3">
         <div className="text-sm font-medium text-foreground">Upload new document</div>

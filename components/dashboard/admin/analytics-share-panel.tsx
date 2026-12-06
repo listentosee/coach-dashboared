@@ -69,9 +69,6 @@ export function AnalyticsSharePanel() {
       <div className="mb-4">
         <div className="text-sm text-meta-muted">Sharing</div>
         <div className="text-meta-light text-lg font-semibold">Donor Report Link</div>
-        <p className="mt-1 text-sm text-meta-muted">
-          Create a donor-safe public analytics link with expiration and use limits.
-        </p>
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">

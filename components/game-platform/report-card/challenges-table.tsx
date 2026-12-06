@@ -1,4 +1,5 @@
 'use client';
+import { HintTooltip } from '@/components/dashboard/hint-tooltip';
 
 import { useState, useMemo, useEffect } from 'react';
 import { formatDistanceToNow } from 'date-fns';
@@ -277,13 +278,13 @@ export default function ChallengesTable({ challenges }: Props) {
                       {challenge.nistRoles.slice(0, 2).map(roleId => {
                         const role = workRolesMap[roleId];
                         return (
-                          <span
-                            key={roleId}
-                            className="inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-gray-100 text-gray-700"
-                            title={role?.work_role_id || roleId}
-                          >
-                            {role?.title || roleId}
-                          </span>
+                          <HintTooltip key={roleId} content={role?.work_role_id || roleId}>
+                            <span
+                              className="inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-gray-100 text-gray-700"
+                            >
+                              {role?.title || roleId}
+                            </span>
+                          </HintTooltip>
                         );
                       })}
                       {challenge.nistRoles.length > 2 && (

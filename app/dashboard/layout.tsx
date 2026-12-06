@@ -25,6 +25,7 @@ import AdminToolsLink from '@/components/dashboard/admin-tools-link';
 import SingleSessionGuard from '@/components/SingleSessionGuard';
 import AdminContextSwitcher from '@/components/admin/AdminContextSwitcher';
 import { SearchProvider, useSearch } from '@/lib/contexts/SearchContext';
+import { TooltipProvider } from '@/components/ui/tooltip';
 
 function DashboardLayoutInner({
   children,
@@ -277,11 +278,11 @@ function DashboardLayoutInner({
 
       {/* Main Content */}
       <main className={`lg:ml-64 transition-all duration-300 ${sidebarOpen ? 'ml-64' : 'ml-0'}`}>
-        <div className="flex min-h-[calc(100vh-1.5rem)] flex-col gap-6 px-6 pt-6 pb-0 overflow-hidden">
+        <div className="flex min-h-[calc(100vh-1.5rem)] flex-col gap-4 px-4 pt-4 pb-0 overflow-hidden">
           {/* Admin-only: Context switcher renders nothing for non-admins */}
           <AdminContextSwitcher />
           <div className="flex-1 min-h-0">
-            <div className="mb-4 flex justify-end">
+            <div className="mb-2 flex justify-end">
               <EnterGameButton />
             </div>
             {children}
@@ -307,7 +308,9 @@ export default function DashboardLayout({
 }) {
   return (
     <SearchProvider>
-      <DashboardLayoutInner>{children}</DashboardLayoutInner>
+      <TooltipProvider delayDuration={200}>
+        <DashboardLayoutInner>{children}</DashboardLayoutInner>
+      </TooltipProvider>
     </SearchProvider>
   );
 }

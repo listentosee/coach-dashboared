@@ -5,6 +5,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { Button } from '@/components/ui/button';
+import { HintTooltip } from '@/components/dashboard/hint-tooltip';
 import {
   Dialog,
   DialogContent,
@@ -47,7 +48,7 @@ const formSchema = z.object({
   }
 );
 
-export function CompetitorForm({ onSuccess, variant = 'default', disabled = false, disabledTooltip }: { onSuccess?: () => void; variant?: 'default' | 'compact'; disabled?: boolean; disabledTooltip?: string }) {
+export function CompetitorForm({ onSuccess, variant = 'default', disabled = false, disabledTooltip }: { onSuccess?: () => void; variant?: 'default' | 'compact' | 'toolbar'; disabled?: boolean; disabledTooltip?: string }) {
   const [open, setOpen] = useState(false);
   const [profileLink, setProfileLink] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -297,18 +298,25 @@ export function CompetitorForm({ onSuccess, variant = 'default', disabled = fals
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
+      <HintTooltip content={disabled ? (disabledTooltip || 'Select a coach to edit') : undefined} childFocusable={!disabled}>
       <DialogTrigger asChild>
         {variant === 'compact' ? (
-          <Button size="sm" className="h-8 w-8 p-0" disabled={disabled} title={disabled ? (disabledTooltip || 'Select a coach to edit') : undefined}>
+          <Button size="sm" className="h-8 w-8 p-0" disabled={disabled} aria-label="Add competitor">
             <Plus className="h-4 w-4" />
           </Button>
+        ) : variant === 'toolbar' ? (
+          <Button size="sm" className="h-8 gap-1.5" disabled={disabled}>
+            <Plus className="h-4 w-4" />
+            Add competitor
+          </Button>
         ) : (
-          <Button disabled={disabled} title={disabled ? (disabledTooltip || 'Select a coach to edit') : undefined}>
+          <Button disabled={disabled}>
             <PlusCircle className="mr-2 h-4 w-4" />
             Add Competitor
           </Button>
         )}
       </DialogTrigger>
+      </HintTooltip>
       <DialogContent className="sm:max-w-[500px] bg-gradient-to-br from-blue-50 to-indigo-100 border-blue-200">
         <DialogHeader>
           <DialogTitle className="text-gray-900">Add New Competitor</DialogTitle>

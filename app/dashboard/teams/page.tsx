@@ -1,7 +1,9 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageToolbar } from '@/components/dashboard/page-toolbar';
+import { HintTooltip, InfoHint } from '@/components/dashboard/hint-tooltip';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -273,7 +275,8 @@ function DroppableTeamCard({
 
               {/* Upload/Change Overlay */}
               {!team.image_url ? (
-                <label className="absolute inset-0 cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity" title={disableActions ? (tooltip || 'Select a coach to edit') : 'Upload team image'}>
+                <HintTooltip content={disableActions ? (tooltip || 'Select a coach to edit') : 'Upload team image'} className="absolute inset-0 rounded">
+                <label className="absolute inset-0 cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity" aria-label="Upload team image">
                   <input
                     type="file"
                     accept="image/*"
@@ -285,10 +288,12 @@ function DroppableTeamCard({
                     <Upload className="h-6 w-6 text-white" />
                   </div>
                 </label>
+                </HintTooltip>
               ) : (
                 <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity">
                   <div className="w-24 h-24 rounded bg-black/70 flex items-center justify-center gap-2">
-                    <label className="cursor-pointer" title={disableActions ? (tooltip || 'Select a coach to edit') : 'Change image'}>
+                    <HintTooltip content={disableActions ? (tooltip || 'Select a coach to edit') : 'Change image'} className="rounded">
+                    <label className="cursor-pointer" aria-label="Change team image">
                       <input
                         type="file"
                         accept="image/*"
@@ -298,14 +303,17 @@ function DroppableTeamCard({
                       />
                       <Upload className="h-5 w-5 text-white hover:text-blue-300" />
                     </label>
-                    <button
-                      onClick={() => onRemoveImage(team.id)}
-                      disabled={imageUploading || !!disableActions}
-                      className="text-white hover:text-red-300 disabled:opacity-50"
-                      title={disableActions ? (tooltip || 'Select a coach to edit') : 'Remove image'}
-                    >
-                      <X className="h-5 w-5" />
-                    </button>
+                    </HintTooltip>
+                    <HintTooltip content={disableActions ? (tooltip || 'Select a coach to edit') : 'Remove image'} childFocusable={!(imageUploading || disableActions)}>
+                      <button
+                        onClick={() => onRemoveImage(team.id)}
+                        disabled={imageUploading || !!disableActions}
+                        className="text-white hover:text-red-300 disabled:opacity-50"
+                        aria-label="Remove team image"
+                      >
+                        <X className="h-5 w-5" />
+                      </button>
+                    </HintTooltip>
                   </div>
                 </div>
               )}
@@ -320,18 +328,20 @@ function DroppableTeamCard({
             </div>
           </div>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => onDeleteTeam(team.id)}
-            disabled={team.member_count > 0 || !!disableActions}
-            className={`text-red-600 border-red-300 hover:bg-red-50 h-6 w-6 p-0 ${
-              (team.member_count > 0 || disableActions) ? 'opacity-50 cursor-not-allowed' : ''
-            }`}
-            title={disableActions ? (tooltip || 'Select a coach to edit') : (team.member_count > 0 ? 'Remove all members first' : 'Delete team')}
-          >
-            <X className="h-3 w-3" />
-          </Button>
+          <HintTooltip content={disableActions ? (tooltip || 'Select a coach to edit') : (team.member_count > 0 ? 'Remove all members first' : 'Delete team')} childFocusable={!(team.member_count > 0 || disableActions)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onDeleteTeam(team.id)}
+              disabled={team.member_count > 0 || !!disableActions}
+              className={`text-red-600 border-red-300 hover:bg-red-50 h-6 w-6 p-0 ${
+                (team.member_count > 0 || disableActions) ? 'opacity-50 cursor-not-allowed' : ''
+              }`}
+              aria-label="Delete team"
+            >
+              <X className="h-3 w-3" />
+            </Button>
+          </HintTooltip>
         </div>
 
         {/* Expanded Content */}
@@ -349,16 +359,18 @@ function DroppableTeamCard({
                       <span className="text-meta-light">
                         {member.competitor.first_name} {member.competitor.last_name}
                       </span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => onRemoveMember(team.id, member.competitor_id)}
-                        className="text-red-600 border-red-300 hover:bg-red-50 h-5 w-5 p-0"
-                        disabled={!!disableActions}
-                        title={disableActions ? (tooltip || 'Select a coach to edit') : 'Remove from team'}
-                      >
-                        <Minus className="h-3 w-3" />
-                      </Button>
+                      <HintTooltip content={disableActions ? (tooltip || 'Select a coach to edit') : 'Remove from team'} childFocusable={!disableActions}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => onRemoveMember(team.id, member.competitor_id)}
+                          className="text-red-600 border-red-300 hover:bg-red-50 h-5 w-5 p-0"
+                          disabled={!!disableActions}
+                          aria-label="Remove from team"
+                        >
+                          <Minus className="h-3 w-3" />
+                        </Button>
+                      </HintTooltip>
                     </div>
                   ))
                 )}
@@ -844,26 +856,58 @@ export default function TeamsPage() {
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
     >
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-3xl font-bold text-meta-light">Teams</h1>
-          <p className="text-meta-muted mt-2">
-            Manage teams and assign competitors
-          </p>
-          <ActingAsBanner />
-        </div>
+      <div className="space-y-3">
+        <PageToolbar
+          title="Teams"
+          actions={
+            <>
+              <Input
+                placeholder="New team name"
+                aria-label="New team name"
+                value={newTeamName}
+                onChange={(e) => setNewTeamName(e.target.value)}
+                className="h-8 w-48 bg-meta-dark border-meta-border text-meta-light"
+                onKeyDown={(e) => e.key === 'Enter' && createTeam()}
+                disabled={disableAdminAll}
+              />
+              <select
+                value={newTeamDivision}
+                onChange={(e) => setNewTeamDivision(e.target.value as DivisionValue)}
+                className="h-8 bg-meta-dark border border-meta-border text-meta-light text-sm rounded px-2"
+                aria-label="Team division"
+                disabled={isCreatingTeam || disableAdminAll}
+              >
+                <option value="middle_school">Middle School</option>
+                <option value="high_school">High School</option>
+                <option value="college">College</option>
+              </select>
+              <HintTooltip content={disableAdminAll ? 'Select a coach to edit' : undefined} childFocusable>
+                <Button
+                  onClick={createTeam}
+                  disabled={!newTeamName.trim() || isCreatingTeam || disableAdminAll}
+                  size="sm"
+                  className="h-8 gap-1.5"
+                >
+                  <Plus className="h-4 w-4" />
+                  {isCreatingTeam ? 'Creating...' : 'Create team'}
+                </Button>
+              </HintTooltip>
+            </>
+          }
+        />
+        <ActingAsBanner />
 
         {/* Two Column Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
           {/* Available Competitors */}
           <Card className="bg-meta-card border-meta-border">
-            <CardHeader>
-              <CardTitle className="text-meta-light text-lg">Available Competitors</CardTitle>
-              <CardDescription className="text-meta-muted">
-                Drag to teams ({filteredAvailableCompetitors.length})
-              </CardDescription>
+            <CardHeader className="p-3 pb-2">
+              <CardTitle className="flex items-center gap-2 text-meta-light text-base">
+                Available competitors ({filteredAvailableCompetitors.length})
+                <InfoHint content="Drag a competitor onto a team to add them." label="How to assign" />
+              </CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="p-3 pt-0">
               {/* Division Filter */}
               {(() => {
                 const counts = {
@@ -881,15 +925,14 @@ export default function TeamsPage() {
                 ];
 
                 return (
-                  <div className="mb-4">
-                    <div className="text-sm text-meta-light mb-2">Division:</div>
+                  <div className="mb-2 flex items-center gap-2 text-sm">
+                    <span className="text-meta-light">Division:</span>
                     <div className="flex rounded-md overflow-hidden border border-meta-border">
                       {tabs.map(tab => (
                         <button
                           key={tab.value}
                           onClick={() => setDivisionFilter(tab.value)}
                           className={`px-3 py-1 ${divisionFilter === tab.value ? 'bg-meta-accent text-white' : 'bg-meta-card text-meta-light hover:bg-meta-dark'}`}
-                          title={`Show ${tab.label}`}
                         >
                           {tab.label}
                         </button>
@@ -923,53 +966,17 @@ export default function TeamsPage() {
 
           {/* Teams */}
           <Card className="bg-meta-card border-meta-border lg:col-span-2">
-            <CardHeader>
-              <CardTitle className="text-meta-light text-lg">Teams</CardTitle>
-              <CardDescription className="text-meta-muted">
-                Current teams ({teams.length})
-              </CardDescription>
+            <CardHeader className="p-3 pb-2">
+              <CardTitle className="text-meta-light text-base">Teams ({teams.length})</CardTitle>
             </CardHeader>
-            <CardContent>
-              {/* Create New Team */}
-              <div className="mb-4 p-3 border border-meta-border rounded-lg">
-              <div className="flex items-center space-x-2">
-                <Input
-                  placeholder="Enter team name"
-                  value={newTeamName}
-                  onChange={(e) => setNewTeamName(e.target.value)}
-                  className="flex-1 bg-meta-dark border-meta-border text-meta-light"
-                  onKeyPress={(e) => e.key === 'Enter' && createTeam()}
-                />
-                <select
-                  value={newTeamDivision}
-                  onChange={(e) => setNewTeamDivision(e.target.value as DivisionValue)}
-                  className="bg-meta-dark border border-meta-border text-meta-light text-sm rounded px-2 py-2"
-                  aria-label="Team division"
-                  disabled={isCreatingTeam || disableAdminAll}
-                >
-                  <option value="middle_school">Middle School</option>
-                  <option value="high_school">High School</option>
-                  <option value="college">College</option>
-                </select>
-                <Button
-                  onClick={createTeam}
-                  disabled={!newTeamName.trim() || isCreatingTeam || disableAdminAll}
-                  size="sm"
-                  className="bg-meta-accent hover:bg-blue-600"
-                    title={disableAdminAll ? 'Select a coach to edit' : 'Create new team'}
-                  >
-                    {isCreatingTeam ? 'Creating...' : <Plus className="h-4 w-4" />}
-                  </Button>
-                </div>
-              </div>
-
+            <CardContent className="p-3 pt-0">
               {/* Teams List */}
               <div className="space-y-3 max-h-96 overflow-y-auto">
                 {teams.length === 0 ? (
                   <div className="text-center py-8 text-meta-muted">
                     <Users className="mx-auto h-8 w-8 mb-2" />
                     <p>No teams created yet</p>
-                    <p className="text-xs">Create your first team above</p>
+                    <p className="text-xs">Create your first team from the toolbar</p>
                   </div>
                 ) : (
                   teams.map((team) => (

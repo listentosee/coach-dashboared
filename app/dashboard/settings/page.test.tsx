@@ -3,6 +3,7 @@ import React from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SettingsPage from './page'
+import { TooltipProvider } from '@/components/ui/tooltip'
 
 const mocks = vi.hoisted(() => ({
   router: { replace: vi.fn() },
@@ -51,7 +52,7 @@ describe('SettingsPage password verification', () => {
   })
 
   it('requires a current token and clears it when the widget reports an error', async () => {
-    await act(async () => { render(<SettingsPage />) })
+    await act(async () => { render(<TooltipProvider><SettingsPage /></TooltipProvider>) })
     const button = (screen.getByRole('button', { name: 'Change Password' }) as HTMLButtonElement)
     expect(button.disabled).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Verify browser' }))
@@ -66,7 +67,7 @@ describe('SettingsPage password verification', () => {
   it('spends the token once for current-password verification and resets when it fails', async () => {
     mocks.signInWithPassword.mockResolvedValue({ error: new Error('wrong password fixture') })
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    await act(async () => { render(<SettingsPage />) })
+    await act(async () => { render(<TooltipProvider><SettingsPage /></TooltipProvider>) })
     fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'old-password' } })
     fireEvent.change(screen.getByLabelText(/^New Password/), { target: { value: 'new-password' } })
     fireEvent.change(screen.getByLabelText('Confirm New Password'), { target: { value: 'new-password' } })

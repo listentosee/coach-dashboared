@@ -156,7 +156,7 @@ export default async function SharedAnalyticsPage({ params }: SharedAnalyticsPag
               <div className="space-y-4">
                 {[
                   { key: 'pending', label: 'Pending', color: 'bg-yellow-500' },
-                  { key: 'profile', label: 'Profile', color: 'bg-blue-500' },
+                  { key: 'profile', label: 'Onboarding', color: 'bg-blue-500' },
                   { key: 'in_the_game_not_compliant', label: 'In The Game NC', color: 'bg-blue-500' },
                   { key: 'complete', label: 'In The Game', color: 'bg-green-500' },
                 ].map((row) => {

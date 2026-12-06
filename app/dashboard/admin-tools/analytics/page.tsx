@@ -7,6 +7,7 @@ import { SchoolDistributionMap } from '@/components/dashboard/admin/school-distr
 import { AnalyticsSharePanel } from '@/components/dashboard/admin/analytics-share-panel'
 import { summarizeActivityBreakdown } from '@/lib/analytics/activity-buckets'
 import { ChallengeActivityChart, ChallengeActivityPoint } from '@/components/dashboard/admin/challenge-activity-chart'
+import { PageToolbar } from '@/components/dashboard/page-toolbar';
 
 export const dynamic = 'force-dynamic'
 
@@ -831,10 +832,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
       <div className="pointer-events-none absolute inset-0 opacity-10" style={{background: 'linear-gradient(130deg, rgba(255,255,255,.06) 0%, rgba(255,255,255,0) 60%)'}} />
 
       <div className="relative space-y-6">
-        <div>
-          <h1 className="text-3xl font-bold tracking-wide text-meta-light">Operations Analytics</h1>
-          <p className="text-meta-muted mt-2">Live overview of coaches, teams, competitors and forms</p>
-        </div>
+        <PageToolbar title="Operations Analytics" />
 
         <AnalyticsSharePanel />
 
@@ -915,7 +913,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
             <div className="space-y-4">
               {[
                 {k: 'pending', label: 'Pending', color: 'bg-yellow-500'},
-                {k: 'profile', label: 'Profile', color: 'bg-blue-500'},
+                {k: 'profile', label: 'Onboarding', color: 'bg-blue-500'},
                 {k: 'in_the_game_not_compliant', label: 'In The Game NC', color: 'bg-blue-500'},
                 {k: 'complete', label: 'In The Game', color: 'bg-green-500'},
               ].map((row) => {
@@ -962,7 +960,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
             <div className="text-sm text-meta-muted">Demographics</div>
             <div className="text-meta-light text-lg font-semibold">Competitor Breakdown</div>
             <p className="text-sm text-meta-muted mt-1">
-              Includes only competitors who are Profile or above, filtered by the current coach context.
+              Includes only competitors with a complete profile, filtered by the current coach context.
             </p>
           </div>
           <DemographicCharts charts={demographicCharts} />

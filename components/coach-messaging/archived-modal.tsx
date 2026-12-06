@@ -4,6 +4,8 @@ import { useState } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { ArchiveRestore, Search, MessageSquare } from 'lucide-react'
+import { HintTooltip } from '@/components/dashboard/hint-tooltip'
+import { MESSAGING_HINTS } from '@/lib/coach-messaging/hints'
 import type { CoachConversation, CoachMessage } from '@/lib/coach-messaging/types'
 import { plainTextSnippet } from '@/lib/coach-messaging/utils'
 
@@ -99,15 +101,17 @@ export function ArchivedModal({ open, onClose, conversations, messagesByConversa
                   key={key}
                   className="flex items-start gap-3 rounded-md border border-meta-border bg-meta-card/30 px-3 py-2.5 hover:bg-meta-card/50 transition-colors"
                 >
-                  <button
-                    type="button"
-                    onClick={() => handleRestore(item.conversation.id, item.message.id)}
-                    disabled={isRestoring}
-                    className="p-1.5 rounded hover:bg-meta-surface/80 text-meta-muted hover:text-meta-foreground transition-colors disabled:opacity-50 flex-shrink-0 mt-0.5"
-                    title="Restore message"
-                  >
-                    <ArchiveRestore className="h-4 w-4" />
-                  </button>
+                  <HintTooltip content={MESSAGING_HINTS.restoreMessage} childFocusable>
+                    <button
+                      type="button"
+                      onClick={() => handleRestore(item.conversation.id, item.message.id)}
+                      disabled={isRestoring}
+                      className="p-1.5 rounded hover:bg-meta-surface/80 text-meta-muted hover:text-meta-foreground transition-colors disabled:opacity-50 flex-shrink-0 mt-0.5"
+                      aria-label="Restore message"
+                    >
+                      <ArchiveRestore className="h-4 w-4" />
+                    </button>
+                  </HintTooltip>
                   <MessageSquare className="h-4 w-4 text-meta-muted flex-shrink-0 mt-1" />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-baseline gap-2 mb-1">

@@ -1,8 +1,9 @@
 import { redirect } from 'next/navigation';
 import { createServerClient } from '@/lib/supabase/server';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { GamePlatformRosterTable, type GamePlatformRosterRow } from '@/components/dashboard/admin/game-platform-roster-table';
 import { verifiedSyncedUserId, type GamePlatformProfileRecord } from '@/lib/integrations/game-platform/repository';
+import { PageToolbar } from '@/components/dashboard/page-toolbar';
 
 export const dynamic = 'force-dynamic';
 
@@ -156,19 +157,11 @@ export default async function GamePlatformRosterPage({
 
   return (
     <div className="container mx-auto py-6 px-4 space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-meta-light">Game Platform Roster</h1>
-        <p className="text-meta-muted mt-2">
-          Review MetaCTF profile mappings and sync health for each student.
-        </p>
-      </div>
+      <PageToolbar title="Game Platform Roster" />
 
       <Card className="bg-meta-card border-meta-border">
         <CardHeader>
           <CardTitle className="text-meta-light">Coach Selection</CardTitle>
-          <CardDescription className="text-meta-muted">
-            Choose a coach to view their students&apos; game platform details.
-          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <form className="flex flex-wrap items-end gap-3" action="/dashboard/admin-tools/game-platform-roster" method="get">

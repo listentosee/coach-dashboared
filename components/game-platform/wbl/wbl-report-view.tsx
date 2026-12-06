@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
@@ -10,6 +10,9 @@ import { WBL_PERIODS, DEFAULT_WBL_PERIOD_SLUG } from '@/lib/reports/wbl-periods'
 import { WblSummaryCards } from './wbl-summary-cards';
 import { WblDetailTable } from './wbl-detail-table';
 import type { WblReport } from '@/lib/reports/work-based-learning-hours';
+import { PageToolbar } from '@/components/dashboard/page-toolbar';
+import { InfoHint } from '@/components/dashboard/hint-tooltip';
+import { WBL_HINTS } from './wbl-hints';
 
 const DIVISIONS: Array<{ value: string; label: string }> = [
   { value: 'all', label: 'All' },
@@ -18,7 +21,7 @@ const DIVISIONS: Array<{ value: string; label: string }> = [
   { value: 'college', label: 'College' },
 ];
 
-export function WblReportView() {
+export function WblReportView({ banner }: { banner?: React.ReactNode }) {
   const [period, setPeriod] = useState<string>(DEFAULT_WBL_PERIOD_SLUG);
   const [division, setDivision] = useState<string>('all');
   const [report, setReport] = useState<WblReport | null>(null);
@@ -61,9 +64,12 @@ export function WblReportView() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
+      <PageToolbar
+        title="Work Based Learning Hours"
+        info={<InfoHint content={WBL_HINTS.page} label="About Work Based Learning Hours" />}
+        actions={<>
         <Select value={period} onValueChange={setPeriod}>
-          <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-8 w-56"><SelectValue /></SelectTrigger>
           <SelectContent>
             {WBL_PERIODS.map((p) => <SelectItem key={p.slug} value={p.slug}>{p.label}</SelectItem>)}
           </SelectContent>
@@ -73,10 +79,12 @@ export function WblReportView() {
             {DIVISIONS.map((d) => <TabsTrigger key={d.value} value={d.value}>{d.label}</TabsTrigger>)}
           </TabsList>
         </Tabs>
-        <Button onClick={onExport} disabled={downloading || !report} className="ml-auto">
+        <Button size="sm" onClick={onExport} disabled={downloading || !report} className="h-8">
           <Download className="mr-2 h-4 w-4" />{downloading ? 'Preparing…' : 'Export to Excel'}
         </Button>
-      </div>
+        </>}
+      />
+      {banner}
 
       {loading && <p className="text-sm text-slate-400">Loading…</p>}
       {!loading && report && (

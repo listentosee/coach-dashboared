@@ -2,6 +2,8 @@
 
 import { Archive, BellOff, Bell, Flag, Pin, PinOff } from 'lucide-react'
 import { useState } from 'react'
+import { HintTooltip } from '@/components/dashboard/hint-tooltip'
+import { MESSAGING_HINTS } from '@/lib/coach-messaging/hints'
 
 export type ConversationActionsProps = {
   conversationId: string
@@ -75,81 +77,89 @@ export function ConversationActions({
   return (
     <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
       {onPinToggle && (
-        <div
-          onClick={handlePinToggle}
-          className={`rounded p-1 hover:bg-meta-surface/80 transition-colors cursor-pointer ${
-            isPinned ? 'text-blue-400 hover:text-blue-500' : 'text-meta-muted hover:text-meta-foreground'
-          }`}
-          title={isPinned ? 'Unpin conversation' : 'Pin conversation'}
-          role="button"
-          tabIndex={0}
-          data-testid="pin-toggle"
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault()
-              handlePinToggle(e as any)
-            }
-          }}
-        >
-          {isPinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
-        </div>
+        <HintTooltip content={isPinned ? MESSAGING_HINTS.unpin : MESSAGING_HINTS.pin} childFocusable>
+          <div
+            onClick={handlePinToggle}
+            className={`rounded p-1 hover:bg-meta-surface/80 transition-colors cursor-pointer ${
+              isPinned ? 'text-blue-400 hover:text-blue-500' : 'text-meta-muted hover:text-meta-foreground'
+            }`}
+            aria-label={isPinned ? 'Unpin conversation' : 'Pin conversation'}
+            role="button"
+            tabIndex={0}
+            data-testid="pin-toggle"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                handlePinToggle(e as any)
+              }
+            }}
+          >
+            {isPinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+          </div>
+        </HintTooltip>
       )}
       {onMuteToggle && (
-        <div
-          onClick={handleMuteToggle}
-          className={`rounded p-1 hover:bg-meta-surface/80 transition-colors cursor-pointer ${
-            isMuted ? 'text-amber-400 hover:text-amber-500' : 'text-meta-muted hover:text-meta-foreground'
-          }`}
-          title={isMuted ? 'Unmute conversation' : 'Mute conversation'}
-          role="button"
-          tabIndex={0}
-          data-testid="mute-toggle"
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault()
-              handleMuteToggle(e as any)
-            }
-          }}
-        >
-          {isMuted ? <BellOff className="h-3.5 w-3.5" /> : <Bell className="h-3.5 w-3.5" />}
-        </div>
+        <HintTooltip content={isMuted ? MESSAGING_HINTS.unmute : MESSAGING_HINTS.mute} childFocusable>
+          <div
+            onClick={handleMuteToggle}
+            className={`rounded p-1 hover:bg-meta-surface/80 transition-colors cursor-pointer ${
+              isMuted ? 'text-amber-400 hover:text-amber-500' : 'text-meta-muted hover:text-meta-foreground'
+            }`}
+            aria-label={isMuted ? 'Unmute conversation' : 'Mute conversation'}
+            role="button"
+            tabIndex={0}
+            data-testid="mute-toggle"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                handleMuteToggle(e as any)
+              }
+            }}
+          >
+            {isMuted ? <BellOff className="h-3.5 w-3.5" /> : <Bell className="h-3.5 w-3.5" />}
+          </div>
+        </HintTooltip>
       )}
       {messageId && onFlagToggle && (
+        <HintTooltip content={isFlagged ? MESSAGING_HINTS.unflag : MESSAGING_HINTS.flag} childFocusable>
+          <div
+            onClick={handleFlagToggle}
+            className={`rounded p-1 hover:bg-meta-surface/80 transition-colors cursor-pointer ${
+              isFlagged ? 'text-red-500 hover:text-red-600' : 'text-meta-muted hover:text-meta-foreground'
+            }`}
+            aria-label={isFlagged ? 'Unflag message' : 'Flag message'}
+            role="button"
+            tabIndex={0}
+            data-testid="flag-toggle"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                handleFlagToggle(e as any)
+              }
+            }}
+          >
+            <Flag className={`h-3.5 w-3.5 ${isFlagged ? 'fill-current' : ''}`} />
+          </div>
+        </HintTooltip>
+      )}
+      <HintTooltip content={MESSAGING_HINTS.archiveConversation} childFocusable>
         <div
-          onClick={handleFlagToggle}
-          className={`rounded p-1 hover:bg-meta-surface/80 transition-colors cursor-pointer ${
-            isFlagged ? 'text-red-500 hover:text-red-600' : 'text-meta-muted hover:text-meta-foreground'
-          }`}
-          title={isFlagged ? 'Unflag message' : 'Flag message'}
+          onClick={handleArchive}
+          className="rounded p-1 hover:bg-meta-surface/80 text-meta-muted hover:text-meta-foreground transition-colors cursor-pointer"
+          aria-label="Archive conversation"
           role="button"
           tabIndex={0}
-          data-testid="flag-toggle"
+          data-testid="archive-btn"
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault()
-              handleFlagToggle(e as any)
+              handleArchive(e as any)
             }
           }}
         >
-          <Flag className={`h-3.5 w-3.5 ${isFlagged ? 'fill-current' : ''}`} />
+          <Archive className="h-3.5 w-3.5" />
         </div>
-      )}
-      <div
-        onClick={handleArchive}
-        className="rounded p-1 hover:bg-meta-surface/80 text-meta-muted hover:text-meta-foreground transition-colors cursor-pointer"
-        title="Archive conversation"
-        role="button"
-        tabIndex={0}
-        data-testid="archive-btn"
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault()
-            handleArchive(e as any)
-          }
-        }}
-      >
-        <Archive className="h-3.5 w-3.5" />
-      </div>
+      </HintTooltip>
     </div>
   )
 }

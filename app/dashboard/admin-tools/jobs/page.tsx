@@ -10,6 +10,7 @@ import { RunWorkerButton } from '@/components/dashboard/admin/run-worker-button'
 import { RefreshQueueButton } from '@/components/dashboard/admin/refresh-queue-button';
 import { CreateJobDialog } from '@/components/dashboard/admin/create-job-dialog';
 import { JobQueueTable, type JobQueueRow } from '@/components/dashboard/admin/job-queue-table';
+import { PageToolbar } from '@/components/dashboard/page-toolbar';
 
 interface SearchParams {
   status?: string;
@@ -70,17 +71,16 @@ export default async function JobQueuePage({ searchParams }: { searchParams?: Se
   return (
     <div className="container mx-auto py-4 px-4">
       {/* Compressed Header */}
-      <div className="mb-3 flex items-center justify-between gap-4">
-        <div className="flex-1 min-w-0">
-          <h1 className="text-2xl font-bold text-foreground">Job Queue</h1>
-          <p className="text-sm text-muted-foreground">
-            Monitor background sync jobs and run manual actions when needed.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 flex-shrink-0">
-          <JobPlaybookDialog content={quickStartContent} totalJobs={totalJobs ?? 0} variant="default" />
-          <JobHealthDialog variant="default" />
-        </div>
+      <div className="mb-3">
+        <PageToolbar
+          title="Job Queue"
+          actions={
+            <>
+              <JobPlaybookDialog content={quickStartContent} totalJobs={totalJobs ?? 0} variant="default" />
+              <JobHealthDialog variant="default" />
+            </>
+          }
+        />
       </div>
 
       {/* Quick Sync Actions */}

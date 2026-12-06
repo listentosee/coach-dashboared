@@ -11,6 +11,17 @@ import { User, Lock, MessageSquare } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '@/components/auth/turnstile-widget';
 import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions';
+import { PageToolbar } from '@/components/dashboard/page-toolbar';
+import { HintTooltip, InfoHint } from '@/components/dashboard/hint-tooltip';
+
+// Tooltip text for the settings page. Generic definitions only.
+const SETTINGS_HINTS = {
+  schoolName: 'Set from your coach registration record; ask an administrator to change it.',
+  approved: 'Approved coaches can connect teams to the game platform.',
+  liveScan: 'Live Scan background check completed.',
+  mandatedReporter: 'Mandated reporter training completed.',
+  emailAlerts: 'Daily reminder when you have unread messages.',
+} as const;
 
 interface Profile {
   id: string;
@@ -246,24 +257,19 @@ export default function CoachToolsPage() {
 
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-meta-light">Coach Tools</h1>
-        <p className="text-meta-muted mt-1">
-          Manage your profile, account settings, and preferences
-        </p>
-      </div>
+    <div className="space-y-4">
+      <PageToolbar title="Profile & Settings" />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         {/* Left Column — Profile */}
         <Card className="bg-meta-card border-meta-border">
-          <CardHeader className="pb-4">
+          <CardHeader className="p-4 pb-2">
             <CardTitle className="text-meta-light flex items-center text-lg">
               <User className="h-5 w-5 mr-2" />
               Profile Information
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-3 p-4 pt-0">
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label htmlFor="first_name" className="text-meta-light text-xs">First Name</Label>
@@ -285,7 +291,10 @@ export default function CoachToolsPage() {
               </div>
             </div>
             <div>
-              <Label htmlFor="school_name" className="text-meta-light text-xs">School Name</Label>
+              <div className="flex items-center gap-1">
+                <Label htmlFor="school_name" className="text-meta-light text-xs">School Name</Label>
+                <InfoHint content={SETTINGS_HINTS.schoolName} label="About School Name" />
+              </div>
               <Input
                 id="school_name"
                 value={profileForm.school_name}
@@ -322,18 +331,24 @@ export default function CoachToolsPage() {
               />
             </div>
             <div className="flex items-center gap-4 pt-1">
-              <div className="flex items-center gap-1.5">
-                <input type="checkbox" checked={profile?.is_approved || false} disabled className="rounded border-slate-600 bg-slate-800 text-blue-500 h-3.5 w-3.5" />
-                <Label className="text-meta-muted text-xs">Approved</Label>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <input type="checkbox" checked={profile?.live_scan_completed || false} disabled className="rounded border-slate-600 bg-slate-800 text-blue-500 h-3.5 w-3.5" />
-                <Label className="text-meta-muted text-xs">Live Scan</Label>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <input type="checkbox" checked={profile?.mandated_reporter_completed || false} disabled className="rounded border-slate-600 bg-slate-800 text-blue-500 h-3.5 w-3.5" />
-                <Label className="text-meta-muted text-xs">Mandated Reporter</Label>
-              </div>
+              <HintTooltip content={SETTINGS_HINTS.approved} className="rounded">
+                <span className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={profile?.is_approved || false} disabled aria-label="Approved" className="rounded border-slate-600 bg-slate-800 text-blue-500 h-3.5 w-3.5" />
+                  <span className="text-meta-muted text-xs">Approved</span>
+                </span>
+              </HintTooltip>
+              <HintTooltip content={SETTINGS_HINTS.liveScan} className="rounded">
+                <span className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={profile?.live_scan_completed || false} disabled aria-label="Live Scan" className="rounded border-slate-600 bg-slate-800 text-blue-500 h-3.5 w-3.5" />
+                  <span className="text-meta-muted text-xs">Live Scan</span>
+                </span>
+              </HintTooltip>
+              <HintTooltip content={SETTINGS_HINTS.mandatedReporter} className="rounded">
+                <span className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={profile?.mandated_reporter_completed || false} disabled aria-label="Mandated Reporter" className="rounded border-slate-600 bg-slate-800 text-blue-500 h-3.5 w-3.5" />
+                  <span className="text-meta-muted text-xs">Mandated Reporter</span>
+                </span>
+              </HintTooltip>
             </div>
             <Button
               onClick={handleUpdateProfile}
@@ -346,16 +361,16 @@ export default function CoachToolsPage() {
         </Card>
 
         {/* Right Column — Account & Preferences */}
-        <div className="space-y-6">
+        <div className="space-y-4">
           {/* Password Change */}
           <Card className="bg-meta-card border-meta-border">
-            <CardHeader className="pb-4">
+            <CardHeader className="p-4 pb-2">
               <CardTitle className="text-meta-light flex items-center text-lg">
                 <Lock className="h-5 w-5 mr-2" />
                 {assisted ? 'Set New Password' : 'Change Password'}
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3">
+            <CardContent className="space-y-3 p-4 pt-0">
               {!assisted && (
                 <div className="space-y-2">
                   <Label htmlFor="current_password" className="text-meta-light text-xs">Current Password</Label>
@@ -408,17 +423,17 @@ export default function CoachToolsPage() {
 
           {/* Alert Preferences */}
           <Card className="bg-meta-card border-meta-border">
-            <CardHeader className="pb-4">
+            <CardHeader className="p-4 pb-2">
               <CardTitle className="text-meta-light flex items-center text-lg">
                 <MessageSquare className="h-5 w-5 mr-2" />
                 Alert Preferences
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3">
+            <CardContent className="space-y-3 p-4 pt-0">
               <div className="flex items-center justify-between">
-                <div>
+                <div className="flex items-center gap-1">
                   <Label htmlFor="email-alerts-enabled" className="text-meta-light text-sm font-medium">Daily Email Alerts</Label>
-                  <p className="text-xs text-meta-muted">Reminder for unread messages</p>
+                  <InfoHint content={SETTINGS_HINTS.emailAlerts} label="About Daily Email Alerts" />
                 </div>
                 <Switch
                   id="email-alerts-enabled"

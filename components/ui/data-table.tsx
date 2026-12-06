@@ -18,6 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { cn } from "@/lib/utils"
 
 interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[]
@@ -28,7 +29,14 @@ interface DataTableProps<TData, TValue> {
   getRowClassName?: (row: TData) => string | undefined
   scrollContainerClassName?: string
   stickyHeader?: boolean
+  /** Row spacing. Listings default to compact; pass 'comfortable' for the original padding. */
+  density?: 'compact' | 'comfortable'
 }
+
+const DENSITY_CLASSES = {
+  compact: { head: 'h-9 px-2 text-xs', cell: 'px-2 py-1.5' },
+  comfortable: { head: '', cell: '' },
+} as const
 
 export function DataTable<TData, TValue>({
   columns,
@@ -39,7 +47,9 @@ export function DataTable<TData, TValue>({
   getRowClassName,
   scrollContainerClassName,
   stickyHeader,
+  density = 'compact',
 }: DataTableProps<TData, TValue>) {
+  const densityClasses = DENSITY_CLASSES[density]
   // Determine a safe initial sort: prefer provided id, else 'first_name' if present, else none
   const columnIds = React.useMemo(() => columns.map(c => (c.id as string) || (c as any).accessorKey).filter(Boolean), [columns])
   const safeInitialId = React.useMemo(() => {
@@ -68,7 +78,7 @@ export function DataTable<TData, TValue>({
       {table.getHeaderGroups().map((headerGroup) => (
         <TableRow key={headerGroup.id}>
           {headerGroup.headers.map((header) => (
-            <TableHead key={header.id}>
+            <TableHead key={header.id} className={densityClasses.head}>
               {header.isPlaceholder
                 ? null
                 : flexRender(
@@ -93,7 +103,7 @@ export function DataTable<TData, TValue>({
             style={{ cursor: onRowClick ? 'pointer' : undefined }}
           >
             {row.getVisibleCells().map((cell) => (
-              <TableCell key={cell.id}>
+              <TableCell key={cell.id} className={densityClasses.cell}>
                 {flexRender(
                   cell.column.columnDef.cell,
                   cell.getContext()
@@ -135,7 +145,7 @@ export function DataTable<TData, TValue>({
                 {table.getHeaderGroups().map((headerGroup) => (
                   <TableRow key={headerGroup.id}>
                     {headerGroup.headers.map((header) => (
-                      <TableHead key={header.id} className="bg-meta-card">
+                      <TableHead key={header.id} className={cn("bg-meta-card", densityClasses.head)}>
                         {header.isPlaceholder
                           ? null
                           : flexRender(

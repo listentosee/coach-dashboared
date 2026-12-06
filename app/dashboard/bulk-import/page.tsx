@@ -1,15 +1,27 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import ActingAsBanner from '@/components/admin/ActingAsBanner'
+import { CountStrip, PageToolbar } from '@/components/dashboard/page-toolbar'
+import { HintTooltip, InfoHint } from '@/components/dashboard/hint-tooltip'
 import { ALLOWED_DIVISIONS, ALLOWED_ETHNICITIES, ALLOWED_GENDERS, ALLOWED_GRADES, ALLOWED_LEVELS_OF_TECHNOLOGY, ALLOWED_RACES, ALLOWED_PROGRAM_TRACKS } from '@/lib/constants/enums'
 import { normalizeEnumValue, normalizeGrade, normalizeProgramTrack } from '@/lib/utils/import-normalize'
 import { supabase } from '@/lib/supabase/client'
 import { useAdminCoachContext } from '@/lib/admin/useAdminCoachContext'
 import { deriveDivisionFromGrade } from '@/lib/utils/competitor-division'
+
+// Tooltip text for the Bulk Import page. Generic definitions only: never student data.
+const BULK_IMPORT_HINTS = {
+  fileTypes: 'CSV or Excel (.xlsx). Legacy .xls is not supported.',
+  csvTemplate: 'Blank file with the import columns.',
+  xlsxTemplate: 'Blank workbook with field notes and allowed values.',
+  updateFile: 'Your current competitors in a workbook you can edit and re-import.',
+  headerRow: 'Row holding the column names, counting from 0. Leave at 0 for our templates.',
+  duplicates: 'Skipped because the email already belongs to another competitor.',
+} as const
 
 type FieldKey =
   | 'competitor_id'
@@ -899,241 +911,204 @@ export default function BulkImportPage() {
   }
 
 
+  const templateActions = (
+    <>
+    <HintTooltip content={BULK_IMPORT_HINTS.csvTemplate} childFocusable>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-8 text-meta-light border-meta-border"
+        onClick={() => {
+          const headerLabelsCsv = COLUMN_ORDER.map((key) => FIELD_LOOKUP[key]?.label ?? key)
+          const csv = headerLabelsCsv.join(',') + '\n'
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+          const url = URL.createObjectURL(blob)
+          const a = document.createElement('a')
+          a.href = url
+          a.download = 'competitors-template.csv'
+          document.body.appendChild(a)
+          a.click()
+          document.body.removeChild(a)
+          URL.revokeObjectURL(url)
+        }}
+      >
+        Download CSV Template
+      </Button>
+    </HintTooltip>
+    <HintTooltip content={BULK_IMPORT_HINTS.xlsxTemplate} childFocusable>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-8 text-meta-light border-meta-border"
+        onClick={async () => {
+          try {
+            const { Workbook } = await import('exceljs')
+            const wb = new Workbook()
+            const ws = wb.addWorksheet('Template')
+            const headers = COLUMN_ORDER.map((key) => FIELD_LOOKUP[key]?.label ?? key)
+
+            const docRow = COLUMN_ORDER.map((key) => {
+              const fieldConfig = FIELD_LOOKUP[key]
+              const doc = fieldGuide[key]
+              const allowedValues = allowedValueLookup[key]
+              const parts: string[] = []
+              if (fieldConfig?.required) parts.push('[Required]')
+              if (doc?.description) parts.push(doc.description)
+              else if (fieldConfig?.hint) parts.push(fieldConfig.hint)
+              if (allowedValues) parts.push(`Allowed: ${allowedValues.join(' | ')}`)
+              return parts.join(' ')
+            })
+            ws.addRow(docRow)
+            const docRowRef = ws.getRow(1)
+            docRowRef.font = { italic: true, color: { argb: 'FF4B5563' } }
+            docRowRef.alignment = { wrapText: true, vertical: 'top' }
+            docRowRef.height = 60
+            docRowRef.eachCell((cell) => {
+              cell.fill = {
+                type: 'pattern',
+                pattern: 'solid',
+                fgColor: { argb: 'FFF3F4F6' },
+              }
+            })
+
+            const headerRow = ws.addRow(headers)
+            headerRow.font = { bold: true }
+            headerRow.alignment = { wrapText: true }
+            const dataRowStart = 3
+            const dataRowEnd = dataRowStart + MAX_TEMPLATE_ROWS - 1
+            const columnIndexFor = (key: FieldKey) => COLUMN_ORDER.indexOf(key) + 1
+            const columnLetter = (index: number) => {
+              let letter = ''
+              let value = index
+              while (value > 0) {
+                const mod = (value - 1) % 26
+                letter = String.fromCharCode(65 + mod) + letter
+                value = Math.floor((value - 1) / 26)
+              }
+              return letter
+            }
+            const validationSheet = wb.addWorksheet('Validation')
+            validationSheet.state = 'veryHidden'
+            const addValidationList = (name: string, values: readonly string[], columnIndex: number) => {
+              values.forEach((value, idx) => {
+                validationSheet.getCell(idx + 1, columnIndex).value = value
+              })
+              const column = columnLetter(columnIndex)
+              const range = `'Validation'!$${column}$1:$${column}$${values.length}`
+              wb.definedNames.add(range, name)
+              return name
+            }
+            const addBlankValidationList = (name: string, columnIndex: number) => {
+              validationSheet.getCell(1, columnIndex).value = ''
+              const column = columnLetter(columnIndex)
+              const range = `'Validation'!$${column}$1:$${column}$1`
+              wb.definedNames.add(range, name)
+              return name
+            }
+            const yesNoList = addValidationList('yes_no_list', ['yes', 'no'], 1)
+            const gradeList = addValidationList('grade_list', allowedGrades, 2)
+            const divisionList = addValidationList('division_list', allowedDivisions, 3)
+            const genderList = addValidationList('gender_list', allowedGenders, 4)
+            const raceList = addValidationList('race_list', allowedRaces, 5)
+            const ethnicityList = addValidationList('ethnicity_list', allowedEthnicities, 6)
+            const levelList = addValidationList('level_of_technology_list', allowedLevels, 7)
+            const programTrackCollegeList = addValidationList('program_track_college', allowedProgramTracks, 8)
+            const programTrackEmptyList = addBlankValidationList('program_track_empty', 9)
+            const applyListValidation = (columnIndex: number, listName: string, allowBlank: boolean) => {
+              for (let row = dataRowStart; row <= dataRowEnd; row++) {
+                const cell = ws.getCell(row, columnIndex)
+                cell.dataValidation = {
+                  type: 'list',
+                  allowBlank,
+                  formulae: [listName],
+                }
+              }
+            }
+            applyListValidation(columnIndexFor('is_18_or_over'), yesNoList, false)
+            applyListValidation(columnIndexFor('grade'), gradeList, false)
+            applyListValidation(columnIndexFor('division'), divisionList, true)
+            applyListValidation(columnIndexFor('gender'), genderList, true)
+            applyListValidation(columnIndexFor('race'), raceList, true)
+            applyListValidation(columnIndexFor('ethnicity'), ethnicityList, true)
+            applyListValidation(columnIndexFor('level_of_technology'), levelList, true)
+            const divisionColumnLetter = columnLetter(columnIndexFor('division'))
+            const programTrackColumnIndex = columnIndexFor('program_track')
+            for (let row = dataRowStart; row <= dataRowEnd; row++) {
+              const cell = ws.getCell(row, programTrackColumnIndex)
+              const formula = `INDIRECT(IF($${divisionColumnLetter}${row}="college","${programTrackCollegeList}","${programTrackEmptyList}"))`
+              cell.dataValidation = {
+                type: 'list',
+                allowBlank: true,
+                formulae: [formula],
+              }
+            }
+            ws.columns = headers.map(() => ({ width: 40 }))
+            const ws2 = wb.addWorksheet('Cheat Sheet')
+            ws2.addRow(['Field','Allowed Values'])
+            ws2.getRow(1).font = { bold: true }
+            const add = (name: string, values: readonly string[]) => ws2.addRow([name, values.join(' | ')])
+            add('grade', allowedGrades)
+            add('division', allowedDivisions)
+            add('program_track (college only)', allowedProgramTracks)
+            add('gender', allowedGenders)
+            add('race', allowedRaces)
+            add('ethnicity', allowedEthnicities)
+            add('level_of_technology', allowedLevels)
+            const buf = await wb.xlsx.writeBuffer()
+            const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+            const url = URL.createObjectURL(blob)
+            const a = document.createElement('a')
+            a.href = url
+            a.download = 'competitors-template.xlsx'
+            document.body.appendChild(a)
+            a.click()
+            document.body.removeChild(a)
+            URL.revokeObjectURL(url)
+          } catch (e) {
+            console.error('Template generation failed', e)
+          }
+        }}
+      >
+        Download XLSX Template + Cheat Sheet
+      </Button>
+    </HintTooltip>
+    <HintTooltip content={isAdmin || disableAdminAll ? 'Update file is coach-only' : BULK_IMPORT_HINTS.updateFile} childFocusable>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-8 text-meta-light border-meta-border"
+        onClick={handleCreateUpdateFile}
+        disabled={isAdmin || disableAdminAll || updateFileLoading}
+      >
+        {updateFileLoading ? 'Building Update File…' : 'Create Competitor Update File'}
+      </Button>
+    </HintTooltip>
+    </>
+  )
+
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-meta-light">Bulk Import</h1>
-        <p className="text-meta-muted mt-2">Import competitors from CSV or Excel (.xlsx). Legacy .xls is not supported.</p>
-        <ActingAsBanner />
-      </div>
+    <div className="space-y-4">
+      <PageToolbar
+        title="Bulk Import"
+        info={<InfoHint content={BULK_IMPORT_HINTS.fileTypes} label="About Bulk Import files" />}
+        actions={templateActions}
+      />
+      <ActingAsBanner />
 
       <Card className="bg-meta-card border-meta-border">
-        <CardHeader>
-          <CardTitle className="text-meta-light">Import Wizard</CardTitle>
+        <CardHeader className="flex-row items-baseline gap-3 space-y-0 p-4 pb-2">
+          <CardTitle className="text-lg text-meta-light">Import Wizard</CardTitle>
           <CardDescription className="text-meta-muted">Step {step} of 4</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-6">
+        <CardContent className="space-y-4 p-4 pt-0">
           {step === 1 && (
             <div className="space-y-3">
               <p className="text-sm text-meta-muted">Select a CSV or .xlsx exported from your spreadsheet. The first row should contain column headers.</p>
-              <p className="text-xs text-meta-muted">
-                XLSX templates include documentation in the file but it&apos;s removed automatically here—leave the header row index at <code>0</code> unless your sheet has additional header rows of its own.
-              </p>
               <div className="flex items-center gap-2">
                 <Input type="file" accept=".csv,.xlsx" onChange={e => { const f = e.target.files?.[0]; if (f) handleFile(f) }} className="bg-meta-dark border-meta-border text-meta-light" />
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="text-meta-light border-meta-border"
-                  onClick={() => {
-                    const headerLabelsCsv = COLUMN_ORDER.map((key) => FIELD_LOOKUP[key]?.label ?? key)
-                    const csv = headerLabelsCsv.join(',') + '\n'
-                    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
-                    const url = URL.createObjectURL(blob)
-                    const a = document.createElement('a')
-                    a.href = url
-                    a.download = 'competitors-template.csv'
-                    document.body.appendChild(a)
-                    a.click()
-                    document.body.removeChild(a)
-                    URL.revokeObjectURL(url)
-                  }}
-                >
-                  Download CSV Template
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="text-meta-light border-meta-border"
-                  onClick={async () => {
-                    try {
-                      const { Workbook } = await import('exceljs')
-                      const wb = new Workbook()
-                      const ws = wb.addWorksheet('Template')
-                      const headers = COLUMN_ORDER.map((key) => FIELD_LOOKUP[key]?.label ?? key)
-
-                      const docRow = COLUMN_ORDER.map((key) => {
-                        const fieldConfig = FIELD_LOOKUP[key]
-                        const doc = fieldGuide[key]
-                        const allowedValues = allowedValueLookup[key]
-                        const parts: string[] = []
-                        if (fieldConfig?.required) parts.push('[Required]')
-                        if (doc?.description) parts.push(doc.description)
-                        else if (fieldConfig?.hint) parts.push(fieldConfig.hint)
-                        if (allowedValues) parts.push(`Allowed: ${allowedValues.join(' | ')}`)
-                        return parts.join(' ')
-                      })
-                      ws.addRow(docRow)
-                      const docRowRef = ws.getRow(1)
-                      docRowRef.font = { italic: true, color: { argb: 'FF4B5563' } }
-                      docRowRef.alignment = { wrapText: true, vertical: 'top' }
-                      docRowRef.height = 60
-                      docRowRef.eachCell((cell) => {
-                        cell.fill = {
-                          type: 'pattern',
-                          pattern: 'solid',
-                          fgColor: { argb: 'FFF3F4F6' },
-                        }
-                      })
-
-                      const headerRow = ws.addRow(headers)
-                      headerRow.font = { bold: true }
-                      headerRow.alignment = { wrapText: true }
-                      const dataRowStart = 3
-                      const dataRowEnd = dataRowStart + MAX_TEMPLATE_ROWS - 1
-                      const columnIndexFor = (key: FieldKey) => COLUMN_ORDER.indexOf(key) + 1
-                      const columnLetter = (index: number) => {
-                        let letter = ''
-                        let value = index
-                        while (value > 0) {
-                          const mod = (value - 1) % 26
-                          letter = String.fromCharCode(65 + mod) + letter
-                          value = Math.floor((value - 1) / 26)
-                        }
-                        return letter
-                      }
-                      const validationSheet = wb.addWorksheet('Validation')
-                      validationSheet.state = 'veryHidden'
-                      const addValidationList = (name: string, values: readonly string[], columnIndex: number) => {
-                        values.forEach((value, idx) => {
-                          validationSheet.getCell(idx + 1, columnIndex).value = value
-                        })
-                        const column = columnLetter(columnIndex)
-                        const range = `'Validation'!$${column}$1:$${column}$${values.length}`
-                        wb.definedNames.add(range, name)
-                        return name
-                      }
-                      const addBlankValidationList = (name: string, columnIndex: number) => {
-                        validationSheet.getCell(1, columnIndex).value = ''
-                        const column = columnLetter(columnIndex)
-                        const range = `'Validation'!$${column}$1:$${column}$1`
-                        wb.definedNames.add(range, name)
-                        return name
-                      }
-                      const yesNoList = addValidationList('yes_no_list', ['yes', 'no'], 1)
-                      const gradeList = addValidationList('grade_list', allowedGrades, 2)
-                      const divisionList = addValidationList('division_list', allowedDivisions, 3)
-                      const genderList = addValidationList('gender_list', allowedGenders, 4)
-                      const raceList = addValidationList('race_list', allowedRaces, 5)
-                      const ethnicityList = addValidationList('ethnicity_list', allowedEthnicities, 6)
-                      const levelList = addValidationList('level_of_technology_list', allowedLevels, 7)
-                      const programTrackCollegeList = addValidationList('program_track_college', allowedProgramTracks, 8)
-                      const programTrackEmptyList = addBlankValidationList('program_track_empty', 9)
-                      const applyListValidation = (columnIndex: number, listName: string, allowBlank: boolean) => {
-                        for (let row = dataRowStart; row <= dataRowEnd; row++) {
-                          const cell = ws.getCell(row, columnIndex)
-                          cell.dataValidation = {
-                            type: 'list',
-                            allowBlank,
-                            formulae: [listName],
-                          }
-                        }
-                      }
-                      applyListValidation(columnIndexFor('is_18_or_over'), yesNoList, false)
-                      applyListValidation(columnIndexFor('grade'), gradeList, false)
-                      applyListValidation(columnIndexFor('division'), divisionList, true)
-                      applyListValidation(columnIndexFor('gender'), genderList, true)
-                      applyListValidation(columnIndexFor('race'), raceList, true)
-                      applyListValidation(columnIndexFor('ethnicity'), ethnicityList, true)
-                      applyListValidation(columnIndexFor('level_of_technology'), levelList, true)
-                      const divisionColumnLetter = columnLetter(columnIndexFor('division'))
-                      const programTrackColumnIndex = columnIndexFor('program_track')
-                      for (let row = dataRowStart; row <= dataRowEnd; row++) {
-                        const cell = ws.getCell(row, programTrackColumnIndex)
-                        const formula = `INDIRECT(IF($${divisionColumnLetter}${row}="college","${programTrackCollegeList}","${programTrackEmptyList}"))`
-                        cell.dataValidation = {
-                          type: 'list',
-                          allowBlank: true,
-                          formulae: [formula],
-                        }
-                      }
-                      ws.columns = headers.map(() => ({ width: 40 }))
-                      const ws2 = wb.addWorksheet('Cheat Sheet')
-                      ws2.addRow(['Field','Allowed Values'])
-                      ws2.getRow(1).font = { bold: true }
-                      const add = (name: string, values: readonly string[]) => ws2.addRow([name, values.join(' | ')])
-                      add('grade', allowedGrades)
-                      add('division', allowedDivisions)
-                      add('program_track (college only)', allowedProgramTracks)
-                      add('gender', allowedGenders)
-                      add('race', allowedRaces)
-                      add('ethnicity', allowedEthnicities)
-                      add('level_of_technology', allowedLevels)
-                      const buf = await wb.xlsx.writeBuffer()
-                      const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
-                      const url = URL.createObjectURL(blob)
-                      const a = document.createElement('a')
-                      a.href = url
-                      a.download = 'competitors-template.xlsx'
-                      document.body.appendChild(a)
-                      a.click()
-                      document.body.removeChild(a)
-                      URL.revokeObjectURL(url)
-                    } catch (e) {
-                      console.error('Template generation failed', e)
-                    }
-                  }}
-                >
-                  Download XLSX Template + Cheat Sheet
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="text-meta-light border-meta-border"
-                  onClick={handleCreateUpdateFile}
-                  disabled={isAdmin || disableAdminAll || updateFileLoading}
-                  title={isAdmin || disableAdminAll ? 'Update file is coach-only' : undefined}
-                >
-                  {updateFileLoading ? 'Building Update File…' : 'Create Competitor Update File'}
-                </Button>
-              </div>
-              <div className="flex items-center gap-2">
-                {/* Wizard is default on this page; no external importer */}
-              </div>
-              {/* Cheat sheet inline */}
-              <div className="mt-4 p-3 border border-meta-border rounded bg-meta-dark">
-                <div className="text-sm text-meta-light font-medium mb-2">Allowed Values (strict)</div>
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-meta-muted">
-      <div>
-        <div className="font-semibold text-meta-light">grade</div>
-        <div>{allowedGrades.join(', ')}</div>
-      </div>
-                  <div>
-                    <div className="font-semibold text-meta-light">division</div>
-                    <div>{allowedDivisions.join(', ')}</div>
-                  </div>
-                  <div>
-                    <div className="font-semibold text-meta-light">gender</div>
-                    <div>{allowedGenders.join(', ')}</div>
-                  </div>
-                  <div>
-                    <div className="font-semibold text-meta-light">race</div>
-                    <div>{allowedRaces.join(', ')}</div>
-                  </div>
-                  <div>
-                    <div className="font-semibold text-meta-light">ethnicity</div>
-                    <div>{allowedEthnicities.join(', ')}</div>
-                  </div>
-                  <div>
-        <div className="font-semibold text-meta-light">level_of_technology</div>
-        <div>{allowedLevels.join(', ')}</div>
-      </div>
-      <div>
-        <div className="font-semibold text-meta-light">program_track</div>
-        <div>{allowedProgramTracks.join(', ')}</div>
-      </div>
-    </div>
-                <div className="text-xs text-meta-muted mt-3">
-                  <div className="font-medium text-meta-light mb-1">Non-enumerated fields</div>
-                  <ul className="list-disc pl-5 space-y-1">
-                    <li><span className="font-semibold text-meta-light">email_school</span>: required for all participants; must be a valid email.</li>
-                    <li><span className="font-semibold text-meta-light">email_personal</span>: optional; if present must be a valid email.</li>
-                    <li><span className="font-semibold text-meta-light">program_track</span>: optional; only used when division is <code>college</code>. Leave blank or <code>traditional</code> for traditional students, use <code>adult_ed</code> for continuing/adult education.</li>
-                    <li><span className="font-semibold text-meta-light">parent_name</span>: optional for minors at import.</li>
-                    <li><span className="font-semibold text-meta-light">parent_email</span>: required if <em>parent_name</em> is provided; otherwise optional. If present, must be a valid email.</li>
-                  </ul>
-                  <div className="mt-2">Values are case-insensitive; we store canonical tokens shown above. School email is required for all participants. For minors, parent name is optional; if provided, parent email is required.</div>
-                </div>
               </div>
               <details className="mt-4 border border-meta-border rounded bg-meta-dark/70 text-meta-light">
                 <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Field Reference Guide</summary>
@@ -1167,7 +1142,7 @@ export default function BulkImportPage() {
                     </table>
                   </div>
                   <p className="text-[11px] text-meta-muted mt-2">
-                    Tip: leave optional columns blank if you prefer to complete them later inside the dashboard. Program track applies only to college division rows.
+                    Values are case-insensitive; the import stores the canonical values shown. Leave optional columns blank to complete them later in the dashboard. Program track applies only to college division rows.
                   </p>
                 </div>
               </details>
@@ -1178,8 +1153,9 @@ export default function BulkImportPage() {
             <div className="space-y-4">
               <div className="text-sm text-meta-muted">File: {fileName || 'untitled'}</div>
               <div className="flex items-center gap-2">
-                <label className="text-sm">Header row index:</label>
-                <Input type="number" min={0} max={Math.max(0, rows.length - 1)} value={headerIndex} onChange={e => setHeaderIndex(Math.max(0, Math.min(rows.length - 1, parseInt(e.target.value || '0', 10))))} className="w-24 bg-meta-dark border-meta-border text-meta-light" />
+                <label htmlFor="header-row-index" className="text-sm">Header row index:</label>
+                <InfoHint content={BULK_IMPORT_HINTS.headerRow} label="About header row index" />
+                <Input id="header-row-index" type="number" min={0} max={Math.max(0, rows.length - 1)} value={headerIndex} onChange={e => setHeaderIndex(Math.max(0, Math.min(rows.length - 1, parseInt(e.target.value || '0', 10))))} className="w-24 bg-meta-dark border-meta-border text-meta-light" />
               </div>
               <div className="overflow-auto border border-meta-border rounded">
                 <table className="min-w-full text-sm">
@@ -1193,7 +1169,11 @@ export default function BulkImportPage() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {FIELDS.map(f => (
                   <div key={f.key} className="flex items-center gap-2">
-                    <label className="w-56 text-sm text-meta-light">{f.label}{f.required && <span className="text-red-500"> *</span>}</label>
+                    <span className="w-56 text-sm text-meta-light">
+                      <HintTooltip content={fieldGuide[f.key]?.description || f.hint} className="rounded">
+                        <span>{f.label}{f.required && <span className="text-red-500"> *</span>}</span>
+                      </HintTooltip>
+                    </span>
                     <select className="flex-1 bg-meta-dark border border-meta-border text-meta-light rounded px-2 py-1" value={mapping[f.key] ?? ''} onChange={e => setMapping(m => ({ ...m, [f.key]: e.target.value === '' ? null : Number(e.target.value) }))}>
                       <option value="">Not mapped</option>
                       {headers.map((h, idx) => <option key={idx} value={idx}>{h || `Column ${idx+1}`}</option>)}
@@ -1280,7 +1260,7 @@ export default function BulkImportPage() {
                                       ))}
                                     </select>
                                     {rawValue && isInvalid && (
-                                      <div className="text-[10px] text-red-400 italic truncate max-w-[14rem]" title={`Original value: ${rawValue}`}>
+                                      <div className="text-[10px] text-red-400 italic truncate max-w-[14rem]">
                                         Was: &quot;{rawValue}&quot;
                                       </div>
                                     )}
@@ -1324,9 +1304,11 @@ export default function BulkImportPage() {
               )}
               <div className="flex gap-2">
                 <Button variant="outline" onClick={() => setStep(2)} className="text-meta-light border-meta-border">Back</Button>
-                <Button onClick={startImport} disabled={isAdmin || submitting || errorCount > 0} className="bg-meta-accent text-white" title={isAdmin ? 'Bulk import is coach-only' : undefined}>
+                <HintTooltip content={isAdmin ? 'Bulk import is coach-only' : undefined} childFocusable>
+                <Button onClick={startImport} disabled={isAdmin || submitting || errorCount > 0} className="bg-meta-accent text-white">
                   {submitting ? 'Importing…' : 'Start Import'}
                 </Button>
+                </HintTooltip>
               </div>
             </div>
           )}
@@ -1335,24 +1317,14 @@ export default function BulkImportPage() {
             <div className="space-y-3">
               <div className="text-meta-light">Import Complete</div>
               <div className="text-sm text-meta-muted">Processed {progress.total} rows.</div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                <div className="rounded border border-meta-border bg-meta-dark px-3 py-2">
-                  <div className="text-meta-muted text-xs uppercase tracking-wide">Created</div>
-                  <div className="text-meta-light text-lg font-semibold">{progress.created}</div>
-                </div>
-                <div className="rounded border border-meta-border bg-meta-dark px-3 py-2">
-                  <div className="text-meta-muted text-xs uppercase tracking-wide">Updated</div>
-                  <div className="text-meta-light text-lg font-semibold">{progress.updated}</div>
-                </div>
-                <div className="rounded border border-meta-border bg-meta-dark px-3 py-2">
-                  <div className="text-meta-muted text-xs uppercase tracking-wide">Duplicate Emails Skipped</div>
-                  <div className="text-amber-300 text-lg font-semibold">{progress.duplicates}</div>
-                </div>
-                <div className="rounded border border-meta-border bg-meta-dark px-3 py-2">
-                  <div className="text-meta-muted text-xs uppercase tracking-wide">Failed</div>
-                  <div className="text-red-300 text-lg font-semibold">{progress.failed}</div>
-                </div>
-              </div>
+              <CountStrip
+                items={[
+                  { label: 'Created', value: progress.created },
+                  { label: 'Updated', value: progress.updated },
+                  { label: 'Duplicate Emails Skipped', value: progress.duplicates, valueClassName: 'text-amber-300', hint: BULK_IMPORT_HINTS.duplicates },
+                  { label: 'Failed', value: progress.failed, valueClassName: 'text-red-300' },
+                ]}
+              />
               <div className="text-xs text-meta-muted">
                 Successful imports: {progress.created + progress.updated}. Resolve duplicates or failures above before re-importing any remaining competitors.
               </div>

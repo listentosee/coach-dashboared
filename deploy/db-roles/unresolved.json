@@ -271,7 +271,7 @@
   },
   {
     "path": "app/dashboard/admin-tools/analytics/page.tsx",
-    "line": 70,
+    "line": 71,
     "column": 37,
     "issue": "dynamic-object",
     "owner": "Dashboard administration maintainer",
@@ -280,7 +280,7 @@
   },
   {
     "path": "app/dashboard/admin-tools/analytics/page.tsx",
-    "line": 70,
+    "line": 71,
     "column": 37,
     "issue": "dynamic-projection",
     "owner": "Dashboard administration maintainer",
@@ -289,7 +289,7 @@
   },
   {
     "path": "app/dashboard/admin-tools/analytics/page.tsx",
-    "line": 500,
+    "line": 501,
     "column": 36,
     "issue": "embedded-relation",
     "owner": "Dashboard administration maintainer",

@@ -4,6 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
 import { type CampaignRow } from '@/components/dashboard/admin/campaign-status-table';
 import { MailerDashboardClient } from './mailer-dashboard-client';
+import { PageToolbar } from '@/components/dashboard/page-toolbar';
 
 export const dynamic = 'force-dynamic';
 
@@ -80,12 +81,7 @@ export default async function MailerDashboardPage() {
 
   return (
     <div className="container mx-auto py-6 px-4 space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-meta-light">Mailer Dashboard</h1>
-        <p className="text-meta-muted mt-2">
-          Compose and send email announcements to game platform competitors.
-        </p>
-      </div>
+      <PageToolbar title="Mailer Dashboard" />
 
       <MailerDashboardClient coaches={coachRows} drafts={draftRows} campaigns={campaigns} />
     </div>

@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { HintTooltip } from '@/components/dashboard/hint-tooltip'
+import { MESSAGING_HINTS } from '@/lib/coach-messaging/hints'
 import {
   Inbox,
   MailOpen,
@@ -31,13 +33,14 @@ type ViewModeButton = {
   mode: InboxViewMode
   icon: typeof Inbox
   label: string
+  hint: string
 }
 
 const viewModeButtons: ViewModeButton[] = [
-  { mode: 'unread', icon: MailOpen, label: 'Unread' },
-  { mode: 'flagged', icon: Flag, label: 'Flagged' },
-  { mode: 'drafts', icon: FileText, label: 'Drafts' },
-  { mode: 'archived', icon: Archive, label: 'Archived' },
+  { mode: 'unread', icon: MailOpen, label: 'Unread', hint: MESSAGING_HINTS.unread },
+  { mode: 'flagged', icon: Flag, label: 'Flagged', hint: MESSAGING_HINTS.flagged },
+  { mode: 'drafts', icon: FileText, label: 'Drafts', hint: MESSAGING_HINTS.drafts },
+  { mode: 'archived', icon: Archive, label: 'Archived', hint: MESSAGING_HINTS.archived },
 ]
 
 export type InboxActionBarProps = {
@@ -126,46 +129,52 @@ export function InboxActionBar({
   return (
     <div className="flex items-center gap-1.5 border-b border-meta-border bg-meta-card/40 px-3 py-2" data-testid="inbox-action-bar">
       {/* List mode tabs: Inbox (messages) and Conversations (threads) */}
-      <Button
-        size="sm"
-        variant={listMode === 'messages' ? 'secondary' : 'ghost'}
-        className="h-8 w-8 p-0"
-        onClick={() => handleListModeClick('messages')}
-        title="Inbox"
-        data-testid="list-mode-messages"
-      >
-        <Inbox className="h-4 w-4" />
-      </Button>
-      <Button
-        size="sm"
-        variant={listMode === 'threads' ? 'secondary' : 'ghost'}
-        className="h-8 w-8 p-0"
-        onClick={() => handleListModeClick('threads')}
-        title="Conversations"
-        data-testid="list-mode-threads"
-      >
-        <MessagesSquare className="h-4 w-4" />
-      </Button>
+      <HintTooltip content={MESSAGING_HINTS.inbox} childFocusable>
+        <Button
+          size="sm"
+          variant={listMode === 'messages' ? 'secondary' : 'ghost'}
+          className="h-8 w-8 p-0"
+          onClick={() => handleListModeClick('messages')}
+          aria-label="Inbox"
+          data-testid="list-mode-messages"
+        >
+          <Inbox className="h-4 w-4" />
+        </Button>
+      </HintTooltip>
+      <HintTooltip content={MESSAGING_HINTS.conversations} childFocusable>
+        <Button
+          size="sm"
+          variant={listMode === 'threads' ? 'secondary' : 'ghost'}
+          className="h-8 w-8 p-0"
+          onClick={() => handleListModeClick('threads')}
+          aria-label="Conversations"
+          data-testid="list-mode-threads"
+        >
+          <MessagesSquare className="h-4 w-4" />
+        </Button>
+      </HintTooltip>
 
       <div className="mx-1 h-5 w-px bg-meta-border" />
 
       {/* View mode buttons - radio-style: only one active at a time */}
-      {viewModeButtons.map(({ mode, icon: Icon, label }) => {
+      {viewModeButtons.map(({ mode, icon: Icon, label, hint }) => {
         const isActive = viewMode === mode
         const badge = getBadge(mode)
         return (
           <div key={mode} className="relative">
-            <Button
-              size="sm"
-              variant={isActive ? 'secondary' : 'ghost'}
-              className="h-8 w-8 p-0"
-              onClick={() => handleViewModeClick(mode)}
-              title={label}
-              data-testid={`view-mode-${mode}`}
-              data-active={isActive ? 'true' : undefined}
-            >
-              <Icon className="h-4 w-4" />
-            </Button>
+            <HintTooltip content={hint} childFocusable>
+              <Button
+                size="sm"
+                variant={isActive ? 'secondary' : 'ghost'}
+                className="h-8 w-8 p-0"
+                onClick={() => handleViewModeClick(mode)}
+                aria-label={label}
+                data-testid={`view-mode-${mode}`}
+                data-active={isActive ? 'true' : undefined}
+              >
+                <Icon className="h-4 w-4" />
+              </Button>
+            </HintTooltip>
             {badge != null && (
               <span className="absolute -top-1 -right-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-meta-accent px-1 text-[10px] font-semibold text-white pointer-events-none">
                 {badge > 99 ? '99+' : badge}
@@ -179,16 +188,18 @@ export function InboxActionBar({
 
       {/* Filter popover - conversation type filters */}
       <div className="relative" ref={filterMenuRef}>
-        <Button
-          size="sm"
-          variant={filterMenuOpen ? 'secondary' : 'ghost'}
-          className="h-8 w-8 p-0"
-          onClick={() => setFilterMenuOpen((open) => !open)}
-          title="Filter by conversation type"
-          data-testid="filter-menu-button"
-        >
-          <Filter className="h-4 w-4" />
-        </Button>
+        <HintTooltip content={MESSAGING_HINTS.filter} childFocusable>
+          <Button
+            size="sm"
+            variant={filterMenuOpen ? 'secondary' : 'ghost'}
+            className="h-8 w-8 p-0"
+            onClick={() => setFilterMenuOpen((open) => !open)}
+            aria-label="Filter by conversation type"
+            data-testid="filter-menu-button"
+          >
+            <Filter className="h-4 w-4" />
+          </Button>
+        </HintTooltip>
         {filterMenuOpen && (
           <div className="absolute left-0 z-20 mt-2 w-48 rounded-md border border-meta-border bg-meta-card p-2 shadow-lg">
             <div className="mb-1 rounded px-2 py-1 text-xs uppercase tracking-wide text-meta-muted">
@@ -219,15 +230,17 @@ export function InboxActionBar({
 
       {/* Compose menu */}
       <div className="relative" ref={sendMenuRef}>
-        <Button
-          size="sm"
-          className="h-8 w-8 p-0"
-          onClick={() => setSendMenuOpen((open) => !open)}
-          title="Compose new message"
-          data-testid="compose-button"
-        >
-          <PenSquare className="h-4 w-4" />
-        </Button>
+        <HintTooltip content={MESSAGING_HINTS.compose} childFocusable>
+          <Button
+            size="sm"
+            className="h-8 w-8 p-0"
+            onClick={() => setSendMenuOpen((open) => !open)}
+            aria-label="Compose new message"
+            data-testid="compose-button"
+          >
+            <PenSquare className="h-4 w-4" />
+          </Button>
+        </HintTooltip>
         {sendMenuOpen && (
           <div className="absolute right-0 z-20 mt-2 w-44 rounded-md border border-meta-border bg-meta-card py-1 shadow-lg">
             <button

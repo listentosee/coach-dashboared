@@ -5,7 +5,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Edit, UserCheck, Gamepad2, Ban, Link as LinkIcon, ChevronDown, ChevronUp, ChevronsUpDown, Send, FileText, Trophy, Zap } from "lucide-react"
 import { emailTemplates } from "@/components/ui/email-composer"
-import { getStatusDisplayLabel } from "@/lib/utils/competitor-status"
+import { getStatusDisplayLabel, getStatusDescription, getComplianceHint } from "@/lib/utils/competitor-status"
+import { HintTooltip } from "@/components/dashboard/hint-tooltip"
 
 const DIVISION_LABELS: Record<string, string> = {
   middle_school: 'Middle School',
@@ -129,7 +130,7 @@ export const createCompetitorColumns = (
       const isOnboarded = Boolean(competitor.game_platform_id || competitor.game_platform_status);
       const onboardedEmail = isOnboarded ? (competitor.game_platform_onboarding_email || competitor.email_personal || competitor.email_school) : null;
       return (
-        <div title={showCoachHint ? `Coach: ${coachLabel}` : undefined}>
+        <div>
           <div className="font-medium text-meta-light">
             {competitor.first_name} {competitor.last_name}
           </div>
@@ -194,16 +195,20 @@ export const createCompetitorColumns = (
       return (
         <div className="text-center">
           <div className="relative inline-flex items-center">
-            <Badge className={getStatusColor(status)}>
-              {displayLabel}
-            </Badge>
+            <HintTooltip content={getStatusDescription(status)}>
+              <Badge className={getStatusColor(status)}>
+                {displayLabel}
+              </Badge>
+            </HintTooltip>
             {hasActivated && (
-              <span
-                className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-sm"
-                title="MetaCTF account activated"
-              >
-                <Zap className="h-2.5 w-2.5" />
-              </span>
+              <HintTooltip content="Has signed in to MetaCTF" className="absolute -top-1 -right-1">
+                <span
+                  className="flex h-4 w-4 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-sm"
+                  aria-label="Has signed in to MetaCTF"
+                >
+                  <Zap className="h-2.5 w-2.5" />
+                </span>
+              </HintTooltip>
             )}
           </div>
         </div>
@@ -215,19 +220,16 @@ export const createCompetitorColumns = (
     header: "Compliance",
     cell: ({ row }) => {
       const competitor = row.original;
+      // 18+ only needs the participation agreement; under 18 needs the media release
+      const isAdult = Boolean(competitor.is_18_or_over);
+      const signed = Boolean(isAdult ? competitor.participation_agreement_date : competitor.media_release_date);
       return (
         <div className="text-center">
-          {competitor.is_18_or_over ? (
-            // 18+ only needs participation agreement
-            <div className={`px-2 py-1 text-xs font-medium rounded ${competitor.participation_agreement_date ? 'bg-green-600 text-white' : 'bg-red-600 text-white'}`}>
-              Agreement
-            </div>
-          ) : (
-            // Under 18 needs media release
-            <div className={`px-2 py-1 text-xs font-medium rounded ${competitor.media_release_date ? 'bg-green-600 text-white' : 'bg-red-600 text-white'}`}>
-              Release
-            </div>
-          )}
+          <HintTooltip content={getComplianceHint(isAdult, signed)} className="rounded">
+            <span className={`px-2 py-0.5 text-xs font-medium rounded ${signed ? 'bg-green-600 text-white' : 'bg-red-600 text-white'}`}>
+              {isAdult ? 'Agreement' : 'Release'}
+            </span>
+          </HintTooltip>
         </div>
       );
     },
@@ -288,17 +290,18 @@ export const createCompetitorColumns = (
       
       return (
         <div className="relative">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => !(isDisabled || globalDisabled) && setOpenDropdown(openDropdown === competitor.id ? null : competitor.id)}
-            className={`${(isDisabled || globalDisabled) ? 'bg-meta-muted text-meta-muted cursor-not-allowed' : 'bg-meta-accent text-white hover:bg-blue-600'}`}
-            disabled={isDisabled || globalDisabled}
-            title={title}
-          >
-            <span>{competitor.team_name || 'No Team'}</span>
-            <ChevronDown className="ml-2 h-3 w-3" />
-          </Button>
+          <HintTooltip content={title} childFocusable={!title}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => !(isDisabled || globalDisabled) && setOpenDropdown(openDropdown === competitor.id ? null : competitor.id)}
+              className={`${(isDisabled || globalDisabled) ? 'bg-meta-muted text-meta-muted cursor-not-allowed' : 'bg-meta-accent text-white hover:bg-blue-600'}`}
+              disabled={isDisabled || globalDisabled}
+            >
+              <span>{competitor.team_name || 'No Team'}</span>
+              <ChevronDown className="ml-2 h-3 w-3" />
+            </Button>
+          </HintTooltip>
           
           {openDropdown === competitor.id && !(isDisabled || globalDisabled) && (
             <div className="absolute top-full left-0 mt-1 bg-meta-card border border-meta-border rounded-lg shadow-lg z-10 min-w-32">
@@ -382,103 +385,115 @@ export const createCompetitorColumns = (
       return (
         <div className="flex items-center justify-end space-x-1 w-full">
           {competitor.game_platform_synced_at && onViewReportCard && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => onViewReportCard(competitor.id)}
-              title="View Report Card"
-              className="p-1 text-meta-light hover:text-meta-accent"
-            >
-              <FileText className="h-4 w-4" />
-            </Button>
+            <HintTooltip content={'View Report Card'} childFocusable>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => onViewReportCard(competitor.id)}
+                aria-label="View Report Card"
+                className="p-1 text-meta-light hover:text-meta-accent"
+              >
+                <FileText className="h-4 w-4" />
+              </Button>
+            </HintTooltip>
           )}
           {canSend && (
+            <HintTooltip content={globalDisabled ? (disableTooltip || 'Select a coach to edit') : 'Send for digital signature'} childFocusable={!mergedDisabled}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleSend}
+                aria-label="Send for digital signature"
+                className={`p-1 ${mergedDisabled ? 'text-meta-muted cursor-not-allowed' : 'text-meta-light hover:text-meta-accent'}`}
+                disabled={mergedDisabled}
+                aria-disabled={mergedDisabled}
+              >
+                <Send className="h-4 w-4" />
+              </Button>
+            </HintTooltip>
+          )}
+          <HintTooltip content={title ?? 'Edit competitor'} childFocusable={!mergedDisabled}>
             <Button
               variant="ghost"
               size="sm"
-              onClick={handleSend}
-              title={globalDisabled ? (disableTooltip || 'Select a coach to edit') : 'Send for digital signature'}
+              onClick={() => onEdit(competitor.id)}
+              aria-label="Edit competitor"
+              className={`p-1 ${mergedDisabled ? 'text-meta-muted cursor-not-allowed' : 'text-meta-light hover:text-meta-accent'}`}
+              disabled={mergedDisabled}
+            >
+              <Edit className="h-4 w-4" />
+            </Button>
+          </HintTooltip>
+          <HintTooltip content={globalDisabled ? (disableTooltip || 'Select a coach to edit') : 'Regenerate Profile Link & Send Email'} childFocusable={!mergedDisabled}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={async () => {
+                const newProfileUrl = await onRegenerateLink(competitor.id);
+                if (newProfileUrl) {
+                  const emailRegex = /.+@.+\..+/;
+                  // Always use competitor's own email (school or personal), never parent
+                  const recipients = [competitor.email_school, competitor.email_personal].filter((value): value is string => !!value && emailRegex.test(value))
+
+                  if (!recipients.length) {
+                    alert(`No valid email found for ${competitor.first_name} ${competitor.last_name}. Please add a school or personal email before sharing the profile link.`);
+                    return;
+                  }
+
+                  const template = emailTemplates.profileUpdate(
+                    competitor.first_name,
+                    newProfileUrl,
+                    coachName || 'Coach'
+                  );
+
+                  onProfileLinkPrepared({
+                    competitor,
+                    profileUrl: newProfileUrl,
+                    recipients,
+                    template,
+                    coachEmail,
+                    coachName,
+                  });
+                }
+              }}
+              aria-label="Regenerate profile link and send email"
               className={`p-1 ${mergedDisabled ? 'text-meta-muted cursor-not-allowed' : 'text-meta-light hover:text-meta-accent'}`}
               disabled={mergedDisabled}
               aria-disabled={mergedDisabled}
             >
-              <Send className="h-4 w-4" />
+              <LinkIcon className="h-4 w-4" />
             </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => onEdit(competitor.id)}
-            title={title}
-            className={`p-1 ${mergedDisabled ? 'text-meta-muted cursor-not-allowed' : 'text-meta-light hover:text-meta-accent'}`}
-            disabled={mergedDisabled}
-          >
-            <Edit className="h-4 w-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={async () => {
-              const newProfileUrl = await onRegenerateLink(competitor.id);
-              if (newProfileUrl) {
-                const emailRegex = /.+@.+\..+/;
-                // Always use competitor's own email (school or personal), never parent
-                const recipients = [competitor.email_school, competitor.email_personal].filter((value): value is string => !!value && emailRegex.test(value))
-
-                if (!recipients.length) {
-                  alert(`No valid email found for ${competitor.first_name} ${competitor.last_name}. Please add a school or personal email before sharing the profile link.`);
-                  return;
-                }
-
-                const template = emailTemplates.profileUpdate(
-                  competitor.first_name,
-                  newProfileUrl,
-                  coachName || 'Coach'
-                );
-
-                onProfileLinkPrepared({
-                  competitor,
-                  profileUrl: newProfileUrl,
-                  recipients,
-                  template,
-                  coachEmail,
-                  coachName,
-                });
-              }
-            }}
-            title={globalDisabled ? (disableTooltip || 'Select a coach to edit') : 'Regenerate Profile Link & Send Email'}
-            className={`p-1 ${mergedDisabled ? 'text-meta-muted cursor-not-allowed' : 'text-meta-light hover:text-meta-accent'}`}
-            disabled={mergedDisabled}
-            aria-disabled={mergedDisabled}
-          >
-            <LinkIcon className="h-4 w-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => !registerDisabled && onRegister(competitor.id)}
-            title={registerTooltip ?? 'Register on Game Platform'}
-            className={`p-1 ${registerDisabled ? 'text-meta-muted cursor-not-allowed' : 'text-meta-light hover:text-meta-accent'} ${isRegistering ? 'animate-pulse' : ''}`}
-            disabled={registerDisabled}
-            aria-disabled={registerDisabled}
-          >
-            {showTrophy ? (
-              <Trophy className="h-4 w-4" />
-            ) : (
-              <Gamepad2 className="h-4 w-4" />
-            )}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => onDisable(competitor.id)}
-            title={globalDisabled ? (disableTooltip || 'Select a coach to edit') : (competitor.is_active ? 'Disable Competitor' : 'Enable Competitor')}
-            className={`p-1 ${globalDisabled ? 'text-meta-muted cursor-not-allowed' : (competitor.is_active ? 'text-meta-light hover:text-meta-accent' : 'text-red-500 hover:text-red-600')}`}
-            disabled={globalDisabled}
-            aria-disabled={globalDisabled}
-          >
-            {competitor.is_active ? <Ban className="h-4 w-4" /> : <UserCheck className="h-4 w-4" />}
-          </Button>
+          </HintTooltip>
+          <HintTooltip content={registerTooltip ?? 'Register on Game Platform'} childFocusable={!registerDisabled}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => !registerDisabled && onRegister(competitor.id)}
+              aria-label="Register on Game Platform"
+              className={`p-1 ${registerDisabled ? 'text-meta-muted cursor-not-allowed' : 'text-meta-light hover:text-meta-accent'} ${isRegistering ? 'animate-pulse' : ''}`}
+              disabled={registerDisabled}
+              aria-disabled={registerDisabled}
+            >
+              {showTrophy ? (
+                <Trophy className="h-4 w-4" />
+              ) : (
+                <Gamepad2 className="h-4 w-4" />
+              )}
+            </Button>
+          </HintTooltip>
+          <HintTooltip content={globalDisabled ? (disableTooltip || 'Select a coach to edit') : (competitor.is_active ? 'Disable Competitor' : 'Enable Competitor')} childFocusable={!globalDisabled}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onDisable(competitor.id)}
+              aria-label={competitor.is_active ? 'Disable competitor' : 'Enable competitor'}
+              className={`p-1 ${globalDisabled ? 'text-meta-muted cursor-not-allowed' : (competitor.is_active ? 'text-meta-light hover:text-meta-accent' : 'text-red-500 hover:text-red-600')}`}
+              disabled={globalDisabled}
+              aria-disabled={globalDisabled}
+            >
+              {competitor.is_active ? <Ban className="h-4 w-4" /> : <UserCheck className="h-4 w-4" />}
+            </Button>
+          </HintTooltip>
         </div>
       );
     },

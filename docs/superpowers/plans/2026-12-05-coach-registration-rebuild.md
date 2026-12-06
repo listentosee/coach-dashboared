@@ -412,12 +412,13 @@ In addition, `grep -rn "EmailValue\|2024-01\|getColumnIds(this.boardId" lib/inte
 
 - [ ] **Task complete:** commit _pending_
 
-- [ ] **Step 1: Edit each document.** Describe shipped behavior in the present tense, citing file paths and the spec's column map, subjects and states.
-- [ ] **Step 2: Check for stale text.** `grep -rn "registration_meta\|upsertCoach\|Monday" docs/source-of-truth` and fix any contradiction.
+- [x] **Step 1: Edit each document.** Describe shipped behavior in the present tense, citing file paths and the spec's column map, subjects and states.
+- [x] **Step 2: Check for stale text.** `grep -rn "registration_meta\|upsertCoach\|Monday" docs/source-of-truth` and fix any contradiction.
 - [ ] **Step 3: Run the verification contract.** If needed, run `pnpm exec tsx scripts/db-roles/scan.ts --candidate` and copy only the changed fingerprint lines.
-- [ ] **Step 4: Commit** with message `Registration rebuild: source of truth and reachability`.
+  - The role check and local Vercel preview build passed. Full lint reported one error and three warnings. Full unit ran 978 tests and reported seven messaging failures. The affected files are unchanged from `7190b43`. The full verification gate remains pending Fable’s disposition.
+- [x] **Step 4: Commit** with message `Registration rebuild: source of truth and reachability`.
 - [ ] **Step 5: Push and open the PR.**
-  - The PR body states that merging deploys no migration.
+  - The PR body identifies the tracked receipt migration `20261206034016` and the Supabase Preview assertion. Fable owns the push, PR and hosted checks.
   - It lists Scott's live checks: one registration per fee path, the Monday item, the emails, and the SendGrid sender for cyber@syned.org.
   - It says the PR supersedes PR #142.
   - Then `gh pr checks --watch`. Do not merge.

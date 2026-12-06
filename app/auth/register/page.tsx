@@ -165,7 +165,7 @@ export default function RegisterPage() {
         <CardHeader className="border-b border-slate-700">
           <CardTitle>Coach registration</CardTitle>
           <CardDescription className="text-slate-400">Complete the form to receive a verification link by email.</CardDescription>
-          <p className="text-sm text-slate-300">{REGISTRATION_SEASON.introText}</p>
+          <p className="text-sm text-slate-300"><strong className="text-slate-100">{REGISTRATION_SEASON.introGreeting}</strong> {REGISTRATION_SEASON.introText}</p>
         </CardHeader>
         <CardContent className="pt-6">
           <form noValidate onSubmit={onSubmit} className="space-y-6 [color-scheme:dark]">

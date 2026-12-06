@@ -17912,7 +17912,7 @@
     "lib/coach-registration/emails.ts": "a36eb04a3b28ccdc0534801505132168cdcb5966bb38db7583b6b62ee78609f8",
     "lib/competitors/profile-update-token.ts": "610d999d5c688f432950666f9ffa76a729923ec0fa2d66e30ae71324bcc7571f",
     "lib/constants/enums.ts": "95ed573b4e673e42bbf0d7b7f3f288d7a58bc857beb35181859409dfc7daa061",
-    "lib/constants/registration-season.ts": "3f632272184f1cf7927c91a9f35ec2edfe1dc6bf437137a68350da2e51e9a737",
+    "lib/constants/registration-season.ts": "721ac2ce8e953766e14e64294d91d297686032de2bc0a879decfdea50bba0194",
     "lib/constants/registration-welcome-html.ts": "f2eaa7b5a361f656951efd50c9c4eb0501858c5159a58c61e5fef378f5b417d8",
     "lib/errors/index.ts": "d0a83433da13c358b24ed2d1e6b20e8049c8a19051e3570f9162196d55ff1e7f",
     "lib/identity/game-handle-format.ts": "88e76ca186980b24889dd57eacf9b55e225d4c05de81c4f0c2b35d933d07f95c",

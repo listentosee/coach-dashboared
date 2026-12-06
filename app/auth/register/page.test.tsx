@@ -258,9 +258,10 @@ describe('coach registration form', () => {
     expect(screen.getByText('Select at least one experience option.')).toBeTruthy()
   })
 
-  it('shows the undated intro and no season dates', () => {
+  it('shows the year-round greeting and no season dates', () => {
     render(<RegisterPage />)
-    expect(screen.getByText(REGISTRATION_SEASON.introText)).toBeTruthy()
+    expect(screen.getByText('Welcome, coach!').tagName).toBe('STRONG')
+    expect(screen.getByText(/practice for competitions throughout the year\./)).toBeTruthy()
     expect(screen.queryByText(/registration deadline/i)).toBeNull()
     expect(screen.queryByText(/\b20\d\d\b/)).toBeNull()
   })

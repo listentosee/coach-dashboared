@@ -144,7 +144,7 @@ export const registrationWelcomeHtml = `<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML
     <tbody>
       <tr>
         <td style="font-size:6px; line-height:10px; padding:0px 0px 0px 0px;" valign="top" align="center">
-          <img class="max-width" border="0" style="display:block; color:#000000; text-decoration:none; font-family:Helvetica, arial, sans-serif; font-size:16px; max-width:100% !important; width:100%; height:auto !important;" width="600" alt="" data-proportionally-constrained="true" data-responsive="true" src="https://cdn.mcauto-images-production.sendgrid.net/dfa9ef6f6c5bc13f/f45b61f3-8f39-40a5-9afb-40375944dbf6/6625x2839.jpg">
+          <img class="max-width" border="0" style="display:block; color:#000000; text-decoration:none; font-family:Helvetica, arial, sans-serif; font-size:16px; max-width:100% !important; width:100%; height:auto !important;" width="600" alt="Inland Empire Mayors Cyber Cup" data-proportionally-constrained="true" data-responsive="true" src="https://coach.cyber-guild.org/email/mayors-cup-header.jpg">
         </td>
       </tr>
     </tbody>

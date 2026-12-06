@@ -17913,7 +17913,7 @@
     "lib/competitors/profile-update-token.ts": "610d999d5c688f432950666f9ffa76a729923ec0fa2d66e30ae71324bcc7571f",
     "lib/constants/enums.ts": "95ed573b4e673e42bbf0d7b7f3f288d7a58bc857beb35181859409dfc7daa061",
     "lib/constants/registration-season.ts": "3f632272184f1cf7927c91a9f35ec2edfe1dc6bf437137a68350da2e51e9a737",
-    "lib/constants/registration-welcome-html.ts": "ec7cb1c3b4976d8b8e9e102e616e62190b9547c577dfd4d93584adddef08cbe6",
+    "lib/constants/registration-welcome-html.ts": "f2eaa7b5a361f656951efd50c9c4eb0501858c5159a58c61e5fef378f5b417d8",
     "lib/errors/index.ts": "d0a83433da13c358b24ed2d1e6b20e8049c8a19051e3570f9162196d55ff1e7f",
     "lib/identity/game-handle-format.ts": "88e76ca186980b24889dd57eacf9b55e225d4c05de81c4f0c2b35d933d07f95c",
     "lib/identity/game-handle.ts": "b040c6c966346cb474b8dfb168d6719f0c30b3e3fa6f1d6734d32c11a7d4488e",

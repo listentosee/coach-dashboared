@@ -11,6 +11,7 @@ import { PageToolbar, CountStrip } from '@/components/dashboard/page-toolbar';
 import { HintTooltip, InfoHint } from '@/components/dashboard/hint-tooltip';
 import { RELEASE_STATUS_HINTS, RELEASE_ACTION_HINTS, getReleaseStatusHint } from '@/lib/utils/release-status';
 import { ALL_COACHES_REASON, withDisabledReason } from '@/lib/utils/disabled-reason';
+import { getDivisionBadge } from '@/lib/utils/division-badge';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { DataTable } from '@/components/ui/data-table';
@@ -733,19 +734,22 @@ export default function ReleaseManagementPage() {
       ),
       cell: ({ row }) => {
         const competitor = row.original.competitor;
-        const divisionLabel = competitor.division
-          ? competitor.division.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
-          : 'No Division';
-        const gradeLabel = competitor.grade ? `Grade ${competitor.grade}` : 'Grade N/A';
+        const division = getDivisionBadge(competitor.division, null, { ignoreCollegeTrack: true });
+        // Name and division badge on one line; Adult/Minor and the signer's email beneath.
         return (
           <div>
-            <div className="font-medium text-meta-light">
-              {competitor.first_name} {competitor.last_name}
+            <div className="flex items-center gap-2 whitespace-nowrap">
+              <span className="font-medium text-meta-light">
+                {competitor.first_name} {competitor.last_name}
+              </span>
+              {division && (
+                <HintTooltip content={division.hint} className="rounded">
+                  <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none ${division.className}`}>
+                    {division.code}
+                  </span>
+                </HintTooltip>
+              )}
             </div>
-            <div className="text-sm text-meta-muted">
-              {divisionLabel} • {gradeLabel.replace('Grade ', 'G ')}
-            </div>
-            <div className="text-xs text-meta-muted">{competitor.school}</div>
             <div className="text-xs text-meta-muted">
               {competitor.is_18_or_over ? 'Adult' : 'Minor'} •{' '}
               {(() => {

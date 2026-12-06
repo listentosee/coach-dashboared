@@ -9,9 +9,17 @@ const BADGES: Record<string, DivisionBadge> = {
   college_adult_ed: { code: 'ROP', hint: 'Adult Ed / Continuing Ed', className: 'bg-orange-600 text-white' },
 };
 
-export function getDivisionBadge(division?: string | null, programTrack?: string | null): DivisionBadge | null {
+// Releases shows every college competitor as CC: the track does not matter there.
+const COLLEGE_ANY_TRACK: DivisionBadge = { code: 'CC', hint: 'College', className: 'bg-amber-600 text-white' };
+
+export function getDivisionBadge(
+  division?: string | null,
+  programTrack?: string | null,
+  options: { ignoreCollegeTrack?: boolean } = {},
+): DivisionBadge | null {
   if (!division) return null;
   if (division === 'college') {
+    if (options.ignoreCollegeTrack) return COLLEGE_ANY_TRACK;
     return programTrack === 'adult_ed' ? BADGES.college_adult_ed : BADGES.college_traditional;
   }
   return BADGES[division] ?? null;

@@ -9,7 +9,7 @@ import { CredentialUnavailableError } from '@/lib/secrets/errors'
 import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions'
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
 import { getUserById } from '@/lib/supabase/auth-admin'
-import { coachRegistrationSchema } from '@/lib/validation/coach-registration'
+import { legacyCoachRegistrationSchema as coachRegistrationSchema } from '@/lib/validation/coach-registration'
 import { findEmailConflicts, normalizeEmail } from '@/lib/validation/email-uniqueness'
 
 const tokenSchema = z.string().trim().min(1).max(2048)

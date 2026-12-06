@@ -12,8 +12,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { TurnstileWidget, type TurnstileWidgetHandle } from '@/components/auth/turnstile-widget'
 import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions'
 import {
-  addressFields, coachRegistrationSchema, experienceOptions, feeOptions, organizationOptions,
-  shippingOptions, type CoachRegistration,
+  addressFields, legacyCoachRegistrationSchema as coachRegistrationSchema, experienceOptions, feeOptions, organizationOptions,
+  shippingOptions, type LegacyCoachRegistration as CoachRegistration,
 } from '@/lib/validation/coach-registration'
 
 // The site's dark theme in Tailwind's slate palette (globals.css meta colors).

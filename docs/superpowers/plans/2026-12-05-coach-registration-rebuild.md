@@ -126,6 +126,7 @@ Column report: _pending_
 ### Task 2: Season config and the v2 registration schema
 
 **Files:**
+- Adapt the existing page and route imports to use the legacy schema until Task 3 (Fable answer 1).
 - Create: `lib/constants/registration-season.ts`
 - Modify: `lib/validation/coach-registration.ts`
 - Test: `lib/validation/coach-registration.test.ts` (new)
@@ -157,23 +158,23 @@ Column report: _pending_
 
 **Contract preservation:** the field names `firstName`, `lastName`, `email`, `mobileNumber`, `organizationType`, `shipping`, `participated`, `experience`, `feeOption`, `comments`, `allStudentsOver18`, `liveScanCompleted` and `mandatedReporterCompleted` keep their meaning.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** see report
 
-- [ ] **Step 1: Write failing tests** in `coach-registration.test.ts`:
+- [x] **Step 1: Write failing tests** in `coach-registration.test.ts`:
   - `requires the school fields only for CA Education`: school name, street, city, state, zip and district are required, and region is optional.
   - `requires the organization fields only for Other`: name, street, city and zip.
   - `rejects answers from the hidden branch`: a CA Education submission that carries `organization` fails.
   - `requires participation years only when participated is Yes`, and drops them when No.
-  - `hides Live Scan and Mandated Reporter answers when all students are over 18`: `buildRegistrationMeta` stores `false` for both.
+  - `hides Live Scan and Mandated Reporter answers when all students are over 18`: the parsed form stores `false` for both and the v2 metadata omits both profile-column keys.
   - `requires payment choice only for fee-paying options`.
   - `requires amount, reason and other funding only for scholarship`.
   - `caps long answers at 1000 and short answers at 200`.
   - `buildRegistrationMeta produces the v2 shape`, with an `expect(...).toEqual({...})` per branch.
   - `registrationSchoolName returns school.name or organization.name`.
-- [ ] **Step 2: Run** `pnpm exec vitest run lib/validation/coach-registration.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement both files.** Form shape: `school?: { name, street, city, state, zip, district, region }`, `organization?: { name, street, city, zip }`, `alternateAddress: string`, `participationYears: string[]`, `paymentChoice?`, `scholarship?: { amount, reason, otherFunding }`.
-- [ ] **Step 4: Run** the tests. Expected: PASS.
-- [ ] **Step 5: Commit** with message `Registration: season config and v2 schema`, ending with the `SOT: none — schema only; SOT updated in Task 7` trailer.
+- [x] **Step 2: Run** `pnpm exec vitest run lib/validation/coach-registration.test.ts`. Expected: FAIL.
+- [x] **Step 3: Implement both files.** Form shape: `school?: { name, street, city, state, zip, district, region }`, `organization?: { name, street, city, zip }`, `alternateAddress: string`, `participationYears: string[]`, `paymentChoice?`, `scholarship?: { amount, reason, otherFunding }`.
+- [x] **Step 4: Run** the tests. Expected: PASS.
+- [x] **Step 5: Commit** with message `Registration: season config and v2 schema`, ending with the `SOT: none — schema only; SOT updated in Task 7` trailer.
 
 ### Task 3: The form page and the register route
 

@@ -153,11 +153,7 @@ export const registrationWelcomeHtml = `<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML
       <tr>
         <td style="padding:18px 0px 18px 0px; line-height:22px; text-align:inherit;" height="100%" valign="top" bgcolor="" role="module-content"><div><div style="font-family: inherit; text-align: inherit">Greetings, coach {{lastName}},</div>
 <div style="font-family: inherit; text-align: inherit"><br>
-Thank you for registering for the 2026 IE Mayors Cup. Your registration is complete and your Coach Dashboard is ready.&nbsp;</div>
-<div style="font-family: inherit; text-align: inherit"><br></div>
-<div style="font-family: inherit; text-align: inherit">If your students are already competing in <strong>CyberPatriot, NCL</strong> or other competitions, the&nbsp;<strong>MetaCTF Practice Environment</strong>&nbsp;can take their skills — and your team’s performance — to the next level. With&nbsp;year-round access,&nbsp;students can train on real-world cybersecurity challenges that directly reinforce competition skills.&nbsp;Don’t wait&nbsp;to upload your students into the <strong>Dashboard</strong> using the&nbsp;<strong>Bulk Upload</strong>&nbsp;tool.</div>
-<div style="font-family: inherit; text-align: inherit"><br></div>
-<div style="font-family: inherit; text-align: inherit"><strong>NOTE: </strong>You are not restricted on the number of students you can enter or the number of teams. We are aiming to have you expose as many students as possible to cybersecurity.&nbsp;</div><div></div></div></td>
+Welcome! Your registration is complete and your Coach Dashboard is ready.</div><div></div></div></td>
       </tr>
     </tbody>
   </table><table border="0" cellpadding="0" cellspacing="0" class="module" data-role="module-button" data-type="button" role="module" style="table-layout:fixed;" width="100%" data-muid="80c0c820-2fd4-42f6-9339-e216d2b09eda">
@@ -179,13 +175,18 @@ Thank you for registering for the 2026 IE Mayors Cup. Your registration is compl
     </table><table class="module" role="module" data-type="text" border="0" cellpadding="0" cellspacing="0" width="100%" style="table-layout: fixed;" data-muid="437a1c9d-be82-4317-8195-51b0f37fc4cb" data-mc-module-version="2019-10-22">
     <tbody>
       <tr>
-        <td style="padding:20px 0px 5px 0px; line-height:22px; text-align:inherit;" height="100%" valign="top" bgcolor="" role="module-content"><div><div style="font-family: inherit; text-align: inherit">Sign in with the email address and password you used to register. We recommend you bookmark the dashboard URL&nbsp;<a href="https://coach.cyber-guild.org" title="https://coach.cyber-guild.org">https://coach.cyber-guild.org</a>.</div><div></div></div></td>
+        <td style="padding:20px 0px 5px 0px; line-height:22px; text-align:inherit;" height="100%" valign="top" bgcolor="" role="module-content"><div><div style="font-family: inherit; text-align: inherit">Sign in with the email address and password you used to register, and bookmark <a href="https://coach.cyber-guild.org" title="https://coach.cyber-guild.org">coach.cyber-guild.org</a>.</div><div></div></div></td>
       </tr>
     </tbody>
   </table><table class="module" role="module" data-type="text" border="0" cellpadding="0" cellspacing="0" width="100%" style="table-layout: fixed;" data-muid="2521e8a2-2a9f-4534-85e5-c8ef23f97628" data-mc-module-version="2019-10-22">
     <tbody>
       <tr>
-        <td style="padding:18px 0px 15px 0px; line-height:22px; text-align:inherit;" height="100%" valign="top" bgcolor="" role="module-content"><div><div style="font-family: inherit; text-align: inherit">The new FERPA-compliant dashboard streamlines onboarding, student management, team assignments, and real-time progress tracking—with integrated messaging and one-click provisioning to MetaCTF. Training materials and the workflow document are in the Coach Library on your dashboard.</div><div></div></div></td>
+        <td style="padding:18px 0px 15px 0px; line-height:22px; text-align:inherit;" height="100%" valign="top" bgcolor="" role="module-content"><div><div style="font-family: inherit; text-align: inherit"><strong>Getting started</strong></div>
+<ul style="margin:8px 0 0 0; padding-left:20px;">
+<li>Add your students with the <strong>Bulk Upload</strong> tool. There’s no limit on students or teams.</li>
+<li>Through our MetaCTF partnership, students get year-round practice labs, monthly Flash CTF challenges and one-click access from your dashboard.</li>
+<li>Training materials and the workflow document are in the Coach Library.</li>
+</ul><div></div></div></td>
       </tr>
     </tbody>
   </table><table border="0" cellpadding="0" cellspacing="0" class="module" data-role="module-button" data-type="button" role="module" style="table-layout:fixed;" width="100%" data-muid="3af021b4-a002-431e-9613-d665907d3ce1">
@@ -207,9 +208,7 @@ Thank you for registering for the 2026 IE Mayors Cup. Your registration is compl
     </table><table class="module" role="module" data-type="text" border="0" cellpadding="0" cellspacing="0" width="100%" style="table-layout: fixed;" data-muid="bb32fe4b-9068-4f13-a666-e56de728d7c9" data-mc-module-version="2019-10-22">
     <tbody>
       <tr>
-        <td style="padding:15px 0px 10px 0px; line-height:22px; text-align:inherit;" height="100%" valign="top" bgcolor="" role="module-content"><div><div style="font-family: inherit; text-align: inherit">We are excited about our new partnership with MetaCTF which is giving students and coaches year-round access to on demand labs and practice, monthly Flash CTF challenges with prizes, and seamless integration through the Coach Dashboard.</div>
-<div style="font-family: inherit; text-align: inherit"><br></div>
-<div style="font-family: inherit; text-align: inherit">If you have any questions, or need support, please send us an in-app message in your Coach Dashboard.&nbsp;</div><div></div></div></td>
+        <td style="padding:15px 0px 10px 0px; line-height:22px; text-align:inherit;" height="100%" valign="top" bgcolor="" role="module-content"><div><div style="font-family: inherit; text-align: inherit">Questions? Send us an in-app message from your dashboard.</div><div></div></div></td>
       </tr>
     </tbody>
   </table><table class="module" role="module" data-type="text" border="0" cellpadding="0" cellspacing="0" width="100%" style="table-layout: fixed;" data-muid="17e8b4ce-98c2-4d91-b6d3-0fe841a6ab55" data-mc-module-version="2019-10-22">

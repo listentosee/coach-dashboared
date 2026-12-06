@@ -258,12 +258,11 @@ describe('coach registration form', () => {
     expect(screen.getByText('Select at least one experience option.')).toBeTruthy()
   })
 
-  it('shows the event header from the season config', () => {
+  it('shows the undated intro and no season dates', () => {
     render(<RegisterPage />)
-    expect(screen.getByText(new RegExp(REGISTRATION_SEASON.eventDate))).toBeTruthy()
-    expect(screen.getByText(new RegExp(REGISTRATION_SEASON.location))).toBeTruthy()
-    expect(screen.getByText(new RegExp(REGISTRATION_SEASON.registrationDeadline))).toBeTruthy()
     expect(screen.getByText(REGISTRATION_SEASON.introText)).toBeTruthy()
+    expect(screen.queryByText(/registration deadline/i)).toBeNull()
+    expect(screen.queryByText(/\b20\d\d\b/)).toBeNull()
   })
 
   it('shows school fields for CA Education and organization fields for Other', () => {

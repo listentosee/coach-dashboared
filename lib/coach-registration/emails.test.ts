@@ -137,16 +137,26 @@ describe('registration email rendering', () => {
     const { subject, html, text } = renderRegistrationEmail('welcome', { lastName: '<Coach>&' })
     expect(subject).toBe('Ready, Set, Go Coaches!!!')
     expect(html).toContain('Greetings, coach &lt;Coach&gt;&amp;,')
-    expect(html).toContain('Your registration is complete and your Coach Dashboard is ready.')
-    expect(html).toContain('Sign in with the email address and password you used to register.')
-    expect(html).toContain('Training materials and the workflow document are in the Coach Library on your dashboard.')
+    expect(html).toContain('Welcome! Your registration is complete and your Coach Dashboard is ready.')
+    expect(html).toContain('Sign in with the email address and password you used to register, and bookmark')
+    expect(html).toContain('<strong>Getting started</strong>')
+    expect(html).toContain('Training materials and the workflow document are in the Coach Library.')
+    expect(html).toContain('Questions? Send us an in-app message from your dashboard.')
     expect(html).toContain('href="https://coach.cyber-guild.org/dashboard/library"')
     expect(html).toContain('src="https://cdn.mcauto-images-production.sendgrid.net/')
     expect(html).not.toMatch(/vimeo\.com|syned\.org\/learn|<Coach>|\{\{\w+\}\}/)
     expect(text).toContain('COACH LIBRARY (https://coach.cyber-guild.org/dashboard/library)')
     expect(text).toContain('COACH DASHBOARD (https://coach.cyber-guild.org)')
     expect(text).toContain('Greetings, coach <Coach>&,')
-    expect(text).not.toMatch(/@media|&nbsp;/)
+    expect(text).not.toMatch(/@media|&nbsp;|&rsquo;/)
+    expect(text).not.toMatch(/\b20\d\d\b/)
+  })
+
+  it('keeps every registration email template free of season years and dates', () => {
+    for (const [kind, { subject, body }] of Object.entries(REGISTRATION_SEASON.emails)) {
+      if (kind === 'welcome') continue
+      expect(subject + body, kind).not.toMatch(/\b20\d\d\b|this year|season/)
+    }
   })
 
   it('includes the payment destination in both versions of the payment email', () => {

@@ -32,18 +32,24 @@ describe('Vault allowlist retirement renderer', () => {
     expect(() => vaultReaderSource(invalid)).toThrow(/differs from the shipped reader/)
   })
 
-  it('admits exactly two SAML names to the three approved workload roles', () => {
+  it('admits two SAML names to their approved roles and the Monday verifier to ingress only', () => {
     const pairs = vaultAllowlistPairs(liveManifest);
-    expect(pairs).toHaveLength(28);
+    expect(pairs).toHaveLength(29);
+    expect(pairs.filter(([, name]) => name === 'MONDAY_WEBHOOK_SECRET')).toEqual([
+      ['coach_ingress', 'MONDAY_WEBHOOK_SECRET'],
+    ]);
     expect(pairs.filter(([role]) => role === 'coach_student')).toEqual([
       ['coach_student', 'GAME_PLATFORM_SAML_CERTIFICATE'], ['coach_student', 'GAME_PLATFORM_SAML_PRIVATE_KEY'],
     ]);
     const expandedStudent = structuredClone(liveManifest);
     expandedStudent.readers.gamePlatformSso.roles.push('coach_student');
-    expect(() => vaultReaderSource(expandedStudent)).toThrow(/approved SAML readers/);
+    expect(() => vaultReaderSource(expandedStudent)).toThrow(/approved SAML and Monday readers/);
     const expandedIngress = structuredClone(liveManifest);
     expandedIngress.readers.gamePlatformSamlKey.roles.push('coach_ingress');
-    expect(() => vaultReaderSource(expandedIngress)).toThrow(/approved SAML readers/);
+    expect(() => vaultReaderSource(expandedIngress)).toThrow(/approved SAML and Monday readers/);
+    const expandedMonday = structuredClone(liveManifest);
+    expandedMonday.readers.mondayWebhookVerify.roles.push('coach_app');
+    expect(() => vaultReaderSource(expandedMonday)).toThrow(/approved SAML and Monday readers/);
   });
 
   it('rejects unrelated substitutions with the same number of roles and names', () => {

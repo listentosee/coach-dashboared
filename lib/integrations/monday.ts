@@ -94,6 +94,30 @@ export class MondayClient {
     });
   }
 
+  async getCoachItemStatus(itemId: string): Promise<{ boardId: string; statusText: string | null } | null> {
+    const result = await this.requestGraphql<{
+      items: Array<{ board: { id: string }; column_values: Array<{ text: string | null }> }>;
+    }>(
+      `query CoachItemStatus($itemId: ID!) {
+        items(ids: [$itemId]) {
+          board { id }
+          column_values(ids: ["${MONDAY_COACH_COLUMNS.status}"]) { text }
+        }
+      }`,
+      { itemId },
+    );
+    if (!Array.isArray(result.items)) {
+      throw new MondayError('Monday did not return coach items', 'invalid_response');
+    }
+
+    const item = result.items[0];
+    if (!item) return null;
+    if (typeof item.board?.id !== 'string' || !Array.isArray(item.column_values)) {
+      throw new MondayError('Monday did not return the coach board and columns', 'invalid_response');
+    }
+    return { boardId: item.board.id, statusText: item.column_values[0]?.text ?? null };
+  }
+
   async upsertCoach(profile: MondayCoachRecord): Promise<string> {
     const email = profile.email.trim().toLowerCase();
     if (!email) throw new MondayError('Monday coach upsert requires an email', 'missing_email_column');

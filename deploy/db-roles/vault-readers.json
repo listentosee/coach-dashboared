@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "migrationVersion": "20261205120400",
+  "migrationVersion": "20261206180000",
   "gatewayRole": "authenticator",
   "definerOwner": "postgres",
   "audience": "authenticated",
@@ -128,6 +128,13 @@
       "environmentVariable": "MONDAY_API_TOKEN",
       "roles": [
         "coach_app"
+      ]
+    },
+    "mondayWebhookVerify": {
+      "secretName": "MONDAY_WEBHOOK_SECRET",
+      "environmentVariable": "MONDAY_WEBHOOK_SECRET",
+      "roles": [
+        "coach_ingress"
       ]
     },
     "sendgridMail": {

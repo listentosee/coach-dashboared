@@ -153,6 +153,15 @@
     "proof": "The Vercel build emits this POST with a private schedule/v1beta trigger. Verify the hosted schedule target and the paused worker result before queue activation."
   },
   {
+    "path": "app/api/monday/webhook/route.ts",
+    "line": 27,
+    "column": 1,
+    "issue": "ingress",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Scott approved the Monday welcome webhook on 2026-12-06. Verify the public limiter and the coach_ingress URL key before JSON parsing. Confirm the fresh Registered Coaches item check and the signed-out coach_app origin for the finalized v2 profile and welcome receipt operations. Hosted review is pending with Fable."
+  },
+  {
     "path": "app/api/public/schools/route.ts",
     "line": 11,
     "column": 31,

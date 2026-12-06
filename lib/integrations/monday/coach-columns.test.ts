@@ -81,6 +81,7 @@ describe('Monday coach columns', () => {
       text_mktzba06: feeOptions[0],
       text4: 'Fixture note',
       dropdown_mkwhth7p: { labels: ['Submitted'] },
+      status5: { label: 'Form Submision' },
     })
   })
 
@@ -102,6 +103,7 @@ describe('Monday coach columns', () => {
       text_mktzk7y2: 'Fixture reason',
       text_mktzz749: 'Fixture other funding',
       dropdown_mkwhth7p: { labels: ['Scholarship'] },
+      status5: { label: 'Scholarship Approval' },
     })
   })
 
@@ -125,6 +127,18 @@ describe('Monday coach columns', () => {
     for (const coach of [schoolCoach, otherCoach]) {
       expect(buildCoachColumnValues(coach, 'create')).not.toHaveProperty('board_relation_mktt2wjr')
       expect(buildCoachColumnValues(coach, 'update').board_relation_mktt2wjr).toBeNull()
+    }
+  })
+
+  it.each([
+    ['waived', schoolCoach.meta, 'Submitted', 'Form Submision'],
+    ['scholarship', otherCoach.meta, 'Scholarship', 'Scholarship Approval'],
+    ['payment', { ...otherCoach.meta, payment_choice: paymentChoiceOptions[1], scholarship: undefined }, 'Payment', 'Payment Confirmation Needed'],
+  ] as const)('writes Form State and Status on create and update for %s', (_feePath, meta, formState, status) => {
+    for (const operation of ['create', 'update'] as const) {
+      const columns = buildCoachColumnValues({ ...schoolCoach, meta }, operation)
+      expect(columns.dropdown_mkwhth7p).toEqual({ labels: [formState] })
+      expect(columns.status5).toEqual({ label: status })
     }
   })
 

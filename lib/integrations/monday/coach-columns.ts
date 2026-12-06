@@ -26,7 +26,8 @@ export const MONDAY_COACH_COLUMNS = {
   scholarshipReason: 'text_mktzk7y2',
   otherFunding: 'text_mktzz749',
   comments: 'text4',
-  status: 'dropdown_mkwhth7p',
+  formState: 'dropdown_mkwhth7p',
+  status: 'status5',
 } as const;
 
 export type MondayCoachRecord = {
@@ -46,6 +47,12 @@ export function coachStatusLabel(meta: RegistrationMetaV2): 'Submitted' | 'Payme
   if (meta.payment_choice === paymentChoiceOptions[0]) return 'Scholarship';
   return 'Payment';
 }
+
+export const MONDAY_COACH_STATUS_LABELS = {
+  Submitted: 'Form Submision',
+  Scholarship: 'Scholarship Approval',
+  Payment: 'Payment Confirmation Needed',
+} as const;
 
 export function toMondayPhone(raw: string): { phone: string; countryShortName: 'US' } | null {
   const number = raw.trim();
@@ -94,7 +101,9 @@ export function buildCoachColumnValues(input: MondayCoachRecord, operation: 'cre
   if (meta.all_students_over_18) values[columns.allStudentsOver18] = { checked: 'true' };
   if (input.liveScanCompleted) values[columns.liveScanCompleted] = { checked: 'true' };
   if (input.mandatedReporterCompleted) values[columns.mandatedReporterCompleted] = { checked: 'true' };
-  values[columns.status] = { labels: [coachStatusLabel(meta)] };
+  const formState = coachStatusLabel(meta);
+  values[columns.formState] = { labels: [formState] };
+  values[columns.status] = { label: MONDAY_COACH_STATUS_LABELS[formState] };
 
   // Monday accepts null for the mapped text, phone, dropdown, checkbox and connect boards columns.
   if (operation === 'update') {

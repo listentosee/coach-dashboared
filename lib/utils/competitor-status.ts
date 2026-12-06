@@ -62,14 +62,15 @@ export const COMPETITOR_STATUS_HINTS: Record<string, string> = {
 
 // Tooltips for the Competitors row: action icons, team picker and Game Platform pill.
 // Each tip names its own action; a disabled control adds the reason (see lib/utils/disabled-reason).
+// Wording follows the Coach Library guides, checked against the code (link: 7-day, single-use RPC).
 export const COMPETITOR_ACTION_HINTS = {
   viewReportCard: 'View report card',
-  sendRelease: 'Send the release for digital signature',
-  edit: 'Edit competitor',
-  profileLink: 'Make a new profile link and email it to the competitor',
+  sendRelease: 'Email the release for digital signature: to the parent/guardian, or to the competitor if 18+',
+  edit: 'Edit basic info: name, 18+, division, grade, emails',
+  profileLink: 'Make a new profile link and email it to the student. Single use, expires in 7 days, replaces the old link',
   assignTeam: 'Assign to a team',
-  disable: 'Disable competitor',
-  enable: 'Enable competitor',
+  disable: 'Mark inactive (records are kept). Click again to re-enable',
+  enable: 'Re-enable this competitor',
   inactive: 'competitor is disabled',
   // Game platform onboarding is automatic; these describe state, not an action.
   gameRegistered: 'On the game platform. The system added them automatically.',

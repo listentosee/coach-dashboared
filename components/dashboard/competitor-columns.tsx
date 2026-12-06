@@ -403,7 +403,7 @@ export const createCompetitorColumns = (
                 variant="ghost"
                 size="sm"
                 onClick={handleSend}
-                aria-label={HINTS.sendRelease}
+                aria-label="Send release for digital signature"
                 className={`p-1 ${mergedDisabled ? 'text-meta-muted cursor-not-allowed' : 'text-meta-light hover:text-meta-accent'}`}
                 disabled={mergedDisabled}
                 aria-disabled={mergedDisabled}
@@ -456,7 +456,7 @@ export const createCompetitorColumns = (
                   });
                 }
               }}
-              aria-label={HINTS.profileLink}
+              aria-label="Make a new profile link and email it"
               className={`p-1 ${mergedDisabled ? 'text-meta-muted cursor-not-allowed' : 'text-meta-light hover:text-meta-accent'}`}
               disabled={mergedDisabled}
               aria-disabled={mergedDisabled}

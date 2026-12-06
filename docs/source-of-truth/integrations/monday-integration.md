@@ -49,7 +49,7 @@ The public lookup and relation behavior were verified with mocked Monday respons
 
 ## Welcome webhook
 
-When a board operator sets Status to `Completed`, board automation `484471888` can POST to `/api/monday/webhook?key=<MONDAY_WEBHOOK_SECRET>`. The endpoint applies the public IP rate limit and checks the URL key against the `coach_ingress` Vault reader using a constant-time comparison before reading JSON. An authorized verification request echoes the Monday challenge.
+When a board operator sets Status to `Completed`, board automation `484471888` can POST to `/api/monday/webhook?key=<MONDAY_WEBHOOK_SECRET>`. The endpoint applies the public IP rate limit at the shared-egress budget (120 requests per minute), so a bulk Status change is not throttled, and checks the URL key against the `coach_ingress` Vault reader using a constant-time comparison before reading JSON. An authorized verification request echoes the Monday challenge.
 
 The endpoint uses the event's board and item IDs to re-read the item with the `coach_app` Monday credential. It reads the board ID and `status5` text. The board must be Registered Coaches (`9846525471`) and the current Status must be exactly `Completed`. With the central signed-out client, the webhook finds a matching finalized v2 coach profile and sends the welcome to its email address. [Webhook route](../../../app/api/monday/webhook/route.ts) · [Monday webhooks](https://developer.monday.com/api-reference/reference/webhooks)
 

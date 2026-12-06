@@ -58,7 +58,7 @@ Each step runs in order.
    - Compare it with the `key` query value using `crypto.timingSafeEqual` on equal-length buffers.
    - A missing or wrong key returns 401 and reads no body.
    - If the credential is unavailable, return 503.
-   - Apply `rejectPublicRateLimit` before the key check.
+   - Apply `rejectPublicRateLimit` with `RATE_LIMITS.serviceBroker` (120 per minute) before the key check. Monday sends from shared egress, so the default 10-per-minute budget would throttle a bulk Status change (audit change, 2026-12-06).
 2. **Challenge.** If the JSON body has a string `challenge`, return `{ challenge }` with 200.
 3. **Trigger only.**
    - Parse `event.boardId` and `event.pulseId` as numeric strings with Zod. Ignore every other field, including the label.

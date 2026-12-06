@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { rejectPublicRateLimit } from '@/lib/api/public-rate-limit'
+import { RATE_LIMITS } from '@/lib/rate-limit'
 import { renderRegistrationEmail } from '@/lib/coach-registration/emails'
 import { REGISTRATION_SEASON } from '@/lib/constants/registration-season'
 import { MondayClient } from '@/lib/integrations/monday'
@@ -25,7 +26,8 @@ function ignored() {
 }
 
 export async function POST(request: NextRequest) {
-  const limited = rejectPublicRateLimit(request, 'monday-webhook')
+  // Monday sends every board event from shared egress, so a bulk Status change must not hit the 10/minute auth budget.
+  const limited = rejectPublicRateLimit(request, 'monday-webhook', RATE_LIMITS.serviceBroker)
   if (limited) return limited
 
   const key = request.nextUrl.searchParams.get('key')

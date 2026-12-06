@@ -219,7 +219,7 @@
     },
     {
       "path": "app/api/monday/webhook/route.ts",
-      "line": 68,
+      "line": 70,
       "column": 22,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -3595,7 +3595,7 @@
     },
     {
       "path": "app/api/monday/webhook/route.ts",
-      "line": 69,
+      "line": 71,
       "column": 58,
       "kind": "table",
       "object": "public.profiles",
@@ -3611,7 +3611,7 @@
       "origins": [
         {
           "path": "app/api/monday/webhook/route.ts",
-          "line": 68,
+          "line": 70,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -3622,7 +3622,7 @@
       "ingresses": [
         {
           "path": "app/api/monday/webhook/route.ts",
-          "line": 27,
+          "line": 28,
           "column": 1,
           "entry": "POST",
           "evidence": []
@@ -3631,7 +3631,7 @@
     },
     {
       "path": "app/api/monday/webhook/route.ts",
-      "line": 80,
+      "line": 82,
       "column": 59,
       "kind": "table",
       "object": "public.activity_logs",
@@ -3647,7 +3647,7 @@
       "origins": [
         {
           "path": "app/api/monday/webhook/route.ts",
-          "line": 68,
+          "line": 70,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -3658,7 +3658,7 @@
       "ingresses": [
         {
           "path": "app/api/monday/webhook/route.ts",
-          "line": 27,
+          "line": 28,
           "column": 1,
           "entry": "POST",
           "evidence": []
@@ -3667,7 +3667,7 @@
     },
     {
       "path": "app/api/monday/webhook/route.ts",
-      "line": 103,
+      "line": 105,
       "column": 31,
       "kind": "table",
       "object": "public.activity_logs",
@@ -3692,7 +3692,7 @@
       "origins": [
         {
           "path": "app/api/monday/webhook/route.ts",
-          "line": 68,
+          "line": 70,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -3703,7 +3703,7 @@
       "ingresses": [
         {
           "path": "app/api/monday/webhook/route.ts",
-          "line": 27,
+          "line": 28,
           "column": 1,
           "entry": "POST",
           "evidence": []
@@ -15254,7 +15254,7 @@
         },
         {
           "path": "app/api/monday/webhook/route.ts",
-          "line": 27,
+          "line": 28,
           "column": 1,
           "entry": "POST",
           "evidence": []
@@ -17841,7 +17841,7 @@
     "app/api/messaging/conversations/[id]/messages/route.ts": "59af0db8ea554e1d3b5140249e2f4a377fd1369df1b2083d7c99b76cb3457f54",
     "app/api/messaging/read-status/route.ts": "382b2ae5f5f0c840650bfe208c973622a70a94774f9fce627dcf9125baf90e8c",
     "app/api/metactf/sso/route.ts": "155fa7d9c16318f296f11ec16ec7bbbd7f9705d2e442a7dd439bc6019c8534d7",
-    "app/api/monday/webhook/route.ts": "4cc6420390b9542c2319cbe7cb9cd7230b6e3e69c2ac4cf71a5627c848503880",
+    "app/api/monday/webhook/route.ts": "0d020beab950b2dc9a4f876d8b69cf43604e0e7eae306a7350cbe2a8c3935877",
     "app/api/public/schools/route.ts": "05bceac9a25b17d318e84a70d90e1bb2dac0a8375b943fffe3ea83beb3eaa8e7",
     "app/api/sendgrid/events/route.ts": "3fbafd96eea33f4678cb8187078cee9e0191daf82f95211ab08d2232375a77cf",
     "app/api/student/activate/route.ts": "6e9429cd7e097602015b9bcb44997173689bd1c8c8c43003ba3d2970f12cac59",

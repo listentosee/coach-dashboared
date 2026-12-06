@@ -154,7 +154,7 @@
   },
   {
     "path": "app/api/monday/webhook/route.ts",
-    "line": 27,
+    "line": 28,
     "column": 1,
     "issue": "ingress",
     "owner": "Supabase access maintainer",

@@ -78,6 +78,7 @@ describe('Monday coach welcome webhook', () => {
     const json = vi.spyOn(req, 'json')
     mocks.rateLimit.mockReturnValue(NextResponse.json({}, { status: 429 }))
     expect((await POST(req)).status).toBe(429)
+    expect(mocks.rateLimit).toHaveBeenCalledWith(req, 'monday-webhook', { maxRequests: 120, windowMs: 60000 })
     expect(mocks.readCredential).not.toHaveBeenCalled()
     expect(json).not.toHaveBeenCalled()
   })

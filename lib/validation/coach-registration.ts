@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { mondaySchoolIdSchema } from './school-lookup'
 
 export const organizationOptions = ['CA Education Institution (In IE Region)', 'Other'] as const
 export const shippingOptions = ['Organization Address', 'Other'] as const
@@ -44,6 +45,7 @@ const schoolSchema = organizationSchema.extend({
   state: shortAnswer.min(1, 'Enter a state.'),
   district: shortAnswer.min(1, 'Enter a district.'),
   region: shortAnswer.optional(),
+  monday_school_id: mondaySchoolIdSchema.optional(),
 })
 const participationYearsSchema = z.array(z.enum(participationYearOptions)).max(participationYearOptions.length)
 const experienceSchema = z.array(z.enum(experienceOptions))

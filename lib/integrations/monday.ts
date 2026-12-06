@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { logger } from '@/lib/logging/safe-logger';
+import { mondaySchoolIdSchema, type SchoolLookupMatch } from '@/lib/validation/school-lookup';
 import {
   buildCoachColumnValues, MONDAY_COACH_COLUMNS, type MondayCoachRecord,
 } from './monday/coach-columns';
@@ -17,13 +18,26 @@ interface MondayEmailPage {
   items: MondayEmailItem[];
 }
 
+interface MondaySchoolItem {
+  id: string;
+  name: string;
+  column_values: Array<{ id: string; text: string | null }>;
+}
+
+const schoolColumns = {
+  street: 'text_mktktyqh',
+  city: 'text_mktkzxa3',
+  zip: 'text_mktky2z3',
+  district: 'text_mktk9w1y',
+} as const;
+const schoolColumnIds = JSON.stringify(Object.values(schoolColumns));
+
 const exactEmailFields = 'cursor items { id }';
 const textEmailFields = 'cursor items { id column_values(ids: ["' + MONDAY_COACH_COLUMNS.email + '"]) { ... on TextValue { text } } }';
 
 export class MondayClient {
   private apiToken: string;
   private boardId: string;
-  private baseUrl = 'https://api.monday.com/v2';
 
   constructor(apiToken: string) {
     this.apiToken = apiToken;
@@ -35,6 +49,49 @@ export class MondayClient {
     if (this.boardId !== '9846525471') {
       throw new MondayError('MONDAY_BOARD_ID must identify the configured coach registration board', 'missing_config');
     }
+  }
+
+  static async searchSchools(apiToken: string, query: string): Promise<SchoolLookupMatch[]> {
+    const result = await MondayClient.requestGraphql<{
+      boards: Array<{ items_page: { items: MondaySchoolItem[] } | null }>;
+    }>(
+      `query SearchCaliforniaSchools($filter: ItemsQuery!) {
+        boards(ids: [9769607880]) {
+          items_page(limit: 10, query_params: $filter) {
+            items { id name column_values(ids: ${schoolColumnIds}) { id text } }
+          }
+        }
+      }`,
+      { filter: {
+        operator: 'and',
+        rules: [
+          { column_id: 'name', operator: 'contains_text', compare_value: [query] },
+          { column_id: 'text_mktk3n0d', operator: 'any_of', compare_value: ['CA'] },
+        ],
+      } },
+      apiToken,
+    );
+    const items = result.boards?.[0]?.items_page?.items;
+    if (!Array.isArray(items)) {
+      throw new MondayError('Monday did not return school items', 'invalid_response');
+    }
+
+    return items.slice(0, 10).filter(item =>
+      mondaySchoolIdSchema.safeParse(item.id).success && typeof item.name === 'string'
+    ).map(item => {
+      const text = (id: string) => {
+        const value = item.column_values?.find(column => column.id === id)?.text;
+        return typeof value === 'string' ? value : '';
+      };
+      return {
+        id: item.id,
+        name: item.name,
+        street: text(schoolColumns.street),
+        city: text(schoolColumns.city),
+        zip: text(schoolColumns.zip),
+        district: text(schoolColumns.district),
+      };
+    });
   }
 
   async upsertCoach(profile: MondayCoachRecord): Promise<string> {
@@ -136,19 +193,28 @@ export class MondayClient {
     return firstId;
   }
 
-  private async requestGraphql<T>(
+  private requestGraphql<T>(
     query: string,
     variables: Record<string, unknown>,
     idempotencyKey?: string,
   ): Promise<T> {
+    return MondayClient.requestGraphql<T>(query, variables, this.apiToken, idempotencyKey);
+  }
+
+  private static async requestGraphql<T>(
+    query: string,
+    variables: Record<string, unknown>,
+    apiToken: string,
+    idempotencyKey?: string,
+  ): Promise<T> {
     const operation = /^\s*(?:query|mutation)\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(query)?.[1];
     const detail = operation ? { operation } : {};
-    const response = await fetch(this.baseUrl, {
+    const response = await fetch('https://api.monday.com/v2', {
       method: 'POST',
       cache: 'no-store',
       redirect: 'error',
       headers: {
-        Authorization: this.apiToken,
+        Authorization: apiToken,
         'Content-Type': 'application/json',
         'API-Version': '2026-10',
         ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),

@@ -113,6 +113,21 @@ describe('Monday coach columns', () => {
     expect(toMondayPhone(number)).toBeNull()
   })
 
+  it.each(['create', 'update'] as const)('links the selected school on %s', operation => {
+    const selected: MondayCoachRecord = {
+      ...schoolCoach,
+      meta: { ...schoolCoach.meta, school: { ...schoolCoach.meta.school!, monday_school_id: '12345' } },
+    }
+    expect(buildCoachColumnValues(selected, operation).board_relation_mktt2wjr).toEqual({ item_ids: ['12345'] })
+  })
+
+  it('omits the relation on create and clears it on update for a manual or Other entry', () => {
+    for (const coach of [schoolCoach, otherCoach]) {
+      expect(buildCoachColumnValues(coach, 'create')).not.toHaveProperty('board_relation_mktt2wjr')
+      expect(buildCoachColumnValues(coach, 'update').board_relation_mktt2wjr).toBeNull()
+    }
+  })
+
   it('maps the fee path to the board status label', () => {
     expect(coachStatusLabel(schoolCoach.meta)).toBe('Submitted')
     expect(coachStatusLabel(otherCoach.meta)).toBe('Scholarship')

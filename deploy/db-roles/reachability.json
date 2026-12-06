@@ -15128,6 +15128,13 @@
           ]
         },
         {
+          "path": "app/api/public/schools/route.ts",
+          "line": 11,
+          "column": 31,
+          "entry": "GET",
+          "evidence": []
+        },
+        {
           "path": "app/api/sendgrid/events/route.ts",
           "line": 38,
           "column": 1,
@@ -17702,6 +17709,7 @@
     "app/api/messaging/conversations/[id]/messages/route.ts": "59af0db8ea554e1d3b5140249e2f4a377fd1369df1b2083d7c99b76cb3457f54",
     "app/api/messaging/read-status/route.ts": "382b2ae5f5f0c840650bfe208c973622a70a94774f9fce627dcf9125baf90e8c",
     "app/api/metactf/sso/route.ts": "155fa7d9c16318f296f11ec16ec7bbbd7f9705d2e442a7dd439bc6019c8534d7",
+    "app/api/public/schools/route.ts": "05bceac9a25b17d318e84a70d90e1bb2dac0a8375b943fffe3ea83beb3eaa8e7",
     "app/api/sendgrid/events/route.ts": "3fbafd96eea33f4678cb8187078cee9e0191daf82f95211ab08d2232375a77cf",
     "app/api/student/activate/route.ts": "6e9429cd7e097602015b9bcb44997173689bd1c8c8c43003ba3d2970f12cac59",
     "app/api/teams/[id]/members/[competitor_id]/route.ts": "9dd042a50e38da7f31c5f425a6d5100079ee213aa7d127192ee8c4da70ed6bf0",
@@ -17784,9 +17792,9 @@
     "lib/integrations/game-platform/saml/response.ts": "a44e117b1bc0cc6cfa184e4ab5ddaa3ebba83b834f8f35c5bf7a47053cdcd696",
     "lib/integrations/game-platform/service.ts": "a79f8f8619e0a29b71d545825ab983a571b190ff81cfda67e3f49eaae923f269",
     "lib/integrations/gemini/image.ts": "57ca29cb83ebcff6050663f13dc9182b22941f75d7469c6f5d9c1985c6b8fab5",
-    "lib/integrations/monday.ts": "d5cffe9b4cbe0363afec75a2145f5f6659f95d7ca6ae7ee99a524188087bdd4a",
+    "lib/integrations/monday.ts": "c877665d90417bf5ccee82bceb4c64aa35e451a10b8c0a6e23d2102ded60fc05",
     "lib/integrations/monday/board-mapper.ts": "88738e17415178afc297ce22d986ec44aa096450ca8bcd0566a876a405f67760",
-    "lib/integrations/monday/coach-columns.ts": "a83bcf6ff2a290a1cad43e40fd915b938e9e82ece2a0afc7feffa793fbca2564",
+    "lib/integrations/monday/coach-columns.ts": "650e3c43ad6544b8ca07beac5d7bb6ddd97b7f3865f2fa8f07079791475ed814",
     "lib/integrations/monday/errors.ts": "b7be0d270ed21f4b43f0859291e22fe90716e3bdaa7e182bcf0ca17ccf65335e",
     "lib/integrations/sendgrid/send-email-alert.ts": "c4fdea4c9f6c825da323ff39698bc203b1a5f99d6bdd9e795a38b5c6d3b9a6ea",
     "lib/integrations/zoho/oauth.ts": "55f3f432d199a87d2a8280952082276d059a507883135fdfb6d6bd23f02b3ecf",
@@ -17830,9 +17838,10 @@
     "lib/utils/competitor-division.ts": "cfd06ebd17ff3fe1641b564b520e606668df40858a221fcddcc84fa8588113d4",
     "lib/utils/competitor-status.ts": "eb2b5ed1b6518c26b4b3b5d33bd13083e62a42fd65553e1b53a0c9f1a090f4d4",
     "lib/utils/import-normalize.ts": "84bf36b8f148a3f968b78d4ba6a69f12071e7c70c8cf98e6c258e565a01cfca9",
-    "lib/validation/coach-registration.ts": "87f7cf4216e613ffdf7511b648001881ac38fc1ff268ba71e0db0ca05d110f13",
+    "lib/validation/coach-registration.ts": "e8bbc7d325d10a0afad363cfbdfa0183b44dc33204fc370898996e0d9977d189",
     "lib/validation/email-deliverability.ts": "477505d00fccf560f35ee9e4d924ccd18447d6f0e7e85a544a3280fb70e4a028",
     "lib/validation/email-uniqueness.ts": "12af2ea7c95d0ca14286cb6728aa0ccc34fa8bc3e61ce6e5f71c0a0ff105d115",
+    "lib/validation/school-lookup.ts": "740b233c62a0eea8f06c57d4381fef604bb1120af2a82cae610d905dff00e4c1",
     "scripts/cleanup-stuck-jobs.ts": "9156bf4d69172507b11d61e9fa7c663a70c5bea088f597547300ba4a88861b10"
   }
 }

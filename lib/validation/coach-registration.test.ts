@@ -75,6 +75,19 @@ describe('coach registration form v2', () => {
     }).success).toBe(true)
   })
 
+  it('preserves a selected numeric school ID in v2 and accepts existing records without it', () => {
+    const selected = { ...schoolForm, school: { ...school, monday_school_id: '12345' } }
+    const meta = buildRegistrationMeta(coachRegistrationSchema.parse(selected))
+    expect(registrationMetaV2Schema.parse(meta).school?.monday_school_id).toBe('12345')
+    expect(registrationMetaV2Schema.parse(buildRegistrationMeta(coachRegistrationSchema.parse(schoolForm))).school)
+      .not.toHaveProperty('monday_school_id')
+    for (const invalid of ['one', '12.34', 12345]) {
+      expect(coachRegistrationSchema.safeParse({
+        ...selected, school: { ...school, monday_school_id: invalid },
+      }).success).toBe(false)
+    }
+  })
+
   it('requires the organization fields only for Other', () => {
     expect(coachRegistrationSchema.safeParse(organizationForm).success).toBe(true)
     expect(coachRegistrationSchema.safeParse({ ...organizationForm, organization: undefined }).success).toBe(false)

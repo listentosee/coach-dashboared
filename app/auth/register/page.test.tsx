@@ -144,6 +144,51 @@ describe('coach registration form', () => {
     expect(reset).toHaveBeenCalledOnce()
   })
 
+  it.each([false, true])('fills school details, keeps fields editable, and clears the ID on a name edit (%s)', async editName => {
+    const found = {
+      id: '12345', name: 'Fixture Academy', street: 'New Fixture Street', city: 'New Fixture City',
+      zip: '00002', district: 'New Fixture District',
+    }
+    fetchMock.mockImplementation(async url => url === '/api/public/schools?q=Fix'
+      ? Response.json({ data: [found], error: null })
+      : Response.json({ data: { ok: true }, error: null }))
+    render(<RegisterPage />)
+    fillRegistration()
+    changeField(/school name/i, 'Fi')
+    expect(fetchMock).not.toHaveBeenCalled()
+    changeField(/school name/i, 'Fix')
+    expect(fetchMock).not.toHaveBeenCalled()
+    const option = await screen.findByRole('option', { name: /fixture academy/i })
+    if (editName) {
+      fireEvent.click(option)
+    } else {
+      const input = screen.getByRole('combobox', { name: /school name/i })
+      fireEvent.keyDown(input, { key: 'ArrowDown' })
+      fireEvent.keyDown(input, { key: 'Enter' })
+    }
+    expect(screen.getByLabelText<HTMLInputElement>(/school name/i).value).toBe(found.name)
+    expect(screen.getByLabelText<HTMLInputElement>(/school street address/i).value).toBe(found.street)
+    expect(screen.getByLabelText<HTMLInputElement>(/school city/i).value).toBe(found.city)
+    expect(screen.getByLabelText<HTMLInputElement>(/school zip/i).value).toBe(found.zip)
+    expect(screen.getByLabelText<HTMLInputElement>(/district/i).value).toBe(found.district)
+    expect(screen.getByLabelText<HTMLInputElement>(/school state/i).value).toBe('CA')
+    changeField(/school street address/i, 'Edited Fixture Street')
+    if (editName) changeField(/school name/i, 'Manual Fixture Name')
+    solveVerification()
+    await submit()
+    const post = fetchMock.mock.calls.find(([url]) => url === '/api/auth/register')
+    expect(JSON.parse(post![1].body).school).toEqual({
+      name: editName ? 'Manual Fixture Name' : found.name,
+      street: 'Edited Fixture Street',
+      city: found.city,
+      zip: found.zip,
+      district: found.district,
+      state: 'CA',
+      region: '',
+      ...(!editName && { monday_school_id: found.id }),
+    })
+  })
+
   it.each(['', '   '])('refuses a school name of %j before sending the form', async value => {
     render(<RegisterPage />)
     fillRegistration()

@@ -117,7 +117,7 @@ The Coach Dashboard JSON routes for the Game Platform use the shared API respons
 
 ## 8. Frontend Updates
 - Competitor list row (in `app/dashboard/page.tsx`)
-  - The coach roster shows game handles and a sign-in pending badge for eligible competitors awaiting account setup. **Enter the game** appears in the coach dashboard header. [Roster columns](../../../components/dashboard/competitor-columns.tsx) · [Coach layout](../../../app/dashboard/layout.tsx)
+  - The coach roster shows sign-in pending as a clock dot on the competitor's status pill (eligible competitors awaiting account setup; tooltip explains it). Game handles are no longer shown in the roster (2026-12-05, one-line rows). **Enter the game** sits in the Competitors page toolbar. [Roster columns](../../../components/dashboard/competitor-columns.tsx) · [Competitors page](../../../app/dashboard/page.tsx)
 - Team management UI
   - Ensure create/update forms propagate division & affiliation (match Game Platform enum values).
   - When members are added/removed, show inline badge for remote sync status (e.g., `Synced`, `Pending`, `Error`).
@@ -831,4 +831,4 @@ Coach-facing report under Coach Tools (`/dashboard/work-based-learning-hours`) t
 
 B7c verification on 2026-12-03 covered coach and acting-coach ownership queries and the response envelope.
 
-**Last verified:** 2026-12-05 for the Work Based Learning Hours page toolbar and tooltip text against the `feat/dashboard-tooltips-density` source. 2026-12-05 against Phase 1 baseline `a9c4562c` and the subsequent administrator-role migration. The competitor service and worker skips, handle allocation and SAML signature were verified with local tests and fixtures. Hosted JIT acceptance remains a release check.
+**Last verified:** 2026-12-05 for the coach roster sign-in indicator and Enter the game placement (one-line Competitors rows), and for the Work Based Learning Hours page toolbar and tooltip text against the `feat/dashboard-tooltips-density` source. 2026-12-05 against Phase 1 baseline `a9c4562c` and the subsequent administrator-role migration. The competitor service and worker skips, handle allocation and SAML signature were verified with local tests and fixtures. Hosted JIT acceptance remains a release check.

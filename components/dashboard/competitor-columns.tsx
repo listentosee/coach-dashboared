@@ -3,27 +3,13 @@
 import { ColumnDef } from "@tanstack/react-table"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Edit, UserCheck, Gamepad2, Ban, Link as LinkIcon, ChevronDown, ChevronUp, ChevronsUpDown, Send, FileText, Trophy, Zap } from "lucide-react"
+import { Edit, UserCheck, Gamepad2, Ban, Link as LinkIcon, ChevronDown, ChevronUp, ChevronsUpDown, Send, FileText, Trophy, Zap, Clock } from "lucide-react"
 import { emailTemplates } from "@/components/ui/email-composer"
 import { getStatusDisplayLabel, getStatusDescription, getComplianceHint, COMPETITOR_ACTION_HINTS as HINTS } from "@/lib/utils/competitor-status"
 import { ALL_COACHES_REASON, withDisabledReason } from "@/lib/utils/disabled-reason"
 import { HintTooltip } from "@/components/dashboard/hint-tooltip"
 
-const DIVISION_LABELS: Record<string, string> = {
-  middle_school: 'Middle School',
-  high_school: 'High School',
-  college: 'College',
-};
-
-const PROGRAM_TRACK_LABELS: Record<string, string> = {
-  traditional: 'Traditional College',
-  adult_ed: 'Adult Ed/Continuing Ed',
-};
-
-const formatDivisionLabel = (division?: string | null) => {
-  if (!division) return null;
-  return DIVISION_LABELS[division] ?? division.replace(/_/g, ' ');
-};
+import { getDivisionBadge } from "@/lib/utils/division-badge"
 
 export interface Competitor {
   id: string;
@@ -124,47 +110,19 @@ export const createCompetitorColumns = (
     ),
     cell: ({ row }) => {
       const competitor = row.original;
-      const directoryEntry = competitor.coach_id ? coachDirectory?.[competitor.coach_id] : undefined
-      const idFallback = competitor.coach_id ? `${competitor.coach_id.slice(0, 8)}…` : 'Unknown coach';
-      const coachLabel = directoryEntry?.name || competitor.coach_name || directoryEntry?.email || competitor.coach_email || idFallback;
-      const showCoachHint = !!showCoachContextHint && coachLabel;
-      const isOnboarded = Boolean(competitor.game_platform_id || competitor.game_platform_status);
-      const onboardedEmail = isOnboarded ? (competitor.game_platform_onboarding_email || competitor.email_personal || competitor.email_school) : null;
+      const division = getDivisionBadge(competitor.division, competitor.program_track);
+      // One line per row: the name and its division badge only.
       return (
-        <div>
-          <div className="font-medium text-meta-light">
+        <div className="flex items-center gap-2 whitespace-nowrap">
+          <span className="font-medium text-meta-light">
             {competitor.first_name} {competitor.last_name}
-          </div>
-          {competitor.game_handle && <div className="text-xs text-meta-muted">{competitor.game_handle}</div>}
-          {competitor.student_sign_in === 'pending' && (
-            <Badge variant="outline" className="mt-1">Sign-in pending</Badge>
-          )}
-          {onboardedEmail && (
-            <div className="text-xs text-meta-muted">
-              {onboardedEmail}
-            </div>
-          )}
-          {(() => {
-            const divisionLabel = formatDivisionLabel(competitor.division);
-            const gradeLabel = competitor.grade ? `G ${competitor.grade}` : null;
-            const badge = [divisionLabel, gradeLabel].filter(Boolean).join(' • ');
-            return badge ? (
-              <div className="text-sm text-meta-muted">
-                {badge}
-              </div>
-            ) : null;
-          })()}
-          {competitor.division === 'college' && (
-            <div className="mt-1">
-              <Badge className="bg-amber-600 text-white">
-                {PROGRAM_TRACK_LABELS[competitor.program_track ?? 'traditional'] || 'College Track'}
-              </Badge>
-            </div>
-          )}
-          {showCoachHint && (
-            <div className="text-xs text-meta-muted mt-1">
-              Coach: {coachLabel}
-            </div>
+          </span>
+          {division && (
+            <HintTooltip content={division.hint} className="rounded">
+              <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none ${division.className}`}>
+                {division.code}
+              </span>
+            </HintTooltip>
           )}
         </div>
       );
@@ -193,9 +151,20 @@ export const createCompetitorColumns = (
       const displayLabel = getStatusDisplayLabel(status);
       const competitor = row.original;
       const hasActivated = Boolean(competitor.game_platform_last_login_at);
+      const signInPending = competitor.student_sign_in === 'pending';
       return (
         <div className="text-center">
           <div className="relative inline-flex items-center">
+            {signInPending && (
+              <HintTooltip content={HINTS.signInPending} className="absolute -top-1 -left-1">
+                <span
+                  className="flex h-4 w-4 items-center justify-center rounded-full bg-slate-300 text-slate-900 shadow-sm"
+                  aria-label={HINTS.signInPending}
+                >
+                  <Clock className="h-2.5 w-2.5" />
+                </span>
+              </HintTooltip>
+            )}
             <HintTooltip content={getStatusDescription(status)}>
               <Badge className={getStatusColor(status)}>
                 {displayLabel}

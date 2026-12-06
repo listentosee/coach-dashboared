@@ -9,6 +9,7 @@ import { CompetitorForm } from '@/components/dashboard/competitor-form';
 import { CompetitorEditForm } from '@/components/dashboard/competitor-edit-form';
 import { Edit, UserCheck, Gamepad2, Ban, Link as LinkIcon, ChevronDown, Copy, Upload, Users } from 'lucide-react';
 import { PageToolbar, CountStrip, TOOLBAR_BUTTON_CLASS } from '@/components/dashboard/page-toolbar';
+import { EnterGameButton } from '@/components/student/enter-game-button';
 import { getStatusDescription } from '@/lib/utils/competitor-status';
 import { ALL_COACHES_REASON } from '@/lib/utils/disabled-reason';
 import { DataTable } from '@/components/ui/data-table';
@@ -769,6 +770,7 @@ export default function DashboardPage() {
                 Teams
               </Link>
             </Button>
+            <EnterGameButton size="sm" className="h-8" />
           </>
         }
       />

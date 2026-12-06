@@ -169,7 +169,7 @@ Monday column map for board `9846525471`, based on the export's `writeQuery.conf
 Mapping decisions:
 
 - `create_labels_if_missing` is not used, so labels must already exist on the board.
-- Empty values are omitted.
+- Empty values are omitted on create and cleared on update (Scott, 2026-12-05).
 - The column ids are fixed constants. The title-based `MondayBoardMapper` lookup is no longer used for the coach upsert.
 - Not written:
   - `board_relation_mktt2wjr`: the source school picker was always hidden, so this column was always empty.

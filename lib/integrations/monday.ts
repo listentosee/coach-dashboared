@@ -42,7 +42,7 @@ export class MondayClient {
     if (!email) throw new MondayError('Monday coach upsert requires an email', 'missing_email_column');
 
     const itemId = profile.mondayCoachId || await this.findItemIdByEmail(email);
-    const columnValues = buildCoachColumnValues(profile);
+    const columnValues = buildCoachColumnValues(profile, itemId ? 'update' : 'create');
 
     const variables = { boardId: this.boardId, columnValues: JSON.stringify(columnValues) };
     if (itemId) {

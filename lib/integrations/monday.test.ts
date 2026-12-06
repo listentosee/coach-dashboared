@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { feeOptions } from '@/lib/validation/coach-registration'
 import { MondayClient } from './monday'
-import { type MondayCoachRecord } from './monday/coach-columns'
+import { MONDAY_COACH_COLUMNS, type MondayCoachRecord } from './monday/coach-columns'
 import { MondayError, mondayFailureDetail, mondayFailureReason } from './monday/errors'
 
 const { warn } = vi.hoisted(() => ({ warn: vi.fn() }))
@@ -104,6 +104,66 @@ describe('MondayClient.upsertCoach', () => {
       text_mkttf3pv: profile.email,
       text_mkttvm6j: profile.meta.school?.name,
       phone: { phone: profile.mobileNumber, countryShortName: 'US' },
+    })
+  })
+
+  it('omits every clear value when creating a new coach', async () => {
+    fetchMock.mockResolvedValueOnce(exactPage([]))
+      .mockResolvedValueOnce(textPage([]))
+      .mockResolvedValueOnce(response({ create_item: { id: 'new' } }))
+
+    await expect(new MondayClient('fixture-token').upsertCoach({ ...profile, mobileNumber: '' })).resolves.toBe('new')
+
+    const values = JSON.parse(requestAt(2).variables.columnValues)
+    expect(Object.values(values)).not.toContain(null)
+    expect(values).not.toHaveProperty('phone')
+    expect(values).not.toHaveProperty('dropdown_mktvb7nm')
+    expect(values).not.toHaveProperty('text_mktza4ca')
+  })
+
+  it('clears school-only fields and blank phone and dropdown values when updating the Other branch', async () => {
+    fetchMock.mockResolvedValueOnce(exactPage([{ id: 'returning' }]))
+      .mockResolvedValueOnce(response({ change_multiple_column_values: { id: 'returning' } }))
+    const returning: MondayCoachRecord = {
+      ...profile,
+      mobileNumber: '',
+      meta: {
+        ...profile.meta,
+        school: undefined,
+        organization: { name: 'Fixture Organization', street: '456 Example Avenue', city: 'Fixture City', zip: '00002' },
+      },
+    }
+
+    await expect(new MondayClient('fixture-token').upsertCoach(returning)).resolves.toBe('returning')
+
+    const values = JSON.parse(requestAt(1).variables.columnValues)
+    expect(Object.keys(values).sort()).toEqual(Object.values(MONDAY_COACH_COLUMNS).sort())
+    expect(values).toMatchObject({
+      text_mkttvm6j: null,
+      text_mkttdfpj: null,
+      text_mktvd29t: null,
+      phone: null,
+      dropdown_mktvb7nm: null,
+      text_mkttf3pv: profile.email,
+      text: 'Fixture Organization',
+      text_mkttdvrk: '00002',
+    })
+  })
+
+  it('clears old scholarship and payment fields when updating to a waived fee', async () => {
+    fetchMock.mockResolvedValueOnce(response({ change_multiple_column_values: { id: 'returning' } }))
+
+    await expect(new MondayClient('fixture-token').upsertCoach({
+      ...profile, mondayCoachId: 'returning',
+    })).resolves.toBe('returning')
+
+    expect(JSON.parse(requestAt(0).variables.columnValues)).toMatchObject({
+      text_mktza4ca: null,
+      text_mktz10ba: null,
+      text_mktzk7y2: null,
+      text_mktzz749: null,
+      text_mktzba06: feeOptions[0],
+      dropdown_mkwhth7p: { labels: ['Submitted'] },
     })
   })
 

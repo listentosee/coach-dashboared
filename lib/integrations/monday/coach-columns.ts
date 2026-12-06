@@ -52,7 +52,7 @@ export function toMondayPhone(raw: string): { phone: string; countryShortName: '
   return { phone: '+1' + number.replace(/\D/g, '').slice(-10), countryShortName: 'US' };
 }
 
-export function buildCoachColumnValues(input: MondayCoachRecord): Record<string, unknown> {
+export function buildCoachColumnValues(input: MondayCoachRecord, operation: 'create' | 'update' = 'create'): Record<string, unknown> {
   const columns = MONDAY_COACH_COLUMNS;
   const { meta } = input;
   const address = meta.school ?? meta.organization;
@@ -86,9 +86,16 @@ export function buildCoachColumnValues(input: MondayCoachRecord): Record<string,
   if (phone) values[columns.phone] = phone;
   if (meta.participation_years?.length) values[columns.participationYears] = { labels: meta.participation_years };
   values[columns.experience] = { labels: meta.experience };
-  values[columns.allStudentsOver18] = meta.all_students_over_18 ? { checked: 'true' } : null;
-  values[columns.liveScanCompleted] = input.liveScanCompleted ? { checked: 'true' } : null;
-  values[columns.mandatedReporterCompleted] = input.mandatedReporterCompleted ? { checked: 'true' } : null;
+  if (meta.all_students_over_18) values[columns.allStudentsOver18] = { checked: 'true' };
+  if (input.liveScanCompleted) values[columns.liveScanCompleted] = { checked: 'true' };
+  if (input.mandatedReporterCompleted) values[columns.mandatedReporterCompleted] = { checked: 'true' };
   values[columns.status] = { labels: [coachStatusLabel(meta)] };
+
+  // Monday accepts null for all four mapped types: text, phone, dropdown, and checkbox.
+  if (operation === 'update') {
+    for (const column of Object.values(columns)) {
+      if (column !== columns.email && !Object.hasOwn(values, column)) values[column] = null;
+    }
+  }
   return values;
 }

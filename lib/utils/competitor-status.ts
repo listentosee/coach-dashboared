@@ -60,6 +60,22 @@ export const COMPETITOR_STATUS_HINTS: Record<string, string> = {
   complete: 'On the game platform with a signed release or agreement.',
 };
 
+// Tooltips for the Competitors row: action icons, team picker and Game Platform pill.
+// Each tip names its own action; a disabled control adds the reason (see lib/utils/disabled-reason).
+export const COMPETITOR_ACTION_HINTS = {
+  viewReportCard: 'View report card',
+  sendRelease: 'Send the release for digital signature',
+  edit: 'Edit competitor',
+  profileLink: 'Make a new profile link and email it to the competitor',
+  assignTeam: 'Assign to a team',
+  disable: 'Disable competitor',
+  enable: 'Enable competitor',
+  inactive: 'competitor is disabled',
+  // Game platform onboarding is automatic; these describe state, not an action.
+  gameRegistered: 'On the game platform. The system added them automatically.',
+  gameWaiting: 'Not on the game platform yet. The system adds them once the profile is complete.',
+} as const;
+
 export function getStatusDescription(status: string): string {
   return COMPETITOR_STATUS_HINTS[status] ?? 'Unknown status';
 }

@@ -10,6 +10,7 @@ import { CompetitorEditForm } from '@/components/dashboard/competitor-edit-form'
 import { Edit, UserCheck, Gamepad2, Ban, Link as LinkIcon, ChevronDown, Copy, Upload, Users } from 'lucide-react';
 import { PageToolbar, CountStrip, TOOLBAR_BUTTON_CLASS } from '@/components/dashboard/page-toolbar';
 import { getStatusDescription } from '@/lib/utils/competitor-status';
+import { ALL_COACHES_REASON } from '@/lib/utils/disabled-reason';
 import { DataTable } from '@/components/ui/data-table';
 import { createCompetitorColumns, Competitor as CompetitorType } from '@/components/dashboard/competitor-columns';
 import { useAdminCoachContext } from '@/lib/admin/useAdminCoachContext';
@@ -756,14 +757,12 @@ export default function DashboardPage() {
         actions={
           <>
             <CompetitorForm onSuccess={fetchData} variant="toolbar" />
-            {!isAdmin && (
-              <Button asChild size="sm" className={TOOLBAR_BUTTON_CLASS}>
-                <Link href="/dashboard/bulk-import">
-                  <Upload className="h-4 w-4" />
-                  Bulk import
-                </Link>
-              </Button>
-            )}
+            <Button asChild size="sm" className={TOOLBAR_BUTTON_CLASS}>
+              <Link href="/dashboard/bulk-import">
+                <Upload className="h-4 w-4" />
+                Bulk import
+              </Link>
+            </Button>
             <Button asChild size="sm" className={TOOLBAR_BUTTON_CLASS}>
               <Link href="/dashboard/teams">
                 <Users className="h-4 w-4" />
@@ -873,7 +872,7 @@ export default function DashboardPage() {
               coachDirectory,
               isAdmin && !ctxLoading && coachId === null,
               (isAdmin && !ctxLoading && coachId === null),
-              'Select a coach to edit'
+              ALL_COACHES_REASON
               )}
               data={filteredCompetitors}
           />

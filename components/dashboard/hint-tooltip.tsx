@@ -5,6 +5,9 @@ import { Info } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
+// Dark dashboard palette. The stock shadcn TooltipContent uses bg-primary (bright blue) with dark text.
+const TOOLTIP_CONTENT_CLASS = 'max-w-xs border border-slate-600 bg-slate-800 text-slate-100 shadow-md'
+
 type HintTooltipProps = {
   content?: React.ReactNode
   children: React.ReactNode
@@ -37,7 +40,7 @@ export function HintTooltip({ content, children, side = 'top', childFocusable = 
           {children}
         </span>
       </TooltipTrigger>
-      <TooltipContent side={side} className="max-w-xs">
+      <TooltipContent side={side} className={TOOLTIP_CONTENT_CLASS}>
         {content}
       </TooltipContent>
     </Tooltip>
@@ -57,7 +60,7 @@ export function InfoHint({ content, label = 'More information' }: { content: Rea
           <Info className="h-4 w-4" />
         </button>
       </TooltipTrigger>
-      <TooltipContent className="max-w-xs">{content}</TooltipContent>
+      <TooltipContent className={TOOLTIP_CONTENT_CLASS}>{content}</TooltipContent>
     </Tooltip>
   )
 }

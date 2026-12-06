@@ -245,7 +245,7 @@ export function CoachComposerModal({ controller, directory }: CoachComposerModal
                 checked={highPriority}
                 onCheckedChange={(checked) => setHighPriority(!!checked)}
               />
-              <span>High priority (notify admins immediately)</span>
+              <span>High priority</span>
             </label>
           ) : null}
 

@@ -823,7 +823,7 @@ export function CompetitorForm({ onSuccess }: { onSuccess?: () => void }) {
 
 ### Listing pages: toolbars, tooltips and density
 
-Adopted 2026-12-05. Applies to the coach dashboard listing pages (Competitors, Teams, Releases), the Coach Tools pages (Profile & Settings, Work Based Learning Hours, Bulk Import), the admin tools pages, and every `DataTable`.
+Adopted 2026-12-05. Applies to the coach dashboard listing pages (Competitors, Teams, Releases), the Coach Tools pages (Profile & Settings, Work Based Learning Hours, Bulk Import), Messages (see messaging-interface.md), the admin tools pages, and every `DataTable`.
 
 - **Toolbar row.** Each listing page opens with one row from `components/dashboard/page-toolbar.tsx`: the title (and an optional info icon) on the left, the page's actions on the right. Competitors: Add competitor, Bulk import (coaches only, as in the sidebar), Teams. Teams: the new-team name, division and Create team. Releases has no page actions; its actions stay on each row.
 - **Count strip.** Counts sit in one row of chips (`CountStrip`), not in stat cards.

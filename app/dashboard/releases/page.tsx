@@ -932,16 +932,17 @@ export default function ReleaseManagementPage() {
                     Download Print
                   </Button>
                 ) : (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="text-meta-muted border-meta-border"
-                    disabled
-                    title="Generating PDF; refresh shortly"
-                  >
-                    <Download className="h-4 w-4 mr-1" />
-                    Generating…
-                  </Button>
+                  <HintTooltip content="Generating PDF; refresh shortly">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-meta-muted border-meta-border"
+                      disabled
+                    >
+                      <Download className="h-4 w-4 mr-1" />
+                      Generating…
+                    </Button>
+                  </HintTooltip>
                 )}
                 <HintTooltip content={disableAdminAll ? 'Select a coach to edit' : RELEASE_ACTION_HINTS.uploadSigned} childFocusable>
                   <Button

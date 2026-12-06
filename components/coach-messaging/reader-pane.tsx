@@ -7,6 +7,8 @@ import type { CoachInboxSelection } from './inbox-pane'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Search, X } from 'lucide-react'
+import { HintTooltip } from '@/components/dashboard/hint-tooltip'
+import { CONVERSATION_TYPE_HINTS, MESSAGING_HINTS } from '@/lib/coach-messaging/hints'
 
 export type CoachReaderPaneProps = {
   selection: CoachInboxSelection | null
@@ -131,14 +133,16 @@ export function CoachReaderPane({ selection, currentUserId = '', userRole = 'coa
             }}
           />
           {readerSearch && (
-            <button
-              type="button"
-              className="absolute right-6 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-meta-surface/50 text-meta-muted hover:text-meta-foreground transition-colors"
-              onClick={() => setReaderSearch('')}
-              title="Clear search"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
+            <HintTooltip content={MESSAGING_HINTS.clearSearch} childFocusable>
+              <button
+                type="button"
+                className="absolute right-6 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-meta-surface/50 text-meta-muted hover:text-meta-foreground transition-colors"
+                onClick={() => setReaderSearch('')}
+                aria-label="Clear search"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </HintTooltip>
           )}
           {readerSearch.trim() && (
             <div className="mt-1 text-[10px] text-meta-muted">
@@ -151,7 +155,9 @@ export function CoachReaderPane({ selection, currentUserId = '', userRole = 'coa
         {selection ? (
           <div className="space-y-1 text-sm text-meta-muted">
             <div className="flex flex-wrap items-center gap-2 text-xs uppercase tracking-wide text-meta-muted">
-              <Badge variant="secondary">{selection.conversation.type}</Badge>
+              <HintTooltip content={CONVERSATION_TYPE_HINTS[selection.conversation.type as keyof typeof CONVERSATION_TYPE_HINTS]}>
+                <Badge variant="secondary">{selection.conversation.type}</Badge>
+              </HintTooltip>
               <span>{selection.threadSubject || 'Thread'}</span>
             </div>
             <div className="text-xs text-meta-muted">

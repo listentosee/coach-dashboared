@@ -5,6 +5,8 @@ import { forwardRef } from 'react'
 import { cn } from '@/lib/utils'
 import { ConversationActions } from './conversation-actions'
 import { Flag } from 'lucide-react'
+import { HintTooltip } from '@/components/dashboard/hint-tooltip'
+import { MESSAGING_HINTS } from '@/lib/coach-messaging/hints'
 
 export type MessageListItemProps = {
   displayName: string
@@ -57,21 +59,23 @@ export const MessageListItem = forwardRef<HTMLButtonElement, MessageListItemProp
             {initials}
           </span>
           {isFlagged && messageId ? (
-            <div
-              onClick={handleFlagToggle}
-              className="absolute -top-1 -right-1 text-red-500 hover:text-red-600 transition-colors bg-white rounded-full p-0.5 cursor-pointer"
-              title="Unflag message"
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  handleFlagToggle(e as any)
-                }
-              }}
-            >
-              <Flag className="h-3 w-3 fill-current" />
-            </div>
+            <HintTooltip content={MESSAGING_HINTS.unflag} childFocusable>
+              <div
+                onClick={handleFlagToggle}
+                className="absolute -top-1 -right-1 text-red-500 hover:text-red-600 transition-colors bg-white rounded-full p-0.5 cursor-pointer"
+                aria-label="Unflag message"
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    handleFlagToggle(e as any)
+                  }
+                }}
+              >
+                <Flag className="h-3 w-3 fill-current" />
+              </div>
+            </HintTooltip>
           ) : null}
         </div>
         <div className="min-w-0 flex-1">

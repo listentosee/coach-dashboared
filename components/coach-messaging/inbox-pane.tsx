@@ -9,6 +9,8 @@ import { ArchivedActions } from './archived-actions'
 import { avatarColorForId, initialsForName, plainTextSnippet } from '@/lib/coach-messaging/utils'
 import type { CoachConversation, CoachMessage, ThreadGroup as DerivedThreadGroup, ThreadSummary } from '@/lib/coach-messaging/types'
 import { ArrowDownNarrowWide, ArrowUpNarrowWide, ArchiveRestore, BellOff, ChevronDown, Megaphone, MessageSquare, Pin, Search, Users, X } from 'lucide-react'
+import { HintTooltip } from '@/components/dashboard/hint-tooltip'
+import { MESSAGING_HINTS } from '@/lib/coach-messaging/hints'
 import { Input } from '@/components/ui/input'
 
 const typeIconMap: Record<ConversationType, typeof MessageSquare> = {
@@ -473,14 +475,16 @@ export function CoachInboxPane({
             data-testid="inbox-search-input"
           />
           {searchQuery && !searching && (
-            <button
-              type="button"
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-meta-surface/50 text-meta-muted hover:text-meta-foreground transition-colors"
-              onClick={() => handleSearchChange('')}
-              title="Clear search"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
+            <HintTooltip content={MESSAGING_HINTS.clearSearch} childFocusable>
+              <button
+                type="button"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-meta-surface/50 text-meta-muted hover:text-meta-foreground transition-colors"
+                onClick={() => handleSearchChange('')}
+                aria-label="Clear search"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </HintTooltip>
           )}
           {searching && (
             <div className="absolute right-2 top-1/2 -translate-y-1/2">
@@ -488,18 +492,20 @@ export function CoachInboxPane({
             </div>
           )}
         </div>
-        <button
-          type="button"
-          className="flex-shrink-0 rounded p-1.5 text-meta-muted hover:text-meta-foreground hover:bg-meta-surface/50 transition-colors"
-          onClick={() => setSortNewestFirst((prev) => !prev)}
-          title={sortNewestFirst ? 'Newest first (click for oldest first)' : 'Oldest first (click for newest first)'}
-          data-testid="sort-toggle"
-        >
-          {sortNewestFirst
-            ? <ArrowDownNarrowWide className="h-4 w-4" />
-            : <ArrowUpNarrowWide className="h-4 w-4" />
-          }
-        </button>
+        <HintTooltip content={sortNewestFirst ? MESSAGING_HINTS.sortNewest : MESSAGING_HINTS.sortOldest} childFocusable>
+          <button
+            type="button"
+            className="flex-shrink-0 rounded p-1.5 text-meta-muted hover:text-meta-foreground hover:bg-meta-surface/50 transition-colors"
+            onClick={() => setSortNewestFirst((prev) => !prev)}
+            aria-label={sortNewestFirst ? 'Newest first' : 'Oldest first'}
+            data-testid="sort-toggle"
+          >
+            {sortNewestFirst
+              ? <ArrowDownNarrowWide className="h-4 w-4" />
+              : <ArrowUpNarrowWide className="h-4 w-4" />
+            }
+          </button>
+        </HintTooltip>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto">
         {(loading || (viewMode === 'archived' && archivedLoading)) ? (
@@ -563,16 +569,18 @@ export function CoachInboxPane({
                         <span className="ml-2 text-meta-muted/60">({sortedMessages.length})</span>
                       </div>
                       {onArchivedConversationRestore && (
-                        <button
-                          type="button"
-                          className="flex items-center gap-1 rounded px-2 py-1 text-xs text-slate-400 hover:text-slate-100 hover:bg-slate-700/50 transition-colors"
-                          onClick={() => onArchivedConversationRestore(conversationId)}
-                          title="Restore entire conversation"
-                          data-testid="restore-conversation"
-                        >
-                          <ArchiveRestore className="h-3.5 w-3.5" />
-                          Restore
-                        </button>
+                        <HintTooltip content={MESSAGING_HINTS.restoreConversation} childFocusable>
+                          <button
+                            type="button"
+                            className="flex items-center gap-1 rounded px-2 py-1 text-xs text-slate-400 hover:text-slate-100 hover:bg-slate-700/50 transition-colors"
+                            onClick={() => onArchivedConversationRestore(conversationId)}
+                            aria-label="Restore entire conversation"
+                            data-testid="restore-conversation"
+                          >
+                            <ArchiveRestore className="h-3.5 w-3.5" />
+                            Restore
+                          </button>
+                        </HintTooltip>
                       )}
                     </div>
                     <div className="space-y-1 p-1">

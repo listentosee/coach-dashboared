@@ -500,7 +500,7 @@
     "lib/utils.ts": "51bbf14cd1f84f49aab2e0dbee420137015d56b6677bb439e83a908cd292cce1",
     "lib/utils/admin-check.ts": "e60be1ecba69e128bd88d3e9e0f2ea66f3a57d836bae42cd0c1124e509dd57b0",
     "lib/utils/competitor-division.ts": "cfd06ebd17ff3fe1641b564b520e606668df40858a221fcddcc84fa8588113d4",
-    "lib/utils/competitor-status.ts": "48342a460fea0795cba5f02edc1e028efe8d4320543540c4940e4dccfd40f41f",
+    "lib/utils/competitor-status.ts": "c730759f4099e740ab84947b92a772fe714ea110176d733ec68b8eb7af0d86d7",
     "lib/utils/import-normalize.ts": "84bf36b8f148a3f968b78d4ba6a69f12071e7c70c8cf98e6c258e565a01cfca9",
     "lib/validation/coach-registration.ts": "a4b275fcca1dc88127899200f98aaf4b0ac039ff8e017cfe78c7f418941daae2",
     "lib/validation/email-deliverability.ts": "477505d00fccf560f35ee9e4d924ccd18447d6f0e7e85a544a3280fb70e4a028",

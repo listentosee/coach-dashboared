@@ -178,10 +178,7 @@ describe('POST /api/coaches/register', () => {
     expect(mocks.updateUserById).toHaveBeenCalledOnce();
   });
 
-  it('reaches both providers only after the initial profile update succeeds', async () => {
-    vi.stubEnv('GAME_PLATFORM_INTEGRATION_ENABLED', 'true');
-    mocks.getGameUser.mockResolvedValue({ syned_user_id: user.id });
-
+  it('reaches Monday only after the initial profile update succeeds', async () => {
     expect((await finalizeRegistration()).status).toBe(200);
 
     expect(mocks.updateById).toHaveBeenCalledBefore(mocks.ensureGameHandle);
@@ -189,7 +186,6 @@ describe('POST /api/coaches/register', () => {
       mocks.getServiceRoleSupabaseClient.mock.results[0].value, { kind: 'coach', id: user.id },
     );
     expect(mocks.updateById).toHaveBeenCalledBefore(mocks.upsertCoach);
-    expect(mocks.updateById).toHaveBeenCalledBefore(mocks.getGameUser);
     expect(mocks.update).toHaveBeenCalledWith({ coach_registration_pending: false });
   });
 
@@ -397,22 +393,16 @@ describe('POST /api/coaches/register', () => {
     expect(mocks.updateUserById).not.toHaveBeenCalled();
   });
 
-  it('provisions MetaCTF only when lookup finds no user and records disclosure categories', async () => {
+  it('never contacts the game platform: coaches are provisioned at their first SAML launch', async () => {
     vi.stubEnv('GAME_PLATFORM_INTEGRATION_ENABLED', 'true');
-    mocks.getGameUser.mockRejectedValueOnce({ status: 404 });
-    mocks.createGameUser.mockResolvedValueOnce({ syned_user_id: user.id, metactf_user_status: 'user_created' });
 
     expect((await finalizeRegistration()).status).toBe(200);
-    expect(mocks.createGameUser).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      email: user.email, syned_user_id: user.id, syned_school_id: 'Unknown School', syned_region_id: 'IE',
-    }));
-    expect(mocks.logAction).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({
-      user_id: user.id,
-      action: 'data_disclosed_game_platform',
-      metadata: { disclosure_type: 'coach_registration', fields: expect.arrayContaining(['email']) },
-    }));
-    expect(mocks.upsertGamePlatformProfile).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({
-      coachId: user.id, syncedUserId: user.id, status: 'user_created',
-    }));
+    expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('mondayApi', 'coach_app');
+    expect(mocks.getGameUser).not.toHaveBeenCalled();
+    expect(mocks.createGameUser).not.toHaveBeenCalled();
+    expect(mocks.upsertGamePlatformProfile).not.toHaveBeenCalled();
+    expect(mocks.logAction).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalledWith(expect.objectContaining({ game_platform_user_id: expect.anything() }));
+    expect(mocks.update).toHaveBeenCalledWith({ coach_registration_pending: false });
   });
 });

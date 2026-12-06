@@ -20,6 +20,12 @@ export const REGISTRATION_SEASON = {
   waiverText: 'All participants (or parent/guardians) must sign a liability waiver and release form (this will be provided upon participant registration by the coach). You will designate which participants are 18 or older when you add them in your Dashboard.',
   feeText: '$500 Fee per coach - Fee waived for all public K-12 middle schools and high schools. Private schools, charter schools, and college teams are required to pay the fee. Scholarships will be available depending on funding.',
   paymentUrl,
+  paymentText: {
+    destination: 'Clicking the link will open a new tab and take you to the Inland Empire Community Foundation Fund for Cybersecurity Awareness in the Inland Empire.',
+    instructions: 'Select “Sponsor Coach/Teacher” and proceed to payment.',
+    donation: 'Your payment will be considered a donation.',
+    returnToForm: 'Please return to this form to submit your registration after payment has been made.',
+  },
   paymentContact,
   sender: {
     name: 'IE Mayors Cyber Cup Administrator',

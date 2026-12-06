@@ -181,6 +181,8 @@ Column report: _pending_
 **Files:**
 - Modify: `app/auth/register/page.tsx`
 - Modify: `app/api/auth/register/route.ts:84-99`
+- Modify: `lib/validation/coach-registration.ts` (remove Task 2 legacy exports per Fable answer 1).
+- Modify: `lib/constants/registration-season.ts` (port the payment-site paragraph).
 - Test: `app/auth/register/page.test.tsx`, `app/api/auth/register/route.test.ts`
 
 **Interfaces:**
@@ -205,9 +207,9 @@ Column report: _pending_
 - The registration-conflict path.
 - The success screen.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** see report
 
-- [ ] **Step 1: Write failing page tests:**
+- [x] **Step 1: Write failing page tests:**
   - `shows the event header from the season config`.
   - `shows school fields for CA Education and organization fields for Other`.
   - `drops the first branch's answers after switching organization type`: the posted body has no `organization` after switching to CA Education. This is Review Focus 1.
@@ -215,14 +217,14 @@ Column report: _pending_
   - `shows Live Scan and Mandated Reporter only while over-18 is unchecked`, with the full original wording.
   - `shows payment choice for fee-paying options, scholarship fields for Scholarship, and the payment link for Payment`.
   - `posts the v2 body`.
-- [ ] **Step 2: Write a failing route test,** `sends registration_meta v2 and the derived school_name in options.data`.
-- [ ] **Step 3: Run** `pnpm exec vitest run app/auth/register app/api/auth/register`. Expected: FAIL.
-- [ ] **Step 4: Implement the page.**
+- [x] **Step 2: Write a failing route test,** `sends registration_meta v2 and the derived school_name in options.data`.
+- [x] **Step 3: Run** `pnpm exec vitest run app/auth/register app/api/auth/register`. Expected: FAIL.
+- [x] **Step 4: Implement the page.**
   - Sections in spec §1 order, with fieldsets and legends as today.
   - The paragraphs come from `REGISTRATION_SEASON`. The payment link uses `target="_blank" rel="noopener noreferrer"`.
-- [ ] **Step 5: Implement the route.** Replace the inline `data` with the produced keys. Remove the old inline `registration_meta`.
-- [ ] **Step 6: Run** the tests. Expected: PASS.
-- [ ] **Step 7: Commit** with message `Registration: original form sections and logic`, ending with the `SOT: none — SOT updated in Task 7` trailer.
+- [x] **Step 5: Implement the route.** Replace the inline `data` with the produced keys. Remove the old inline `registration_meta`.
+- [x] **Step 6: Run** the tests. Expected: PASS.
+- [x] **Step 7: Commit** with message `Registration: original form sections and logic`, ending with the `SOT: none — SOT updated in Task 7` trailer.
 
 ### Task 4: Monday coach upsert by fixed column ids
 

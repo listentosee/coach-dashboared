@@ -396,6 +396,24 @@
     "proof": "Resolve aliases and foreign-key hints against pg_constraint and the deployed PostgREST schema, then verify only the selected fields and RLS are granted."
   },
   {
+    "path": "lib/integrations/monday/board-mapper.ts",
+    "line": 76,
+    "column": 37,
+    "issue": "ingress",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "The retained Monday board mapper has no runtime import after the fixed-column registration cutover. Keep the operation unreachable and review its admission if a caller is reintroduced."
+  },
+  {
+    "path": "lib/integrations/monday/board-mapper.ts",
+    "line": 114,
+    "column": 31,
+    "issue": "ingress",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "The retained Monday board mapper has no runtime import after the fixed-column registration cutover. Keep the operation unreachable and review its admission if a caller is reintroduced."
+  },
+  {
     "path": "lib/jobs/queue.ts",
     "line": 67,
     "column": 33,

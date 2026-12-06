@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { feeOptions, type RegistrationMetaV2 } from '@/lib/validation/coach-registration';
 import { MondayError } from '@/lib/integrations/monday/errors';
 import { CredentialUnavailableError } from '@/lib/secrets/errors';
 import { POST } from './route';
@@ -11,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   updateById: vi.fn(),
   insertActivity: vi.fn(),
+  readEmailReceipt: vi.fn(),
+  sendEmailAlert: vi.fn(),
   assertEmailsUnique: vi.fn(),
   upsertCoach: vi.fn(),
   getGameUser: vi.fn(),
@@ -37,6 +40,7 @@ vi.mock('@/lib/supabase/server', () => ({
 }));
 vi.mock('@/lib/identity/game-handle', () => ({ ensureGameHandle: mocks.ensureGameHandle }));
 vi.mock('@/lib/supabase/auth-admin', () => ({ updateUserById: mocks.updateUserById }));
+vi.mock('@/lib/integrations/sendgrid/send-email-alert', () => ({ sendEmailAlert: mocks.sendEmailAlert }));
 vi.mock('@/lib/validation/email-uniqueness', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/validation/email-uniqueness')>(),
   assertEmailsUnique: mocks.assertEmailsUnique,
@@ -62,13 +66,24 @@ const user = {
   id: 'fixture-user',
   email: 'fixture-coach@example.invalid',
   email_confirmed_at: '2026-12-01',
-  user_metadata: { registration_meta: {} },
+  user_metadata: { registration_meta: {}, first_name: 'Fixture', preferences: { theme: 'dark' } },
   app_metadata: {},
+};
+const meta: RegistrationMetaV2 = {
+  version: 2,
+  organization: { name: 'Fixture Organization', street: '123 Example Road', city: 'Fixture City', zip: '00001' },
+  shipping_address_choice: 'Organization Address',
+  participated_before: false,
+  experience: ['Cyber Coach'],
+  all_students_over_18: false,
+  fee_option: feeOptions[0],
+  comments: '',
 };
 const profile = {
   coach_registration_pending: true, must_change_password: false,
   role: 'coach', full_name: '', first_name: 'Fixture', last_name: 'Coach', school_name: '',
   organization_type: 'Other', mobile_number: '', division: '', monday_coach_id: 'unverified-profile-id',
+  registration_meta: meta, live_scan_completed: true, mandated_reporter_completed: false,
 };
 
 const finalizeRegistration = () => POST(
@@ -77,8 +92,27 @@ const finalizeRegistration = () => POST(
 );
 
 describe('POST /api/coaches/register', () => {
+  const receipts = new Set<string>();
+
+  function selectReceipts(columns: string) {
+    expect(columns).toBe('id');
+    const criteria: Record<string, string> = {};
+    const filters = {
+      eq(column: string, value: string) {
+        criteria[column] = value;
+        return filters;
+      },
+      limit(count: number) {
+        expect(count).toBe(1);
+        return mocks.readEmailReceipt(criteria);
+      },
+    };
+    return filters;
+  }
+
   beforeEach(() => {
     vi.resetAllMocks();
+    receipts.clear();
     vi.stubEnv('GAME_PLATFORM_INTEGRATION_ENABLED', 'false');
     mocks.readCredential.mockResolvedValue('synthetic-provider-credential');
     mocks.ensureGameHandle.mockResolvedValue('cg-ab2cd3');
@@ -87,13 +121,21 @@ describe('POST /api/coaches/register', () => {
     mocks.getServiceRoleSupabaseClient.mockReturnValue({
       from: (table: string) => {
         if (table === 'profiles') return { update: mocks.update };
-        if (table === 'activity_logs') return { insert: mocks.insertActivity };
+        if (table === 'activity_logs') return { insert: mocks.insertActivity, select: selectReceipts };
         throw new Error('Unexpected table');
       },
     });
     mocks.update.mockReturnValue({ eq: mocks.updateById });
     mocks.updateById.mockResolvedValue({ error: null });
-    mocks.insertActivity.mockResolvedValue({ error: null });
+    mocks.insertActivity.mockImplementation(async row => {
+      if (row.action === 'coach_registration_email_sent') receipts.add(row.metadata.kind);
+      return { error: null };
+    });
+    mocks.readEmailReceipt.mockImplementation(async filters => ({
+      data: receipts.has(filters['metadata->>kind']) ? [{ id: 'fixture-receipt' }] : [],
+      error: null,
+    }));
+    mocks.sendEmailAlert.mockImplementation(async () => Response.json({ success: true }));
     mocks.upsertCoach.mockResolvedValue('fixture-monday-item');
     mocks.updateUserById.mockResolvedValue({ error: null });
   });
@@ -124,7 +166,8 @@ describe('POST /api/coaches/register', () => {
     }));
     expect(mocks.update).toHaveBeenCalledWith({ full_name: 'Fixture Coach', region: 'IE' });
     expect(mocks.upsertCoach).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      email: user.email, fullName: 'Fixture Coach', schoolName: '', region: 'IE',
+      email: user.email, fullName: 'Fixture Coach', firstName: 'Fixture', lastName: 'Coach',
+      mobileNumber: '', meta, liveScanCompleted: true, mandatedReporterCompleted: false,
     }));
     expect(mocks.upsertCoach.mock.calls[0][0]).not.toHaveProperty('mondayCoachId');
     expect(mocks.upsertCoach.mock.calls[0][0]).not.toHaveProperty('organization');
@@ -132,7 +175,7 @@ describe('POST /api/coaches/register', () => {
     expect(mocks.updateById.mock.calls).toEqual([['id', user.id], ['id', user.id], ['id', user.id]]);
     expect(mocks.insertActivity).toHaveBeenCalledWith(expect.objectContaining({ user_id: user.id }));
     expect(mocks.update).toHaveBeenCalledWith({ coach_registration_pending: false });
-    expect(mocks.updateUserById).not.toHaveBeenCalled();
+    expect(mocks.updateUserById).toHaveBeenCalledOnce();
   });
 
   it('reaches both providers only after the initial profile update succeeds', async () => {
@@ -170,6 +213,24 @@ describe('POST /api/coaches/register', () => {
     expect(mocks.getGameUser).not.toHaveBeenCalled();
   });
 
+  it('rejects invalid stored metadata with a fixed code before provider calls', async () => {
+    mocks.readProfile.mockResolvedValueOnce({
+      data: { ...profile, registration_meta: { version: 1, comments: user.email } }, error: null,
+    });
+    const response = await finalizeRegistration();
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({
+      data: null, error: { code: 'VALIDATION_ERROR', message: 'Invalid stored registration data' },
+    });
+    expect(mocks.upsertCoach).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.updateUserById).not.toHaveBeenCalled();
+    expect(mocks.warn).toHaveBeenCalledExactlyOnceWith(
+      'Could not finalize coach registration', { reason: 'invalid_registration_meta' },
+    );
+  });
+
   it('does not finalize a coach without a trusted pending signup', async () => {
     mocks.readProfile.mockResolvedValueOnce({ data: { ...profile, coach_registration_pending: false }, error: null });
 
@@ -182,6 +243,121 @@ describe('POST /api/coaches/register', () => {
 
     expect((await finalizeRegistration()).status).toBe(403);
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled();
+  });
+
+  it('sends summary and fee email in order and records delivery only after each successful send', async () => {
+    expect((await finalizeRegistration()).status).toBe(200);
+
+    expect(mocks.readEmailReceipt.mock.calls).toEqual(['summary', 'fee_waived'].map(kind => [{
+      user_id: user.id, action: 'coach_registration_email_sent', 'metadata->>kind': kind,
+    }]));
+    expect(mocks.sendEmailAlert.mock.calls.map(([email]) => email.subject)).toEqual([
+      'Thank you for completing "IE California Mayors Cyber Cup Coach\'s Registration"',
+      'Registration Confirmation',
+    ]);
+    expect(mocks.sendEmailAlert).toHaveBeenCalledWith(expect.objectContaining({
+      to: user.email, fromEmail: 'cyber@syned.org', replyTo: 'cyber@syned.org',
+      html: expect.stringContaining('Fixture Organization'),
+      text: expect.stringContaining('I have completed a Live Scan for the organization I coach for. Yes'),
+    }));
+    const sentActivities = mocks.insertActivity.mock.calls.filter(([row]) => row.action === 'coach_registration_email_sent');
+    expect(sentActivities.map(([row]) => row)).toEqual(['summary', 'fee_waived'].map(kind => ({
+      user_id: user.id, action: 'coach_registration_email_sent', entity_type: 'coach',
+      entity_id: user.id, metadata: { kind },
+    })));
+    const sendOrders = mocks.sendEmailAlert.mock.invocationCallOrder;
+    const activityOrders = mocks.insertActivity.mock.invocationCallOrder;
+    expect(sendOrders[0]).toBeLessThan(activityOrders[1]);
+    expect(activityOrders[1]).toBeLessThan(sendOrders[1]);
+    expect(sendOrders[1]).toBeLessThan(activityOrders[2]);
+    expect(activityOrders[2]).toBeLessThan(mocks.updateUserById.mock.invocationCallOrder[0]);
+  });
+
+  it('retries only the missing email and leaves pending after the first send failure', async () => {
+    mocks.sendEmailAlert
+      .mockResolvedValueOnce(Response.json({ success: true }))
+      .mockResolvedValueOnce(Response.json({ detail: user.email }, { status: 503 }));
+
+    expect((await finalizeRegistration()).status).toBe(200);
+    expect([...receipts]).toEqual(['summary']);
+    expect(mocks.updateUserById).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalledWith({ coach_registration_pending: false });
+    expect(JSON.stringify(mocks.warn.mock.calls)).not.toContain(user.email);
+
+    expect((await finalizeRegistration()).status).toBe(200);
+    expect([...receipts]).toEqual(['summary', 'fee_waived']);
+    expect(mocks.sendEmailAlert).toHaveBeenCalledTimes(3);
+    expect(mocks.sendEmailAlert.mock.calls[2][0].subject).toBe('Registration Confirmation');
+    expect(mocks.update).toHaveBeenCalledWith({ coach_registration_pending: false });
+  });
+
+  it('keeps existing delivery receipts and pending when Monday fails on a retry', async () => {
+    receipts.add('summary');
+    mocks.upsertCoach.mockRejectedValueOnce(new MondayError(user.email, 'http_503'));
+
+    expect((await finalizeRegistration()).status).toBe(200);
+    expect(mocks.sendEmailAlert).not.toHaveBeenCalled();
+    expect(mocks.updateUserById).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalledWith({ coach_registration_pending: false });
+
+    expect((await finalizeRegistration()).status).toBe(200);
+    expect(mocks.sendEmailAlert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ subject: 'Registration Confirmation' }));
+    expect(mocks.update).toHaveBeenCalledWith({ coach_registration_pending: false });
+  });
+
+  it('keeps pending and avoids sending when the receipt read fails', async () => {
+    mocks.readEmailReceipt.mockResolvedValueOnce({ data: null, error: { message: user.email } });
+
+    expect((await finalizeRegistration()).status).toBe(200);
+    expect(mocks.sendEmailAlert).not.toHaveBeenCalled();
+    expect(mocks.updateUserById).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalledWith({ coach_registration_pending: false });
+    expect(mocks.warn).toHaveBeenCalledWith('Could not finalize coach registration', {
+      reason: 'email_receipt_read_failed', kind: 'summary',
+    });
+  });
+
+  it('keeps pending when a successful delivery cannot be recorded', async () => {
+    mocks.insertActivity.mockImplementation(async row => ({
+      error: row.action === 'coach_registration_email_sent' ? { message: user.email } : null,
+    }));
+
+    expect((await finalizeRegistration()).status).toBe(200);
+    expect(mocks.sendEmailAlert).toHaveBeenCalledOnce();
+    expect(mocks.updateUserById).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalledWith({ coach_registration_pending: false });
+    expect(mocks.warn).toHaveBeenCalledWith('Could not finalize coach registration', {
+      reason: 'email_receipt_write_failed', kind: 'summary',
+    });
+  });
+
+  it('removes only registration keys from Auth metadata before clearing pending', async () => {
+    expect((await finalizeRegistration()).status).toBe(200);
+
+    expect(mocks.updateUserById).toHaveBeenCalledExactlyOnceWith(user.id, {
+      user_metadata: {
+        first_name: null, last_name: null, mobile_number: null, school_name: null,
+        organization_type: null, live_scan_completed: null, mandated_reporter_completed: null,
+        registration_meta: null,
+      },
+    });
+    expect(mocks.updateUserById.mock.invocationCallOrder[0])
+      .toBeLessThan(mocks.update.mock.invocationCallOrder.at(-1)!);
+  });
+
+  it('keeps pending if Auth metadata removal fails and skips both sent emails on the next attempt', async () => {
+    mocks.updateUserById.mockRejectedValueOnce(new Error(user.email));
+
+    expect((await finalizeRegistration()).status).toBe(200);
+    expect([...receipts]).toEqual(['summary', 'fee_waived']);
+    expect(mocks.update).not.toHaveBeenCalledWith({ coach_registration_pending: false });
+    expect(mocks.warn).toHaveBeenCalledWith('Could not finalize coach registration', { reason: 'auth_metadata_clear_failed' });
+    expect(JSON.stringify(mocks.warn.mock.calls)).not.toContain(user.email);
+
+    expect((await finalizeRegistration()).status).toBe(200);
+    expect(mocks.sendEmailAlert).toHaveBeenCalledTimes(2);
+    expect(mocks.updateUserById).toHaveBeenCalledTimes(2);
+    expect(mocks.update).toHaveBeenCalledWith({ coach_registration_pending: false });
   });
 
   it('does not block registration or log provider details when Monday fails', async () => {

@@ -7,7 +7,7 @@
 **Architecture:**
 - A season config module and a v2 Zod schema define the form.
 - The register route sends the answers through `signInWithOtp` `options.data` as it does today.
-- The finish route writes Monday by fixed column ids, sends the summary email and one fee email (each claimed in `activity_logs`), and clears the registration keys from Auth `user_metadata` once every step has succeeded.
+- The finish route writes Monday by fixed column ids, sends the summary email and one fee email (recording a receipt for each successful send in `activity_logs`), and clears the registration keys from Auth `user_metadata` once every step has succeeded.
 
 **Tech Stack:** Next.js 15 App Router, React Hook Form + Zod, Supabase Auth, Monday GraphQL (`API-Version: 2026-10`), SendGrid v3 through `sendEmailAlert`, Vitest.
 
@@ -27,7 +27,7 @@
 - Sender: name `IE Mayors Cyber Cup Administrator`, address `cyber@syned.org`, reply-to `cyber@syned.org`.
 - Length caps: long answers (alternate address, scholarship reason, other funding, comments) max 1,000 characters. Every other text answer max 200.
 - No PII in logs or error responses: reason codes and identifiers only.
-- No migration. `profiles.registration_meta` holds the v2 object.
+- `profiles.registration_meta` holds the v2 object. The forward receipt migration grants `coach_app` SELECT on the reserved activity action and prevents signed-in clients from inserting that action (Fable answer 5).
 - UI: the existing dark slate classes in `app/auth/register/page.tsx` (`fieldClass`, `choiceClass`, `linkClass`) and `components/ui` primitives. Do not edit `components/ui`.
 - Do not merge. Merging is Scott's call.
 
@@ -67,7 +67,7 @@
 ## Prior-Art Contract
 
 - Capabilities audited: conditional form and validation; signup transport and storage; Monday lookup and upsert; Monday column formats and version; email sending; token-size hygiene; season configuration.
-- Selected primitives: React Hook Form `watch` with `shouldUnregister: true` for hidden fields; Zod `superRefine` for conditional requirements and `.strict()` objects to reject hidden answers; Supabase `signInWithOtp` `options.data`, then Admin `updateUserById`; Monday `items_page_by_column_values`, `create_item` and `change_multiple_column_values`, with column values keyed by column id; SendGrid `POST /v3/mail/send` with `reply_to` through `sendEmailAlert`; `activity_logs` rows for email claims.
+- Selected primitives: React Hook Form `watch` with `shouldUnregister: true` for hidden fields; Zod `superRefine` for conditional requirements and `.strict()` objects to reject hidden answers; Supabase `signInWithOtp` `options.data`, then Admin `updateUserById`; Monday `items_page_by_column_values`, `create_item` and `change_multiple_column_values`, with column values keyed by column id; SendGrid `POST /v3/mail/send` with `reply_to` through `sendEmailAlert`; `activity_logs` rows for email delivery receipts.
 - Repository precedents: `app/auth/register/page.tsx`, `lib/validation/coach-registration.ts`, `app/api/auth/register/route.ts`, `app/api/coaches/register/route.ts`, `lib/integrations/monday.ts`, `lib/integrations/monday/errors.ts`, `lib/integrations/sendgrid/send-email-alert.ts`, `lib/supabase/auth-admin.ts`.
 - Approved custom mechanisms: none.
 - Prohibited reinventions: no new HTTP client for SendGrid or Monday; no new form library; no new table or queue for email idempotency (use `activity_logs`); no title-based column lookup for the coach upsert. `MondayBoardMapper` is no longer used by `upsertCoach`; leave the file in place, because removing it is out of scope.
@@ -323,7 +323,9 @@ Column report: see `docs/superpowers/codex/coachreg2-columns.md` and the approve
 
 **Files:**
 - Modify: `app/api/coaches/register/route.ts`
-- Test: `app/api/coaches/register/route.test.ts`
+- Test: `app/api/coaches/register/route.test.ts`.
+- Remove the temporary Monday legacy input, adapter and test added in Task 4.
+- Add the forward email receipt migration and its preview SQL assertion. Fable answer 5 uses the existing standalone scoped-role migration precedent and preserves the historical renderer and catalog pins.
 
 **Interfaces:**
 - Consumes:
@@ -336,11 +338,11 @@ Column report: see `docs/superpowers/codex/coachreg2-columns.md` and the approve
 
 **Risk:** high — auth state, the pending flag, external side effects.
 
-**Prior-art use:** `activity_logs` claim rows, and Admin `updateUserById`.
+**Prior-art use:** append-only `activity_logs` delivery receipts, and Admin `updateUserById`. Fable answer 5 authorizes the narrow read and insert policies and accepts a possible resend between successful delivery and receipt persistence.
 
 **PAT markers:** none — the repo is not opted in.
 
-**Verification contract:** the route tests pass, covering every spec §5 path listed in Step 1.
+**Verification contract:** the route tests pass, covering the spec §5 paths listed in Step 1. The generated grants and reachability pass `pnpm db:roles:check`. Fable verifies the SQL assertion on the Supabase preview.
 
 **Contract preservation:**
 - The `getUser` check.
@@ -349,30 +351,32 @@ Column report: see `docs/superpowers/codex/coachreg2-columns.md` and the approve
 - The credential 503.
 - The MetaCTF path unchanged.
 - `monday_coach_id` saved through the service client.
-- Every existing test still passes. Update only the profile `select` fixture.
+- Preserve the existing auth, password setup, concurrency and conflict coverage with fixtures that reflect v2 and the approved receipt flow.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** see report
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - `reads registration_meta from the profile and passes a MondayCoachRecord to upsertCoach`.
-  - `sends summary and the fee-path email once and claims each in activity_logs`.
-  - `skips an email already claimed`.
-  - `removes the claim and keeps pending when a send fails`, and `a later finish sends only the missing email` (Review Focus 5).
+  - `sends summary and the fee-path email in order and records each successful delivery in activity_logs`.
+  - `skips an email with a delivery receipt`.
+  - `leaves the failed email without a receipt and keeps pending`, and `a later finish sends only the missing email` (Review Focus 5).
   - `keeps pending when Monday fails and still sends no duplicate emails on retry`.
   - `clears the registration keys from user_metadata only after every step succeeds`.
   - `keeps pending true if clearing user_metadata fails`.
   - `rejects a stored meta that fails registrationMetaV2Schema with a fixed reason and keeps pending`.
   - `logs reason codes only`: no email, name or answer in `mocks.warn` calls.
-- [ ] **Step 2: Run** `pnpm exec vitest run app/api/coaches/register`. Expected: FAIL.
-- [ ] **Step 3: Verify the Admin API semantics.** Read `node_modules/@supabase/auth-js` `updateUserById` and the GoTrue admin update docs. Record whether `user_metadata` keys merge or replace, in the commit message. Clear the keys this way:
+- [x] **Step 2: Run** `pnpm exec vitest run app/api/coaches/register`. Expected: FAIL.
+- [x] **Step 3: Verify the Admin API semantics.** Read `node_modules/@supabase/auth-js` `updateUserById` and the GoTrue admin update docs. Record whether `user_metadata` keys merge or replace, in the commit message. Clear the keys this way:
   - If keys merge, pass each registration key as `null`.
   - If they replace, pass the remaining non-registration keys.
-- [ ] **Step 4: Implement the route.**
+- [x] **Step 4: Implement the route.**
   - Order: profile update and handle, then Monday and MetaCTF in parallel, then emails in sequence, then clear metadata, then clear pending.
   - Add `registration_meta`, `live_scan_completed` and `mandated_reporter_completed` to the profile select.
-  - Look up an existing claim with `activity_logs` `user_id`, `action` and `metadata->>kind`.
-- [ ] **Step 5: Run** the tests. Expected: PASS.
-- [ ] **Step 6: Commit** with message `Registration: finish step sends Monday, emails, and clears metadata`, ending with the `SOT: none — SOT updated in Task 7` trailer.
+  - Look up an existing receipt in `activity_logs` by the verified `user_id`, reserved `action` and `metadata->>kind`. Append the receipt after a successful send.
+  - GoTrue's Admin handler calls `UpdateUserMetaData`, which merges existing metadata and deletes keys assigned `null`. Send only the registration keys as `null`.
+  - Keep v1 parser failures. Fable owns cleanup of the three pending v1 test profiles before release.
+- [x] **Step 5: Run** the tests. Expected: PASS.
+- [x] **Step 6: Commit** with message `Registration: finish step sends Monday, emails, and clears metadata`, ending with the `SOT: none — SOT updated in Task 7` trailer.
 
 ### Task 7: Source of truth, full verification, pull request
 

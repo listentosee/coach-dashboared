@@ -162,28 +162,6 @@ describe('MondayClient.upsertCoach', () => {
     expect(requestAt(0).variables.itemId).toBe('400')
   })
 
-  it('temporarily syncs the existing finish caller through the fixed identity columns', async () => {
-    fetchMock.mockResolvedValueOnce(response({ change_multiple_column_values: { id: '400' } }))
-
-    await expect(new MondayClient('fixture-token').upsertCoach({
-      email: profile.email,
-      firstName: profile.firstName,
-      lastName: profile.lastName,
-      fullName: profile.fullName,
-      mobileNumber: profile.mobileNumber,
-      schoolName: 'Fixture School',
-      mondayCoachId: '400',
-    })).resolves.toBe('400')
-
-    expect(JSON.parse(requestAt(0).variables.columnValues)).toEqual({
-      text_mkttf3pv: profile.email,
-      text_mktt5k6q: profile.firstName,
-      text_mktt59zh: profile.lastName,
-      text_mkttvm6j: 'Fixture School',
-      phone: { phone: profile.mobileNumber, countryShortName: 'US' },
-    })
-  })
-
   it('throws on an HTTP failure without proceeding to a mutation', async () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }))
 

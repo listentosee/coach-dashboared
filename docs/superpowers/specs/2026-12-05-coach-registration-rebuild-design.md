@@ -31,7 +31,7 @@ Path: architectural (stored answers, emails, Monday columns).
 - **Users:** new coaches registering for the season.
 - **Success:**
   - A coach on each fee path (waived, payment, scholarship) completes registration.
-  - The coach receives the summary email and the matching fee email exactly once.
+  - The coach receives the summary email and the matching fee email. A verified delivery receipt suppresses that email on a later finish attempt.
   - Monday board `9846525471` holds one item per coach email with every mapped column filled.
 - **Style:** the existing dark slate auth styling, using `components/ui` primitives.
 
@@ -86,7 +86,7 @@ Signup transport is unchanged. `/api/auth/register` sends the answers in `signIn
 - `live_scan_completed`, `mandated_reporter_completed`;
 - `registration_meta` (jsonb).
 
-No migration is needed: `registration_meta` takes the new keys.
+The existing `registration_meta` JSONB column takes the new keys. A separate forward migration scopes the activity-log access used for delivery receipts.
 
 `registration_meta` contract (v2):
 
@@ -132,8 +132,9 @@ The step runs after the coach verifies their email and sets a password, as it do
 4. **Emails**, sent through `sendEmailAlert`, which gains an optional `replyTo`:
    - The summary email goes to every registrant.
    - Exactly one fee email goes out, chosen by the fee path (below).
-   - Each email is claimed by an `activity_logs` row before it is sent, so a retry never resends it. The row has action `coach_registration_email_sent` and metadata `{ kind }`.
-5. **Clear the user metadata:** once all steps succeed, `updateUserById` removes the registration keys from Auth `user_metadata`. Supabase puts `user_metadata` in the access token, and the profile now holds the answers. Whether the Admin API merges or replaces `user_metadata` is to be verified in the plan's first task.
+   - Before each email, the server checks for an `activity_logs` delivery receipt with the verified user's ID, action `coach_registration_email_sent` and metadata `{ kind }`. A successful send appends the receipt. The `coach_app` read policy is scoped to this action, and a restrictive INSERT policy reserves the action from signed-in clients.
+   - This append-only design was approved by Scott in Fable answer 5. The SQL rolls out through the tracked migration and preview branch.
+5. **Clear the user metadata:** once all steps succeed, `updateUserById` removes the registration keys from Auth `user_metadata`. Supabase puts `user_metadata` in the access token, and the profile now holds the answers. Auth Admin merges metadata updates and removes individual keys sent as `null`. Other metadata keys are preserved.
 6. `coach_registration_pending` becomes false only when Monday, MetaCTF (when enabled) and every email have succeeded.
 
 ### Monday column map
@@ -207,8 +208,8 @@ Email content and handling:
 Each finish step is independent and retried on the next finish attempt:
 
 - **Monday:** keyed by email, so a retry finds the item it created.
-- **Emails:** keyed by the `activity_logs` claim. If the claim is written and the send then fails, the claim is removed so the retry sends it again. If removing the claim fails, the step logs a reason code and the email is not resent. An admin can see this from the activity log.
-- **Concurrency:** two finish calls at the same moment could both pass the claim check. This is accepted, because the step runs once per sign-in by the same coach.
+- **Emails:** the next attempt skips each email with a delivery receipt. A failed send produces no receipt. A receipt lookup failure stops sending, and a receipt write failure keeps the registration pending.
+- **Concurrency and interruptions:** concurrent calls can both pass the receipt check. A process interruption after SendGrid accepts a message and before the receipt is inserted can also resend that message. Scott accepted the send-to-receipt gap in Fable answer 5.
 
 Further rules:
 
@@ -300,10 +301,11 @@ Custom mechanisms approved: none.
   - the version header;
   - the failure detail carries no values.
 - **Finish step:**
-  - each email kind is chosen correctly and sent once;
+  - each email kind is chosen correctly and recorded after acceptance;
   - a retry after a partial failure sends only the missing email;
   - pending stays true on any failure;
   - the user metadata is cleared only on success.
+  - the preview assertion proves server receipt access and the client insert restriction.
 - **Before merge:**
   - A read-only Monday `boards { columns { id title type settings } }` query on a preview deploy. It confirms every mapped column's type and the dropdown labels, which settles the email-column hypothesis.
   - Confirm that `cyber@syned.org` is a verified SendGrid sender (owner check).

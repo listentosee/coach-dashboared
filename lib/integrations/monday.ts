@@ -1,25 +1,11 @@
 import { createHash } from 'node:crypto';
 import { logger } from '@/lib/logging/safe-logger';
 import {
-  buildCoachColumnValues, MONDAY_COACH_COLUMNS, toMondayPhone, type MondayCoachRecord,
+  buildCoachColumnValues, MONDAY_COACH_COLUMNS, type MondayCoachRecord,
 } from './monday/coach-columns';
 import { MondayError, mondayGraphqlDetail, mondayGraphqlReason } from './monday/errors';
 
 export type { MondayCoachRecord } from './monday/coach-columns';
-
-export interface MondayCoachUpsertProfile {
-  email: string;
-  fullName: string;
-  firstName: string;
-  lastName: string;
-  schoolName?: string | null;
-  organization?: string | null;
-  mobileNumber?: string | null;
-  phoneCountryCode?: string;
-  division?: string | null;
-  region?: string | null;
-  mondayCoachId?: string | null;
-}
 
 interface MondayEmailItem {
   id: string;
@@ -51,14 +37,12 @@ export class MondayClient {
     }
   }
 
-  async upsertCoach(profile: MondayCoachRecord | MondayCoachUpsertProfile): Promise<string> {
+  async upsertCoach(profile: MondayCoachRecord): Promise<string> {
     const email = profile.email.trim().toLowerCase();
     if (!email) throw new MondayError('Monday coach upsert requires an email', 'missing_email_column');
 
     const itemId = profile.mondayCoachId || await this.findItemIdByEmail(email);
-    const columnValues = 'meta' in profile
-      ? buildCoachColumnValues(profile)
-      : this.legacyCoachColumnValues(profile, email);
+    const columnValues = buildCoachColumnValues(profile);
 
     const variables = { boardId: this.boardId, columnValues: JSON.stringify(columnValues) };
     if (itemId) {
@@ -88,27 +72,6 @@ export class MondayClient {
     );
     if (!result.create_item?.id) throw new MondayError('Monday did not return the new coach item', 'no_item_returned');
     return result.create_item.id;
-  }
-
-  // Task 6 switches the finish route to the v2 record and removes this adapter.
-  private legacyCoachColumnValues(profile: MondayCoachUpsertProfile, email: string): Record<string, unknown> {
-    const columns = MONDAY_COACH_COLUMNS;
-    const text = {
-      [columns.email]: email,
-      [columns.firstName]: profile.firstName,
-      [columns.lastName]: profile.lastName,
-      [columns.schoolName]: profile.schoolName,
-      [columns.organization]: profile.organization,
-      [columns.region]: profile.region,
-    };
-    const values: Record<string, unknown> = {};
-    for (const [column, value] of Object.entries(text)) {
-      const trimmed = value?.trim();
-      if (trimmed) values[column] = trimmed;
-    }
-    const phone = toMondayPhone(profile.mobileNumber ?? '');
-    if (phone) values[columns.phone] = phone;
-    return values;
   }
 
   private async findItemIdByEmail(email: string): Promise<string | null> {

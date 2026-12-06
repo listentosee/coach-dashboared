@@ -1,14 +1,17 @@
 'use client';
-import { Fragment, useState } from 'react';
+import React, { Fragment, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { divisionLabel, segmentLabel, type WblStudent } from '@/lib/integrations/game-platform/work-based-learning-hours';
+import { HintTooltip } from '@/components/dashboard/hint-tooltip';
+import { WBL_HINTS } from './wbl-hints';
 
 const h = (m: number) => (Math.round((m / 60) * 10) / 10).toFixed(1);
 
-// Tight vertical padding (overrides the default roomy p-4 on TableCell).
-const TOTAL_CELL = 'py-2';
-const DETAIL_CELL = 'py-1';
+// Compact padding (overrides the default roomy p-4 on TableCell and h-12 px-4 on TableHead).
+const HEAD = 'h-9 px-2 text-xs';
+const TOTAL_CELL = 'px-2 py-1.5';
+const DETAIL_CELL = 'px-2 py-1';
 
 export function WblDetailTable({ students }: { students: WblStudent[] }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -29,13 +32,17 @@ export function WblDetailTable({ students }: { students: WblStudent[] }) {
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Student</TableHead>
-          <TableHead>Division</TableHead>
-          <TableHead>Segment</TableHead>
-          <TableHead>Activity (challenge type / CTF event)</TableHead>
-          <TableHead className="text-right">Solves</TableHead>
-          <TableHead className="text-right">Sessions/Events</TableHead>
-          <TableHead className="text-right">Est. Hours</TableHead>
+          <TableHead className={HEAD}>Student</TableHead>
+          <TableHead className={HEAD}>Division</TableHead>
+          <TableHead className={HEAD}>Segment</TableHead>
+          <TableHead className={HEAD}>
+            <HintTooltip content={WBL_HINTS.activity} className="rounded">Activity</HintTooltip>
+          </TableHead>
+          <TableHead className={`${HEAD} text-right`}>Solves</TableHead>
+          <TableHead className={`${HEAD} text-right`}>
+            <HintTooltip content={WBL_HINTS.sessions} className="rounded">Sessions/Events</HintTooltip>
+          </TableHead>
+          <TableHead className={`${HEAD} text-right`}>Est. Hours</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>

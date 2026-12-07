@@ -159,7 +159,7 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
 ### Task 3: Gate the signed-out student surfaces; stop activation on profile save
 
 **Files:**
-- Modify: `app/api/competitors/profile/[token]/route.ts`, `…/update/route.ts`, `…/send-participation/route.ts`, `app/api/student/activate/route.ts`, `app/update-profile/[token]/page.tsx`
+- Modify: `app/api/competitors/profile/[token]/route.ts`, `…/update/route.ts`, `…/send-participation/route.ts`, `app/api/student/activate/route.ts`, `app/api/validate-parent-email/route.ts`, `app/update-profile/[token]/page.tsx`
 - Test: each route's co-located `route.test.ts`, `app/update-profile/[token]/page.test.tsx`
 
 **Interfaces:**
@@ -172,16 +172,16 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
 
 **PAT markers:** none — no registry.
 
-**Verification contract:** the four route test files and the page test pass.
+**Verification contract:** the five route test files and the page test pass.
 
 **Contract preservation:** an approved coach's flow is unchanged except no activation; the token is still consumed on save; `provisionStudentAccount` still runs when status leaves `pending`; Turnstile and rate limiting unchanged.
 
-- [ ] **Task complete:** commit _pending_
-- [ ] **Step 1: Failing tests.** For each of GET profile (`profile_read`), update (`profile_update`), send-participation (`send_participation`), activate (`activate`): `returns 401 and audits when the coach is unapproved`. Update route: `does not issue an activation and still provisions the account` (assert `issueActivationToken` not called, `provisionStudentAccount` called, no `activation` key); `returns 401 for a surviving link of an unapproved coach` (Review Focus 5). Page test: after a successful save the page shows "Your profile is saved" and no password step.
-- [ ] **Step 2: Run; confirm failures.**
-- [ ] **Step 3: Implement.** Call the gate right after the competitor id is resolved (GET/update: after `findActiveProfileUpdateToken`; send-participation: after the token lookup; activate: after `redeemActivationToken`, before `updateUserById`). Remove `issueActivationToken` and the `activation` branch from the update route. In the page, delete the activation redirect (`page.tsx:275-277` area) and show "Your profile is saved".
-- [ ] **Step 4: Run; pass.**
-- [ ] **Step 5: Commit.**
+- [x] **Task complete:** commit `Enforce coach approval on signed-out student routes`
+- [x] **Step 1: Failing tests.** For each of GET profile (`profile_read`), update (`profile_update`), send-participation (`send_participation`), activate (`activate`), and parent email check (`parent_email_check`): `returns 401 and audits when the coach is unapproved`. Update route: `does not issue an activation and still provisions the account` (assert `issueActivationToken` not called, `provisionStudentAccount` called, no `activation` key); `returns 401 for a surviving link of an unapproved coach` (Review Focus 5). Page test: after a successful save the page shows "Your profile is saved" and no password step.
+- [x] **Step 2: Run; confirm failures.**
+- [x] **Step 3: Implement.** Call the gate right after the competitor id is resolved (GET/update: after `findActiveProfileUpdateToken`; send-participation: after the token lookup; activate: after `redeemActivationToken`, before `updateUserById`; parent email check: after token resolution, before deliverability). Remove `issueActivationToken` and the `activation` branch from the update route. In the page, delete the activation redirect (`page.tsx:275-277` area) and show "Your profile is saved".
+- [x] **Step 4: Run; pass.**
+- [x] **Step 5: Commit.**
 
 ### Task 4: Gate `/student` and the SAML launch
 

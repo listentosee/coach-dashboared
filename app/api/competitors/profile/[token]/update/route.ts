@@ -1,4 +1,5 @@
 import { rejectPublicRateLimit } from '@/lib/api/public-rate-limit';
+import { assertStudentCoachApproved } from '@/lib/students/coach-approval';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException } from '@/lib/errors';
@@ -10,7 +11,7 @@ import { z } from 'zod';
 import { calculateCompetitorStatus } from '@/lib/utils/competitor-status';
 import { logger } from '@/lib/logging/safe-logger';
 import { assertEmailsUnique, EmailConflictError } from '@/lib/validation/email-uniqueness';
-import { issueActivationToken, provisionStudentAccount } from '@/lib/students/account';
+import { provisionStudentAccount } from '@/lib/students/account';
 import { checkEmailDeliverability, type EmailDeliverabilityResult } from '@/lib/validation/email-deliverability';
 import { requestHostnames, verifyTurnstile } from '@/lib/auth/turnstile';
 import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions';
@@ -74,6 +75,8 @@ export const PUT = apiHandler(async (
     if (!competitorId) {
       return apiError("NOT_FOUND", "Profile not found or token expired", 404);
     }
+
+    await assertStudentCoachApproved(supabase, 'profile_update', competitorId);
 
     const validatedData = ProfileUpdateSchema.parse(body);
     const { data: existingCompetitor, error: fetchError } = await supabase
@@ -161,13 +164,11 @@ export const PUT = apiHandler(async (
       .update({ status: newStatus })
       .eq('id', competitorId);
 
-    let activation: { token: string; handle: string } | undefined;
     if (statusError) {
       logger.error('Profile status update failed');
     } else if (newStatus !== 'pending') {
       try {
-        const { handle } = await provisionStudentAccount(supabase, competitorId);
-        activation = { token: await issueActivationToken(supabase, competitorId), handle };
+        await provisionStudentAccount(supabase, competitorId);
       } catch {
         logger.error('Student account provisioning failed');
       }
@@ -177,7 +178,6 @@ export const PUT = apiHandler(async (
     return NextResponse.json(success({
       competitor: profile,
       message: 'Profile updated successfully',
-      ...(activation && { activation }),
     }), { headers: { 'Cache-Control': 'no-store' } });
 
   } catch (error) {

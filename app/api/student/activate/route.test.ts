@@ -1,8 +1,11 @@
+import { captureMessage } from '@sentry/nextjs';
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CredentialUnavailableError } from '@/lib/secrets/errors';
 import { ScopedIdentityUnavailableError } from '@/lib/supabase/scoped-token';
 import { POST } from './route';
+
+vi.mock('@sentry/nextjs', () => ({ captureMessage: vi.fn() }));
 
 const mocks = vi.hoisted(() => ({
   createScopedServerClient: vi.fn(),
@@ -27,6 +30,8 @@ vi.mock('@/lib/auth/turnstile', () => ({
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: mocks.logError } }));
 vi.mock('@/lib/students/account', () => ({ redeemActivationToken: mocks.redeemActivationToken }));
 
+const readApproval = vi.fn();
+const insertAudit = vi.fn();
 const token = Buffer.alloc(32, 1).toString('base64url');
 const password = 'synthetic-passphrase';
 const handle = 'cg-ab2cd3';
@@ -44,6 +49,7 @@ function request(body = { token, password, captchaToken: 'fixture-captcha' }) {
 beforeEach(() => {
   fixtureClient++;
   vi.resetAllMocks();
+  readApproval.mockResolvedValue({ data: { is_approved: true }, error: null });
   mocks.createScopedServerClient.mockResolvedValue(supabase);
   mocks.redeemActivationToken.mockResolvedValue({ competitorId: 'fixture-competitor', authUserId: 'fixture-auth' });
   mocks.updateUserById.mockResolvedValue({ error: null });
@@ -53,7 +59,13 @@ beforeEach(() => {
   mocks.from.mockImplementation((table) => {
     if (table === 'activity_logs') return { insert: mocks.insertActivity };
     const query = {
-      select: vi.fn(() => query),
+      select: (projection: string) => {
+        if (table === 'profiles') return { eq: () => ({ maybeSingle: readApproval }) };
+        if (projection === 'coach_id') return {
+          eq: () => ({ maybeSingle: async () => ({ data: { coach_id: 'fixture-coach' } }) }),
+        };
+        return query;
+      },
       eq: vi.fn(() => query),
       neq: vi.fn(() => query),
       maybeSingle: mocks.readCompetitor,
@@ -63,6 +75,23 @@ beforeEach(() => {
 });
 
 describe('POST /api/student/activate', () => {
+  it('returns 401 and audits when the coach is unapproved', async () => {
+    readApproval.mockResolvedValue({ data: { is_approved: false, email: 'coach@example.invalid' } });
+    const response = await POST(request(), {});
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ data: null, error: { code: 'UNAUTHORIZED', message: 'Unauthorized' } });
+    expect(mocks.insertActivity).toHaveBeenCalledExactlyOnceWith({
+      action: 'student_access_blocked',
+      entity_type: 'competitor',
+      entity_id: 'fixture-competitor',
+      metadata: { surface: 'activate' },
+    });
+    expect(captureMessage).toHaveBeenCalledExactlyOnceWith('Student access blocked', {
+      level: 'warning', tags: { surface: 'activate' },
+    });
+    expect(mocks.updateUserById).not.toHaveBeenCalled();
+  });
+
   it('verifies the challenge, redeems once, sets the password and returns only the handle', async () => {
     const response = await POST(request(), {});
 

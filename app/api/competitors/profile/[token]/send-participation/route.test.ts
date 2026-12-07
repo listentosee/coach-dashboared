@@ -1,7 +1,10 @@
+import { captureMessage } from '@sentry/nextjs';
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CredentialUnavailableError } from '@/lib/secrets'
 import { POST } from './route'
+
+vi.mock('@sentry/nextjs', () => ({ captureMessage: vi.fn() }));
 
 const mocks = vi.hoisted(() => ({
   serviceClient: vi.fn(),
@@ -22,6 +25,8 @@ vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: mocks
 vi.mock('@/app/api/zoho/_lib/token', () => ({ getZohoAccessToken: mocks.getZohoAccessToken }))
 vi.mock('@/lib/auth/turnstile', () => ({ verifyTurnstile: mocks.verifyTurnstile, requestHostnames: mocks.requestHostnames }))
 
+const readApproval = vi.fn();
+const insertAudit = vi.fn();
 function sendParticipation(captchaToken?: string) {
   const request = new NextRequest('https://dashboard.example.invalid/api/competitors/profile/fixture-token/send-participation', {
     method: 'POST',
@@ -34,6 +39,8 @@ function sendParticipation(captchaToken?: string) {
 describe('POST send-participation', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    readApproval.mockResolvedValue({ data: { is_approved: true }, error: null });
+    insertAudit.mockResolvedValue({ error: null });
     vi.stubGlobal('fetch', mocks.fetch)
     mocks.requestHostnames.mockReturnValue(['dashboard.example.invalid'])
     mocks.scopedClient.mockResolvedValue({
@@ -86,6 +93,34 @@ describe('POST send-participation', () => {
     expect(mocks.serviceClient).not.toHaveBeenCalled()
     expect(mocks.getZohoAccessToken).not.toHaveBeenCalled()
   })
+  it('returns 401 and audits when the coach is unapproved', async () => {
+    mocks.verifyTurnstile.mockResolvedValue(true);
+    readApproval.mockResolvedValue({ data: { is_approved: false, email: 'coach@example.invalid' } });
+    mocks.scopedClient.mockResolvedValue({
+      from: (table: string) => ({
+        insert: insertAudit,
+        select: () => ({ eq: () => ({
+          single: async () => ({ data: { id: 'fixture', coach_id: 'fixture-coach', is_18_or_over: true } }),
+          maybeSingle: table === 'profiles' ? readApproval : async () => ({ data: { coach_id: 'fixture-coach' } }),
+        }) }),
+      }),
+    });
+    const response = await sendParticipation('fixture-participation-captcha');
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ data: null, error: { code: 'UNAUTHORIZED', message: 'Unauthorized' } });
+    expect(insertAudit).toHaveBeenCalledExactlyOnceWith({
+      action: 'student_access_blocked',
+      entity_type: 'competitor',
+      entity_id: 'fixture',
+      metadata: { surface: 'send_participation' },
+    });
+    expect(captureMessage).toHaveBeenCalledExactlyOnceWith('Student access blocked', {
+      level: 'warning', tags: { surface: 'send_participation' },
+    });
+    expect(mocks.getZohoAccessToken).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
   it('does not expose private provider details after a valid challenge', async () => {
     mocks.verifyTurnstile.mockResolvedValue(true)
     mocks.getZohoAccessToken.mockResolvedValue('fixture-provider-token')
@@ -101,6 +136,7 @@ describe('POST send-participation', () => {
                 : { school_name: 'Fixture School' },
               error: null,
             }),
+            maybeSingle: table === 'profiles' ? readApproval : async () => ({ data: { coach_id: 'fixture-coach' } }),
             order: () => ({ limit: async () => ({ data: [] }) }),
           }),
         }),

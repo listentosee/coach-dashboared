@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { ApiException } from '@/lib/errors';
+import { assertStudentCoachApproved } from '@/lib/students/coach-approval';
 import { apiHandler } from '@/lib/api/handler';
 import { rejectPublicRateLimit } from '@/lib/api/public-rate-limit';
 import { error as apiError, success } from '@/lib/api/response';
@@ -24,9 +26,14 @@ export const POST = apiHandler(async (request: NextRequest) => {
   try {
     if (body.profileToken) {
       const supabase = await createScopedServerClient('coach_app');
-      activeProfileLink = !!(await findActiveProfileUpdateToken(body.profileToken, supabase));
+      const competitorId = await findActiveProfileUpdateToken(body.profileToken, supabase);
+      if (competitorId) {
+        await assertStudentCoachApproved(supabase, 'parent_email_check', competitorId);
+        activeProfileLink = true;
+      }
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof ApiException) throw error;
     apiError('INTERNAL_ERROR', 'Unable to verify profile link.', 500);
   }
   if (!activeProfileLink) {

@@ -1,6 +1,6 @@
 # Replacing a coach mid-year and designating one assistant coach
 
-Status: draft for Scott's review (2026-12-07). Follows PR #218 (disabled-coach guards).
+Status: revision 3 (2026-12-07). All questions answered (D1–D13); awaiting Scott's approval of the spec. Follows PR #218 (disabled-coach guards).
 
 ## 1. Intent
 
@@ -21,6 +21,12 @@ Success means: the roster is never without exactly one owning coach, no person k
 | D4 | Only an admin performs a roster transfer. |
 | D5 | One role only: an account is a head coach or an assistant to exactly one head coach, never both. No roster switcher for coaches. |
 | D6 | At transfer the admin chooses: the current assistant may be the replacement (promotion). Otherwise the assistant link ends and the new head coach designates their own. |
+| D8 | A roster can be transferred only to a coach with an empty roster. Merging rosters is not in this sprint ("No, not yet"). |
+| D9 | Assistants stay in coach messaging and are left out of the coach count. |
+| D10 | The release PDFs do not name the coach. They name only the Mayors Cup program and cover only the media release. A replacement or an assistant needs no new releases. |
+| D11 | An assistant's registration creates the Monday item with Status `Ast. Coach` and sends the fee-waived confirmation. |
+| D12 | Approved additions: the coach-access actions fail when their audit row cannot be written; the plan keeps team image paths working after a transfer. |
+| D13 | An assistant is approved by designation: the link becomes active when the assistant finishes registration, with no operator step. If the assistant is later promoted in a transfer, the transfer approves them and sets Monday Status to `Completed`. |
 | D7 | The game platform (MetaCTF, now SkillBit) is rewriting its API. Scott will ask for a coach-reassignment endpoint. Until it exists the transfer moves our side only. |
 
 ## 3. FERPA basis
@@ -29,7 +35,7 @@ Source: 34 CFR Part 99, 2024 edition (govinfo `CFR-2024-title34-vol1-part99`), r
 
 | Section | Requirement | Design answer |
 |---|---|---|
-| §99.30(b)(3) | Written consent must "identify the party or class of parties" receiving the records. | The release prefill carries participant name, school and grade, and no coach name (`app/api/zoho/send/route.ts`). **Unverified:** the body text of the two Zoho templates. If it names a coach personally, replacing a coach would need fresh releases (Q4). |
+| §99.30(b)(3) | Written consent must "identify the party or class of parties" receiving the records. | The release prefill carries participant name, school and grade, and no coach name (`app/api/zoho/send/route.ts`). D10 (Scott): the release PDFs name only the Mayors Cup program and cover only the media release, so the consent does not depend on who the coach is. |
 | §99.31(a)(1)(i) | Disclosure without consent is allowed to school officials the institution "has determined to have legitimate educational interests". | D1: the school makes that determination outside the app; registration with self-confirmation is how it reaches us. Both new people register. |
 | §99.31(a)(1)(ii) | "Reasonable methods to ensure that school officials obtain access to only those education records in which they have legitimate educational interests." | Access is technical, not policy: RLS and route checks key on the roster owner. An assistant reaches one roster. Access ends in the same transaction as the role. |
 | §99.33(a) | A recipient may use the information "only for the purposes for which the disclosure was made" and may not redisclose it. | The outgoing coach loses the roster and approval at transfer. An ended assistant loses access immediately. What a person already downloaded cannot be recalled; the audit rows show when their access ended. |
@@ -69,7 +75,7 @@ RLS: the head coach and the assistant can read their own link. No client writes;
 
 ### 4.3 One predicate in SQL: `public.roster_owner_id()`
 
-`STABLE SECURITY DEFINER`, empty `search_path`, EXECUTE to `authenticated` only. It returns the head coach's ID when `auth.uid()` is an **active** assistant whose own profile is approved and not disabled, and `auth.uid()` otherwise.
+`STABLE SECURITY DEFINER`, empty `search_path`, EXECUTE to `authenticated` only. It returns the head coach's ID when `auth.uid()` is an **active** assistant whose own profile is not disabled, and `auth.uid()` otherwise. The assistant's own `is_approved` is not consulted (D13). Student links and game access keep depending on the roster owner's approval, as today.
 
 The 20 `authenticated` policies that key a coach's rows on `auth.uid()` are replaced, same names and commands, with `auth.uid()` swapped for `public.roster_owner_id()`. Verified in the production catalog on 2026-12-07, they sit on these tables:
 
@@ -105,10 +111,12 @@ Each action is one Postgres function so the change and its audit row commit toge
 
 | Action | Who | Function | Effect |
 |---|---|---|---|
-| Designate assistant | Head coach | `designate_assistant(p_email)` (`coach_app`) | Creates an `invited` link. Refused if the coach has an open link, is an assistant, or the email belongs to a head coach with a roster. If an approved, roster-free coach account already has that verified email, the link is created `active`. |
-| Activate | System | `activate_assistant_link(p_profile_id)` | Called when a registration with the invited email is finalized and when the Monday welcome webhook approves the profile. Sets `assistant_id`; sets `active` once the profile is approved and enabled. |
+| Designate assistant | Head coach | `designate_assistant(p_email)` (`coach_app`) | Creates an `invited` link. Refused if the coach has an open link, is an assistant, or the email belongs to a head coach with a roster. If an enabled, roster-free coach account that finished registration already has that verified email, the link is created `active`. |
+| Activate | System | `activate_assistant_link(p_profile_id)` | Called by `POST /api/coaches/register` when a registration whose verified email matches an open `invited` link is finalized. Sets `assistant_id` and `active` (D13). |
 | End assistant | Head coach or admin | `end_assistant(p_link_id, p_reason)` | Sets `ended`. Access stops at commit because `roster_owner_id()` no longer resolves. The former assistant remains a registered coach with an empty roster. |
 | Transfer roster | Admin | `admin_transfer_roster(p_from, p_to)` (`coach_admin`) | See §4.6. |
+
+**Registration of an invited assistant (D11).** The finish route recognizes the registrant by the verified email matching an open `invited` link. For that registrant it writes Monday Status `Ast. Coach` and Form State `Submitted` instead of the fee-path values, sends the fee-waived confirmation and no fee email, then activates the link. An existing coach account designated directly gets Status `Ast. Coach` written at designation. A Monday failure leaves registration pending for retry, as it does today.
 
 The invitation email to the assistant contains the registration link and the head coach's name and school. It contains no student information.
 
@@ -117,16 +125,19 @@ The invitation email to the assistant contains the registration link and the hea
 Preconditions, checked inside the function under row locks on both profiles:
 
 - Caller is an admin.
-- `p_to` is an enabled, approved coach who finished registration.
-- `p_to` owns no competitors or teams (Q2), and is not an assistant to a different coach.
+- `p_to` is an enabled coach who finished registration, and is either approved or `p_from`'s active assistant.
+- `p_to` owns no competitors or teams (D8), and is not an assistant to a different coach.
 - `p_from` and `p_to` differ.
 
 In one transaction:
 
 1. `competitors.coach_id` and `teams.coach_id` move from `p_from` to `p_to`. The owner trigger from PR #218 locks `p_to`'s profile, so a concurrent Disable cannot interleave.
 2. If `p_to` is `p_from`'s active assistant, that link ends with `promoted`. Otherwise any open link of `p_from` ends with `transfer`.
-3. `p_from.is_approved` becomes false. `p_from` is not disabled by the transfer; with the roster now empty, the admin can use **Disable** from PR #218 as a separate, audited step.
-4. One `activity_logs` row is written (§4.7).
+3. If `p_to` was the assistant, `p_to.is_approved` becomes true (D13).
+4. `p_from.is_approved` becomes false. `p_from` is not disabled by the transfer; with the roster now empty, the admin can use **Disable** from PR #218 as a separate, audited step.
+5. One `activity_logs` row is written (§4.7).
+
+After the transaction commits, a promotion also sets the promoted coach's Monday Status to `Completed`. That is an external call and cannot be part of the transaction: a failure is logged without PII, the transfer stands, and the admin screen shows that the Monday update is still owed and offers a retry. Setting `Completed` fires the existing welcome webhook, which finds the coach already approved and sends the welcome email once.
 
 What does not move, and why:
 
@@ -159,6 +170,7 @@ The existing coach-access route writes its audit row after the change and only w
 - **Assistant:** the normal dashboard on the head coach's roster, with a fixed line "Assisting <head coach name>, <school>". No assistant card, no designation.
 - **Admin, Assist Coach:** per coach, shows the assistant link and its state; **End assistant**; **Transfer roster** with a picker of eligible recipients (the coach's active assistant listed first), a summary of how many students and teams will move, and a typed confirm.
 - The admin coach switcher (from PR #218) also hides assistants, since they have no roster of their own.
+- Coach counts (admin analytics, shared report) leave out a coach with an open assistant link (D9). Coach messaging, announcements and digests include them.
 
 Copy is written in the plan and follows the plain-language rules used for PR #216.
 
@@ -169,20 +181,19 @@ Assistant link:
 | From | Event | To |
 |---|---|---|
 | none | head coach designates, email has no eligible account | `invited` |
-| none | head coach designates, email matches an approved roster-free coach | `active` |
-| `invited` | invited person finishes registration but is not yet approved | `invited` with `assistant_id` set |
-| `invited` | profile approved and enabled | `active` |
+| none | head coach designates, email matches an enabled, registered, roster-free coach | `active` |
+| `invited` | invited person finishes registration | `active` |
 | `invited` or `active` | head coach or admin ends it | `ended` |
 | `active` | head coach's roster is transferred to someone else | `ended` (`transfer`) |
 | `active` | assistant is chosen as the replacement | `ended` (`promoted`), assistant becomes roster owner |
-| `active` | assistant's approval is revoked or the assistant is disabled | stays `active` but `roster_owner_id()` stops resolving until approval returns |
+| `active` | assistant is disabled | `ended` (`admin`); Disable from PR #218 already requires an empty roster, which an assistant always has |
 | `active` or `invited` | head coach is disabled | `ended` (`head_disabled`); Disable already requires an empty roster |
 
 Refusals, each with a plain message and no change:
 
 - Designating a second assistant; designating yourself; designating a head coach who owns students or teams; an assistant trying to designate.
 - Creating or reassigning a competitor or team to an assistant as owner (database trigger).
-- Transfer to a disabled, unapproved or roster-owning coach, or to another coach's assistant.
+- Transfer to a disabled or roster-owning coach, to an unapproved coach who is not the outgoing coach's assistant, or to another coach's assistant.
 - Two admins transferring the same roster at once: the second finds zero rows under the lock and is refused.
 
 Partial failure: every action is one transaction, so there is no half-applied state on our side. The game platform is not called by the transfer (D7), so there is no external step to roll back.
@@ -215,10 +226,9 @@ Sessions: an ended assistant or replaced coach may still hold a valid session. T
 
 ## 9. Questions for Scott
 
-- **Q1. Fee and Monday for an assistant.** Normal registration upserts a Monday item and sends the summary and fee email. Should an assistant's registration do both? Recommendation: create the Monday item (approval depends on the Monday welcome webhook) and send the fee-waived confirmation, because the assistant adds no students of their own.
-- **Q2. Recipient with an existing roster.** Can a roster be transferred to a coach who already has students? Recommendation: no for this sprint; the recipient must have an empty roster. Merging two rosters raises team-name and duplicate-student cases this spec does not cover.
-- **Q3. Assistants in coach counts and messaging.** An assistant is a `coach` profile, so today's code would count them as a coach in analytics and send them coach announcements and digests. Recommendation: keep them in messaging, and exclude them from the coach count so a school with an assistant is not counted twice.
-- **Q4. Release wording.** Do the adult and minor release PDFs in Zoho name the coach, or the school and program? I could not read the template body from the repository. If they name the coach, a replacement needs new releases and this design needs a step for that.
+All answered on 2026-12-07 and recorded as D8–D13. None open.
+
+One point the answers do not cover, noted so it is not assumed: a promoted assistant registered on the fee-waived path, and this design does not charge or record a fee at promotion.
 
 ## Prior Art and Sanctioned Primitives
 
@@ -267,6 +277,8 @@ Custom mechanisms approved:
   - `coaches-dashboard-architecture.md`: the acting-roster rule and the helper.
   - `api-route-inventory.md`: new routes and the 24 changed routes.
   - `game-platform-integration.md`: the SkillBit reassignment dependency.
+  - `monday-integration.md`: Status `Ast. Coach` for an invited assistant and `Completed` at promotion.
+  - `coach-email-notification-spec.md`: the assistant invitation email and the fee-waived confirmation for assistants.
   - `security-and-compliance/README.md` and the FERPA audit's status section: assistant access and transfer.
   - `CLAUDE.md`: one pointer line under Authentication & Authorization.
   - Move `docs/features/historical-assistant-coach-delegation.md` to superseded with a pointer to this spec.

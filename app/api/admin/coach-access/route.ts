@@ -33,6 +33,10 @@ export const POST = apiHandler(async (request: NextRequest) => {
     return apiError('CONFLICT', 'Enable the coach before restoring approval.', 409);
   }
 
+  if (action === 'enable' && !coach.disabled_at) {
+    return apiError('CONFLICT', 'This coach is already enabled in Assist Coach.', 409);
+  }
+
   if (action === 'disable' || action === 'enable') {
     const { error } = await updateUserById(coachId, {
       ban_duration: action === 'disable' ? '876000h' : 'none',

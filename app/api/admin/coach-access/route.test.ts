@@ -144,8 +144,18 @@ it('lifts the Auth ban before clearing the disabled flag while approval stays re
 });
 
 it('reports a boolean approval state for legacy rows with a null flag', async () => {
+  mocks.target.mockResolvedValueOnce({ data: { ...target, is_approved: null, disabled_at: disabledAt }, error: null });
   mocks.updated.mockResolvedValueOnce({ data: { is_approved: null, disabled_at: null }, error: null });
 
   const response = await change('enable');
   expect(await response.json()).toEqual({ data: { isApproved: false, disabled: false }, error: null });
+});
+
+it('leaves Auth untouched if Assist Coach did not mark the target disabled', async () => {
+  const response = await change('enable');
+
+  expect(response.status).toBe(409);
+  expect(mocks.updateUserById).not.toHaveBeenCalled();
+  expect(mocks.update).not.toHaveBeenCalled();
+  expect(mocks.audit).not.toHaveBeenCalled();
 });

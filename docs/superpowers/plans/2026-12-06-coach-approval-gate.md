@@ -310,7 +310,7 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
 
 **Contract preservation:** reset-password action unchanged.
 
-- [x] **Task complete:** commit `Manage coach approval and sign-in from Assist Coach`
+- [x] **Task complete:** commit `Manage coach approval and sign-in from Assist Coach`, follow-up `Preserve Auth bans outside Assist Coach`
 - [x] **Step 1: Failing tests:**
   - `401 when signed out; 403 for a non-admin`
   - `refuses an admin target and the caller`
@@ -319,6 +319,7 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
   - `disable: ban failure changes no profile field`
   - `disable: profile write failure after ban returns 500 and a repeat succeeds`
   - `enable lifts the ban with 'none' and clears disabled_at; is_approved stays false`
+  - `enable returns 409 before Auth when disabled_at is null`
   - `writes one admin_coach_<action> row with metadata.coach_id`
 - [x] **Step 2: Run; confirm failures.**
 - [x] **Step 3: Implement** the route on the reset-password pattern (`getUser()`, admin check, Zod), then the tool UI.

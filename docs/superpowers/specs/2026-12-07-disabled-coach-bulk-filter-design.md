@@ -1,6 +1,6 @@
 # Disabled coaches are skipped by every bulk path
 
-**Date:** 2026-12-07 · **Status:** Revision 2, for Scott's review (answers to revision 1 folded in) · **Path:** architectural · **Follows:** PR #216 (`2026-12-06-coach-approval-gate-and-student-links-design.md` §3.5)
+**Date:** 2026-12-07 · **Status:** Revision 3, awaiting Scott's approval (all questions answered 2026-12-07) · **Path:** architectural · **Follows:** PR #216 (`2026-12-06-coach-approval-gate-and-student-links-design.md` §3.5)
 
 ## 1. Intent
 
@@ -18,7 +18,7 @@ PR #216 made Disable stop a coach signing in and stop their students' access. It
 | D4 | Disabled coaches are hidden in the coach switcher. | "Hide them in the coach switcher." |
 | D5 | Past announcement memberships: investigate the impact. | "I don't think that will impact anything but it should be looked into." Finding in §4.5: no impact; the rows stay. |
 
-D3 is worded "probably". §3.2 turns it into a concrete rule; §8 asks Scott to confirm that rule and its one consequence.
+D3 was worded "probably". §3.2 turns it into a concrete rule, which Scott confirmed on 2026-12-07 (§8).
 
 ## 3. Design
 
@@ -186,9 +186,10 @@ Legal transitions: enabled → disabled only with zero competitors and zero team
 - **Lint rule** test: a fixture with an unfiltered coach query fails; with the helper import or the comment it passes.
 - **Production check after merge**, with the synthetic coach `scott+p2p4` (3 students): Disable is refused; Revoke works. Then with a synthetic coach who has no students: disable, send a broadcast, confirm no membership row, no digest candidate and no switcher entry; enable.
 
-## 8. Question for Scott
+## 8. Question answered by Scott (2026-12-07)
 
 1. **D3 as written in §3.2.** "Students and activity archived" is defined as zero competitors and zero teams, and the consequence is that a coach with students can only be revoked until the season archive runs. Is that the rule you want? The alternative is a per-coach archive action, which is a separate feature and not in this spec.
+ANS: "Yes, that rule"
 
 ## Prior Art and Sanctioned Primitives
 

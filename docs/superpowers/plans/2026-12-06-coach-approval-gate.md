@@ -258,12 +258,12 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
 
 **Contract preservation:** signature check, Monday re-read, receipt idempotency, 502-on-failure semantics.
 
-- [ ] **Task complete:** commit _pending_
-- [ ] **Step 1: Failing tests:** `Completed sets is_approved before sending the welcome`; `approval write failure returns 502 and sends nothing`; `repeat Completed with an existing receipt still approves and does not resend`; `disabled coach is ignored with 200 and not approved` (Review Focus 4).
-- [ ] **Step 2: Run; confirm failures.**
-- [ ] **Step 3: Implement.** Add `disabled_at` to the profile select; if set, `ignored()`. Then `update({ is_approved: true }).eq('id', profile.id)`; on error, warn `{ reason: 'approval_write_failed' }` and 502. Place both before the receipt check.
-- [ ] **Step 4: Run; pass.**
-- [ ] **Step 5: Commit.**
+- [x] **Task complete:** commit `Approve enabled coaches before the Monday welcome`
+- [x] **Step 1: Failing tests:** `Completed sets is_approved before sending the welcome`; `approval write failure returns 502 and sends nothing`; `repeat Completed with an existing receipt still approves and does not resend`; `disabled coach is ignored with 200 and not approved` (Review Focus 4).
+- [x] **Step 2: Run; confirm failures.**
+- [x] **Step 3: Implement.** Add `disabled_at` to the profile select; if set, `ignored()`. Then `update({ is_approved: true }).eq('id', profile.id)`; on error, warn `{ reason: 'approval_write_failed' }` and 502. The update also filters `disabled_at IS NULL` and treats zero rows as ignored, including when the coach is concurrently disabled. This happens before the receipt check.
+- [x] **Step 4: Run; pass.**
+- [x] **Step 5: Commit.**
 
 ### Task 7: Coach dashboard banner and gated actions
 

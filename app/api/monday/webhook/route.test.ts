@@ -20,10 +20,11 @@ vi.mock('@/lib/logging/safe-logger', () => ({ logger: { warn: mocks.warn } }))
 const boardId = '9846525471'
 const pulseId = '12345'
 const event = { boardId: Number(boardId), pulseId: Number(pulseId), value: { label: { text: 'Completed' } } }
-const profile = { id: 'coach-fixture', email: 'profile@example.invalid', last_name: 'Fixture' }
+const profile = { id: 'coach-fixture', email: 'profile@example.invalid', last_name: 'Fixture', disabled_at: null }
 const ignored = { result: 'ignored' }
 const fetchMock = vi.fn()
-const profileQuery = { select: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn() }
+const profileQuery = { select: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn(), update: vi.fn() }
+const approvalQuery = { eq: vi.fn(), is: vi.fn(), select: vi.fn(), maybeSingle: vi.fn() }
 const receiptQuery = { select: vi.fn(), eq: vi.fn(), limit: vi.fn(), insert: vi.fn() }
 
 function request(body: unknown = { event }, key = '?key=fixture-key') {
@@ -50,6 +51,11 @@ beforeEach(() => {
   profileQuery.select.mockReturnThis()
   profileQuery.eq.mockReturnThis()
   profileQuery.maybeSingle.mockResolvedValue({ data: profile, error: null })
+  profileQuery.update.mockReturnValue(approvalQuery)
+  approvalQuery.eq.mockReturnThis()
+  approvalQuery.is.mockReturnThis()
+  approvalQuery.select.mockReturnThis()
+  approvalQuery.maybeSingle.mockResolvedValue({ data: { id: profile.id }, error: null })
   receiptQuery.select.mockReturnThis()
   receiptQuery.eq.mockReturnThis()
   receiptQuery.limit.mockResolvedValue({ data: [], error: null })
@@ -134,9 +140,11 @@ describe('Monday coach welcome webhook', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('does not send if a persisted welcome receipt exists', async () => {
+  it('approves a repeat Completed without sending if a persisted receipt exists', async () => {
     receiptQuery.limit.mockResolvedValueOnce({ data: [{ id: 1 }], error: null })
     expect(await (await POST(request())).json()).toEqual(ignored)
+    expect(profileQuery.update).toHaveBeenCalledExactlyOnceWith({ is_approved: true })
+    expect(approvalQuery.maybeSingle).toHaveBeenCalledBefore(receiptQuery.select)
     expect(receiptQuery.eq.mock.calls).toEqual([
       ['user_id', profile.id], ['action', 'coach_registration_email_sent'], ['metadata->>kind', 'welcome'],
     ])
@@ -153,6 +161,10 @@ describe('Monday coach welcome webhook', () => {
     expect(monday.variables).toEqual({ itemId: pulseId })
     expect(monday.query).toContain('board { id }')
     expect(monday.query).toContain('"status5"')
+    expect(profileQuery.update).toHaveBeenCalledExactlyOnceWith({ is_approved: true })
+    expect(approvalQuery.eq).toHaveBeenCalledExactlyOnceWith('id', profile.id)
+    expect(approvalQuery.is).toHaveBeenCalledExactlyOnceWith('disabled_at', null)
+    expect(approvalQuery.maybeSingle.mock.invocationCallOrder[0]).toBeLessThan(fetchMock.mock.invocationCallOrder[1])
     expect(mailCall[0]).toBe('https://api.sendgrid.com/v3/mail/send')
     expect(JSON.parse(mailCall[1].body)).toMatchObject({
       subject: 'Ready, Set, Go Coaches!!!',
@@ -163,6 +175,39 @@ describe('Monday coach welcome webhook', () => {
       entity_type: 'coach', entity_id: profile.id, metadata: { kind: 'welcome' },
     })
     expect(fetchMock.mock.invocationCallOrder[1]).toBeLessThan(receiptQuery.insert.mock.invocationCallOrder[0])
+  })
+
+  it('returns 502 and sends nothing if the approval write fails', async () => {
+    approvalQuery.maybeSingle.mockResolvedValueOnce({ data: null, error: new Error(profile.email) })
+
+    expect((await POST(request())).status).toBe(502)
+    expect(receiptQuery.select).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(mocks.warn.mock.calls).toEqual([
+      ['Monday welcome webhook', { reason: 'approval_write_failed' }],
+    ])
+  })
+
+  it('ignores a disabled coach before writing approval or checking the receipt', async () => {
+    profileQuery.maybeSingle.mockResolvedValueOnce({ data: { ...profile, disabled_at: '2026-12-06T00:00:00Z' }, error: null })
+
+    const response = await POST(request())
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual(ignored)
+    expect(profileQuery.update).not.toHaveBeenCalled()
+    expect(receiptQuery.select).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores a coach disabled between the lookup and the approval write', async () => {
+    approvalQuery.maybeSingle.mockResolvedValueOnce({ data: null, error: null })
+
+    const response = await POST(request())
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual(ignored)
+    expect(approvalQuery.is).toHaveBeenCalledExactlyOnceWith('disabled_at', null)
+    expect(receiptQuery.select).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('returns 502 without a receipt when the send fails and logs no provider text', async () => {

@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import ActingAsBanner from '@/components/admin/ActingAsBanner'
 import { supabase } from '@/lib/supabase/client';
-import { useAdminCoachContext } from '@/lib/admin/useAdminCoachContext';
+import { ActingRosterUnavailable, useActingRoster, type ActingRosterState } from '@/lib/coaches/useActingRoster';
 import { useSearch } from '@/lib/contexts/SearchContext';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -80,7 +80,15 @@ interface ReleaseData {
 }
 
 export default function ReleaseManagementPage() {
-  const { coachId, loading: ctxLoading } = useAdminCoachContext()
+  const roster = useActingRoster();
+  if (!roster.loading && !roster.actor) return <ActingRosterUnavailable />;
+  return <ReleasesDashboard key={`${roster.actor}:${roster.ownerId}`} roster={roster} />;
+}
+
+function ReleasesDashboard({ roster }: { roster: ActingRosterState }) {
+  const { actor, ownerId, loading: ctxLoading } = roster;
+  const isAdmin = actor === 'admin';
+  const coachId = isAdmin ? ownerId : null;
   const { searchTerm } = useSearch()
   const [competitors, setCompetitors] = useState<Competitor[]>([]);
   const [agreements, setAgreements] = useState<Agreement[]>([]);
@@ -91,7 +99,6 @@ export default function ReleaseManagementPage() {
   const [selectedAgreement, setSelectedAgreement] = useState<Agreement | null>(null);
   const [uploading, setUploading] = useState(false);
   const [canceling, setCanceling] = useState<string | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
   const [visibleCount, setVisibleCount] = useState(40)
   const sentinelRef = useRef<HTMLDivElement | null>(null)
   const [analytics, setAnalytics] = useState<{ competitorCount?: number; teamCount?: number; statusCounts?: any } | null>(null)
@@ -172,15 +179,6 @@ export default function ReleaseManagementPage() {
         return
       }
 
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('role')
-          .eq('id', user.id)
-          .single()
-
-        const adminMode = (profile as any)?.role === 'admin'
-        setIsAdmin(adminMode)
-
         let scopedCompetitors: Competitor[] = []
         let scopedAgreements: Agreement[] = []
         let summary: {
@@ -193,7 +191,7 @@ export default function ReleaseManagementPage() {
           signedTotal: number
         } | null = null
 
-        if (adminMode && !coachId) {
+        if (isAdmin && !coachId) {
           if (reset) {
             releaseInitLoadingRef.current = false
             releaseLoadingRef.current = false
@@ -244,12 +242,12 @@ export default function ReleaseManagementPage() {
             releaseLoadingRef.current = false
           }
         } else {
-          const scopeCoachId = adminMode && coachId ? coachId : user.id
+          if (!ownerId) return
 
           const { data: competitorsData } = await supabase
             .from('release_eligible_competitors')
             .select('*')
-            .eq('coach_id', scopeCoachId)
+            .eq('coach_id', ownerId)
             .order('first_name', { ascending: true })
             .order('last_name', { ascending: true })
 
@@ -270,7 +268,7 @@ export default function ReleaseManagementPage() {
           setReleaseStatusSummary(summary)
         }
 
-        if (adminMode) {
+        if (isAdmin) {
           const analyticsUrl = coachId
             ? `/api/admin/analytics?coach_id=${coachId}`
             : '/api/admin/analytics'
@@ -298,7 +296,7 @@ export default function ReleaseManagementPage() {
         setLoading(false)
       }
     },
-    [coachId, computeReleaseSummary],
+    [coachId, computeReleaseSummary, isAdmin, ownerId],
   )
 
   // Initial and context-based fetch
@@ -1111,7 +1109,7 @@ export default function ReleaseManagementPage() {
     }
   }, [isAdmin, coachId, fetchMoreReleases, releaseOffset, releaseTotal])
 
-  if (loading) {
+  if (ctxLoading || loading) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
         <RefreshCw className="h-8 w-8 animate-spin text-meta-accent" />

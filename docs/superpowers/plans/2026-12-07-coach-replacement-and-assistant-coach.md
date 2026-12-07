@@ -212,12 +212,12 @@
 ### Task 4: Dashboard for the assistant
 
 **Files:**
-- Create: `app/api/coaches/acting-roster/route.ts` (+ test), `lib/coaches/useActingRoster.ts`
-- Modify: `app/dashboard/layout.tsx`, `app/dashboard/page.tsx`, `app/dashboard/teams/page.tsx`, `app/dashboard/releases/page.tsx`, `app/dashboard/disclosures/page.tsx`, `app/dashboard/game-platform/page.tsx`, `components/dashboard/competitor-columns.tsx`, and any other dashboard file that filters by the signed-in user's ID as `coach_id`
+- Create: `app/api/coaches/acting-roster/route.ts` (+ test), `lib/coaches/useActingRoster.tsx`
+- Modify: `app/dashboard/layout.tsx`, `app/dashboard/page.tsx`, `app/dashboard/teams/page.tsx`, `app/dashboard/releases/page.tsx`, `app/dashboard/game-platform/page.tsx`, `components/dashboard/competitor-columns.tsx`, and any other dashboard file that filters by the signed-in user's ID as `coach_id`. The existing Disclosures page remains admin-only. Check delegated disclosure access through the API.
 
 **Interfaces:**
 - Consumes: `resolveActingRoster`.
-- Produces: `GET /api/coaches/acting-roster` → `{ ownerId, actor, ownerName, school }` for the signed-in user; `useActingRoster(): { ownerId: string | null; actor: 'coach' | 'assistant' | 'admin' | null; ownerName: string | null; school: string | null; loading: boolean }`.
+- Produces: `GET /api/coaches/acting-roster` → `{ ownerId, actor, ownerName, school, ownerApproved }` for the signed-in user; `useActingRoster(): { ownerId: string | null; actor: 'coach' | 'assistant' | 'admin' | null; ownerName: string | null; school: string | null; ownerApproved: boolean; loading: boolean }`.
 
 **Risk:** normal.
 
@@ -229,11 +229,11 @@
 
 **Contract preservation:** a head coach and an admin see exactly today's pages. `useAdminCoachContext` keeps its shape.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `Show the head coach's roster to an assistant`
 
 - [ ] **Step 1: Failing tests:** the route returns the head coach for an assistant and the caller for a head coach, 401 signed out; each page queries with `ownerId`, not the signed-in user's ID.
 - [ ] **Step 2: Implement the route and the hook; switch each page's `coach_id` filter to `ownerId`.**
-- [ ] **Step 3: Banner.** In `app/dashboard/layout.tsx`, when `actor === 'assistant'`, show the banner copy on every dashboard page.
+- [ ] **Step 3: Banner.** In `app/dashboard/layout.tsx`, when `actor === 'assistant'`, show the banner copy on every dashboard page. The student-link UI and approval banner use the roster owner’s approval. The server still enforces approval.
 - [ ] **Step 4: Run; pass. Commit** `Show the head coach's roster to an assistant`.
 
 ### Task 5: Designating, registering and removing an assistant

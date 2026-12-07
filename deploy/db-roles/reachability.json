@@ -387,8 +387,8 @@
     },
     {
       "path": "lib/coaches/roster-owner-display.ts",
-      "line": 12,
-      "column": 33,
+      "line": 16,
+      "column": 20,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
       "role": "verified-session"
@@ -7698,14 +7698,15 @@
     },
     {
       "path": "lib/coaches/roster-owner-display.ts",
-      "line": 12,
-      "column": 33,
+      "line": 16,
+      "column": 20,
       "kind": "table",
       "object": "public.profiles",
       "verbs": [
         "select"
       ],
       "projections": [
+        "first_name, last_name, full_name, school_name, is_approved",
         "first_name, last_name, full_name, school_name"
       ],
       "embeds": [],
@@ -7714,8 +7715,8 @@
       "origins": [
         {
           "path": "lib/coaches/roster-owner-display.ts",
-          "line": 12,
-          "column": 33,
+          "line": 16,
+          "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
           "role": "verified-session"
@@ -7747,6 +7748,20 @@
               "path": "app/api/coach-reports/work-based-learning-hours/route.ts",
               "line": 18,
               "column": 38,
+              "check": "session-getUser"
+            }
+          ]
+        },
+        {
+          "path": "app/api/coaches/acting-roster/route.ts",
+          "line": 13,
+          "column": 31,
+          "entry": "GET",
+          "evidence": [
+            {
+              "path": "app/api/coaches/acting-roster/route.ts",
+              "line": 15,
+              "column": 36,
               "check": "session-getUser"
             }
           ]
@@ -18512,6 +18527,7 @@
     "app/api/certificates/fillout/webhook/route.ts": "16a29cde14dbbb314416f194f566593eec55c26a4e70c88e645de0fe26e2fedf",
     "app/api/coach-reports/work-based-learning-hours/export/route.ts": "61535661ef68495364c1648e23fef8fefd548173026f9147b588fda894a2743f",
     "app/api/coach-reports/work-based-learning-hours/route.ts": "b2af9c9d28ed969c2bd453f0da3582e3f5eafc574742a75b261020d333bd04e1",
+    "app/api/coaches/acting-roster/route.ts": "de23b201d17604f9ef8757958ee9f439c314d13c59c2f380ed82d070e2e17847",
     "app/api/coaches/register/route.ts": "af089891e31e8959d3754dc624fe806bd030d0e161d998aabf64c808e709a958",
     "app/api/competitors/[id]/account-link/route.ts": "21ccd6180e64231ff599b1be85afded6aa3cf8c4e510e259e6449935a984da87",
     "app/api/competitors/[id]/update/route.ts": "1bee9503e9ea4c5612127c7acdb23ea85d8872836d948dd766f16c5bf29e58f5",
@@ -18608,7 +18624,7 @@
     "lib/coach-registration/emails.ts": "a36eb04a3b28ccdc0534801505132168cdcb5966bb38db7583b6b62ee78609f8",
     "lib/coaches/acting-roster.ts": "4b9a50dcdd03c1510c2eed01560737c30a713c3742087f2060006b7810ea680e",
     "lib/coaches/disabled.ts": "e032df44f907f68743781c2f4d60eb8218af9a4f03f8551676135a2c639a58de",
-    "lib/coaches/roster-owner-display.ts": "7a699c54f6cb39769d88e39bce57ac97249255f89ffe6ea7f8f6667d643b2d69",
+    "lib/coaches/roster-owner-display.ts": "79a830f93d752db34bb3027ac650a8da5532865edb451a861675b750909fd0d5",
     "lib/competitors/profile-update-token.ts": "610d999d5c688f432950666f9ffa76a729923ec0fa2d66e30ae71324bcc7571f",
     "lib/constants/enums.ts": "95ed573b4e673e42bbf0d7b7f3f288d7a58bc857beb35181859409dfc7daa061",
     "lib/constants/registration-season.ts": "721ac2ce8e953766e14e64294d91d297686032de2bc0a879decfdea50bba0194",

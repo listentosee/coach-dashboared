@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { ActingRosterUnavailable, useActingRoster } from '@/lib/coaches/useActingRoster';
 import Image from 'next/image';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -155,12 +156,19 @@ function relativeFromNow(iso: string | null): string {
 }
 
 export default function GamePlatformDashboard() {
+  const { actor, ownerId, loading } = useActingRoster();
+  if (!loading && !actor) return <ActingRosterUnavailable />;
+  return <GamePlatformDashboardContent key={`${actor}:${ownerId}`} ctxLoading={loading} />;
+}
+
+function GamePlatformDashboardContent({ ctxLoading }: { ctxLoading: boolean }) {
   const router = useRouter();
   const [division, setDivision] = useState('all');
   const [coachScope, setCoachScope] = useState<'my' | 'all'>('my');
   const [range, setRange] = useState('30d');
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [isFetching, setLoading] = useState(true);
+  const loading = ctxLoading || isFetching;
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [selectedTeam, setSelectedTeam] = useState<TeamSummary | null>(null);
@@ -185,6 +193,7 @@ export default function GamePlatformDashboard() {
   }>({ column: 'name', direction: 'asc' });
 
   useEffect(() => {
+    if (ctxLoading) return;
     const controller = new AbortController();
     setLoading(true);
     setError(null);
@@ -201,17 +210,19 @@ export default function GamePlatformDashboard() {
         return data;
       })
       .then((data: DashboardData) => {
-        setDashboard(data);
+        if (!controller.signal.aborted) setDashboard(data);
       })
       .catch((err) => {
-        if (err.name === 'AbortError') return;
+        if (controller.signal.aborted) return;
         console.error('Game Platform dashboard fetch failed', err);
         setError(err.message || 'Failed to load dashboard data');
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
 
     return () => controller.abort();
-  }, [refreshKey, range]);
+  }, [ctxLoading, refreshKey, range]);
 
   const statCards: StatCard[] = useMemo(() => {
     const rangeLabel = range === '7d' ? '7d' : range === '90d' ? '90d' : range === 'all' ? 'All Time' : '30d';

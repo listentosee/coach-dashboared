@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { supabase } from '@/lib/supabase/client';
-import { useAdminCoachContext } from '@/lib/admin/useAdminCoachContext';
+import { ActingRosterUnavailable, useActingRoster, type ActingRosterState } from '@/lib/coaches/useActingRoster';
 import ActingAsBanner from '@/components/admin/ActingAsBanner';
 import { Plus, Minus, Users, X, UserPlus, ChevronDown, ChevronRight, Upload, Image as ImageIcon } from 'lucide-react';
 import Image from 'next/image';
@@ -387,7 +387,15 @@ function DroppableTeamCard({
 export const dynamic = 'force-dynamic';
 
 export default function TeamsPage() {
-  const { coachId, loading: ctxLoading } = useAdminCoachContext()
+  const roster = useActingRoster();
+  if (!roster.loading && !roster.actor) return <ActingRosterUnavailable />;
+  return <TeamsDashboard key={`${roster.actor}:${roster.ownerId}`} roster={roster} />;
+}
+
+function TeamsDashboard({ roster }: { roster: ActingRosterState }) {
+  const { actor, ownerId, loading: ctxLoading } = roster;
+  const isAdmin = actor === 'admin';
+  const coachId = isAdmin ? ownerId : null;
   const [availableCompetitors, setAvailableCompetitors] = useState<Competitor[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamMembers, setTeamMembers] = useState<Record<string, TeamMember[]>>({});
@@ -398,7 +406,6 @@ export default function TeamsPage() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [divisionFilter, setDivisionFilter] = useState<'all' | DivisionValue>('all');
-  const [isAdmin, setIsAdmin] = useState(false)
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -413,9 +420,6 @@ export default function TeamsPage() {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
-      const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
-      setIsAdmin((profile as any)?.role === 'admin')
-
       // Fetch all competitors through API route (enables admin access)
       const competitorsResponse = await fetch('/api/competitors');
       if (!competitorsResponse.ok) {
@@ -460,7 +464,7 @@ export default function TeamsPage() {
         c.is_active && !c.team_id
       ) as Competitor[];
       // Admin with a selected coach: scope available competitors
-      if ((profile as any)?.role === 'admin' && coachId) {
+      if (isAdmin && coachId) {
         available = available.filter(c => c.coach_id === coachId)
       }
 
@@ -469,7 +473,7 @@ export default function TeamsPage() {
         member_count: (membersData[team.id] || []).length
       })) as Team[];
       // Admin with a selected coach: scope teams
-      if ((profile as any)?.role === 'admin' && coachId) {
+      if (isAdmin && coachId) {
         teamsWithCounts = teamsWithCounts.filter(t => t.coach_id === coachId)
       }
 
@@ -481,7 +485,7 @@ export default function TeamsPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [coachId]);
+  }, [coachId, isAdmin]);
 
   useEffect(() => {
     if (!ctxLoading) fetchData();
@@ -836,7 +840,7 @@ export default function TeamsPage() {
     }
   };
 
-  if (isLoading) {
+  if (ctxLoading || isLoading) {
     return (
       <div className="space-y-6">
         <div className="animate-pulse">

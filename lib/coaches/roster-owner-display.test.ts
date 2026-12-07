@@ -28,3 +28,12 @@ it('allows the existing display fallback when the row cannot be loaded', async (
   mocks.one.mockResolvedValue({ data: null, error: new Error('Fixture failure') });
   await expect(readRosterOwnerDisplay('fixture-owner')).resolves.toBeNull();
 });
+
+it('can include only the additional owner approval field for the dashboard', async () => {
+  mocks.one.mockResolvedValue({ data: { is_approved: true }, error: null });
+
+  await expect(readRosterOwnerDisplay('fixture-owner', { includeApproval: true }))
+    .resolves.toEqual({ is_approved: true });
+  expect(mocks.select).toHaveBeenCalledExactlyOnceWith('first_name, last_name, full_name, school_name, is_approved');
+  expect(mocks.eq).toHaveBeenCalledExactlyOnceWith('id', 'fixture-owner');
+});

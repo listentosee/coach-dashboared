@@ -5,6 +5,7 @@ import { POST } from './route';
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(),
   profile: vi.fn(),
+  assistant: vi.fn(),
   context: vi.fn(),
   competitor: vi.fn(),
   filter: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock('@/lib/supabase/server', () => ({
         select: () => query,
         eq: mocks.filter.mockImplementation(() => query),
         single: mocks.competitor,
-        maybeSingle: table === 'profiles' ? mocks.profile : async () => ({ data: null, error: null }),
+        maybeSingle: table === 'profiles' ? mocks.profile : mocks.assistant,
         update: mocks.rawUpdate.mockImplementation(() => query),
         insert: async () => ({ error: null }),
       };
@@ -34,6 +35,7 @@ vi.mock('@/lib/supabase/server', () => ({
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.getUser.mockResolvedValue({ data: { user: { id: 'fixture-coach' } } });
+  mocks.assistant.mockResolvedValue({ data: null, error: null });
   mocks.profile.mockResolvedValue({ data: { role: 'coach' }, error: null });
   mocks.competitor.mockResolvedValue({ data: { id: '90c0adbb-6540-4d4d-9102-6aab46951d02' }, error: null });
   mocks.rpc.mockReturnValue({
@@ -95,4 +97,19 @@ it('returns the coach approval error when rotation returns no row for an owned c
   expect(await response.json()).toEqual({ data: null, error: {
     code: 'COACH_NOT_APPROVED', message: 'Available after your registration is approved.',
   } });
+});
+
+it('uses the head coach’s approval gate when an assistant requests a profile link', async () => {
+  mocks.assistant.mockResolvedValue({ data: { head_coach_id: 'fixture-head' }, error: null });
+  mocks.rpc.mockReturnValue({ maybeSingle: async () => ({ data: null, error: null }) });
+
+  const response = await regenerate();
+
+  expect(response.status).toBe(403);
+  expect(await response.json()).toMatchObject({ error: { code: 'COACH_NOT_APPROVED' } });
+  expect(mocks.filter).toHaveBeenCalledWith('coach_id', 'fixture-head');
+  expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('regenerate_competitor_profile_link', {
+    p_competitor_id: '90c0adbb-6540-4d4d-9102-6aab46951d02',
+    p_acting_coach_id: null,
+  });
 });

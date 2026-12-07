@@ -1,6 +1,5 @@
 'use client';
 
-// disabled-coaches: included — reads one coach's approval
 import { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { Card, CardContent } from '@/components/ui/card';
@@ -16,7 +15,7 @@ import { getStatusDescription } from '@/lib/utils/competitor-status';
 import { ALL_COACHES_REASON } from '@/lib/utils/disabled-reason';
 import { DataTable } from '@/components/ui/data-table';
 import { createCompetitorColumns, Competitor as CompetitorType } from '@/components/dashboard/competitor-columns';
-import { useAdminCoachContext } from '@/lib/admin/useAdminCoachContext';
+import { ActingRosterUnavailable, useActingRoster, type ActingRosterState } from '@/lib/coaches/useActingRoster';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
@@ -90,7 +89,15 @@ const decorateCompetitor = (comp: any): Competitor => ({
 export const dynamic = 'force-dynamic';
 
 export default function DashboardPage() {
-  const { coachId, loading: ctxLoading } = useAdminCoachContext()
+  const roster = useActingRoster();
+  if (!roster.loading && !roster.actor) return <ActingRosterUnavailable />;
+  return <CompetitorsDashboard key={`${roster.actor}:${roster.ownerId}`} roster={roster} />;
+}
+
+function CompetitorsDashboard({ roster }: { roster: ActingRosterState }) {
+  const { actor, ownerId, ownerApproved: isApproved, loading: ctxLoading } = roster;
+  const isAdmin = actor === 'admin';
+  const coachId = isAdmin ? ownerId : null;
   const [competitors, setCompetitors] = useState<Competitor[]>([]);
   const [stats, setStats] = useState<DashboardStats>({
     totalCompetitors: 0,
@@ -108,14 +115,8 @@ export default function DashboardPage() {
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const [showInactive, setShowInactive] = useState(true);
   const [session, setSession] = useState<any>(null);
-  const sessionCoachId = session?.user?.id ?? null
   const [coachProfile, setCoachProfile] = useState<any>(null);
   const [divisionFilter, setDivisionFilter] = useState<'all' | 'middle_school' | 'high_school' | 'college'>('all');
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [actingCoachApproval, setActingCoachApproval] = useState<{ id: string; approved: boolean } | null>(null);
-  const isApproved = isAdmin
-    ? actingCoachApproval?.id === coachId && actingCoachApproval?.approved === true
-    : coachProfile?.is_approved === true;
   const [coachDirectory, setCoachDirectory] = useState<Record<string, { name?: string | null; email?: string | null }>>({})
   const [visibleCount, setVisibleCount] = useState(40)
   const sentinelRef = useRef<HTMLDivElement | null>(null)
@@ -140,31 +141,16 @@ export default function DashboardPage() {
       }
       setSession({ user });
       
-      // Fetch coach profile
-      let amAdmin: boolean | null = null
-      if (user) {
-        const { data: profileData } = await supabase
-          .from('profiles')
-          .select('first_name, last_name, role, is_approved')
-          .eq('id', user.id)
-          .single();
-        
-        setCoachProfile(profileData);
-        amAdmin = ((profileData as any)?.role === 'admin')
-        setIsAdmin(!!amAdmin)
-        if (amAdmin && coachId) {
-          const { data: actingCoach } = await supabase.from('profiles')
-            .select('is_approved').eq('id', coachId).eq('role', 'coach').maybeSingle();
-          setActingCoachApproval({ id: coachId, approved: actingCoach?.is_approved === true });
-        } else {
-          setActingCoachApproval(null);
-        }
-      }
+      const { data: profileData } = await supabase
+        .from('profiles')
+        .select('first_name, last_name')
+        .eq('id', user.id)
+        .single();
+      setCoachProfile(profileData);
 
-      const isAdminNow = (amAdmin === null ? isAdmin : amAdmin)
       // Admin – All-coaches: use paged API; otherwise use existing list API
       let statList: any[] = []
-      if (isAdminNow && !ctxLoading && !coachId) {
+      if (isAdmin && !ctxLoading && !coachId) {
         // Admin All-coaches mode: single initial page-0 fetch with in-flight guard
         if (adminInitLoadingRef.current) return
         if (adminOffset > 0 && competitorsLengthRef.current > 0) return
@@ -201,7 +187,7 @@ export default function DashboardPage() {
         const { data: competitorsData } = await competitorsResponse.json();
         const transformedCompetitors = (competitorsData.competitors || []).map(decorateCompetitor);
         let scopedCompetitors = transformedCompetitors as any[]
-        if (isAdminNow && !ctxLoading && coachId) {
+        if (isAdmin && !ctxLoading && coachId) {
           scopedCompetitors = scopedCompetitors.filter((c: any) => c.coach_id === coachId)
         }
         setCompetitors(scopedCompetitors as any)
@@ -231,7 +217,7 @@ export default function DashboardPage() {
       // Transform teams data to include member count
       // Admin coach filter for teams (client-side for Phase 1)
       const rawTeams: any[] = teamsData.teams || []
-      const scopedTeams = (isAdminNow && !ctxLoading && coachId)
+      const scopedTeams = (isAdmin && !ctxLoading && coachId)
         ? rawTeams.filter((t: any) => t.coach_id === coachId)
         : rawTeams
       const transformedTeams = scopedTeams.map((team: any) => ({
@@ -243,7 +229,7 @@ export default function DashboardPage() {
       setTeams(transformedTeams);
 
       // Stats: always reflect DB totals for current mode (coach/admin acting-as/admin all)
-      if (isAdminNow) {
+      if (isAdmin) {
         const url = coachId ? `/api/admin/analytics?coach_id=${coachId}` : '/api/admin/analytics'
         try {
           const ar = await fetch(url)
@@ -399,9 +385,7 @@ export default function DashboardPage() {
       const row = (payload.new ?? payload.old) as any
       if (!row) return
       const targetCoachId = row.coach_id
-      const scopedCoachId = (isAdmin && coachId) ? coachId : sessionCoachId
-      if (!scopedCoachId) return
-      if (targetCoachId !== scopedCoachId) return
+      if (!ownerId || targetCoachId !== ownerId) return
       scheduleRefresh()
     }
 
@@ -426,7 +410,7 @@ export default function DashboardPage() {
       }
       supabase.removeChannel(channel)
     }
-  }, [ctxLoading, isAdmin, coachId, fetchData, sessionCoachId])
+  }, [ctxLoading, isAdmin, coachId, fetchData, ownerId])
 
   // Coaches/Admin acting-as: show full list (no client paging). Admin All-coaches uses server paging.
   useEffect(() => {
@@ -765,7 +749,7 @@ export default function DashboardPage() {
     }
   };
 
-  if (isLoading) {
+  if (ctxLoading || isLoading) {
     return (
       <div className="space-y-6">
         <div className="animate-pulse">

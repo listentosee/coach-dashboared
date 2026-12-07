@@ -91,7 +91,7 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
 
 **Contract preservation:** admin-created coaches and admins stay approved; regenerate keeps its signature and admin acting-coach path; `coach_app` keeps SELECT/UPDATE on `student_activations`; no grant reaches `anon`/`PUBLIC`.
 
-- [x] **Task complete:** commit `Gate student link minting on coach approval`
+- [x] **Task complete:** commit `Gate student link minting on coach approval`, follow-up `Keep account-link minting on verified workload roles`
 
 - [x] **Step 1: Write the assertion file** (pattern: `__tests__/20261205120300_student_accounts.assert.sql`, `BEGIN … ROLLBACK`). Assertions:
   - Inserting a `competitors` row as its authenticated coach owner leaves `profile_update_token` and `profile_update_token_expires` null.
@@ -99,7 +99,7 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
   - `handle_new_user` on a self-registration-shaped `auth.users` insert yields `is_approved = false`; on an invited user, `true`.
   - `UPDATE profiles SET is_approved = true, disabled_at = now()` raises `check_violation`.
   - As `authenticated`, updating own `disabled_at` raises `42501`.
-  - As `coach_app`, inserting `student_activations` for a competitor of an unapproved coach violates RLS; of an approved coach succeeds.
+  - As `coach_app`, inserting `student_activations` for a competitor of an unapproved coach violates RLS; of an approved coach succeeds. Repeat both cases as `coach_admin`, verifying existing game-handle and Auth-link writes and the new INSERT-only activation grant.
   - `has_column_privilege('coach_student','public.profiles','is_approved','SELECT')` and `…'id'…` true; any other `profiles` column false; `has_table_privilege('anon'|'PUBLIC', 'public.profiles', 'SELECT')` false.
   - After backfill: no `role = 'coach'` profile with `registration_meta->>'version' = '2'`, `is_approved = true` and no `activity_logs` row `action = 'coach_registration_email_sent' AND metadata->>'kind' = 'welcome'`.
 
@@ -232,10 +232,10 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
 
 **Contract preservation:** regenerate keeps its response shape for approved coaches; admin acting-coach cookie path unchanged.
 
-- [x] **Task complete:** commit `Mint separate coach-issued student account links`, follow-up `Check coach approval before provisioning a student account`
+- [x] **Task complete:** commit `Mint separate coach-issued student account links`, follow-ups `Check coach approval before provisioning a student account` and `Keep account-link minting on verified workload roles`
 - [x] **Step 1: Failing tests.** Account link: `403 for a pending profile`; `403 COACH_NOT_APPROVED when the insert policy refuses`; `admin acting as an unapproved coach is refused` (Review Focus 2); `returns accountUrl for an approved coach's complete profile`; one `account_link_issued` audit row with no PII. Regenerate: `returns 403 COACH_NOT_APPROVED when the RPC returns no row for an owned competitor`. Create: `response has no profileUpdateUrl`.
 - [x] **Step 2: Run; confirm failures.**
-- [x] **Step 3: Implement.** Account-link route mirrors regenerate's auth and ownership checks, refuses `status = 'pending'`, checks coach approval, calls `provisionStudentAccount` then `issueActivationToken`; map the insert-policy failure to 403 `COACH_NOT_APPROVED` "Available after your registration is approved." Regenerate: when the ownership check passed but the RPC returns no row, return that 403. Create route: drop `profileUpdateUrl`; form: remove the post-create link display.
+- [x] **Step 3: Implement.** Account-link route mirrors regenerate's auth and ownership checks, refuses `status = 'pending'`, checks coach approval, uses the central workload role, and calls `provisionStudentAccount` then `issueActivationToken`; map the insert-policy failure to 403 `COACH_NOT_APPROVED` "Available after your registration is approved." Regenerate: when the ownership check passed but the RPC returns no row, return that 403. Create route: drop `profileUpdateUrl`; form: remove the post-create link display.
 - [x] **Step 4: Run; pass.**
 - [x] **Step 5: Commit.**
 
@@ -325,7 +325,7 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
 - [x] **Step 3: Implement** the route on the reset-password pattern (`getUser()`, admin check, Zod), then the tool UI.
 - [x] **Step 4: Run; pass.**
 - [x] **Step 5: Commit.**
-- [ ] **Step 6: Review Focus 3** — after deploy to the PR preview, disable a synthetic coach signed in on another browser; confirm the next dashboard request lands on `/auth/login`. Record in the PR.
+- [ ] **Step 6: Review Focus 3 (Fable)** — after a Scott-approved merge, use a synthetic coach and synthetic students in production. Confirm the next signed-in dashboard request lands on `/auth/login` after disable. The scoped workload signer requires the production environment. Record the result in the PR.
 
 ### Task 9: Source-of-Truth and final verification
 

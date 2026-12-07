@@ -7,8 +7,7 @@ import { AuthError } from '@/lib/errors';
 import { logger } from '@/lib/logging/safe-logger';
 import { isCoachApproved } from '@/lib/students/coach-approval';
 import { issueActivationToken, provisionStudentAccount, StudentActivationDeniedError } from '@/lib/students/account';
-import { createScopedServerClient } from '@/lib/supabase/scoped-server';
-import { createServerClient } from '@/lib/supabase/server';
+import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 
 const competitorParamSchema = z.object({ id: z.string().uuid() });
 const approvalRequired = 'Available after your registration is approved.';
@@ -39,8 +38,8 @@ export const POST = apiHandler(async (
     return apiError('FORBIDDEN', 'Finish the competitor profile first.', 403);
   }
 
-  // The coach_app INSERT policy also applies when an admin is acting as the coach.
-  const workload = await createScopedServerClient('coach_app');
+  // The verified workload keeps its own role while both insert policies check the target coach.
+  const workload = getServiceRoleSupabaseClient();
   if (!await isCoachApproved(workload, competitor.id)) {
     return apiError('COACH_NOT_APPROVED', approvalRequired, 403);
   }

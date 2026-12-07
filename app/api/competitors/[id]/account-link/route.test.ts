@@ -5,10 +5,11 @@ import { POST } from './route';
 
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(), profile: vi.fn(), context: vi.fn(), competitor: vi.fn(), filter: vi.fn(),
-  scoped: vi.fn(), isCoachApproved: vi.fn(), provision: vi.fn(), issue: vi.fn(), audit: vi.fn(),
+  workloadFactory: vi.fn(), isCoachApproved: vi.fn(), provision: vi.fn(), issue: vi.fn(), audit: vi.fn(),
 }));
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: mocks.context }) }));
 vi.mock('@/lib/supabase/server', () => ({
+  getServiceRoleSupabaseClient: mocks.workloadFactory,
   createServerClient: () => ({
     auth: { getUser: mocks.getUser },
     from: (table: string) => {
@@ -22,7 +23,6 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }));
 vi.mock('@/lib/students/coach-approval', () => ({ isCoachApproved: mocks.isCoachApproved }));
-vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: mocks.scoped }));
 vi.mock('@/lib/supabase/auth-admin', () => ({ createUser: vi.fn(), listUsers: vi.fn() }));
 vi.mock('@/lib/students/account', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/students/account')>(),
@@ -51,7 +51,7 @@ beforeEach(() => {
   mocks.getUser.mockResolvedValue({ data: { user: { id: 'fixture-coach' } }, error: null });
   mocks.profile.mockResolvedValue({ data: { role: 'coach' }, error: null });
   mocks.competitor.mockResolvedValue({ data: { id, status: 'profile' }, error: null });
-  mocks.scoped.mockResolvedValue(workload);
+  mocks.workloadFactory.mockReturnValue(workload);
   mocks.isCoachApproved.mockResolvedValue(true);
   mocks.provision.mockResolvedValue({ authUserId: 'fixture-student', handle });
   mocks.issue.mockResolvedValue({ token, expiresAt });
@@ -65,7 +65,7 @@ it('denies a signed-out caller and a competitor outside the verified coach conte
   mocks.competitor.mockResolvedValueOnce({ data: null, error: null });
   expect((await request()).status).toBe(404);
   expect(mocks.filter).toHaveBeenCalledWith('coach_id', 'fixture-coach');
-  expect(mocks.scoped).not.toHaveBeenCalled();
+  expect(mocks.workloadFactory).not.toHaveBeenCalled();
 });
 
 it('denies a pending profile before opening the account workload', async () => {
@@ -83,7 +83,7 @@ it('returns a fragment account link with the stored expiry and one sanitized aud
   expect(await response.json()).toEqual({ data: {
     accountUrl: `https://dashboard.example.invalid/auth/activate#t=${token}&h=${handle}`, expiresAt,
   }, error: null });
-  expect(mocks.scoped).toHaveBeenCalledExactlyOnceWith('coach_app');
+  expect(mocks.workloadFactory).toHaveBeenCalledExactlyOnceWith();
   expect(mocks.provision).toHaveBeenCalledExactlyOnceWith(workload, id);
   expect(mocks.provision).toHaveBeenCalledBefore(mocks.issue);
   expect(mocks.issue).toHaveBeenCalledExactlyOnceWith(workload, id);
@@ -111,7 +111,7 @@ it('enforces the same activation insert policy for an admin acting as a coach', 
   expect(response.status).toBe(403);
   expect(await response.json()).toEqual(denied);
   expect(mocks.filter).toHaveBeenCalledWith('coach_id', 'selected-coach');
-  expect(mocks.scoped).toHaveBeenCalledExactlyOnceWith('coach_app');
+  expect(mocks.workloadFactory).toHaveBeenCalledExactlyOnceWith();
   expect(mocks.audit).not.toHaveBeenCalled();
 });
 

@@ -5,11 +5,13 @@ BEGIN;
 SELECT gen_random_uuid() AS new_coach,
        gen_random_uuid() AS invited_coach,
        gen_random_uuid() AS admin_user,
+       gen_random_uuid() AS student_user,
        gen_random_uuid() AS blocked_competitor,
        gen_random_uuid() AS approved_competitor \gset
 SELECT set_config('coach_test.new_coach', :'new_coach', true),
        set_config('coach_test.invited_coach', :'invited_coach', true),
        set_config('coach_test.admin_user', :'admin_user', true),
+       set_config('coach_test.student_user', :'student_user', true),
        set_config('coach_test.blocked_competitor', :'blocked_competitor', true),
        set_config('coach_test.approved_competitor', :'approved_competitor', true) \g /dev/null
 
@@ -18,7 +20,8 @@ VALUES
   (:'new_coach', :'new_coach' || '@fixture.invalid', NULL,
     '{"provider":"email"}', '{"organization_type":"School","registration_meta":{}}'),
   (:'invited_coach', :'invited_coach' || '@fixture.invalid', now(), '{"provider":"email"}', '{}'),
-  (:'admin_user', :'admin_user' || '@fixture.invalid', now(), '{"provider":"email"}', '{}');
+  (:'admin_user', :'admin_user' || '@fixture.invalid', now(), '{"provider":"email"}', '{}'),
+  (:'student_user', :'student_user' || '@fixture.invalid', NULL, '{"provider":"email","account_type":"student"}', '{}');
 UPDATE public.profiles SET role = 'admin' WHERE id = :'admin_user';
 
 SET LOCAL ROLE authenticated;
@@ -123,6 +126,50 @@ $test$;
 INSERT INTO public.student_activations (competitor_id, token_hash, expires_at)
 VALUES (:'approved_competitor', repeat('b', 64), now() + interval '7 days');
 
+SET LOCAL ROLE coach_admin;
+SELECT set_config('request.jwt.claims', '{"role":"coach_admin"}', true) \g /dev/null
+DO $test$
+DECLARE
+  approved_competitor uuid := current_setting('coach_test.approved_competitor')::uuid;
+  student_user uuid := current_setting('coach_test.student_user')::uuid;
+  saved_handle text;
+  saved_user uuid;
+BEGIN
+  INSERT INTO public.game_handles (handle, owner_kind, owner_id)
+  VALUES ('cg-z9y8x7', 'competitor', approved_competitor);
+  SELECT handle INTO saved_handle FROM public.game_handles
+  WHERE owner_kind = 'competitor' AND owner_id = approved_competitor;
+  IF saved_handle IS DISTINCT FROM 'cg-z9y8x7' THEN
+    RAISE EXCEPTION 'Admin workload could not read the reserved game handle';
+  END IF;
+
+  UPDATE public.competitors SET game_handle = saved_handle
+  WHERE id = approved_competitor AND game_handle IS NULL
+  RETURNING game_handle INTO saved_handle;
+  IF saved_handle IS DISTINCT FROM 'cg-z9y8x7' THEN
+    RAISE EXCEPTION 'Admin workload could not assign the reserved game handle';
+  END IF;
+
+  UPDATE public.competitors SET auth_user_id = student_user
+  WHERE id = approved_competitor AND auth_user_id IS NULL
+  RETURNING auth_user_id INTO saved_user;
+  IF saved_user IS DISTINCT FROM student_user THEN
+    RAISE EXCEPTION 'Admin workload could not provision the linked student Auth account';
+  END IF;
+
+  BEGIN
+    INSERT INTO public.student_activations (competitor_id, token_hash, expires_at)
+    VALUES (current_setting('coach_test.blocked_competitor')::uuid, repeat('1', 64), now() + interval '7 days');
+    RAISE EXCEPTION 'Admin minted an activation for an unapproved coach';
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM NOT LIKE '%row-level security%' THEN RAISE; END IF;
+  END;
+
+  INSERT INTO public.student_activations (competitor_id, token_hash, expires_at)
+  VALUES (approved_competitor, repeat('2', 64), now() + interval '7 days');
+END;
+$test$;
+
 SET LOCAL ROLE coach_student;
 SELECT set_config('request.jwt.claims', '{"role":"coach_student"}', true) \g /dev/null
 DO $test$
@@ -139,6 +186,12 @@ RESET ROLE;
 
 DO $test$
 BEGIN
+  IF NOT has_table_privilege('coach_admin', 'public.student_activations', 'INSERT')
+    OR has_table_privilege('coach_admin', 'public.student_activations', 'SELECT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+    OR has_any_column_privilege('coach_admin', 'public.student_activations', 'SELECT,UPDATE,REFERENCES')
+  THEN
+    RAISE EXCEPTION 'Unexpected admin activation privileges';
+  END IF;
   IF has_table_privilege('anon', 'public.profiles', 'SELECT')
     OR has_any_column_privilege('anon', 'public.profiles', 'SELECT')
     OR EXISTS (

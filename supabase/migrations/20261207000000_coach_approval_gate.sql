@@ -186,6 +186,16 @@ CREATE POLICY central_app_insert_student_activations ON public.student_activatio
     WHERE c.id = competitor_id AND p.is_approved
   ));
 
+GRANT INSERT ON public.student_activations TO coach_admin;
+DROP POLICY IF EXISTS central_admin_insert_student_activations ON public.student_activations;
+CREATE POLICY central_admin_insert_student_activations ON public.student_activations
+  FOR INSERT TO coach_admin
+  WITH CHECK (EXISTS (
+    SELECT 1 FROM public.competitors c
+    JOIN public.profiles p ON p.id = c.coach_id
+    WHERE c.id = competitor_id AND p.is_approved
+  ));
+
 GRANT SELECT (id, is_approved) ON public.profiles TO coach_student;
 DROP POLICY IF EXISTS central_student_select_profiles ON public.profiles;
 CREATE POLICY central_student_select_profiles ON public.profiles

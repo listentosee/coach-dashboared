@@ -330,7 +330,7 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
 ### Task 9: Source-of-Truth and final verification
 
 **Files:**
-- Modify: `docs/source-of-truth/architecture/authentication-standards.md`, `docs/source-of-truth/features/student-dashboard.md`, `docs/source-of-truth/integrations/monday-integration.md`, `docs/source-of-truth/features/coach-email-notification-spec.md`, the bucket READMEs, `Last verified` footers.
+- Modify: `docs/source-of-truth/architecture/authentication-standards.md`, `docs/source-of-truth/features/student-dashboard.md`, `docs/source-of-truth/integrations/monday-integration.md`, `docs/source-of-truth/features/coach-email-notification-spec.md`, the bucket READMEs, `Last verified` footers, the generated API inventory, the reviewed database reachability and pending dispositions, and the outdated competitor-create examples in `architecture/coaches-dashboard-architecture.md`.
 
 **Risk:** normal.
 
@@ -338,12 +338,12 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
 
 **PAT markers:** none — no registry.
 
-**Verification contract:** `pnpm lint`, `pnpm lint:patterns --check`, `pnpm db:roles:check`, `pnpm test:unit`, `vercel build` all pass; grep for `profileUpdateUrl`, `activation` in the update route, and "Finish your profile with the link" returns nothing stale.
+**Verification contract:** Database roles, pattern lint, and the local Vercel build pass. Compare full ESLint and unit results against `main` and report the existing findings accepted by Fable. Confirm the create route and form no longer refer to `profileUpdateUrl`, the profile update route has no activation response, and the old pending message is absent from the application and SOT.
 
 **Contract preservation:** SOT statements match shipped code.
 
-- [ ] **Task complete:** commit _pending_
-- [ ] **Step 1:** Update each document: approval gate and states; the two links; recovery via the account link; webhook approval ordering; revoke/restore/disable/enable with the verified ban behavior; `disabled_at` and the constraint.
-- [ ] **Step 2:** Verify each claim against the code; run the stale-reference greps.
-- [ ] **Step 3:** Run the full gate list.
-- [ ] **Step 4:** Commit; open the PR stating that merging applies the migration to production, including the four-coach backfill.
+- [x] **Task complete:** commit `Document coach approval and separate student links`
+- [x] **Step 1:** Update each document: approval gate and states; the two links; recovery via the account link; webhook approval ordering; revoke/restore/disable/enable with the verified ban behavior; `disabled_at` and the constraint.
+- [x] **Step 2:** Verify each claim against the code; run the stale-reference greps.
+- [x] **Step 3:** Run the full gate list.
+- [x] **Step 4:** Commit and hand off to Fable. Fable opens the PR and records that merging applies the migration to production, including the four-coach backfill.

@@ -118,7 +118,7 @@
   },
   {
     "path": "app/api/competitors/profile/[token]/send-participation/route.ts",
-    "line": 19,
+    "line": 20,
     "column": 32,
     "issue": "ingress",
     "owner": "Roster and identity maintainer",
@@ -469,12 +469,48 @@
   },
   {
     "path": "lib/students/account.ts",
-    "line": 107,
+    "line": 116,
     "column": 33,
     "issue": "embedded-relation",
     "owner": "Student identity maintainer",
     "disposition": "pending",
     "proof": "Resolve the competitors embed through the student_activations.competitor_id foreign key. Check coach_app SELECT(auth_user_id), UPDATE(used_at), and RLS for the atomic redemption query."
+  },
+  {
+    "path": "lib/students/announcements.ts",
+    "line": 19,
+    "column": 33,
+    "issue": "origin",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Confirm the passed client originates in the verified student dashboard workload and serves only the coach audience after approval. Validate the existing narrow announcement projection under coach_student in the release environment."
+  },
+  {
+    "path": "lib/students/coach-approval.ts",
+    "line": 20,
+    "column": 30,
+    "issue": "origin",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Confirm coach_app on token-admitted routes and the verified workload on account issuance, student dashboard and SAML launch. Verify each role can read the resolved competitor coach_id without increasing its grants."
+  },
+  {
+    "path": "lib/students/coach-approval.ts",
+    "line": 23,
+    "column": 25,
+    "issue": "origin",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Confirm the lookup uses the coach_id from the resolved competitor. Check coach_student sees only profiles.id and profiles.is_approved, and verify that missing or unreadable rows fail closed."
+  },
+  {
+    "path": "lib/students/coach-approval.ts",
+    "line": 36,
+    "column": 29,
+    "issue": "origin",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Verify blocked student surfaces write one activity_logs row through their verified workload with only action, entity type, competitor ID and surface. Confirm a failed audit insert still denies access."
   },
   {
     "path": "lib/team-images/generate.ts",

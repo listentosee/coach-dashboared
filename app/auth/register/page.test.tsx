@@ -53,7 +53,7 @@ function selectOrganizationType(value: string) {
   fireEvent.click(within(group).getByLabelText(value))
 }
 
-function fillRegistration(shipping = 'Organization Address', experience = true, selectSchool = true) {
+function fillRegistration(shipping = 'Organization Address', experience = true, selectSchool = true, screening = true) {
   fireEvent.change(screen.getByLabelText(/first name/i), { target: { value: 'Fixture' } })
   fireEvent.change(screen.getByLabelText(/last name/i), { target: { value: 'Coach' } })
   fireEvent.change(screen.getByLabelText(/coach email/i), { target: { value: email } })
@@ -65,6 +65,10 @@ function fillRegistration(shipping = 'Organization Address', experience = true, 
   fireEvent.click(screen.getByLabelText('No'))
   if (experience) fireEvent.click(screen.getByLabelText('Cyber Coach'))
   fireEvent.change(screen.getByLabelText(/registration fee option/i), { target: { value: fee } })
+  if (screening) {
+    fireEvent.click(screen.getByLabelText(/completed a Live Scan/i))
+    fireEvent.click(screen.getByLabelText(/Mandated Reporter training/i))
+  }
 }
 
 function submitButton() {
@@ -136,8 +140,8 @@ describe('coach registration form', () => {
       feeOption: fee,
       comments: '',
       allStudentsOver18: false,
-      liveScanCompleted: false,
-      mandatedReporterCompleted: false,
+      liveScanCompleted: true,
+      mandatedReporterCompleted: true,
       captchaToken: 'fixture-captcha',
     })
     expect(screen.getByText('Check your email')).toBeTruthy()
@@ -256,6 +260,16 @@ describe('coach registration form', () => {
 
     expect(fetchMock).not.toHaveBeenCalled()
     expect(screen.getByText('Select at least one experience option.')).toBeTruthy()
+  })
+
+  it('blocks submission until Live Scan and Mandated Reporter are confirmed for minors', async () => {
+    render(<RegisterPage />)
+    fillRegistration('Organization Address', true, true, false)
+    solveVerification()
+    await submit()
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(screen.getByText(/confirm your Live Scan/i)).toBeTruthy()
+    expect(screen.getByText(/confirm your Mandated Reporter training/i)).toBeTruthy()
   })
 
   it('shows the year-round greeting and no season dates', () => {

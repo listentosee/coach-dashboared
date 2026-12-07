@@ -45,8 +45,8 @@ const schoolForm = {
   feeOption: feeOptions[0],
   comments: '',
   allStudentsOver18: false,
-  liveScanCompleted: false,
-  mandatedReporterCompleted: false,
+  liveScanCompleted: true,
+  mandatedReporterCompleted: true,
 }
 const organizationForm = {
   ...schoolForm,
@@ -129,6 +129,19 @@ describe('coach registration form v2', () => {
     }).success).toBe(false)
     const values = coachRegistrationSchema.parse({ ...schoolForm, participationYears: ['2025'] })
     expect(buildRegistrationMeta(values)).not.toHaveProperty('participation_years')
+  })
+
+  it('requires both Live Scan and Mandated Reporter unless all students are over 18', () => {
+    const issuePaths = (answers: object) => {
+      const result = coachRegistrationSchema.safeParse({ ...schoolForm, ...answers })
+      return result.success ? [] : result.error.issues.map(issue => issue.path.join('.'))
+    }
+    expect(issuePaths({ liveScanCompleted: false, mandatedReporterCompleted: false }))
+      .toEqual(['liveScanCompleted', 'mandatedReporterCompleted'])
+    expect(issuePaths({ liveScanCompleted: true, mandatedReporterCompleted: false })).toEqual(['mandatedReporterCompleted'])
+    expect(issuePaths({ liveScanCompleted: false, mandatedReporterCompleted: true })).toEqual(['liveScanCompleted'])
+    expect(issuePaths({ liveScanCompleted: true, mandatedReporterCompleted: true })).toEqual([])
+    expect(issuePaths({ allStudentsOver18: true, liveScanCompleted: false, mandatedReporterCompleted: false })).toEqual([])
   })
 
   it('normalizes hidden Live Scan and Mandated Reporter answers to false', () => {

@@ -1,6 +1,6 @@
 # Disabled coaches are skipped by every bulk path
 
-**Date:** 2026-12-07 · **Status:** Revision 3, awaiting Scott's approval (all questions answered 2026-12-07) · **Path:** architectural · **Follows:** PR #216 (`2026-12-06-coach-approval-gate-and-student-links-design.md` §3.5)
+**Date:** 2026-12-07 · **Status:** Approved by Scott 2026-12-07 ("Approve the spec"). Revision 4 the same day adds what planning found; see §9 · **Path:** architectural · **Follows:** PR #216 (`2026-12-06-coach-approval-gate-and-student-links-design.md` §3.5)
 
 ## 1. Intent
 
@@ -58,9 +58,8 @@ AS $$ SELECT EXISTS (SELECT 1 FROM public.profiles p
                      WHERE p.id = p_profile_id AND p.disabled_at IS NOT NULL) $$;
 ```
 
-- It returns one boolean and no profile data. EXECUTE goes to `authenticated`, `coach_app` and `coach_admin`; it is revoked from `PUBLIC` and `anon`.
-- It is definer because the conversation RPCs and the two ownership triggers run for a signed-in coach, who cannot read another coach's profile row under RLS.
-- A signed-in user can therefore learn whether a known user ID is disabled. That is the same fact they learn when a DM to that user is refused. No signed-out caller can reach it.
+- It returns one boolean and no profile data. No role is granted EXECUTE (revision 4). Its only callers are the definer RPCs in §4.1, which run as their owner. No API caller can invoke it, so the grants manifest and the catalog pin's grants do not change.
+- The ownership triggers in §3.2 do not call it. They read the coach's row `FOR SHARE`, so a concurrent Disable and a concurrent student insert cannot both succeed.
 
 ### 3.4 One helper in TypeScript
 
@@ -83,7 +82,7 @@ Only Assist Coach, because that is where an admin enables them. Its list already
 
 ### 3.7 A gate so the next path cannot forget
 
-`scripts/lint-patterns.ts` already fails CI on findings (`pnpm lint:patterns --check`, B7). Add one rule: a query on `profiles` filtered to `role = 'coach'` without a single-row terminator must sit in a file that imports from `lib/coaches/disabled`, or carry a `// disabled-coaches: included — <reason>` comment. Assist Coach gets that comment. SQL has no equivalent lint, so the migration assertion file (§7) checks each function in §4 by behavior.
+The `lint-patterns` CI workflow already fails pull requests on findings (B7). Add a second script to it, `pnpm lint:disabled-coaches`: any source file that filters `profiles` to `role = 'coach'` must import from `lib/coaches/disabled`, or carry a `// disabled-coaches: included — <reason>` comment. Assist Coach gets that comment. It is a separate script (revision 4) because `lint-patterns.ts` generates the route inventory and scans routes only. SQL has no equivalent lint, so the migration assertion file (§7) checks each function in §4 by behavior.
 
 ## 4. Inventory and changes
 
@@ -111,12 +110,18 @@ Not changed: `admin_alert_queue` and job `admin_alert_dispatch` address admins o
 | 9 | Coach list in `/api/admin/analytics` (`route.ts:24-28`) | Every coach | `excludeDisabledCoaches` |
 | 10 | `PATCH /api/admin/school-geo/[id]` | Any coach | 404 for a disabled coach |
 
+| 10a | Server pages that list coaches directly: `admin-tools/mailer/page.tsx:33` (mailer coach filter), `admin-tools/game-platform-roster/page.tsx:80`, `admin-tools/school-geo/page.tsx:32`, `admin-tools/analytics/page.tsx:200` | Every coach | `excludeDisabledCoaches` |
+| 10b | `components/dashboard/admin/create-job-dialog.tsx:91` (coach picker for manual jobs) | Every coach | `.is('disabled_at', null)` through the helper |
+| 10c | `app/coach-survey/[id]/page.tsx:62` (public survey page reached by an emailed coach ID) | Any coach | A disabled coach gets the existing "Coach Survey Link Not Found" page |
+
 ### 4.3 Counts (D1)
 
 | # | Path | Today | Change |
 |---|---|---|---|
 | 11 | Coach total in `/api/admin/analytics` (`route.ts:42`) | Every coach | `excludeDisabledCoaches` |
 | 12 | Coach total and coach list in the donor share report (`lib/analytics/shared-report.ts:229,233`) | Every coach | `excludeDisabledCoaches` |
+
+| 12a | Operations Analytics page: school map and coach total (`admin-tools/analytics/page.tsx:214,249`) | Every coach | `excludeDisabledCoaches` |
 
 Student and team totals need no change: a disabled coach has none (§3.2).
 
@@ -190,6 +195,15 @@ Legal transitions: enabled → disabled only with zero competitors and zero team
 
 1. **D3 as written in §3.2.** "Students and activity archived" is defined as zero competitors and zero teams, and the consequence is that a coach with students can only be revoked until the season archive runs. Is that the rule you want? The alternative is a per-coach archive action, which is a separate feature and not in this spec.
 ANS: "Yes, that rule"
+
+## 9. Revision 4: found while planning (2026-12-07)
+
+All fall under decisions already made; none adds a decision.
+
+- Rows 10a, 10b, 10c and 12a: seven more places list or count coaches by querying `profiles` directly. D1, D2 and D4 cover them.
+- §3.3: the predicate is granted to no role. This is narrower than revision 3 and removes the "a signed-in user can ask" exposure.
+- §3.2: the ownership triggers lock the coach's row, closing the race between Disable and a new student.
+- §3.7: the regression gate is its own script in the same CI workflow.
 
 ## Prior Art and Sanctioned Primitives
 

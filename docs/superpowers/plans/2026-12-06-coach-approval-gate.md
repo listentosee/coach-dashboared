@@ -310,8 +310,8 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
 
 **Contract preservation:** reset-password action unchanged.
 
-- [ ] **Task complete:** commit _pending_
-- [ ] **Step 1: Failing tests:**
+- [x] **Task complete:** commit `Manage coach approval and sign-in from Assist Coach`
+- [x] **Step 1: Failing tests:**
   - `401 when signed out; 403 for a non-admin`
   - `refuses an admin target and the caller`
   - `revoke sets is_approved false; restore sets true; restore on a disabled coach is 409`
@@ -320,10 +320,10 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
   - `disable: profile write failure after ban returns 500 and a repeat succeeds`
   - `enable lifts the ban with 'none' and clears disabled_at; is_approved stays false`
   - `writes one admin_coach_<action> row with metadata.coach_id`
-- [ ] **Step 2: Run; confirm failures.**
-- [ ] **Step 3: Implement** the route on the reset-password pattern (`getUser()`, admin check, Zod), then the tool UI.
-- [ ] **Step 4: Run; pass.**
-- [ ] **Step 5: Commit.**
+- [x] **Step 2: Run; confirm failures.**
+- [x] **Step 3: Implement** the route on the reset-password pattern (`getUser()`, admin check, Zod), then the tool UI.
+- [x] **Step 4: Run; pass.**
+- [x] **Step 5: Commit.**
 - [ ] **Step 6: Review Focus 3** — after deploy to the PR preview, disable a synthetic coach signed in on another browser; confirm the next dashboard request lands on `/auth/login`. Record in the PR.
 
 ### Task 9: Source-of-Truth and final verification

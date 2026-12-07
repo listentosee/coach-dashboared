@@ -1,3 +1,4 @@
+import { COACH_DISABLED_SKIP } from '@/lib/coaches/disabled';
 import { readCredential } from '@/lib/secrets';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
@@ -43,12 +44,9 @@ export interface OnboardResult {
   remote?: any;
 }
 
-export interface OnboardCoachResult {
-  status: 'synced' | 'dry_run';
-  coachId: string;
-  syncedUserId?: string | null;
-  remote?: any;
-}
+export type OnboardCoachResult =
+  | { status: 'synced' | 'dry_run'; coachId: string; syncedUserId?: string | null; remote?: any }
+  | { status: 'skipped'; coachId: string; reason: typeof COACH_DISABLED_SKIP };
 
 export interface SyncTeamResult {
   status: 'synced' | 'created_team' | 'dry_run' | 'skipped_missing_team' | 'skipped_missing_coach_mapping';
@@ -279,7 +277,7 @@ export async function onboardCoachToGamePlatform({
 
   const { data: coachProfile, error: coachError } = await supabase
     .from('profiles')
-    .select('id, role, is_approved, email, first_name, last_name, full_name, school_name, division')
+    .select('id, role, is_approved, disabled_at, email, first_name, last_name, full_name, school_name, division')
     .eq('id', coachId)
     .maybeSingle();
 
@@ -289,6 +287,10 @@ export async function onboardCoachToGamePlatform({
 
   if (coachProfile.role !== 'coach') {
     throw new Error(`Profile ${coachId} is not a coach`);
+  }
+
+  if (coachProfile.disabled_at !== null) {
+    return { status: 'skipped', coachId: coachProfile.id, reason: COACH_DISABLED_SKIP };
   }
 
   const firstName = coachProfile.first_name || coachProfile.full_name?.split(' ')[0] || 'Coach';

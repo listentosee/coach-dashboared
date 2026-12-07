@@ -216,7 +216,7 @@
 
 **Contract preservation:** an enabled coach is sent to and onboarded exactly as before; audience `competitor` is untouched; `onboardCoachToGamePlatform` still throws for a missing profile or a non-coach.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `Skip disabled coaches in coach sends and onboarding`
 
 - [ ] **Step 1: Failing tests:**
   - Certificate send, audience `coach`, no `ids`: the profiles query receives `.is('disabled_at', null)`.

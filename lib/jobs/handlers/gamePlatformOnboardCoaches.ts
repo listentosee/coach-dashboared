@@ -1,3 +1,4 @@
+import { excludeDisabledCoaches } from '@/lib/coaches/disabled';
 import { onboardCoachToGamePlatform } from '@/lib/integrations/game-platform/service';
 import { CredentialUnavailableError } from '@/lib/secrets/errors';
 import type { JobHandler, JobPayloadMap } from '../types';
@@ -22,10 +23,9 @@ export const handleGamePlatformOnboardCoaches: JobHandler<'game_platform_onboard
     : [];
 
   if (coachIds.length === 0) {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('id')
-      .eq('role', 'coach');
+    const { data, error } = await excludeDisabledCoaches(
+      supabase.from('profiles').select('id').eq('role', 'coach'),
+    );
 
     if (error) {
       return { status: 'failed', error: error.message };
@@ -40,12 +40,14 @@ export const handleGamePlatformOnboardCoaches: JobHandler<'game_platform_onboard
     processed: number;
     synced: number;
     skipped: number;
+    skippedDisabled: number;
     failed: number;
     errors: Array<{ coachId: string; error: string }>;
   } = {
     processed: 0,
     synced: 0,
     skipped: 0,
+    skippedDisabled: 0,
     failed: 0,
     errors: [],
   };
@@ -63,6 +65,7 @@ export const handleGamePlatformOnboardCoaches: JobHandler<'game_platform_onboard
         results.synced += 1;
       } else {
         results.skipped += 1;
+        if (result.status === 'skipped') results.skippedDisabled += 1;
       }
     } catch (error) {
       if (error instanceof CredentialUnavailableError) throw error;
@@ -81,6 +84,7 @@ export const handleGamePlatformOnboardCoaches: JobHandler<'game_platform_onboard
       processed: results.processed,
       synced: results.synced,
       skipped: results.skipped,
+      skippedDisabled: results.skippedDisabled,
       failed: results.failed,
       errors: results.errors.slice(0, 20),
     },

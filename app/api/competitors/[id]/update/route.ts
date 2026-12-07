@@ -1,3 +1,4 @@
+import { ADMIN_COACH_COOKIE, resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException, AuthError } from '@/lib/errors';
@@ -5,7 +6,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
 import { z } from 'zod';
-import { isUserAdmin } from '@/lib/utils/admin-check';
 import { logger } from '@/lib/logging/safe-logger';
 import { assertEmailsUnique, EmailConflictError, emailConflictIndexes } from '@/lib/validation/email-uniqueness';
 import { enqueueJob } from '@/lib/jobs/queue';
@@ -43,18 +43,20 @@ export const PUT = apiHandler(async (
     const validatedData = UpdateCompetitorSchema.parse(body);
 
     // Determine admin context
-    const isAdmin = await isUserAdmin(supabase, user.id);
-    const actingCoachId = isAdmin ? (cookieStore.get('admin_coach_id')?.value || null) : null
+    const roster = await resolveActingRoster(supabase, user.id, cookieStore.get(ADMIN_COACH_COOKIE)?.value || null)
     const { id } = await context.params
-    if (isAdmin && !actingCoachId) {
-      return apiError('FORBIDDEN', "Select a coach context to edit", 403)
+    if (!roster.ok) {
+      if (roster.reason === 'admin_needs_context') {
+        return apiError('FORBIDDEN', 'Select a coach context to edit', 403)
+      }
+      return apiError('FORBIDDEN', 'Coach access required', 403)
     }
-    let verifyQuery = supabase
+    const actingCoachId = roster.actor === 'admin' ? roster.ownerId : null
+    const verifyQuery = supabase
       .from('competitors')
       .select('id, coach_id, division, program_track, grade, is_18_or_over, status')
-      .eq('id', id);
-    if (!isAdmin) verifyQuery = verifyQuery.eq('coach_id', user.id);
-    else verifyQuery = verifyQuery.eq('coach_id', actingCoachId as string);
+      .eq('id', id)
+      .eq('coach_id', roster.ownerId);
     const { data: existingCompetitor, error: checkError } = await verifyQuery.single();
 
     if (checkError || !existingCompetitor) {
@@ -185,9 +187,12 @@ export const PUT = apiHandler(async (
         entity_type: 'competitor',
         entity_id: competitor.id,
         metadata: { 
-          competitor_name: `${competitor.first_name} ${competitor.last_name}`,
+          ...(roster.actor !== 'assistant' && {
+            competitor_name: `${competitor.first_name} ${competitor.last_name}`,
+          }),
           coach_id: competitor.coach_id,
-          acting_coach_id: isAdmin ? actingCoachId : undefined
+          acting_coach_id: actingCoachId ?? undefined,
+          ...(user.id !== roster.ownerId && { roster_owner_id: roster.ownerId })
         }
       });
 

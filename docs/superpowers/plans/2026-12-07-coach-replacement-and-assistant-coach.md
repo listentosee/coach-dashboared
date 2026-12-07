@@ -200,7 +200,7 @@
 
 **Contract preservation:** for a head coach and for an admin with a coach selected, every route answers exactly as today, including the 403 "Select a coach context to edit" for an admin without one. Response shapes do not change.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `Resolve the acting roster through one helper`
 
 - [ ] **Step 1: Write the helper's failing tests:** admin with cookie → that ID, `admin`; admin without → `admin_needs_context`; head coach → own ID, `coach`; active assistant → head coach's ID, `assistant`; `invited` or `ended` link → own ID; link lookup error → own ID (fail closed, never another roster); profile lookup error or a non-coach, non-admin role → `not_a_coach`; an admin's cookie is ignored for a coach.
 - [ ] **Step 2: Implement the helper.** One `profiles` read and, for a coach, one `coach_assistants` read with `.eq('assistant_id', userId).eq('status', 'active').maybeSingle()`. No server-only import, so client code can share the type.

@@ -1,3 +1,4 @@
+import { ADMIN_COACH_COOKIE, resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { z } from 'zod';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
@@ -23,11 +24,12 @@ export const POST = apiHandler(async (req: NextRequest) => {
     if (!user) {
       throw new AuthError('NOT_AUTHENTICATED')
     }
-    const { data: profile } = await authed.from('profiles').select('role').eq('id', user.id).single()
-    const isAdmin = profile?.role === 'admin'
-    const actingCoachId = isAdmin ? (cookieStore.get('admin_coach_id')?.value || null) : null
-    if (isAdmin && !actingCoachId) {
-      return apiError("missing_admin_context", "Select a coach context to edit", 403)
+    const roster = await resolveActingRoster(authed, user.id, cookieStore.get(ADMIN_COACH_COOKIE)?.value || null)
+    if (!roster.ok) {
+      if (roster.reason === 'admin_needs_context') {
+        return apiError('missing_admin_context', 'Select a coach context to edit', 403)
+      }
+      return apiError('FORBIDDEN', 'Coach access required', 403)
     }
 
     const formData = await req.formData().catch(() => null);
@@ -54,10 +56,10 @@ export const POST = apiHandler(async (req: NextRequest) => {
     if (!comp) {
       return apiError("competitor_not_found", "Competitor not found", 404);
     }
-    if (!isAdmin && comp.coach_id !== user.id) {
+    if (roster.actor !== 'admin' && comp.coach_id !== roster.ownerId) {
       return apiError("coach_mismatch", "Access denied", 403)
     }
-    if (isAdmin && actingCoachId && comp.coach_id !== actingCoachId) {
+    if (roster.actor === 'admin' && comp.coach_id !== roster.ownerId) {
       return apiError("admin_context_mismatch", "Target not owned by selected coach", 403)
     }
 

@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(),
-  isUserAdmin: vi.fn(),
+  getRole: vi.fn(),
   getActingCoach: vi.fn(),
   getCompetitor: vi.fn(),
   filter: vi.fn(),
@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: mocks.getActingCoach }) }));
-vi.mock('@/lib/utils/admin-check', () => ({ isUserAdmin: mocks.isUserAdmin }));
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: vi.fn() } }));
 vi.mock('@/lib/jobs/queue', () => ({ enqueueJob: mocks.enqueueJob }));
 vi.mock('@/lib/integrations/game-platform/service', () => ({
@@ -21,7 +20,15 @@ vi.mock('@/lib/integrations/game-platform/service', () => ({
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     auth: { getUser: mocks.getUser },
-    from: () => {
+    from: (table: string) => {
+      if (table === 'profiles' || table === 'coach_assistants') {
+        const scope = {
+          select: () => scope,
+          eq: () => scope,
+          maybeSingle: async () => ({ data: table === 'profiles' ? { role: mocks.getRole() } : null, error: null }),
+        };
+        return scope;
+      }
       const query = {
         select: () => query,
         eq: mocks.filter.mockImplementation(() => query),
@@ -41,7 +48,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.stubEnv('GAME_PLATFORM_INTEGRATION_ENABLED', 'true');
   mocks.getUser.mockResolvedValue({ data: { user: { id: coachId } } });
-  mocks.isUserAdmin.mockResolvedValue(false);
+  mocks.getRole.mockReturnValue('coach');
   mocks.getCompetitor.mockReturnValue({ data: { id: competitorId, coach_id: coachId }, error: null });
   mocks.onboardCompetitor.mockResolvedValue({ status: 'skipped_already_synced' });
 });
@@ -71,7 +78,7 @@ it('queues work for the verified owning coach', async () => {
 
 it('uses the selected coach as scope and the verified admin as actor', async () => {
   mocks.getUser.mockResolvedValue({ data: { user: { id: 'fixture-admin' } } });
-  mocks.isUserAdmin.mockResolvedValue(true);
+  mocks.getRole.mockReturnValue('admin');
   mocks.getActingCoach.mockReturnValue({ value: coachId });
 
   const response = await post();

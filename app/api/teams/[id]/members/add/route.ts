@@ -1,3 +1,4 @@
+import { ADMIN_COACH_COOKIE, resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException, AuthError } from '@/lib/errors';
@@ -5,7 +6,6 @@ import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
-import { isUserAdmin } from '@/lib/utils/admin-check';
 import { z } from 'zod';
 import { syncTeamWithGamePlatform } from '@/lib/integrations/game-platform/service';
 import { enqueueJob } from '@/lib/jobs/queue';
@@ -30,11 +30,13 @@ export const POST = apiHandler(async (
     }
 
     // Check if user is admin and resolve acting context
-    const isAdmin = await isUserAdmin(supabase, user.id);
-    const actingCoachId = isAdmin ? (cookieStore.get('admin_coach_id')?.value || null) : null
+    const roster = await resolveActingRoster(supabase, user.id, cookieStore.get(ADMIN_COACH_COOKIE)?.value || null)
     const { id } = await context.params
-    if (isAdmin && !actingCoachId) {
-      return apiError('FORBIDDEN', "Select a coach context to edit", 403)
+    if (!roster.ok) {
+      if (roster.reason === 'admin_needs_context') {
+        return apiError('FORBIDDEN', 'Select a coach context to edit', 403)
+      }
+      return apiError('FORBIDDEN', 'Coach access required', 403)
     }
 
     // Parse and validate request body
@@ -42,16 +44,11 @@ export const POST = apiHandler(async (
     const validatedData = AddMemberSchema.parse(body);
 
     // Verify the team exists and user has access
-    let teamQuery = supabase
+    const teamQuery = supabase
       .from('teams')
       .select('id, name, status, coach_id, division')
-      .eq('id', id);
-
-    if (!isAdmin) {
-      teamQuery = teamQuery.eq('coach_id', user.id);
-    } else {
-      teamQuery = teamQuery.eq('coach_id', actingCoachId as string)
-    }
+      .eq('id', id)
+      .eq('coach_id', roster.ownerId);
 
     const { data: team, error: teamError } = await teamQuery.single();
 
@@ -60,16 +57,11 @@ export const POST = apiHandler(async (
     }
 
     // Verify the competitor exists and user has access
-    let competitorQuery = supabase
+    const competitorQuery = supabase
       .from('competitors')
       .select('id, first_name, last_name, coach_id, division, game_platform_id')
-      .eq('id', validatedData.competitor_id);
-
-    if (!isAdmin) {
-      competitorQuery = competitorQuery.eq('coach_id', user.id);
-    } else {
-      competitorQuery = competitorQuery.eq('coach_id', actingCoachId as string)
-    }
+      .eq('id', validatedData.competitor_id)
+      .eq('coach_id', roster.ownerId);
 
     const { data: competitor, error: competitorError } = await competitorQuery.single();
 
@@ -176,10 +168,13 @@ export const POST = apiHandler(async (
         entity_type: 'team_member',
         entity_id: teamMember.id,
         metadata: { 
-          team_name: team.name,
-          competitor_name: `${competitor.first_name} ${competitor.last_name}`,
+          ...(roster.actor !== 'assistant' && {
+            team_name: team.name,
+            competitor_name: `${competitor.first_name} ${competitor.last_name}`,
+          }),
           position: validatedData.position,
-          coach_id: team.coach_id
+          coach_id: team.coach_id,
+          ...(user.id !== roster.ownerId && { roster_owner_id: roster.ownerId })
         }
       });
 

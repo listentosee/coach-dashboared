@@ -45,10 +45,13 @@ describe('owned team image route', () => {
       storage: { from: mocked.bucket },
     });
     mocked.from.mockImplementation((relation) => {
-      if (relation === 'profiles') {
-        return { select: () => ({ eq: () => ({
-          single: async () => ({ data: { role: 'coach' }, error: null }),
-        }) }) };
+      if (relation === 'profiles' || relation === 'coach_assistants') {
+        const scope = {
+          select: () => scope,
+          eq: () => scope,
+          maybeSingle: async () => ({ data: relation === 'profiles' ? { role: 'coach' } : null, error: null }),
+        };
+        return scope;
       }
       if (relation === 'teams') {
         return { select: () => ({ eq: () => ({ single: mocked.readTeam }) }), update: mocked.update };
@@ -134,6 +137,29 @@ describe('owned team image route', () => {
     expect(mocked.remove).not.toHaveBeenCalled();
   });
 
+  it('removes an uploaded image under the former coach path after the team transferred', async () => {
+    const historicalUpload = `_team_uploads/${otherCoach}/${team}/${admin}.png`;
+    mocked.readTeam.mockResolvedValue({ data: { ...coachTeam, image_url: historicalUpload }, error: null });
+
+    const response = await removeImage();
+
+    expect(response.status).toBe(200);
+    expect(updateQuery.eq).toHaveBeenCalledWith('image_url', historicalUpload);
+    expect(mocked.remove).toHaveBeenCalledExactlyOnceWith([historicalUpload]);
+    expect(mocked.writeTeam.mock.invocationCallOrder[0]).toBeLessThan(mocked.remove.mock.invocationCallOrder[0]);
+  });
+
+  it('does not remove an uploaded image that names a different team', async () => {
+    const foreignUpload = `_team_uploads/${otherCoach}/${admin}/${team}.png`;
+    mocked.readTeam.mockResolvedValue({ data: { ...coachTeam, image_url: foreignUpload }, error: null });
+
+    const response = await removeImage();
+
+    expect(response.status).toBe(200);
+    expect(updateQuery.eq).toHaveBeenCalledWith('image_url', foreignUpload);
+    expect(mocked.remove).not.toHaveBeenCalled();
+  });
+
   it('preserves an image when a stale removal no longer matches its pointer', async () => {
     mocked.writeTeam.mockResolvedValue({ data: null, error: null });
 
@@ -147,7 +173,7 @@ describe('owned team image route', () => {
     mocked.getUser.mockResolvedValue({ data: { user: { id: admin } }, error: null });
     mocked.cookies.mockResolvedValue({ get: () => ({ value: otherCoach }) });
     mocked.from.mockReturnValueOnce({ select: () => ({ eq: () => ({
-      single: async () => ({ data: { role: 'admin' }, error: null }),
+      maybeSingle: async () => ({ data: { role: 'admin' }, error: null }),
     }) }) });
 
     const response = await POST(request(), context);

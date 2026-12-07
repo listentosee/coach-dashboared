@@ -1,3 +1,4 @@
+import { ADMIN_COACH_COOKIE, resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { z } from 'zod';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
@@ -6,7 +7,6 @@ import { CredentialUnavailableError } from '@/lib/secrets/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
-import { isUserAdmin } from '@/lib/utils/admin-check';
 import { syncTeamWithGamePlatform } from '@/lib/integrations/game-platform/service';
 import { AuditLogger } from '@/lib/audit/audit-logger';
 import { logger } from '@/lib/logging/safe-logger';
@@ -32,25 +32,21 @@ export const POST = apiHandler(async (
       throw new AuthError('NOT_AUTHENTICATED');
     }
 
-    const isAdmin = await isUserAdmin(supabase, user.id);
-    const actingCoachId = isAdmin ? cookieStore.get('admin_coach_id')?.value || null : null;
-
-    if (isAdmin && !actingCoachId) {
-      return apiError('FORBIDDEN', "Select a coach context to edit", 403);
+    const roster = await resolveActingRoster(supabase, user.id, cookieStore.get(ADMIN_COACH_COOKIE)?.value || null);
+    if (!roster.ok) {
+      if (roster.reason === 'admin_needs_context') {
+        return apiError('FORBIDDEN', 'Select a coach context to edit', 403);
+      }
+      return apiError('FORBIDDEN', 'Coach access required', 403);
     }
 
     const { id } = teamParamSchema.parse(await context.params);
 
-    let teamQuery = supabase
+    const teamQuery = supabase
       .from('teams')
       .select('id, coach_id')
-      .eq('id', id);
-
-    if (!isAdmin) {
-      teamQuery = teamQuery.eq('coach_id', user.id);
-    } else if (actingCoachId) {
-      teamQuery = teamQuery.eq('coach_id', actingCoachId);
-    }
+      .eq('id', id)
+      .eq('coach_id', roster.ownerId);
 
     const { data: team, error: teamError } = await teamQuery.maybeSingle();
 
@@ -85,6 +81,7 @@ export const POST = apiHandler(async (
             disclosedTo: 'MetaCTF Game Platform',
             purpose: 'Team sync for cybersecurity competition participation',
             userId: user.id,
+            rosterOwnerId: user.id !== roster.ownerId ? roster.ownerId : undefined,
             dataFields: ['first_name', 'last_name', 'email_school', 'grade', 'division'],
           });
         }

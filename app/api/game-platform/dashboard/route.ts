@@ -1,3 +1,4 @@
+import { ADMIN_COACH_COOKIE, resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException, AuthError } from '@/lib/errors';
@@ -5,7 +6,6 @@ import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
-import { isUserAdmin } from '@/lib/utils/admin-check';
 import { summarizeStatsBreakdown } from '@/lib/integrations/game-platform/challenge-breakdown';
 import { verifiedSyncedUserId, type GamePlatformProfileRecord } from '@/lib/integrations/game-platform/repository';
 
@@ -64,9 +64,10 @@ export const GET = apiHandler(async (request: NextRequest) => {
 
     const serviceClient = getServiceRoleSupabaseClient();
 
-    const isAdminUser = await isUserAdmin(supabase, user.id);
-    const actingCoachCookie = cookieStore.get('admin_coach_id')?.value || null;
-    const coachContextId = isAdminUser ? actingCoachCookie : user.id;
+    const roster = await resolveActingRoster(supabase, user.id, cookieStore.get(ADMIN_COACH_COOKIE)?.value || null);
+    if (!roster.ok && roster.reason === 'not_a_coach') throw new AuthError('INSUFFICIENT_ROLE');
+    const isAdminUser = !roster.ok || roster.actor === 'admin';
+    const coachContextId = roster.ok ? roster.ownerId : null;
 
     let competitorsQuery = supabase
       .from('competitors')
@@ -84,13 +85,7 @@ export const GET = apiHandler(async (request: NextRequest) => {
         coach:profiles!competitors_coach_id_fkey(full_name, email, school_name)
       `);
 
-    if (isAdminUser) {
-      if (actingCoachCookie) {
-        competitorsQuery = competitorsQuery.eq('coach_id', actingCoachCookie);
-      }
-    } else {
-      competitorsQuery = competitorsQuery.eq('coach_id', user.id);
-    }
+    if (coachContextId) competitorsQuery = competitorsQuery.eq('coach_id', coachContextId);
 
     const { data: competitors, error: competitorError } = await competitorsQuery;
 
@@ -258,11 +253,7 @@ export const GET = apiHandler(async (request: NextRequest) => {
       let teamsQuery = supabase
         .from('teams')
         .select('id, name, division, affiliation, game_platform_synced_at, game_platform_id, coach_id, profiles!teams_coach_id_fkey(school_name)');
-      if (isAdminUser) {
-        if (actingCoachCookie) teamsQuery = teamsQuery.eq('coach_id', actingCoachCookie);
-      } else {
-        teamsQuery = teamsQuery.eq('coach_id', user.id);
-      }
+      if (coachContextId) teamsQuery = teamsQuery.eq('coach_id', coachContextId);
       const { data: allTeams } = await teamsQuery;
       for (const t of allTeams ?? []) {
         teamRoster.set(t.id, {

@@ -77,6 +77,27 @@ describe('queued competitor onboarding', () => {
     });
   });
 
+  it.each([
+    { owner: coachId, initiator: 'fixture-assistant', rosterOwnerId: coachId },
+    { owner: coachId, initiator: coachId, rosterOwnerId: undefined },
+    { owner: null, initiator: 'fixture-actor', rosterOwnerId: undefined },
+  ])('records queued disclosure actor and owner ($initiator / $owner)', async ({ owner, initiator, rosterOwnerId }) => {
+    mocks.onboardCompetitor.mockResolvedValue({ status: 'synced' });
+    const context = fixture([{ id: competitorId }]);
+
+    const result = await handleGamePlatformOnboardCompetitors({
+      ...job,
+      payload: { ...job.payload, coachId: owner, initiatedByUserId: initiator },
+    }, context);
+
+    expect(result).toMatchObject({ status: 'succeeded', output: { synced: 1 } });
+    expect(mocks.logDisclosure).toHaveBeenCalledOnce();
+    const [, disclosure] = mocks.logDisclosure.mock.calls[0];
+    expect(disclosure).toMatchObject({ competitorId, userId: initiator });
+    if (rosterOwnerId) expect(disclosure).toHaveProperty('rosterOwnerId', rosterOwnerId);
+    else expect(disclosure).not.toHaveProperty('rosterOwnerId');
+  });
+
   it('keeps a scoped job empty after its explicit target is discarded', async () => {
     const context = fixture([]);
 

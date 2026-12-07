@@ -322,7 +322,8 @@ BEGIN
   END IF;
 
   IF operation = 'select' THEN
-    RETURN coalesce(object_owner = path_coach::text, false) OR owner_is_admin
+    -- Storage removal of an unreferenced upload also needs SELECT on that object.
+    RETURN object_is_upload OR coalesce(object_owner = path_coach::text, false) OR owner_is_admin
       OR coalesce(object_owner = actor::text, false) OR coalesce(saved_image = object_name, false);
   END IF;
   IF operation = 'update' THEN

@@ -4,13 +4,11 @@ import { PUT } from './route';
 
 const mocks = vi.hoisted(() => ({
   session: vi.fn(),
-  admin: vi.fn(),
   competitorReads: vi.fn(),
   update: vi.fn(),
   enqueueJob: vi.fn(),
 }));
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
-vi.mock('@/lib/utils/admin-check', () => ({ isUserAdmin: mocks.admin }));
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: vi.fn(), info: vi.fn() } }));
 vi.mock('@/lib/validation/email-uniqueness', () => ({
   assertEmailsUnique: vi.fn(),
@@ -21,6 +19,14 @@ vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     auth: { getUser: mocks.session },
     from: (table: string) => {
+      if (table === 'profiles' || table === 'coach_assistants') {
+        const scope = {
+          select: () => scope,
+          eq: () => scope,
+          maybeSingle: async () => ({ data: table === 'profiles' ? { role: 'coach' } : null, error: null }),
+        };
+        return scope;
+      }
       if (table === 'activity_logs') return { insert: async () => ({ error: null }) };
       const query = {
         select: () => query,
@@ -40,7 +46,6 @@ const competitorId = 'fixture-student';
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.session.mockResolvedValue({ data: { user: { id: coachId } } });
-  mocks.admin.mockResolvedValue(false);
 });
 
 function put() {

@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => ({
   syncTeam: vi.fn(),
 }));
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
-vi.mock('@/lib/utils/admin-check', () => ({ isUserAdmin: async () => false }));
 vi.mock('@/lib/jobs/queue', () => ({ enqueueJob: mocks.enqueueJob }));
 vi.mock('@/lib/integrations/game-platform/service', () => ({
   onboardCompetitorToGamePlatform: mocks.onboardCompetitor,
@@ -47,6 +46,8 @@ function query(data: unknown, { filter = vi.fn(), insert = vi.fn(), remove = vi.
 
 function setQueries(tables: Record<string, unknown[]>) {
   mocks.from.mockImplementation((table: string) => {
+    if (table === 'profiles') return query({ role: 'coach' });
+    if (table === 'coach_assistants') return query(null);
     const next = tables[table]?.shift();
     if (!next) throw new Error('Unexpected fixture query');
     return next;

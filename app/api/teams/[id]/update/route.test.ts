@@ -25,17 +25,23 @@ describe('general team update', () => {
     mocked.getUser.mockResolvedValue({ data: { user: { id: coach } }, error: null });
     mocked.createServerClient.mockReturnValue(supabase);
     mocked.from.mockImplementation((relation) => {
-      if (relation === 'profiles') {
-        return { select: () => ({ eq: () => ({
-          single: async () => ({ data: { role: 'coach' }, error: null }),
-        }) }) };
+      if (relation === 'profiles' || relation === 'coach_assistants') {
+        const scope = {
+          select: () => scope,
+          eq: () => scope,
+          maybeSingle: async () => ({ data: relation === 'profiles' ? { role: 'coach' } : null, error: null }),
+        };
+        return scope;
       }
       if (relation === 'teams') return { update: mocked.update };
       throw new Error('unexpected relation');
     });
-    mocked.update.mockReturnValue({
-      eq: () => ({ select: () => ({ single: async () => ({ data: { id: team }, error: null }) }) }),
-    });
+    const write = {
+      eq: () => write,
+      select: () => write,
+      single: async () => ({ data: { id: team }, error: null }),
+    };
+    mocked.update.mockReturnValue(write);
     mocked.sync.mockResolvedValue({ status: 'fixture-synced' });
   });
 

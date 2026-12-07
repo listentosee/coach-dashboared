@@ -1,3 +1,4 @@
+import { ADMIN_COACH_COOKIE, resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException, AuthError } from '@/lib/errors';
@@ -34,12 +35,14 @@ export const POST = apiHandler(async (request: NextRequest) => {
     }
 
     // Determine acting context
-    const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
-    const isAdmin = profile?.role === 'admin'
-    const actingCoachId = isAdmin ? (cookieStore.get('admin_coach_id')?.value || null) : null
-    if (isAdmin && !actingCoachId) {
-      return apiError('FORBIDDEN', "Select a coach context to edit", 403)
+    const roster = await resolveActingRoster(supabase, user.id, cookieStore.get(ADMIN_COACH_COOKIE)?.value || null)
+    if (!roster.ok) {
+      if (roster.reason === 'admin_needs_context') {
+        return apiError('FORBIDDEN', 'Select a coach context to edit', 403)
+      }
+      return apiError('FORBIDDEN', 'Coach access required', 403)
     }
+    const actingCoachId = roster.actor === 'admin' ? roster.ownerId : null
 
     // Parse and validate request body
     const body = await request.json();
@@ -79,7 +82,7 @@ export const POST = apiHandler(async (request: NextRequest) => {
     const resolvedGrade = !baseGrade && division === 'college' ? 'college' : baseGrade;
 
     const insertData = {
-      coach_id: isAdmin ? (actingCoachId as string) : user.id,
+      coach_id: roster.ownerId,
       first_name: validatedData.first_name,
       last_name: validatedData.last_name,
       is_18_or_over: typeof validatedData.is_18_or_over === 'boolean' ? validatedData.is_18_or_over : null,
@@ -114,9 +117,12 @@ export const POST = apiHandler(async (request: NextRequest) => {
         entity_type: 'competitor',
         entity_id: competitor.id,
         metadata: { 
-          competitor_name: `${competitor.first_name} ${competitor.last_name}`,
+          ...(roster.actor !== 'assistant' && {
+            competitor_name: `${competitor.first_name} ${competitor.last_name}`,
+          }),
           coach_id: insertData.coach_id,
-          acting_coach_id: isAdmin ? actingCoachId : undefined
+          acting_coach_id: actingCoachId ?? undefined,
+          ...(user.id !== roster.ownerId && { roster_owner_id: roster.ownerId })
         }
       });
 

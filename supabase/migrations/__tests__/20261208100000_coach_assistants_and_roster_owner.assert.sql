@@ -48,6 +48,8 @@ SELECT set_config('request.jwt.claims', '{}', true) \g /dev/null
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.teams, public.team_members TO authenticated;
 GRANT SELECT ON public.game_platform_stats, public.game_platform_teams,
   public.game_platform_sync_events TO authenticated;
+-- Exercise both Storage RLS predicates with the disposable database's managed ACLs.
+GRANT SELECT, DELETE ON storage.objects TO authenticated;
 
 INSERT INTO public.competitors (id, coach_id, first_name, last_name)
 VALUES (:'student', :'head', 'Fixture', 'Student');
@@ -301,6 +303,8 @@ DO $test$
 DECLARE
   image_path text := current_setting('roster_test.assistant_image');
   owner_id text := current_setting('roster_test.assistant');
+  head_id uuid := current_setting('roster_test.head')::uuid;
+  outsider_id uuid := current_setting('roster_test.outsider')::uuid;
 BEGIN
   IF team_image_security.can_access_object(image_path, owner_id, 'select') IS DISTINCT FROM true
      OR team_image_security.can_access_object(image_path, owner_id, 'delete') IS DISTINCT FROM false THEN
@@ -309,6 +313,19 @@ BEGIN
   UPDATE public.teams SET image_url = NULL WHERE id = current_setting('roster_test.team')::uuid;
   IF team_image_security.can_access_object(image_path, owner_id, 'delete') IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'The current coach cannot clean up an unreferenced assistant upload';
+  END IF;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', owner_id, 'role', 'authenticated')::text, true);
+  DELETE FROM storage.objects WHERE bucket_id = 'team-images' AND name = image_path;
+  IF FOUND THEN RAISE EXCEPTION 'A former assistant removed the team upload'; END IF;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', outsider_id, 'role', 'authenticated')::text, true);
+  DELETE FROM storage.objects WHERE bucket_id = 'team-images' AND name = image_path;
+  IF FOUND THEN RAISE EXCEPTION 'An unrelated coach removed the team upload'; END IF;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', head_id, 'role', 'authenticated')::text, true);
+
+  DELETE FROM storage.objects
+  WHERE bucket_id = 'team-images' AND name = image_path;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Storage DELETE could not see the unreferenced assistant upload';
   END IF;
 END;
 $test$;
@@ -335,7 +352,35 @@ BEGIN
       RAISE EXCEPTION 'Transferred team image authorization did not follow the current owner';
     END IF;
   END LOOP;
+
+  UPDATE public.teams SET image_url = NULL WHERE id = current_setting('roster_test.team')::uuid;
+  IF NOT FOUND THEN RAISE EXCEPTION 'The replacement assistant could not unlink an image'; END IF;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', old_owner, 'role', 'authenticated')::text, true);
+  DELETE FROM storage.objects WHERE bucket_id = 'team-images' AND name = image_path;
+  IF FOUND THEN RAISE EXCEPTION 'The former team owner removed a transferred image'; END IF;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', new_owner, 'role', 'authenticated')::text, true);
+  DELETE FROM storage.objects WHERE bucket_id = 'team-images' AND name = image_path;
+  IF NOT FOUND THEN RAISE EXCEPTION 'The replacement could not remove the old-prefix upload'; END IF;
   RESET ROLE;
+END;
+$test$;
+
+SELECT set_config('request.jwt.claims', '{}', true) \g /dev/null
+DO $test$
+DECLARE
+  ended_assistant uuid := current_setting('roster_test.assistant')::uuid;
+  failing_constraint text;
+BEGIN
+  IF NOT EXISTS (SELECT FROM public.coach_assistants WHERE assistant_id = ended_assistant AND status = 'ended') THEN
+    RAISE EXCEPTION 'Account-removal fixture must have an ended assistant link';
+  END IF;
+  BEGIN
+    DELETE FROM auth.users WHERE id = ended_assistant;
+    RAISE EXCEPTION 'Trusted deletion removed an Auth profile referenced by an ended link';
+  EXCEPTION WHEN foreign_key_violation THEN
+    GET STACKED DIAGNOSTICS failing_constraint = CONSTRAINT_NAME;
+    IF failing_constraint <> 'coach_assistants_assistant_id_fkey' THEN RAISE; END IF;
+  END;
 END;
 $test$;
 

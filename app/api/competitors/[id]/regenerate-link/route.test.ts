@@ -21,7 +21,8 @@ vi.mock('@/lib/supabase/server', () => ({
       const query = {
         select: () => query,
         eq: mocks.filter.mockImplementation(() => query),
-        single: table === 'profiles' ? mocks.profile : mocks.competitor,
+        single: mocks.competitor,
+        maybeSingle: table === 'profiles' ? mocks.profile : async () => ({ data: null, error: null }),
         update: mocks.rawUpdate.mockImplementation(() => query),
         insert: async () => ({ error: null }),
       };

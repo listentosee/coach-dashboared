@@ -1,3 +1,5 @@
+import { resolveActingRoster } from '@/lib/coaches/acting-roster';
+import { readRosterOwnerDisplay } from '@/lib/coaches/roster-owner-display';
 import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { chromium as playwrightChromium } from 'playwright-core';
@@ -56,20 +58,24 @@ export async function GET(
       }>();
     if (competitorError) throw competitorError;
 
-    if (profile?.role !== 'admin' && competitorData?.coach_id !== user.id) {
+    const roster = profile?.role === 'admin' ? null : await resolveActingRoster(supabase, user.id, null);
+    if (roster && (!roster.ok || competitorData?.coach_id !== roster.ownerId)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
     if (!competitorData) {
       return NextResponse.json({ error: 'Competitor not found' }, { status: 404 });
     }
 
-    const { data: coachProfile } = competitorData.coach_id
-      ? await supabase
-          .from('profiles')
-          .select('first_name, last_name, school_name')
-          .eq('id', competitorData.coach_id)
-          .single()
-      : { data: null };
+    let coachProfile;
+    if (roster?.ok && roster.actor === 'assistant') {
+      coachProfile = await readRosterOwnerDisplay(roster.ownerId);
+    } else if (competitorData.coach_id) {
+      const { data } = await supabase.from('profiles')
+        .select('first_name, last_name, school_name')
+        .eq('id', competitorData.coach_id)
+        .single();
+      coachProfile = data;
+    }
 
     const coachName = coachProfile
       ? `${coachProfile.first_name} ${coachProfile.last_name}`

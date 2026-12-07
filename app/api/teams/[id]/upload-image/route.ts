@@ -1,3 +1,4 @@
+import { ADMIN_COACH_COOKIE, resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { z } from 'zod';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
@@ -37,16 +38,13 @@ async function loadOwnedTeam(id: string) {
     throw new AuthError('NOT_AUTHENTICATED');
   }
 
-  const { data: profile, error: profileError } = await supabase
-    .from('profiles').select('role').eq('id', user.id).single();
-  if (profileError || (profile?.role !== 'coach' && profile?.role !== 'admin')) {
+  const cookieStore = await cookies();
+  const roster = await resolveActingRoster(supabase, user.id, cookieStore.get(ADMIN_COACH_COOKIE)?.value || null);
+  if (!roster.ok) {
+    if (roster.reason === 'admin_needs_context') {
+      return apiError('FORBIDDEN', 'Select a coach context to edit', 403);
+    }
     throw new AuthError('INSUFFICIENT_ROLE');
-  }
-  const actingCoachId = profile.role === 'admin'
-    ? (await cookies()).get('admin_coach_id')?.value
-    : user.id;
-  if (!actingCoachId) {
-    return apiError('FORBIDDEN', 'Select a coach context to edit', 403);
   }
 
   const teamId = teamIdSchema.parse(id);
@@ -55,7 +53,7 @@ async function loadOwnedTeam(id: string) {
   if (teamError || !team) {
     return apiError('NOT_FOUND', 'Team not found', 404);
   }
-  if (team.coach_id !== actingCoachId) {
+  if (team.coach_id !== roster.ownerId) {
     return apiError('FORBIDDEN', 'Target not owned by selected coach', 403);
   }
 
@@ -78,9 +76,13 @@ async function changeImagePointer(supabase: SessionClient, team: ImageTeam, next
 async function removeTeamObject(supabase: SessionClient, team: ImageTeam, path: string | null) {
   if (!path) return;
   const publishedPrefix = '_team_published/' + team.coach_id + '/' + team.id;
-  const prefix = uploadPrefix(team);
-  const isUploaded = path.startsWith(prefix)
-    && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(png|jpg|gif|webp|avif|bmp)$/.test(path.slice(prefix.length));
+  const segments = path.split('/');
+  const [directory, pathCoachId, pathTeamId, filename] = segments;
+  const isUploaded = segments.length === 4
+    && directory === '_team_uploads'
+    && teamIdSchema.safeParse(pathCoachId).success
+    && pathTeamId === team.id
+    && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(png|jpg|gif|webp|avif|bmp)$/.test(filename);
   if (!isUploaded && path !== publishedPrefix + '.png' && path !== publishedPrefix + '.jpg') return;
 
   try {

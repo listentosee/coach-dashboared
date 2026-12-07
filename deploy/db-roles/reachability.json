@@ -91,7 +91,7 @@
     },
     {
       "path": "app/api/coach-reports/work-based-learning-hours/export/route.ts",
-      "line": 32,
+      "line": 36,
       "column": 25,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -99,7 +99,7 @@
     },
     {
       "path": "app/api/coach-reports/work-based-learning-hours/route.ts",
-      "line": 27,
+      "line": 31,
       "column": 25,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -115,7 +115,7 @@
     },
     {
       "path": "app/api/competitors/[id]/account-link/route.ts",
-      "line": 42,
+      "line": 45,
       "column": 20,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -155,7 +155,7 @@
     },
     {
       "path": "app/api/game-platform/dashboard/route.ts",
-      "line": 810,
+      "line": 801,
       "column": 27,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -275,7 +275,7 @@
     },
     {
       "path": "app/api/zoho/cancel/route.ts",
-      "line": 67,
+      "line": 61,
       "column": 22,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -283,7 +283,7 @@
     },
     {
       "path": "app/api/zoho/download/route.ts",
-      "line": 41,
+      "line": 42,
       "column": 22,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -291,7 +291,7 @@
     },
     {
       "path": "app/api/zoho/send/route.ts",
-      "line": 31,
+      "line": 35,
       "column": 20,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -299,7 +299,7 @@
     },
     {
       "path": "app/api/zoho/upload-manual/route.ts",
-      "line": 39,
+      "line": 41,
       "column": 22,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -381,6 +381,14 @@
       "path": "lib/certificates/public.ts",
       "line": 26,
       "column": 10,
+      "origin": "scoped",
+      "factory": "getServiceRoleSupabaseClient",
+      "role": "verified-session"
+    },
+    {
+      "path": "lib/coaches/roster-owner-display.ts",
+      "line": 12,
+      "column": 33,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
       "role": "verified-session"
@@ -2133,7 +2141,7 @@
     },
     {
       "path": "app/api/competitors/[id]/account-link/route.ts",
-      "line": 56,
+      "line": 59,
       "column": 29,
       "kind": "table",
       "object": "public.activity_logs",
@@ -2158,7 +2166,7 @@
       "origins": [
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 42,
+          "line": 45,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -2169,13 +2177,13 @@
       "ingresses": [
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 15,
+          "line": 16,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/competitors/[id]/account-link/route.ts",
-              "line": 20,
+              "line": 21,
               "column": 54,
               "check": "session-getUser"
             }
@@ -2523,7 +2531,7 @@
     },
     {
       "path": "app/api/game-platform/dashboard/route.ts",
-      "line": 143,
+      "line": 138,
       "column": 60,
       "kind": "table",
       "object": "public.game_platform_stats",
@@ -2566,12 +2574,6 @@
               "line": 57,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/dashboard/route.ts",
-              "line": 67,
-              "column": 31,
-              "check": "admin-check"
             }
           ]
         }
@@ -2579,7 +2581,7 @@
     },
     {
       "path": "app/api/game-platform/dashboard/route.ts",
-      "line": 156,
+      "line": 151,
       "column": 70,
       "kind": "table",
       "object": "public.game_platform_sync_state",
@@ -2622,12 +2624,6 @@
               "line": 57,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/dashboard/route.ts",
-              "line": 67,
-              "column": 31,
-              "check": "admin-check"
             }
           ]
         }
@@ -2635,7 +2631,7 @@
     },
     {
       "path": "app/api/game-platform/dashboard/route.ts",
-      "line": 168,
+      "line": 163,
       "column": 64,
       "kind": "table",
       "object": "public.game_platform_challenge_solves",
@@ -2678,12 +2674,6 @@
               "line": 57,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/dashboard/route.ts",
-              "line": 67,
-              "column": 31,
-              "check": "admin-check"
             }
           ]
         }
@@ -2691,7 +2681,7 @@
     },
     {
       "path": "app/api/game-platform/dashboard/route.ts",
-      "line": 180,
+      "line": 175,
       "column": 68,
       "kind": "rpc",
       "object": "public.get_dashboard_category_totals",
@@ -2734,12 +2724,6 @@
               "line": 57,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/dashboard/route.ts",
-              "line": 67,
-              "column": 31,
-              "check": "admin-check"
             }
           ]
         }
@@ -2747,7 +2731,7 @@
     },
     {
       "path": "app/api/game-platform/dashboard/route.ts",
-      "line": 191,
+      "line": 186,
       "column": 62,
       "kind": "table",
       "object": "public.game_platform_flash_ctf_events",
@@ -2790,12 +2774,6 @@
               "line": 57,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/dashboard/route.ts",
-              "line": 67,
-              "column": 31,
-              "check": "admin-check"
             }
           ]
         }
@@ -2803,7 +2781,7 @@
     },
     {
       "path": "app/api/game-platform/dashboard/route.ts",
-      "line": 492,
+      "line": 483,
       "column": 47,
       "kind": "table",
       "object": "public.game_platform_sync_runs",
@@ -2839,12 +2817,6 @@
               "line": 57,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/dashboard/route.ts",
-              "line": 67,
-              "column": 31,
-              "check": "admin-check"
             }
           ]
         }
@@ -2852,7 +2824,7 @@
     },
     {
       "path": "app/api/game-platform/dashboard/route.ts",
-      "line": 503,
+      "line": 494,
       "column": 45,
       "kind": "table",
       "object": "public.game_platform_sync_runs",
@@ -2888,12 +2860,6 @@
               "line": 57,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/dashboard/route.ts",
-              "line": 67,
-              "column": 31,
-              "check": "admin-check"
             }
           ]
         }
@@ -2901,7 +2867,7 @@
     },
     {
       "path": "app/api/game-platform/dashboard/route.ts",
-      "line": 812,
+      "line": 803,
       "column": 43,
       "kind": "table",
       "object": "public.game_platform_flash_ctf_events",
@@ -2917,7 +2883,7 @@
       "origins": [
         {
           "path": "app/api/game-platform/dashboard/route.ts",
-          "line": 810,
+          "line": 801,
           "column": 27,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -2937,12 +2903,6 @@
               "line": 57,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/dashboard/route.ts",
-              "line": 67,
-              "column": 31,
-              "check": "admin-check"
             }
           ]
         }
@@ -4545,7 +4505,7 @@
     },
     {
       "path": "app/api/teams/[id]/upload-image/route.ts",
-      "line": 70,
+      "line": 68,
       "column": 18,
       "kind": "table",
       "object": "public.teams",
@@ -4566,7 +4526,7 @@
       "origins": [
         {
           "path": "app/api/teams/[id]/upload-image/route.ts",
-          "line": 34,
+          "line": 35,
           "column": 20,
           "origin": "session",
           "factory": "createServerClient"
@@ -4576,14 +4536,14 @@
       "ingresses": [
         {
           "path": "app/api/teams/[id]/upload-image/route.ts",
-          "line": 94,
+          "line": 96,
           "column": 34,
           "entry": "DELETE",
           "evidence": []
         },
         {
           "path": "app/api/teams/[id]/upload-image/route.ts",
-          "line": 116,
+          "line": 118,
           "column": 32,
           "entry": "POST",
           "evidence": []
@@ -4592,7 +4552,7 @@
     },
     {
       "path": "app/api/teams/[id]/upload-image/route.ts",
-      "line": 87,
+      "line": 89,
       "column": 29,
       "kind": "bucket",
       "object": "team-images",
@@ -4606,7 +4566,7 @@
       "origins": [
         {
           "path": "app/api/teams/[id]/upload-image/route.ts",
-          "line": 34,
+          "line": 35,
           "column": 20,
           "origin": "session",
           "factory": "createServerClient"
@@ -4616,14 +4576,14 @@
       "ingresses": [
         {
           "path": "app/api/teams/[id]/upload-image/route.ts",
-          "line": 94,
+          "line": 96,
           "column": 34,
           "entry": "DELETE",
           "evidence": []
         },
         {
           "path": "app/api/teams/[id]/upload-image/route.ts",
-          "line": 116,
+          "line": 118,
           "column": 32,
           "entry": "POST",
           "evidence": []
@@ -4632,7 +4592,7 @@
     },
     {
       "path": "app/api/teams/[id]/upload-image/route.ts",
-      "line": 130,
+      "line": 132,
       "column": 42,
       "kind": "bucket",
       "object": "team-images",
@@ -4646,7 +4606,7 @@
       "origins": [
         {
           "path": "app/api/teams/[id]/upload-image/route.ts",
-          "line": 34,
+          "line": 35,
           "column": 20,
           "origin": "session",
           "factory": "createServerClient"
@@ -4656,7 +4616,7 @@
       "ingresses": [
         {
           "path": "app/api/teams/[id]/upload-image/route.ts",
-          "line": 116,
+          "line": 118,
           "column": 32,
           "entry": "POST",
           "evidence": []
@@ -4665,7 +4625,7 @@
     },
     {
       "path": "app/api/zoho/cancel/route.ts",
-      "line": 69,
+      "line": 63,
       "column": 62,
       "kind": "table",
       "object": "public.agreements",
@@ -4681,7 +4641,7 @@
       "origins": [
         {
           "path": "app/api/zoho/cancel/route.ts",
-          "line": 67,
+          "line": 61,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -4692,13 +4652,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/cancel/route.ts",
-          "line": 25,
+          "line": 26,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/cancel/route.ts",
-              "line": 32,
+              "line": 33,
               "column": 15,
               "check": "session-getUser"
             }
@@ -4708,7 +4668,7 @@
     },
     {
       "path": "app/api/zoho/cancel/route.ts",
-      "line": 89,
+      "line": 75,
       "column": 64,
       "kind": "table",
       "object": "public.competitors",
@@ -4724,7 +4684,7 @@
       "origins": [
         {
           "path": "app/api/zoho/cancel/route.ts",
-          "line": 67,
+          "line": 61,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -4735,13 +4695,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/cancel/route.ts",
-          "line": 25,
+          "line": 26,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/cancel/route.ts",
-              "line": 32,
+              "line": 33,
               "column": 15,
               "check": "session-getUser"
             }
@@ -4751,7 +4711,7 @@
     },
     {
       "path": "app/api/zoho/cancel/route.ts",
-      "line": 166,
+      "line": 160,
       "column": 45,
       "kind": "bucket",
       "object": "signatures",
@@ -4765,7 +4725,7 @@
       "origins": [
         {
           "path": "app/api/zoho/cancel/route.ts",
-          "line": 67,
+          "line": 61,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -4776,13 +4736,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/cancel/route.ts",
-          "line": 25,
+          "line": 26,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/cancel/route.ts",
-              "line": 32,
+              "line": 33,
               "column": 15,
               "check": "session-getUser"
             }
@@ -4792,7 +4752,7 @@
     },
     {
       "path": "app/api/zoho/cancel/route.ts",
-      "line": 175,
+      "line": 169,
       "column": 42,
       "kind": "table",
       "object": "public.agreements",
@@ -4806,7 +4766,7 @@
       "origins": [
         {
           "path": "app/api/zoho/cancel/route.ts",
-          "line": 67,
+          "line": 61,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -4817,13 +4777,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/cancel/route.ts",
-          "line": 25,
+          "line": 26,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/cancel/route.ts",
-              "line": 32,
+              "line": 33,
               "column": 15,
               "check": "session-getUser"
             }
@@ -4833,7 +4793,7 @@
     },
     {
       "path": "app/api/zoho/download/route.ts",
-      "line": 42,
+      "line": 43,
       "column": 62,
       "kind": "table",
       "object": "public.agreements",
@@ -4859,7 +4819,7 @@
       "origins": [
         {
           "path": "app/api/zoho/download/route.ts",
-          "line": 41,
+          "line": 42,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -4870,13 +4830,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/download/route.ts",
-          "line": 17,
+          "line": 18,
           "column": 1,
           "entry": "GET",
           "evidence": [
             {
               "path": "app/api/zoho/download/route.ts",
-              "line": 20,
+              "line": 21,
               "column": 56,
               "check": "session-getUser"
             }
@@ -4886,7 +4846,7 @@
     },
     {
       "path": "app/api/zoho/download/route.ts",
-      "line": 62,
+      "line": 66,
       "column": 35,
       "kind": "bucket",
       "object": "signatures",
@@ -4900,7 +4860,7 @@
       "origins": [
         {
           "path": "app/api/zoho/download/route.ts",
-          "line": 41,
+          "line": 42,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -4911,13 +4871,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/download/route.ts",
-          "line": 17,
+          "line": 18,
           "column": 1,
           "entry": "GET",
           "evidence": [
             {
               "path": "app/api/zoho/download/route.ts",
-              "line": 20,
+              "line": 21,
               "column": 56,
               "check": "session-getUser"
             }
@@ -4927,7 +4887,7 @@
     },
     {
       "path": "app/api/zoho/send/route.ts",
-      "line": 34,
+      "line": 38,
       "column": 36,
       "kind": "table",
       "object": "public.competitors",
@@ -4953,7 +4913,7 @@
       "origins": [
         {
           "path": "app/api/zoho/send/route.ts",
-          "line": 31,
+          "line": 35,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -4964,13 +4924,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/send/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/send/route.ts",
-              "line": 22,
+              "line": 23,
               "column": 36,
               "check": "session-getUser"
             }
@@ -4980,7 +4940,7 @@
     },
     {
       "path": "app/api/zoho/send/route.ts",
-      "line": 70,
+      "line": 74,
       "column": 40,
       "kind": "table",
       "object": "public.profiles",
@@ -4996,7 +4956,7 @@
       "origins": [
         {
           "path": "app/api/zoho/send/route.ts",
-          "line": 31,
+          "line": 35,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -5007,13 +4967,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/send/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/send/route.ts",
-              "line": 22,
+              "line": 23,
               "column": 36,
               "check": "session-getUser"
             }
@@ -5023,7 +4983,7 @@
     },
     {
       "path": "app/api/zoho/send/route.ts",
-      "line": 91,
+      "line": 95,
       "column": 46,
       "kind": "table",
       "object": "public.agreements",
@@ -5039,7 +4999,7 @@
       "origins": [
         {
           "path": "app/api/zoho/send/route.ts",
-          "line": 31,
+          "line": 35,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -5050,13 +5010,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/send/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/send/route.ts",
-              "line": 22,
+              "line": 23,
               "column": 36,
               "check": "session-getUser"
             }
@@ -5066,7 +5026,7 @@
     },
     {
       "path": "app/api/zoho/send/route.ts",
-      "line": 258,
+      "line": 262,
       "column": 66,
       "kind": "table",
       "object": "public.agreements",
@@ -5096,7 +5056,7 @@
       "origins": [
         {
           "path": "app/api/zoho/send/route.ts",
-          "line": 31,
+          "line": 35,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -5107,13 +5067,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/send/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/send/route.ts",
-              "line": 22,
+              "line": 23,
               "column": 36,
               "check": "session-getUser"
             }
@@ -5123,7 +5083,7 @@
     },
     {
       "path": "app/api/zoho/send/route.ts",
-      "line": 295,
+      "line": 300,
       "column": 47,
       "kind": "bucket",
       "object": "signatures",
@@ -5137,7 +5097,7 @@
       "origins": [
         {
           "path": "app/api/zoho/send/route.ts",
-          "line": 31,
+          "line": 35,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -5148,13 +5108,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/send/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/send/route.ts",
-              "line": 22,
+              "line": 23,
               "column": 36,
               "check": "session-getUser"
             }
@@ -5164,7 +5124,7 @@
     },
     {
       "path": "app/api/zoho/send/route.ts",
-      "line": 304,
+      "line": 309,
       "column": 17,
       "kind": "table",
       "object": "public.agreements",
@@ -5185,7 +5145,7 @@
       "origins": [
         {
           "path": "app/api/zoho/send/route.ts",
-          "line": 31,
+          "line": 35,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -5196,13 +5156,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/send/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/send/route.ts",
-              "line": 22,
+              "line": 23,
               "column": 36,
               "check": "session-getUser"
             }
@@ -5212,7 +5172,7 @@
     },
     {
       "path": "app/api/zoho/send/route.ts",
-      "line": 358,
+      "line": 363,
       "column": 64,
       "kind": "table",
       "object": "public.agreements",
@@ -5242,7 +5202,7 @@
       "origins": [
         {
           "path": "app/api/zoho/send/route.ts",
-          "line": 31,
+          "line": 35,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -5253,13 +5213,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/send/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/send/route.ts",
-              "line": 22,
+              "line": 23,
               "column": 36,
               "check": "session-getUser"
             }
@@ -5269,7 +5229,7 @@
     },
     {
       "path": "app/api/zoho/upload-manual/route.ts",
-      "line": 42,
+      "line": 44,
       "column": 62,
       "kind": "table",
       "object": "public.agreements",
@@ -5285,7 +5245,7 @@
       "origins": [
         {
           "path": "app/api/zoho/upload-manual/route.ts",
-          "line": 39,
+          "line": 41,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -5296,13 +5256,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/upload-manual/route.ts",
-          "line": 17,
+          "line": 18,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/upload-manual/route.ts",
-              "line": 22,
+              "line": 23,
               "column": 38,
               "check": "session-getUser"
             }
@@ -5312,7 +5272,7 @@
     },
     {
       "path": "app/api/zoho/upload-manual/route.ts",
-      "line": 53,
+      "line": 55,
       "column": 34,
       "kind": "table",
       "object": "public.competitors",
@@ -5328,7 +5288,7 @@
       "origins": [
         {
           "path": "app/api/zoho/upload-manual/route.ts",
-          "line": 39,
+          "line": 41,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -5339,13 +5299,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/upload-manual/route.ts",
-          "line": 17,
+          "line": 18,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/upload-manual/route.ts",
-              "line": 22,
+              "line": 23,
               "column": 38,
               "check": "session-getUser"
             }
@@ -5355,7 +5315,7 @@
     },
     {
       "path": "app/api/zoho/upload-manual/route.ts",
-      "line": 86,
+      "line": 88,
       "column": 44,
       "kind": "bucket",
       "object": "signatures",
@@ -5369,7 +5329,7 @@
       "origins": [
         {
           "path": "app/api/zoho/upload-manual/route.ts",
-          "line": 39,
+          "line": 41,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -5380,13 +5340,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/upload-manual/route.ts",
-          "line": 17,
+          "line": 18,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/upload-manual/route.ts",
-              "line": 22,
+              "line": 23,
               "column": 38,
               "check": "session-getUser"
             }
@@ -5396,7 +5356,7 @@
     },
     {
       "path": "app/api/zoho/upload-manual/route.ts",
-      "line": 101,
+      "line": 103,
       "column": 42,
       "kind": "bucket",
       "object": "signatures",
@@ -5410,7 +5370,7 @@
       "origins": [
         {
           "path": "app/api/zoho/upload-manual/route.ts",
-          "line": 39,
+          "line": 41,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -5421,13 +5381,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/upload-manual/route.ts",
-          "line": 17,
+          "line": 18,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/upload-manual/route.ts",
-              "line": 22,
+              "line": 23,
               "column": 38,
               "check": "session-getUser"
             }
@@ -5437,7 +5397,7 @@
     },
     {
       "path": "app/api/zoho/upload-manual/route.ts",
-      "line": 186,
+      "line": 188,
       "column": 42,
       "kind": "table",
       "object": "public.agreements",
@@ -5456,7 +5416,7 @@
       "origins": [
         {
           "path": "app/api/zoho/upload-manual/route.ts",
-          "line": 39,
+          "line": 41,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -5467,13 +5427,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/upload-manual/route.ts",
-          "line": 17,
+          "line": 18,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/upload-manual/route.ts",
-              "line": 22,
+              "line": 23,
               "column": 38,
               "check": "session-getUser"
             }
@@ -5483,7 +5443,7 @@
     },
     {
       "path": "app/api/zoho/upload-manual/route.ts",
-      "line": 198,
+      "line": 200,
       "column": 46,
       "kind": "table",
       "object": "public.competitors",
@@ -5502,7 +5462,7 @@
       "origins": [
         {
           "path": "app/api/zoho/upload-manual/route.ts",
-          "line": 39,
+          "line": 41,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -5513,13 +5473,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/upload-manual/route.ts",
-          "line": 17,
+          "line": 18,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/upload-manual/route.ts",
-              "line": 22,
+              "line": 23,
               "column": 38,
               "check": "session-getUser"
             }
@@ -5529,7 +5489,7 @@
     },
     {
       "path": "app/api/zoho/upload-manual/route.ts",
-      "line": 209,
+      "line": 211,
       "column": 47,
       "kind": "table",
       "object": "public.competitors",
@@ -5545,7 +5505,7 @@
       "origins": [
         {
           "path": "app/api/zoho/upload-manual/route.ts",
-          "line": 39,
+          "line": 41,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -5556,13 +5516,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/upload-manual/route.ts",
-          "line": 17,
+          "line": 18,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/upload-manual/route.ts",
-              "line": 22,
+              "line": 23,
               "column": 38,
               "check": "session-getUser"
             }
@@ -5572,7 +5532,7 @@
     },
     {
       "path": "app/api/zoho/upload-manual/route.ts",
-      "line": 219,
+      "line": 221,
       "column": 13,
       "kind": "table",
       "object": "public.competitors",
@@ -5593,7 +5553,7 @@
       "origins": [
         {
           "path": "app/api/zoho/upload-manual/route.ts",
-          "line": 39,
+          "line": 41,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -5604,13 +5564,13 @@
       "ingresses": [
         {
           "path": "app/api/zoho/upload-manual/route.ts",
-          "line": 17,
+          "line": 18,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/upload-manual/route.ts",
-              "line": 22,
+              "line": 23,
               "column": 38,
               "check": "session-getUser"
             }
@@ -7218,7 +7178,7 @@
         },
         {
           "path": "app/api/competitors/bulk-import/route.ts",
-          "line": 69,
+          "line": 70,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
@@ -7232,7 +7192,7 @@
         },
         {
           "path": "app/api/zoho/cancel/route.ts",
-          "line": 67,
+          "line": 61,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -7240,7 +7200,7 @@
         },
         {
           "path": "app/api/zoho/send/route.ts",
-          "line": 31,
+          "line": 35,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -7343,13 +7303,13 @@
         },
         {
           "path": "app/api/competitors/bulk-import/route.ts",
-          "line": 67,
+          "line": 68,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/competitors/bulk-import/route.ts",
-              "line": 70,
+              "line": 71,
               "column": 38,
               "check": "session-getUser"
             }
@@ -7366,12 +7326,6 @@
               "line": 29,
               "column": 15,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/teams/[id]/sync/route.ts",
-              "line": 35,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -7384,13 +7338,13 @@
         },
         {
           "path": "app/api/zoho/cancel/route.ts",
-          "line": 25,
+          "line": 26,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/cancel/route.ts",
-              "line": 32,
+              "line": 33,
               "column": 15,
               "check": "session-getUser"
             }
@@ -7398,13 +7352,13 @@
         },
         {
           "path": "app/api/zoho/send/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/send/route.ts",
-              "line": 22,
+              "line": 23,
               "column": 36,
               "check": "session-getUser"
             }
@@ -7743,6 +7697,77 @@
       ]
     },
     {
+      "path": "lib/coaches/roster-owner-display.ts",
+      "line": 12,
+      "column": 33,
+      "kind": "table",
+      "object": "public.profiles",
+      "verbs": [
+        "select"
+      ],
+      "projections": [
+        "first_name, last_name, full_name, school_name"
+      ],
+      "embeds": [],
+      "argumentKeys": null,
+      "writeColumns": [],
+      "origins": [
+        {
+          "path": "lib/coaches/roster-owner-display.ts",
+          "line": 12,
+          "column": 33,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        }
+      ],
+      "unresolvedOrigin": false,
+      "ingresses": [
+        {
+          "path": "app/api/coach-reports/work-based-learning-hours/export/route.ts",
+          "line": 19,
+          "column": 1,
+          "entry": "GET",
+          "evidence": [
+            {
+              "path": "app/api/coach-reports/work-based-learning-hours/export/route.ts",
+              "line": 23,
+              "column": 38,
+              "check": "session-getUser"
+            }
+          ]
+        },
+        {
+          "path": "app/api/coach-reports/work-based-learning-hours/route.ts",
+          "line": 14,
+          "column": 31,
+          "entry": "GET",
+          "evidence": [
+            {
+              "path": "app/api/coach-reports/work-based-learning-hours/route.ts",
+              "line": 18,
+              "column": 38,
+              "check": "session-getUser"
+            }
+          ]
+        },
+        {
+          "path": "app/api/game-platform/report-card/[competitorId]/pdf/route.ts",
+          "line": 30,
+          "column": 1,
+          "entry": "GET",
+          "evidence": [
+            {
+              "path": "app/api/game-platform/report-card/[competitorId]/pdf/route.ts",
+              "line": 38,
+              "column": 56,
+              "check": "session-getUser"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "path": "lib/competitors/profile-update-token.ts",
       "line": 6,
       "column": 33,
@@ -7862,7 +7887,7 @@
         },
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 42,
+          "line": 45,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -7903,13 +7928,13 @@
         },
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 15,
+          "line": 16,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/competitors/[id]/account-link/route.ts",
-              "line": 20,
+              "line": 21,
               "column": 54,
               "check": "session-getUser"
             }
@@ -7971,7 +7996,7 @@
         },
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 42,
+          "line": 45,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -8012,13 +8037,13 @@
         },
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 15,
+          "line": 16,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/competitors/[id]/account-link/route.ts",
-              "line": 20,
+              "line": 21,
               "column": 54,
               "check": "session-getUser"
             }
@@ -8080,7 +8105,7 @@
         },
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 42,
+          "line": 45,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -8121,13 +8146,13 @@
         },
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 15,
+          "line": 16,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/competitors/[id]/account-link/route.ts",
-              "line": 20,
+              "line": 21,
               "column": 54,
               "check": "session-getUser"
             }
@@ -8197,7 +8222,7 @@
         },
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 42,
+          "line": 45,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -8238,13 +8263,13 @@
         },
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 15,
+          "line": 16,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/competitors/[id]/account-link/route.ts",
-              "line": 20,
+              "line": 21,
               "column": 54,
               "check": "session-getUser"
             }
@@ -8298,7 +8323,7 @@
       "origins": [
         {
           "path": "app/api/game-platform/report-card/[competitorId]/route.ts",
-          "line": 65,
+          "line": 66,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
@@ -8326,7 +8351,7 @@
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 24,
+          "line": 25,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
@@ -8365,13 +8390,13 @@
         },
         {
           "path": "app/api/game-platform/report-card/[competitorId]/route.ts",
-          "line": 60,
+          "line": 61,
           "column": 31,
           "entry": "GET",
           "evidence": [
             {
               "path": "app/api/game-platform/report-card/[competitorId]/route.ts",
-              "line": 68,
+              "line": 69,
               "column": 56,
               "check": "session-getUser"
             }
@@ -8388,12 +8413,6 @@
               "line": 29,
               "column": 15,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/teams/[id]/sync/route.ts",
-              "line": 35,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -8415,12 +8434,6 @@
               "line": 21,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/[competitor_id]/route.ts",
-              "line": 27,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -8435,24 +8448,18 @@
               "line": 27,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/add/route.ts",
-              "line": 33,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 31,
           "entry": "PUT",
           "evidence": [
             {
               "path": "app/api/teams/[id]/update/route.ts",
-              "line": 27,
+              "line": 28,
               "column": 38,
               "check": "session-getUser"
             }
@@ -8469,12 +8476,6 @@
               "line": 25,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/create/route.ts",
-              "line": 31,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         }
@@ -8525,7 +8526,7 @@
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 24,
+          "line": 25,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
@@ -8573,12 +8574,6 @@
               "line": 29,
               "column": 15,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/teams/[id]/sync/route.ts",
-              "line": 35,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -8600,12 +8595,6 @@
               "line": 21,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/[competitor_id]/route.ts",
-              "line": 27,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -8620,24 +8609,18 @@
               "line": 27,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/add/route.ts",
-              "line": 33,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 31,
           "entry": "PUT",
           "evidence": [
             {
               "path": "app/api/teams/[id]/update/route.ts",
-              "line": 27,
+              "line": 28,
               "column": 38,
               "check": "session-getUser"
             }
@@ -8654,12 +8637,6 @@
               "line": 25,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/create/route.ts",
-              "line": 31,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         }
@@ -8710,7 +8687,7 @@
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 24,
+          "line": 25,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
@@ -8758,12 +8735,6 @@
               "line": 29,
               "column": 15,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/teams/[id]/sync/route.ts",
-              "line": 35,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -8785,12 +8756,6 @@
               "line": 21,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/[competitor_id]/route.ts",
-              "line": 27,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -8805,24 +8770,18 @@
               "line": 27,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/add/route.ts",
-              "line": 33,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 31,
           "entry": "PUT",
           "evidence": [
             {
               "path": "app/api/teams/[id]/update/route.ts",
-              "line": 27,
+              "line": 28,
               "column": 38,
               "check": "session-getUser"
             }
@@ -8839,12 +8798,6 @@
               "line": 25,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/create/route.ts",
-              "line": 31,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         }
@@ -8896,7 +8849,7 @@
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 24,
+          "line": 25,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
@@ -8944,12 +8897,6 @@
               "line": 29,
               "column": 15,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/teams/[id]/sync/route.ts",
-              "line": 35,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -8971,12 +8918,6 @@
               "line": 21,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/[competitor_id]/route.ts",
-              "line": 27,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -8991,12 +8932,6 @@
               "line": 27,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/add/route.ts",
-              "line": 33,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -9011,24 +8946,18 @@
               "line": 20,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/route.ts",
-              "line": 26,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 31,
           "entry": "PUT",
           "evidence": [
             {
               "path": "app/api/teams/[id]/update/route.ts",
-              "line": 27,
+              "line": 28,
               "column": 38,
               "check": "session-getUser"
             }
@@ -9045,12 +8974,6 @@
               "line": 25,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/create/route.ts",
-              "line": 31,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         }
@@ -9101,7 +9024,7 @@
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 24,
+          "line": 25,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
@@ -9149,12 +9072,6 @@
               "line": 29,
               "column": 15,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/teams/[id]/sync/route.ts",
-              "line": 35,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -9176,12 +9093,6 @@
               "line": 21,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/[competitor_id]/route.ts",
-              "line": 27,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -9196,24 +9107,18 @@
               "line": 27,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/add/route.ts",
-              "line": 33,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 31,
           "entry": "PUT",
           "evidence": [
             {
               "path": "app/api/teams/[id]/update/route.ts",
-              "line": 27,
+              "line": 28,
               "column": 38,
               "check": "session-getUser"
             }
@@ -9230,12 +9135,6 @@
               "line": 25,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/create/route.ts",
-              "line": 31,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         }
@@ -9287,7 +9186,7 @@
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 24,
+          "line": 25,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
@@ -9335,12 +9234,6 @@
               "line": 29,
               "column": 15,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/teams/[id]/sync/route.ts",
-              "line": 35,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -9362,12 +9255,6 @@
               "line": 21,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/[competitor_id]/route.ts",
-              "line": 27,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -9382,12 +9269,6 @@
               "line": 27,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/add/route.ts",
-              "line": 33,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -9402,24 +9283,18 @@
               "line": 20,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/route.ts",
-              "line": 26,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 31,
           "entry": "PUT",
           "evidence": [
             {
               "path": "app/api/teams/[id]/update/route.ts",
-              "line": 27,
+              "line": 28,
               "column": 38,
               "check": "session-getUser"
             }
@@ -9436,12 +9311,6 @@
               "line": 25,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/create/route.ts",
-              "line": 31,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         }
@@ -9499,7 +9368,7 @@
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 24,
+          "line": 25,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
@@ -9547,12 +9416,6 @@
               "line": 29,
               "column": 15,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/teams/[id]/sync/route.ts",
-              "line": 35,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -9574,12 +9437,6 @@
               "line": 21,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/[competitor_id]/route.ts",
-              "line": 27,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -9594,12 +9451,6 @@
               "line": 27,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/add/route.ts",
-              "line": 33,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -9614,24 +9465,18 @@
               "line": 20,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/route.ts",
-              "line": 26,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 31,
           "entry": "PUT",
           "evidence": [
             {
               "path": "app/api/teams/[id]/update/route.ts",
-              "line": 27,
+              "line": 28,
               "column": 38,
               "check": "session-getUser"
             }
@@ -9648,12 +9493,6 @@
               "line": 25,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/create/route.ts",
-              "line": 31,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         }
@@ -9854,7 +9693,7 @@
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 24,
+          "line": 25,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
@@ -9902,12 +9741,6 @@
               "line": 29,
               "column": 15,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/teams/[id]/sync/route.ts",
-              "line": 35,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -9929,12 +9762,6 @@
               "line": 21,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/[competitor_id]/route.ts",
-              "line": 27,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -9949,24 +9776,18 @@
               "line": 27,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/add/route.ts",
-              "line": 33,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 31,
           "entry": "PUT",
           "evidence": [
             {
               "path": "app/api/teams/[id]/update/route.ts",
-              "line": 27,
+              "line": 28,
               "column": 38,
               "check": "session-getUser"
             }
@@ -9983,12 +9804,6 @@
               "line": 25,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/create/route.ts",
-              "line": 31,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         }
@@ -10033,7 +9848,7 @@
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 24,
+          "line": 25,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
@@ -10081,12 +9896,6 @@
               "line": 29,
               "column": 15,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/teams/[id]/sync/route.ts",
-              "line": 35,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -10108,12 +9917,6 @@
               "line": 21,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/[competitor_id]/route.ts",
-              "line": 27,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -10128,24 +9931,18 @@
               "line": 27,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/add/route.ts",
-              "line": 33,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 31,
           "entry": "PUT",
           "evidence": [
             {
               "path": "app/api/teams/[id]/update/route.ts",
-              "line": 27,
+              "line": 28,
               "column": 38,
               "check": "session-getUser"
             }
@@ -10162,12 +9959,6 @@
               "line": 25,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/create/route.ts",
-              "line": 31,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         }
@@ -10212,7 +10003,7 @@
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 24,
+          "line": 25,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
@@ -10260,12 +10051,6 @@
               "line": 29,
               "column": 15,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/teams/[id]/sync/route.ts",
-              "line": 35,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -10287,12 +10072,6 @@
               "line": 21,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/[competitor_id]/route.ts",
-              "line": 27,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -10307,24 +10086,18 @@
               "line": 27,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/add/route.ts",
-              "line": 33,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 31,
           "entry": "PUT",
           "evidence": [
             {
               "path": "app/api/teams/[id]/update/route.ts",
-              "line": 27,
+              "line": 28,
               "column": 38,
               "check": "session-getUser"
             }
@@ -10341,12 +10114,6 @@
               "line": 25,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/create/route.ts",
-              "line": 31,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         }
@@ -10391,7 +10158,7 @@
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 24,
+          "line": 25,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
@@ -10439,12 +10206,6 @@
               "line": 29,
               "column": 15,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/teams/[id]/sync/route.ts",
-              "line": 35,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -10466,12 +10227,6 @@
               "line": 21,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/[competitor_id]/route.ts",
-              "line": 27,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -10486,24 +10241,18 @@
               "line": 27,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/add/route.ts",
-              "line": 33,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 31,
           "entry": "PUT",
           "evidence": [
             {
               "path": "app/api/teams/[id]/update/route.ts",
-              "line": 27,
+              "line": 28,
               "column": 38,
               "check": "session-getUser"
             }
@@ -10520,12 +10269,6 @@
               "line": 25,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/create/route.ts",
-              "line": 31,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         }
@@ -10570,7 +10313,7 @@
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 24,
+          "line": 25,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
@@ -10618,12 +10361,6 @@
               "line": 29,
               "column": 15,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/teams/[id]/sync/route.ts",
-              "line": 35,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -10645,12 +10382,6 @@
               "line": 21,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/[competitor_id]/route.ts",
-              "line": 27,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -10665,24 +10396,18 @@
               "line": 27,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/add/route.ts",
-              "line": 33,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 31,
           "entry": "PUT",
           "evidence": [
             {
               "path": "app/api/teams/[id]/update/route.ts",
-              "line": 27,
+              "line": 28,
               "column": 38,
               "check": "session-getUser"
             }
@@ -10699,12 +10424,6 @@
               "line": 25,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/create/route.ts",
-              "line": 31,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         }
@@ -10808,7 +10527,7 @@
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 24,
+          "line": 25,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
@@ -10856,12 +10575,6 @@
               "line": 29,
               "column": 15,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/teams/[id]/sync/route.ts",
-              "line": 35,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -10883,12 +10596,6 @@
               "line": 21,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/[competitor_id]/route.ts",
-              "line": 27,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -10903,24 +10610,18 @@
               "line": 27,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/add/route.ts",
-              "line": 33,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 31,
           "entry": "PUT",
           "evidence": [
             {
               "path": "app/api/teams/[id]/update/route.ts",
-              "line": 27,
+              "line": 28,
               "column": 38,
               "check": "session-getUser"
             }
@@ -10937,12 +10638,6 @@
               "line": 25,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/create/route.ts",
-              "line": 31,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         }
@@ -10990,7 +10685,7 @@
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 24,
+          "line": 25,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
@@ -11038,12 +10733,6 @@
               "line": 29,
               "column": 15,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/teams/[id]/sync/route.ts",
-              "line": 35,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -11065,12 +10754,6 @@
               "line": 21,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/[competitor_id]/route.ts",
-              "line": 27,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -11085,24 +10768,18 @@
               "line": 27,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/add/route.ts",
-              "line": 33,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 31,
           "entry": "PUT",
           "evidence": [
             {
               "path": "app/api/teams/[id]/update/route.ts",
-              "line": 27,
+              "line": 28,
               "column": 38,
               "check": "session-getUser"
             }
@@ -11119,12 +10796,6 @@
               "line": 25,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/create/route.ts",
-              "line": 31,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         }
@@ -14193,7 +13864,7 @@
     },
     {
       "path": "lib/jobs/handlers/gamePlatformOnboardCompetitors.ts",
-      "line": 76,
+      "line": 78,
       "column": 23,
       "kind": "table",
       "object": "public.competitors",
@@ -14243,7 +13914,7 @@
     },
     {
       "path": "lib/jobs/handlers/gamePlatformOnboardCompetitors.ts",
-      "line": 116,
+      "line": 118,
       "column": 19,
       "kind": "table",
       "object": "public.competitors",
@@ -14870,24 +14541,18 @@
               "line": 36,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/competitors/[id]/update/route.ts",
-              "line": 46,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
         {
           "path": "app/api/competitors/bulk-import/route.ts",
-          "line": 67,
+          "line": 68,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/competitors/bulk-import/route.ts",
-              "line": 70,
+              "line": 71,
               "column": 38,
               "check": "session-getUser"
             }
@@ -14904,12 +14569,6 @@
               "line": 27,
               "column": 15,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/competitors/[id]/route.ts",
-              "line": 33,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -14924,12 +14583,6 @@
               "line": 29,
               "column": 15,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/teams/[id]/sync/route.ts",
-              "line": 35,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -14985,12 +14638,6 @@
               "line": 21,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/[competitor_id]/route.ts",
-              "line": 27,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -15005,24 +14652,18 @@
               "line": 27,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/add/route.ts",
-              "line": 33,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 31,
           "entry": "PUT",
           "evidence": [
             {
               "path": "app/api/teams/[id]/update/route.ts",
-              "line": 27,
+              "line": 28,
               "column": 38,
               "check": "session-getUser"
             }
@@ -15039,12 +14680,6 @@
               "line": 25,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/create/route.ts",
-              "line": 31,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         }
@@ -15574,13 +15209,13 @@
         },
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 15,
+          "line": 16,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/competitors/[id]/account-link/route.ts",
-              "line": 20,
+              "line": 21,
               "column": 54,
               "check": "session-getUser"
             }
@@ -15666,12 +15301,6 @@
               "line": 29,
               "column": 15,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/game-platform/teams/[id]/sync/route.ts",
-              "line": 35,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -15756,12 +15385,6 @@
               "line": 21,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/[competitor_id]/route.ts",
-              "line": 27,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -15776,12 +15399,6 @@
               "line": 27,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/members/add/route.ts",
-              "line": 33,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -15796,24 +15413,18 @@
               "line": 20,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/[id]/route.ts",
-              "line": 26,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
         {
           "path": "app/api/teams/[id]/update/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 31,
           "entry": "PUT",
           "evidence": [
             {
               "path": "app/api/teams/[id]/update/route.ts",
-              "line": 27,
+              "line": 28,
               "column": 38,
               "check": "session-getUser"
             }
@@ -15830,12 +15441,6 @@
               "line": 25,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/teams/create/route.ts",
-              "line": 31,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -15855,13 +15460,13 @@
         },
         {
           "path": "app/api/zoho/cancel/route.ts",
-          "line": 25,
+          "line": 26,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/cancel/route.ts",
-              "line": 32,
+              "line": 33,
               "column": 15,
               "check": "session-getUser"
             }
@@ -15869,13 +15474,13 @@
         },
         {
           "path": "app/api/zoho/send/route.ts",
-          "line": 18,
+          "line": 19,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/send/route.ts",
-              "line": 22,
+              "line": 23,
               "column": 36,
               "check": "session-getUser"
             }
@@ -15883,13 +15488,13 @@
         },
         {
           "path": "app/api/zoho/upload-manual/route.ts",
-          "line": 17,
+          "line": 18,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/zoho/upload-manual/route.ts",
-              "line": 22,
+              "line": 23,
               "column": 38,
               "check": "session-getUser"
             }
@@ -15929,7 +15534,7 @@
       "origins": [
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 42,
+          "line": 45,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -15948,13 +15553,13 @@
       "ingresses": [
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 15,
+          "line": 16,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/competitors/[id]/account-link/route.ts",
-              "line": 20,
+              "line": 21,
               "column": 54,
               "check": "session-getUser"
             }
@@ -16002,7 +15607,7 @@
       "origins": [
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 42,
+          "line": 45,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -16021,13 +15626,13 @@
       "ingresses": [
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 15,
+          "line": 16,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/competitors/[id]/account-link/route.ts",
-              "line": 20,
+              "line": 21,
               "column": 54,
               "check": "session-getUser"
             }
@@ -16074,7 +15679,7 @@
       "origins": [
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 42,
+          "line": 45,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -16085,13 +15690,13 @@
       "ingresses": [
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 15,
+          "line": 16,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/competitors/[id]/account-link/route.ts",
-              "line": 20,
+              "line": 21,
               "column": 54,
               "check": "session-getUser"
             }
@@ -16219,7 +15824,7 @@
       "origins": [
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 42,
+          "line": 45,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -16286,13 +15891,13 @@
       "ingresses": [
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 15,
+          "line": 16,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/competitors/[id]/account-link/route.ts",
-              "line": 20,
+              "line": 21,
               "column": 54,
               "check": "session-getUser"
             }
@@ -16409,7 +16014,7 @@
       "origins": [
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 42,
+          "line": 45,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -16476,13 +16081,13 @@
       "ingresses": [
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 15,
+          "line": 16,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/competitors/[id]/account-link/route.ts",
-              "line": 20,
+              "line": 21,
               "column": 54,
               "check": "session-getUser"
             }
@@ -16791,13 +16396,13 @@
         },
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 15,
+          "line": 16,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/competitors/[id]/account-link/route.ts",
-              "line": 20,
+              "line": 21,
               "column": 54,
               "check": "session-getUser"
             }
@@ -16853,13 +16458,13 @@
         },
         {
           "path": "app/api/competitors/[id]/account-link/route.ts",
-          "line": 15,
+          "line": 16,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/competitors/[id]/account-link/route.ts",
-              "line": 20,
+              "line": 21,
               "column": 54,
               "check": "session-getUser"
             }
@@ -18446,14 +18051,14 @@
         },
         {
           "path": "app/api/competitors/bulk-import/route.ts",
-          "line": 69,
+          "line": 70,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
         },
         {
           "path": "app/api/competitors/create/route.ts",
-          "line": 28,
+          "line": 29,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
@@ -18516,12 +18121,6 @@
               "line": 36,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/competitors/[id]/update/route.ts",
-              "line": 46,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -18541,13 +18140,13 @@
         },
         {
           "path": "app/api/competitors/bulk-import/route.ts",
-          "line": 67,
+          "line": 68,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/competitors/bulk-import/route.ts",
-              "line": 70,
+              "line": 71,
               "column": 38,
               "check": "session-getUser"
             }
@@ -18555,13 +18154,13 @@
         },
         {
           "path": "app/api/competitors/create/route.ts",
-          "line": 25,
+          "line": 26,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/competitors/create/route.ts",
-              "line": 31,
+              "line": 32,
               "column": 38,
               "check": "session-getUser"
             }
@@ -18651,14 +18250,14 @@
         },
         {
           "path": "app/api/competitors/bulk-import/route.ts",
-          "line": 69,
+          "line": 70,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
         },
         {
           "path": "app/api/competitors/create/route.ts",
-          "line": 28,
+          "line": 29,
           "column": 22,
           "origin": "session",
           "factory": "createServerClient"
@@ -18721,12 +18320,6 @@
               "line": 36,
               "column": 38,
               "check": "session-getUser"
-            },
-            {
-              "path": "app/api/competitors/[id]/update/route.ts",
-              "line": 46,
-              "column": 27,
-              "check": "admin-check"
             }
           ]
         },
@@ -18746,13 +18339,13 @@
         },
         {
           "path": "app/api/competitors/bulk-import/route.ts",
-          "line": 67,
+          "line": 68,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/competitors/bulk-import/route.ts",
-              "line": 70,
+              "line": 71,
               "column": 38,
               "check": "session-getUser"
             }
@@ -18760,13 +18353,13 @@
         },
         {
           "path": "app/api/competitors/create/route.ts",
-          "line": 25,
+          "line": 26,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/competitors/create/route.ts",
-              "line": 31,
+              "line": 32,
               "column": 38,
               "check": "session-getUser"
             }
@@ -18917,24 +18510,25 @@
     "app/api/certificates/claim/[token]/status/route.ts": "a0b65c47ec9204449b05117fa383e5b6c662489024f6155c25dd96fdb6e3f8e3",
     "app/api/certificates/download/[token]/route.ts": "9c7a3f0ecc62c7fa5823bad72477b1e1ed0de9a009660dd39a0335d333ac282a",
     "app/api/certificates/fillout/webhook/route.ts": "16a29cde14dbbb314416f194f566593eec55c26a4e70c88e645de0fe26e2fedf",
-    "app/api/coach-reports/work-based-learning-hours/export/route.ts": "ee05a63224af116bd7df6e31e152d44be5a754b6a457cd0e3206214b90299108",
-    "app/api/coach-reports/work-based-learning-hours/route.ts": "78d5cdb32eaff203570df4cf88df1651cf446ac6342b37f165e4f0ea50e97c47",
+    "app/api/coach-reports/work-based-learning-hours/export/route.ts": "61535661ef68495364c1648e23fef8fefd548173026f9147b588fda894a2743f",
+    "app/api/coach-reports/work-based-learning-hours/route.ts": "b2af9c9d28ed969c2bd453f0da3582e3f5eafc574742a75b261020d333bd04e1",
     "app/api/coaches/register/route.ts": "af089891e31e8959d3754dc624fe806bd030d0e161d998aabf64c808e709a958",
-    "app/api/competitors/[id]/account-link/route.ts": "274d8e7bc4ab84f04043ee8e6678d1883967a4bf27d94dd78ac1a4ab43dbabdd",
-    "app/api/competitors/[id]/update/route.ts": "bb94aa65caa9efd9a5a5522b9a5ffedc481a4bff14ab5077eb76290cca094b60",
+    "app/api/competitors/[id]/account-link/route.ts": "21ccd6180e64231ff599b1be85afded6aa3cf8c4e510e259e6449935a984da87",
+    "app/api/competitors/[id]/update/route.ts": "1bee9503e9ea4c5612127c7acdb23ea85d8872836d948dd766f16c5bf29e58f5",
     "app/api/competitors/bulk-import/check-duplicates/route.ts": "07b9b4223106ad18098df4170aa6f1efff177b22b2a4f2e1398f2803d4b54c20",
-    "app/api/competitors/bulk-import/route.ts": "efc2adbeccd7f428b1ec9e5f59e0e2d3fcd9e348f9e4c1a7ea59202371cdf984",
-    "app/api/competitors/create/route.ts": "f7c6dd3ee1274889573583366462512b350f604acc43b3e465ea923ea16d26a0",
+    "app/api/competitors/bulk-import/route.ts": "e545d004274559a4d763e6c83238d0af545c51ac5360629ad09f85ae2e2b3c6f",
+    "app/api/competitors/create/route.ts": "f73eed31a3607aff0328bdfc3f55bdfd2c7c3e362e66c5c44755651219d5b276",
     "app/api/competitors/profile/[token]/route.ts": "eaa22ed6ef8ff61d63b4e98c2692b3044ad8a446d276047b1c3218437d297849",
     "app/api/competitors/profile/[token]/send-participation/route.ts": "9aea0173c6721bffd8df72a6b8ec92ba9c0396c6b0be0f74c62a968d42857ff6",
     "app/api/competitors/profile/[token]/update/route.ts": "3e7e2a9d8be635fff839bbbe4c7a43047f1c36e454826bb67cd14353d9650ef0",
     "app/api/cybernuggets/sso/route.ts": "3db72e8f5d7ad3e8bcf13b363c8cc60ccd78d31000c265437af6cc3da08cc630",
-    "app/api/game-platform/competitors/[id]/route.ts": "bb6ad90901061be0034f3558c5978af131c63bed6f93cf8f6d5be592612f55a3",
-    "app/api/game-platform/dashboard/route.ts": "69e13f44c035de0047d47d1051e4e53346e5a0998265005ed1a3bf206a451269",
-    "app/api/game-platform/report-card/[competitorId]/route.ts": "362b60047e516d30016d2329e91790ddedb12f02dd6d8d425916f83bac4e3648",
+    "app/api/game-platform/competitors/[id]/route.ts": "36d33f1e0ba40edd1d98c86d8a617d242539507076224c952317eaeccfab4bef",
+    "app/api/game-platform/dashboard/route.ts": "2e9654cd6d68e5d9216b054d984de40655e11839dd5051a3d6ef231a72574139",
+    "app/api/game-platform/report-card/[competitorId]/pdf/route.ts": "5ba68ea83f58efcc64cdbb7efeca881750afc74fa9a20cf3a0733fdeec5a60bd",
+    "app/api/game-platform/report-card/[competitorId]/route.ts": "60a4f14c87657ef5858c8412ffad9dd5ea660c596db49b74be6bcc51eb5bafe0",
     "app/api/game-platform/saml/launch/route.ts": "8dafe55f2dbb621065217cd49d396ba015005c1744ae7e283044a99d5fd36f7b",
     "app/api/game-platform/saml/metadata/route.ts": "6f1ac257c8483d0e11ef0cd56c34cfe964c167ed14e4275515bd273bbcfc2e8a",
-    "app/api/game-platform/teams/[id]/sync/route.ts": "e1709d834d69eb579300fd578361243603138743b05a7be700f7754c5be95676",
+    "app/api/game-platform/teams/[id]/sync/route.ts": "b27611abead47db1058e0f73f9038f50a519ed16282cf8d67e0002b1fb2a8775",
     "app/api/internal/notifications/unread/route.ts": "4705bd06346f2b4cc20637bf149963bbdd06d1a108592c3ff73b5d6d345990cc",
     "app/api/jobs/run/route.ts": "b14ddc6ede6ac55e1960c3e39b8b82167e7e153d79c5f22a04291573bace0627",
     "app/api/messaging/announcements/competitors/drafts/[id]/route.ts": "b39afbb67476fb6d0a88351715d6f4406487637a65d3c8522232ed9342a90e42",
@@ -18947,19 +18541,19 @@
     "app/api/public/schools/route.ts": "05bceac9a25b17d318e84a70d90e1bb2dac0a8375b943fffe3ea83beb3eaa8e7",
     "app/api/sendgrid/events/route.ts": "3fbafd96eea33f4678cb8187078cee9e0191daf82f95211ab08d2232375a77cf",
     "app/api/student/activate/route.ts": "0366867544e334f743559db1ec8bc211a9de54a3247c85872a0e4bec187a97f3",
-    "app/api/teams/[id]/members/[competitor_id]/route.ts": "9dd042a50e38da7f31c5f425a6d5100079ee213aa7d127192ee8c4da70ed6bf0",
-    "app/api/teams/[id]/members/add/route.ts": "25cc84ce677f31af073ae92337ffe98fcc30184a412abbb42e1803097ebf39a7",
-    "app/api/teams/[id]/route.ts": "4519202e17328b94cc160f15d2092c1d839edca89908d04ae71490d65cf8d322",
-    "app/api/teams/[id]/update/route.ts": "ee178d44c81a4a55e3141d2e7f4c571b5301b630c86fc1222f455b8634628463",
-    "app/api/teams/[id]/upload-image/route.ts": "021e952c9e7e7cb16e62a9c65f8f82dec278e28fd2b5ed38e8d24ebbbfe7cbac",
-    "app/api/teams/create/route.ts": "34de749fe01b3249891cf7a9af2aa20009b50aedcf5912093afddadafa2d4fc0",
+    "app/api/teams/[id]/members/[competitor_id]/route.ts": "40c58bf98759bffb8a4baf595f89f9341c0e5b682153b1222c44c136c4d766a0",
+    "app/api/teams/[id]/members/add/route.ts": "723600e80f17ca9c8d89330f03d04c795f0dd63a229fe44bc74cd4728533cada",
+    "app/api/teams/[id]/route.ts": "02b36868ef2805d0efaf16459221c59d65b574bcffc13b2f7241fca86880b9d1",
+    "app/api/teams/[id]/update/route.ts": "89c9341559c1c5709f579823861366452d62ac4e20174e25c90a4425891aea08",
+    "app/api/teams/[id]/upload-image/route.ts": "b5c5dd983adf0c582387db29d64337a526b759d8d06796542a3a5f6ecbe7c8c4",
+    "app/api/teams/create/route.ts": "f5c6b408fb9860e46fedd74eb0e765fdccd2ab516f95bc324c51286c6bac9b2d",
     "app/api/validate-parent-email/route.ts": "7b503b94d6960f9f474e2fa246c48943941dd7263dced3a309f5151d3061a37a",
     "app/api/validation/email/route.ts": "5382a108342aa0c8d33c1b1370e0291db31114e0354bd1930ce51810852ba2d9",
     "app/api/zoho/_lib/token.ts": "0710f217910cfcab398c472645f482eb74a7a7f79d712da4569e75f012463f3a",
-    "app/api/zoho/cancel/route.ts": "d0652f9f5c14af79118ec906053ae0b817ce1bddfce882ac801c2c6329924c62",
-    "app/api/zoho/download/route.ts": "24ead58ed4fc84e8c5496e1ba7f085300a25c6e3539d0d150d568c074ec21b51",
-    "app/api/zoho/send/route.ts": "2b9572dfaf585a931c53fae50241d8c09d281b51ce2fc34896761abbdadbe387",
-    "app/api/zoho/upload-manual/route.ts": "54aca0214ba39d2831753dbde49629657195978807e0389dec79313912e74180",
+    "app/api/zoho/cancel/route.ts": "faad223b5e2719539499265db90033f53720163bb759dcaefee81e75de454068",
+    "app/api/zoho/download/route.ts": "ae2bc4f7469e945993a839a6bad5bf97cb24bcb664b93e8a8b31c760550e722e",
+    "app/api/zoho/send/route.ts": "908398481c5f0f2efbbd6b54ed0b066a1fa29812954d47681353ac1fabdf5e00",
+    "app/api/zoho/upload-manual/route.ts": "5d1eac04d51316ec8cff41f54ddfb79f9ec1afc5489788a259e15893e048df92",
     "app/api/zoho/webhook/route.ts": "b4b2aa0fd9ffe09875cf7a3c3ed88cd625f202e8ade5808ae107dfe785efb5f6",
     "app/auth/callback/route.ts": "618ede75fa420d2e725d65fbe244abeb99fe15aa4db7e0ea37a058518a1ba907",
     "app/auth/confirm/verify/route.ts": "2770b8675c347e5f43cba64aebb2b7fc160dfaec8284e96a7146aaca6a7be576",
@@ -19002,7 +18596,7 @@
     "lib/api/handler.ts": "7c0480b73060420a90acaf4f63cbc9ed41a46044d8d846f6b2755bd63a1d34d8",
     "lib/api/public-rate-limit.ts": "590768d0cc94daa2e0a2f7e24465339765f1134c80ba76400d56ae4f403d335b",
     "lib/api/response.ts": "5a718816d70a081562bd4bc3995af8c28b0de338b945bd68e96cfaf02c8324ca",
-    "lib/audit/audit-logger.ts": "42d68e1df9235246a92436c4a0f0973ab7bf28d441a0a0bb6cd2117d1af77e3c",
+    "lib/audit/audit-logger.ts": "55a919a91d5b1418f45f0d1b6b768c2d46697c11f7e858bad9fa17f79a7ad120",
     "lib/auth/auth-return.ts": "eb19e138d0b95c2fc7163bc98d4c28ee6ff1e9b4c37e6861a8909fd9be325db7",
     "lib/auth/inbound-proof.ts": "e4d0e9d4170e0b71fa6fc366386e2d2374e3a3a3318dce4a98322dae9514b56c",
     "lib/auth/turnstile-actions.ts": "356986bc4b6a04f2ed03ba149bb53ce1937f8ed3d4a3a5f9fca5a2cf024b54e6",
@@ -19012,7 +18606,9 @@
     "lib/coach-messaging/log-operation-failure.ts": "906297cc50020cdadaa9a2ca5fbffba4faa6afc08113a852594986c4fedaed46",
     "lib/coach-messaging/mute.ts": "15d5b93cd0ec149975fd72a74cbaee637e8a12e7a865e590818d86b17e53964c",
     "lib/coach-registration/emails.ts": "a36eb04a3b28ccdc0534801505132168cdcb5966bb38db7583b6b62ee78609f8",
+    "lib/coaches/acting-roster.ts": "4b9a50dcdd03c1510c2eed01560737c30a713c3742087f2060006b7810ea680e",
     "lib/coaches/disabled.ts": "e032df44f907f68743781c2f4d60eb8218af9a4f03f8551676135a2c639a58de",
+    "lib/coaches/roster-owner-display.ts": "7a699c54f6cb39769d88e39bce57ac97249255f89ffe6ea7f8f6667d643b2d69",
     "lib/competitors/profile-update-token.ts": "610d999d5c688f432950666f9ffa76a729923ec0fa2d66e30ae71324bcc7571f",
     "lib/constants/enums.ts": "95ed573b4e673e42bbf0d7b7f3f288d7a58bc857beb35181859409dfc7daa061",
     "lib/constants/registration-season.ts": "721ac2ce8e953766e14e64294d91d297686032de2bc0a879decfdea50bba0194",
@@ -19020,7 +18616,7 @@
     "lib/errors/index.ts": "d0a83433da13c358b24ed2d1e6b20e8049c8a19051e3570f9162196d55ff1e7f",
     "lib/identity/game-handle-format.ts": "88e76ca186980b24889dd57eacf9b55e225d4c05de81c4f0c2b35d933d07f95c",
     "lib/identity/game-handle.ts": "b040c6c966346cb474b8dfb168d6719f0c30b3e3fa6f1d6734d32c11a7d4488e",
-    "lib/integrations/game-platform/auto-onboard.ts": "94b78deade0917e6a93564b97698a0afe0d2aefe12fe2fca02d674c97c0f029f",
+    "lib/integrations/game-platform/auto-onboard.ts": "337f9badbfd91da050731092763434cd8a35a0359a492cb07e4fed85c5b15c74",
     "lib/integrations/game-platform/challenge-breakdown.ts": "9b4d04436dfaa58720fcdb1057b3d3dede3ea3820d2ecb2ce0506364a277695c",
     "lib/integrations/game-platform/client.ts": "1ea25d0ed2151a2eb96b55b0ade176e504e2fe3f7f12ad50c837a71a35500dd3",
     "lib/integrations/game-platform/dedupe.ts": "a94dc19df7fc0fd18fba6a9e558754abd64f7cf85e864bac93219adbe1be167a",
@@ -19041,7 +18637,7 @@
     "lib/jobs/handlers/competitorAnnouncementDispatch.ts": "2927239dd0bf4ff97be648d2bbd66880d493bb0f5780b44ad8a163f2576006cc",
     "lib/jobs/handlers/gamePlatformFlashCtfSync.ts": "ccde4c5a0f281cdb7c223cb27018600937c428e50dc4a584d054e76646e14917",
     "lib/jobs/handlers/gamePlatformOnboardCoaches.ts": "07565935a00d3fbaa83526bbcdf7d270664fa9d36bb5ac992f48c9aa467bc37f",
-    "lib/jobs/handlers/gamePlatformOnboardCompetitors.ts": "e78ca266520cc2031a3c9a9fb0eb778f98c51bc1c0a868887d5cd17b21593351",
+    "lib/jobs/handlers/gamePlatformOnboardCompetitors.ts": "74563299f2fa58acb71aa88f3fa00146585dbff312b8507dbe148189188d8587",
     "lib/jobs/handlers/gamePlatformProfileRefresh.ts": "2c6fc2655eb3f5b7e763907efdca95ef5012a17fcce5f3b18a116b0e8097528d",
     "lib/jobs/handlers/gamePlatformSync.ts": "2e8217b3879d10e2646bedb35f45129ae5de82fee8a4ffff106319c548a11677",
     "lib/jobs/handlers/gamePlatformTotalsSweep.ts": "1e862c4f6932a75a7a882c736b01ff193543261527551870ba582695da68ea17",

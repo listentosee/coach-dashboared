@@ -25,11 +25,13 @@ export const WBL_DIVISION_FILTERS = ['all', 'middle_school', 'high_school', 'col
  * - userClient: RLS-scoped (auth'd) client used to read the coach's own roster.
  * - statsClient: service-role client used ONLY to run the aggregation RPC with the
  *   resolved roster's synced_user_ids (never a broad query).
+ * - coachDisplay: verified name and school supplied for an admitted assistant.
  */
 export async function loadWblReport(opts: {
   userClient: SupabaseClient;
   statsClient: SupabaseClient;
   coachContextId: string | null;
+  coachDisplay?: { full_name: string | null; school_name: string | null } | null;
   periodSlug: string | null | undefined;
   division?: string;
   params?: WblParams;
@@ -48,8 +50,10 @@ export async function loadWblReport(opts: {
   if (!opts.coachContextId) return empty;
 
   // Coach profile (name/school for header + Methodology).
-  const { data: coachProfile } = await opts.userClient
-    .from('profiles').select('id, full_name, school_name').eq('id', opts.coachContextId).single();
+  const coachProfile = opts.coachDisplay === undefined
+    ? (await opts.userClient.from('profiles')
+        .select('full_name, school_name').eq('id', opts.coachContextId).single()).data
+    : opts.coachDisplay;
 
   // Roster (RLS-scoped). Division filter applied here.
   let rosterQuery = opts.userClient
@@ -90,9 +94,11 @@ export async function loadWblReport(opts: {
 
   return {
     period, params, division, generatedAt,
-    coach: coachProfile
-      ? { id: coachProfile.id, name: coachProfile.full_name ?? null, school: coachProfile.school_name ?? null }
-      : { id: opts.coachContextId, name: null, school: null },
+    coach: {
+      id: opts.coachContextId,
+      name: coachProfile?.full_name ?? null,
+      school: coachProfile?.school_name ?? null,
+    },
     students,
     summary: summarizeWbl(students),
   };

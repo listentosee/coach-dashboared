@@ -27,6 +27,7 @@ beforeEach(() => {
       range: () => query,
       eq: () => query,
       in: () => query,
+      maybeSingle: async () => ({ data: table === 'profiles' ? { role: 'coach' } : null, error: null }),
       then: (resolve: (value: { data: typeof data; count: number; error: null }) => unknown) =>
         Promise.resolve({ data, count: data.length, error: null }).then(resolve),
     };

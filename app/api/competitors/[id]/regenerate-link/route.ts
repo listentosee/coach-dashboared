@@ -1,3 +1,4 @@
+import { ADMIN_COACH_COOKIE, resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { z } from 'zod';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
@@ -24,21 +25,22 @@ export const POST = apiHandler(async (
     }
 
     // Determine admin context
-    const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
-    const isAdmin = profile?.role === 'admin'
-    const actingCoachId = isAdmin ? (cookieStore.get('admin_coach_id')?.value || null) : null
+    const roster = await resolveActingRoster(supabase, user.id, cookieStore.get(ADMIN_COACH_COOKIE)?.value || null)
     const { id } = competitorParamSchema.parse(await context.params)
-    if (isAdmin && !actingCoachId) {
-      return apiError('FORBIDDEN', "Select a coach context to edit", 403)
+    if (!roster.ok) {
+      if (roster.reason === 'admin_needs_context') {
+        return apiError('FORBIDDEN', 'Select a coach context to edit', 403)
+      }
+      return apiError('FORBIDDEN', 'Coach access required', 403)
     }
+    const actingCoachId = roster.actor === 'admin' ? roster.ownerId : null
 
     // Verify the competitor belongs to the correct coach
-    let q = supabase
+    const q = supabase
       .from('competitors')
       .select('id')
       .eq('id', id)
-    if (isAdmin) q = q.eq('coach_id', actingCoachId as string)
-    else q = q.eq('coach_id', user.id)
+      .eq('coach_id', roster.ownerId)
     const { data: competitor, error: fetchError } = await q.single();
 
     if (fetchError || !competitor) {
@@ -75,8 +77,9 @@ export const POST = apiHandler(async (
         entity_type: 'competitor',
         entity_id: competitor.id,
         metadata: { 
-          coach_id: isAdmin ? actingCoachId : user.id,
-          acting_coach_id: isAdmin ? actingCoachId : undefined
+          coach_id: roster.ownerId,
+          acting_coach_id: actingCoachId ?? undefined,
+          ...(user.id !== roster.ownerId && { roster_owner_id: roster.ownerId })
         }
       });
 

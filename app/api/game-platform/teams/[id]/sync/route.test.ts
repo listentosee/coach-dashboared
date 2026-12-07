@@ -4,7 +4,7 @@ import { POST } from './route';
 
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(),
-  isAdmin: vi.fn(),
+  getRole: vi.fn(),
   selectedCoach: vi.fn(),
   from: vi.fn(),
   eq: vi.fn(),
@@ -16,7 +16,6 @@ vi.mock('next/headers', () => ({ cookies: async () => ({ get: mocks.selectedCoac
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({ auth: { getUser: mocks.getUser }, from: mocks.from }),
 }));
-vi.mock('@/lib/utils/admin-check', () => ({ isUserAdmin: mocks.isAdmin }));
 vi.mock('@/lib/integrations/game-platform/service', () => ({ syncTeamWithGamePlatform: mocks.sync }));
 vi.mock('@/lib/audit/audit-logger', () => ({ AuditLogger: { logDisclosure: vi.fn() } }));
 
@@ -30,14 +29,24 @@ describe('team Game Platform sync ownership', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.getUser.mockResolvedValue({ data: { user: { id: 'fixture-coach' } } });
-    mocks.from.mockReturnValue({ select: () => ({ eq: mocks.eq }) });
+    mocks.from.mockImplementation((table: string) => {
+      if (table === 'profiles' || table === 'coach_assistants') {
+        const scope = {
+          select: () => scope,
+          eq: () => scope,
+          maybeSingle: async () => ({ data: table === 'profiles' ? { role: mocks.getRole() } : null, error: null }),
+        };
+        return scope;
+      }
+      return { select: () => ({ eq: mocks.eq }) };
+    });
     mocks.eq.mockReturnValue({ eq: mocks.eq, maybeSingle: mocks.maybeSingle });
     mocks.maybeSingle.mockResolvedValue({ data: { id: teamId }, error: null });
     mocks.sync.mockResolvedValue({ status: 'dry_run' });
   });
 
   it.each([false, true])('filters the team by the verified caller scope (admin=%s)', async (admin) => {
-    mocks.isAdmin.mockResolvedValue(admin);
+    mocks.getRole.mockReturnValue(admin ? 'admin' : 'coach');
     mocks.selectedCoach.mockReturnValue({ value: 'fixture-acting-coach' });
 
     const response = await invoke();
@@ -53,7 +62,7 @@ describe('team Game Platform sync ownership', () => {
   });
 
   it('stops before syncing when the ownership query finds no team', async () => {
-    mocks.isAdmin.mockResolvedValue(false);
+    mocks.getRole.mockReturnValue('coach');
     mocks.maybeSingle.mockResolvedValue({ data: null, error: null });
     expect((await invoke()).status).toBe(404);
     expect(mocks.sync).not.toHaveBeenCalled();

@@ -33,14 +33,17 @@ describe('report-card PDF authorization', () => {
     mocks.getUser.mockResolvedValue({ data: { user: { id: 'actor' } }, error: null });
     mocks.competitor.mockResolvedValue({ data: { coach_id: 'actor', team_members: [] }, error: null });
     mocks.profile.mockResolvedValue({ data: { role: 'coach' }, error: null });
-    mocks.from.mockImplementation((table: string) => ({
-      select: () => ({
-        eq: () => ({
-          single: table === 'competitors' ? mocks.competitor : mocks.profile,
-          maybeSingle: table === 'competitors' ? mocks.competitor : mocks.profile,
-        }),
-      }),
-    }));
+    mocks.from.mockImplementation((table: string) => {
+      const query = {
+        select: () => query,
+        eq: () => query,
+        single: mocks.profile,
+        maybeSingle: table === 'competitors'
+          ? mocks.competitor
+          : table === 'profiles' ? mocks.profile : async () => ({ data: null, error: null }),
+      };
+      return query;
+    });
     mocks.serviceClient.mockReturnValue({ from: mocks.from });
     mocks.launch.mockResolvedValue({
       close: vi.fn(),

@@ -1,3 +1,4 @@
+import { resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
@@ -48,8 +49,11 @@ export async function GET(request: NextRequest) {
     if (!agreement) {
       return NextResponse.json({ error: 'Agreement not found' }, { status: 404 });
     }
-    if (profile?.role !== 'admin' && agreement.competitors?.coach_id !== user.id) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    if (profile?.role !== 'admin') {
+      const roster = await resolveActingRoster(session, user.id, null);
+      if (!roster.ok || agreement.competitors?.coach_id !== roster.ownerId) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      }
     }
 
     const filePath = query.data.file === 'manual'

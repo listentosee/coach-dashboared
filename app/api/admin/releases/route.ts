@@ -1,3 +1,4 @@
+import { ADMIN_COACH_COOKIE, resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException, AuthError } from '@/lib/errors';
@@ -14,14 +15,13 @@ export const GET = apiHandler(async (_req: NextRequest) => {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) throw new AuthError('NOT_AUTHENTICATED')
 
-    const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
-    const isAdmin = profile?.role === 'admin'
-    const coachContext = isAdmin ? (cookieStore.get('admin_coach_id')?.value || null) : null
+    const roster = await resolveActingRoster(supabase, user.id, cookieStore.get(ADMIN_COACH_COOKIE)?.value || null)
+    if (!roster.ok && roster.reason === 'not_a_coach') throw new AuthError('INSUFFICIENT_ROLE')
+    const isAdmin = !roster.ok || roster.actor === 'admin'
 
     // Competitors: admins optionally scoped by context; coaches scoped to self
     let compQuery = supabase.from('competitors').select('*').order('first_name', { ascending: true })
-    if (!isAdmin) compQuery = compQuery.eq('coach_id', user.id)
-    else if (coachContext) compQuery = compQuery.eq('coach_id', coachContext)
+    if (roster.ok) compQuery = compQuery.eq('coach_id', roster.ownerId)
     const { data: competitors, error: cErr } = await compQuery
     if (cErr) return apiError('INVALID_REQUEST', "Unable to load the competitors", 400)
 

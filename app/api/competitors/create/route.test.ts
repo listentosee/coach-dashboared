@@ -31,8 +31,13 @@ vi.mock('@/lib/supabase/server', () => ({
         };
         return query;
       }
-      if (table === 'profiles') {
-        return { select: () => ({ eq: () => ({ single: async () => ({ data: { role: 'coach' } }) }) }) };
+      if (table === 'profiles' || table === 'coach_assistants') {
+        const scope = {
+          select: () => scope,
+          eq: () => scope,
+          maybeSingle: async () => ({ data: table === 'profiles' ? { role: 'coach' } : null, error: null }),
+        };
+        return scope;
       }
       return { insert: async () => ({ error: null }) };
     },

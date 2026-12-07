@@ -22,6 +22,8 @@ export const handleGamePlatformOnboardCompetitors: JobHandler<'game_platform_onb
   const batchSize = clampBatchSize(payload.batchSize);
   const onlyActive = payload.onlyActive !== false;
   const coachId = payload.coachId ?? null;
+  const initiatedByUserId = payload.initiatedByUserId ?? coachId;
+  const rosterOwnerId = initiatedByUserId && coachId && initiatedByUserId !== coachId ? coachId : undefined;
   const source = payload.source ?? (competitorIds.length ? 'bulk_import' : 'backfill');
   const forceReonboard = payload.forceReonboard === true;
 
@@ -55,7 +57,7 @@ export const handleGamePlatformOnboardCompetitors: JobHandler<'game_platform_onb
         logger: resolvedLogger,
       });
       if (result.status === 'synced') {
-        await recordCompetitorOnboardingDisclosure(supabase, competitorId, payload.initiatedByUserId ?? coachId);
+        await recordCompetitorOnboardingDisclosure(supabase, competitorId, initiatedByUserId, rosterOwnerId);
         results.synced += 1;
       } else {
         results.skipped += 1;

@@ -36,7 +36,7 @@ beforeEach(() => {
   mocks.profile.mockResolvedValue({ data: { role: 'coach' }, error: null });
   mocks.competitor.mockResolvedValue({ data: { id: '90c0adbb-6540-4d4d-9102-6aab46951d02' }, error: null });
   mocks.rpc.mockReturnValue({
-    single: async () => ({
+    maybeSingle: async () => ({
       data: { profile_update_token: 'fixture-token', profile_update_token_expires: '2000-01-08T00:00:00.000Z' },
       error: null,
     }),
@@ -83,4 +83,15 @@ it('returns a sanitized rejection before rotation on missing ownership', async (
   expect((await regenerate()).status).toBe(404);
   expect(mocks.rpc).not.toHaveBeenCalled();
   expect(mocks.rawUpdate).not.toHaveBeenCalled();
+});
+
+it('returns the coach approval error when rotation returns no row for an owned competitor', async () => {
+  const noRow = async () => ({ data: null, error: null });
+  mocks.rpc.mockReturnValue({ single: noRow, maybeSingle: noRow });
+
+  const response = await regenerate();
+  expect(response.status).toBe(403);
+  expect(await response.json()).toEqual({ data: null, error: {
+    code: 'COACH_NOT_APPROVED', message: 'Available after your registration is approved.',
+  } });
 });

@@ -27,7 +27,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { PlusCircle, Copy, Plus } from 'lucide-react';
+import { PlusCircle, Plus } from 'lucide-react';
 import { normalizeEmail } from '@/lib/validation/email-uniqueness';
 import { deriveDivisionFromGrade } from '@/lib/utils/competitor-division';
 
@@ -51,7 +51,7 @@ const formSchema = z.object({
 
 export function CompetitorForm({ onSuccess, variant = 'default', disabled = false, disabledTooltip }: { onSuccess?: () => void; variant?: 'default' | 'compact' | 'toolbar'; disabled?: boolean; disabledTooltip?: string }) {
   const [open, setOpen] = useState(false);
-  const [profileLink, setProfileLink] = useState<string | null>(null);
+  const [created, setCreated] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
   const [existingCompetitors, setExistingCompetitors] = useState<any[]>([]);
@@ -253,8 +253,7 @@ export function CompetitorForm({ onSuccess, variant = 'default', disabled = fals
         throw new Error(error?.message || 'Failed to create competitor');
       }
       
-      const { data } = await response.json();
-      setProfileLink(data.profileUpdateUrl);
+      setCreated(true);
       
       // Call onSuccess to refresh the competitors list
       onSuccess?.();
@@ -274,23 +273,16 @@ export function CompetitorForm({ onSuccess, variant = 'default', disabled = fals
     }
   }
 
-  const copyToClipboard = () => {
-    if (profileLink) {
-      navigator.clipboard.writeText(profileLink);
-      // You could add toast notification here
-    }
-  };
-
   const handleClose = () => {
     setOpen(false);
-    setProfileLink(null);
+    setCreated(false);
     form.reset();
     setEmailValidation({});
     setDivisionTouched(false);
   };
 
   const handleAddAnother = () => {
-    setProfileLink(null);
+    setCreated(false);
     form.reset();
     setEmailValidation({});
     setDivisionTouched(false);
@@ -322,26 +314,14 @@ export function CompetitorForm({ onSuccess, variant = 'default', disabled = fals
         <DialogHeader>
           <DialogTitle className="text-gray-900">Add New Competitor</DialogTitle>
           <DialogDescription className="text-gray-700">
-            Enter the competitor&apos;s basic information. They will receive a secure link to complete their profile.
+            Enter the competitor&apos;s basic information.
           </DialogDescription>
         </DialogHeader>
         
-        {profileLink ? (
+        {created ? (
           <div className="space-y-4">
             <div className="bg-green-50 border border-green-200 rounded-lg p-4">
-              <h4 className="font-semibold text-green-800 mb-2">Success!</h4>
-              <p className="text-sm text-green-700 mb-3">
-                Share this secure link with the competitor to complete their profile:
-              </p>
-              <div className="flex gap-2">
-                <Input value={profileLink} readOnly className="text-xs bg-white border-gray-300 text-gray-900" />
-                <Button size="sm" onClick={copyToClipboard}>
-                  <Copy className="h-4 w-4" />
-                </Button>
-              </div>
-              <p className="text-xs text-green-600 mt-2">
-                This link expires in 7 days
-              </p>
+              <p className="font-semibold text-green-800">Competitor added.</p>
             </div>
             <Button onClick={handleAddAnother} className="w-full bg-blue-600 hover:bg-blue-700">
               Add Another Competitor

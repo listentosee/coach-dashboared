@@ -2,15 +2,20 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { captureMessage } from '@sentry/nextjs';
 import StudentPage from './page';
+
+vi.mock('@sentry/nextjs', () => ({ captureMessage: vi.fn() }));
 
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(), from: vi.fn(), select: vi.fn(), eq: vi.fn(), single: vi.fn(),
+  readApproval: vi.fn(), insertAudit: vi.fn(),
+  unauthorized: vi.fn(() => { throw new Error('student unauthorized'); }),
   workload: vi.fn(), listStudentAnnouncements: vi.fn(), redirect: vi.fn((target: string) => { throw new Error(target); }),
 }));
 
 vi.mock('@/lib/students/announcements', () => ({ listStudentAnnouncements: mocks.listStudentAnnouncements }));
-vi.mock('next/navigation', () => ({ redirect: mocks.redirect }));
+vi.mock('next/navigation', () => ({ redirect: mocks.redirect, unauthorized: mocks.unauthorized }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({ auth: { getUser: mocks.getUser } }),
   getServiceRoleSupabaseClient: mocks.workload,
@@ -19,6 +24,7 @@ vi.mock('@/lib/supabase/server', () => ({
 const studentId = '00000000-0000-4000-8000-000000000001';
 const user = { id: studentId, app_metadata: { account_type: 'student' }, email: 'fixture@example.invalid' };
 const competitor = {
+  id: 'fixture-competitor',
   first_name: 'FixtureFirst',
   game_handle: 'cg-ab2cd3',
   coach_id: 'fixture-coach-id',
@@ -36,7 +42,17 @@ beforeEach(() => {
     id: 'fixture-announcement', subject: 'Fixture announcement', body_markdown: '**Fixture update**',
     published_at: '2026-12-05T19:30:00Z',
   }]);
-  mocks.from.mockReturnValue({ select: mocks.select });
+  mocks.readApproval.mockResolvedValue({ data: { is_approved: true }, error: null });
+  mocks.insertAudit.mockResolvedValue({ error: null });
+  mocks.from.mockImplementation((table: string) => {
+    if (table === 'activity_logs') return { insert: mocks.insertAudit };
+    if (table === 'profiles') return { select: () => ({ eq: () => ({ maybeSingle: mocks.readApproval }) }) };
+    return {
+      select: (projection: string) => projection === 'coach_id'
+        ? { eq: () => ({ maybeSingle: async () => ({ data: { coach_id: competitor.coach_id } }) }) }
+        : mocks.select(projection),
+    };
+  });
   mocks.select.mockReturnValue({ eq: mocks.eq });
   mocks.eq.mockReturnValue({ single: mocks.single });
   mocks.single.mockResolvedValue({ data: competitor, error: null });
@@ -66,8 +82,8 @@ it('renders the verified student’s name and handle from their own narrow proje
     'FixtureLast', 'fixture@example.invalid', 'fixture-personal@example.invalid',
     'fixture-private-profile-link', '/update-profile', '/api/competitors', 'fixture-coach-id',
   ]) expect(html).not.toContain(privateValue);
-  expect(mocks.from).toHaveBeenCalledExactlyOnceWith('competitors');
-  expect(mocks.select).toHaveBeenCalledExactlyOnceWith('first_name, game_handle, coach_id, status');
+  expect(mocks.from.mock.calls).toEqual([['competitors'], ['competitors'], ['profiles']]);
+  expect(mocks.select).toHaveBeenCalledExactlyOnceWith('id, first_name, game_handle, coach_id, status');
   expect(mocks.eq).toHaveBeenCalledExactlyOnceWith('auth_user_id', studentId);
   expect(mocks.getUser).toHaveBeenCalledBefore(mocks.workload);
 });
@@ -82,7 +98,7 @@ it('hides the game link when a completed profile has no handle', async () => {
 it('shows the coach-link instruction by itself while the profile is pending', async () => {
   mocks.single.mockResolvedValueOnce({ data: { ...competitor, status: 'pending' }, error: null });
   const { document } = await view();
-  expect(document.body.textContent).toBe('Finish your profile with the link from your coach');
+  expect(document.body.textContent).toBe('Ask your coach for your profile link.');
   expect(mocks.listStudentAnnouncements).not.toHaveBeenCalled();
   expect(document.querySelector('a')).toBeNull();
 });
@@ -101,4 +117,21 @@ it('gives a generic result for a lookup failure without exposing the database er
   expect(document.body.textContent).toContain('Your student dashboard is temporarily unavailable.');
   expect(html).not.toContain('fixture-sensitive database error');
   expect(document.querySelector('a')).toBeNull();
+});
+
+it('calls unauthorized and audits before reading announcements for an unapproved coach', async () => {
+  mocks.readApproval.mockResolvedValueOnce({ data: { is_approved: false, email: 'coach@example.invalid' } });
+
+  await expect(StudentPage()).rejects.toThrow('student unauthorized');
+  expect(mocks.unauthorized).toHaveBeenCalledOnce();
+  expect(mocks.listStudentAnnouncements).not.toHaveBeenCalled();
+  expect(mocks.insertAudit).toHaveBeenCalledExactlyOnceWith({
+    action: 'student_access_blocked',
+    entity_type: 'competitor',
+    entity_id: competitor.id,
+    metadata: { surface: 'student_dashboard' },
+  });
+  expect(captureMessage).toHaveBeenCalledExactlyOnceWith('Student access blocked', {
+    level: 'warning', tags: { surface: 'student_dashboard' },
+  });
 });

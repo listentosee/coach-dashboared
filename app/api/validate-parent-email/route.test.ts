@@ -1,7 +1,10 @@
+import { captureMessage } from '@sentry/nextjs';
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CredentialUnavailableError } from '@/lib/secrets'
 import { POST } from './route';
+
+vi.mock('@sentry/nextjs', () => ({ captureMessage: vi.fn() }));
 
 const mocks = vi.hoisted(() => ({ findActiveProfileUpdateToken: vi.fn(), deliverability: vi.fn(), serviceClient: vi.fn(), scopedClient: vi.fn() }));
 
@@ -16,6 +19,8 @@ vi.mock('@/lib/supabase/server', () => ({ getServiceRoleSupabaseClient: mocks.se
 vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: mocks.scopedClient }));
 vi.mock('@/lib/validation/email-deliverability', () => ({ checkEmailDeliverability: mocks.deliverability }));
 
+const readApproval = vi.fn();
+const insertAudit = vi.fn();
 const email = 'fixture@example.invalid';
 const scopedClient = { from: vi.fn() };
 
@@ -30,6 +35,14 @@ function check(profileToken?: string) {
 describe('parent email validation', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    readApproval.mockResolvedValue({ data: { is_approved: true }, error: null });
+    insertAudit.mockResolvedValue({ error: null });
+    scopedClient.from.mockImplementation((table: string) => ({
+      insert: insertAudit,
+      select: () => ({ eq: () => ({ maybeSingle: table === 'profiles'
+        ? readApproval
+        : async () => ({ data: { coach_id: 'fixture-coach' } }) }) }),
+    }));
     mocks.scopedClient.mockResolvedValue(scopedClient);
     mocks.findActiveProfileUpdateToken.mockResolvedValue(null);
     mocks.deliverability.mockResolvedValue({ isValid: true });
@@ -63,6 +76,24 @@ describe('parent email validation', () => {
     mocks.findActiveProfileUpdateToken.mockRejectedValue(new Error('verification unavailable'));
 
     expect((await check('fixture')).status).toBe(500);
+    expect(mocks.deliverability).not.toHaveBeenCalled();
+  });
+
+  it('returns 401 and audits when the coach is unapproved', async () => {
+    mocks.findActiveProfileUpdateToken.mockResolvedValue('competitor');
+    readApproval.mockResolvedValue({ data: { is_approved: false, email } });
+    const response = await check('fixture');
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ data: null, error: { code: 'UNAUTHORIZED', message: 'Unauthorized' } });
+    expect(insertAudit).toHaveBeenCalledExactlyOnceWith({
+      action: 'student_access_blocked',
+      entity_type: 'competitor',
+      entity_id: 'competitor',
+      metadata: { surface: 'parent_email_check' },
+    });
+    expect(captureMessage).toHaveBeenCalledExactlyOnceWith('Student access blocked', {
+      level: 'warning', tags: { surface: 'parent_email_check' },
+    });
     expect(mocks.deliverability).not.toHaveBeenCalled();
   });
 

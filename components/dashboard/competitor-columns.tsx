@@ -1,9 +1,10 @@
 "use client"
 
+import React from "react"
 import { ColumnDef } from "@tanstack/react-table"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Edit, UserCheck, Gamepad2, Ban, Link as LinkIcon, ChevronDown, ChevronUp, ChevronsUpDown, Send, FileText, Trophy, Zap, Clock } from "lucide-react"
+import { Edit, UserCheck, Gamepad2, Ban, KeyRound, Link as LinkIcon, ChevronDown, ChevronUp, ChevronsUpDown, Send, FileText, Trophy, Zap, Clock } from "lucide-react"
 import { emailTemplates } from "@/components/ui/email-composer"
 import { getStatusDisplayLabel, getStatusDescription, getComplianceHint, COMPETITOR_ACTION_HINTS as HINTS } from "@/lib/utils/competitor-status"
 import { ALL_COACHES_REASON, withDisabledReason } from "@/lib/utils/disabled-reason"
@@ -67,6 +68,7 @@ export const getStatusColor = (status: string) => {
 export const createCompetitorColumns = (
   onEdit: (id: string) => void,
   onRegenerateLink: (id: string) => Promise<string | null>,
+  { isApproved, onAccountLink }: { isApproved: boolean; onAccountLink: (id: string) => void },
   onRegister: (id: string) => void,
   registeringId: string | null,
   onDisable: (id: string) => void,
@@ -321,6 +323,8 @@ export const createCompetitorColumns = (
       const registerTooltip = competitor.game_platform_id ? HINTS.gameRegistered : HINTS.gameWaiting;
       const readOnlyReason = globalDisabled ? (disableTooltip || ALL_COACHES_REASON) : null;
       const actionReason = readOnlyReason ?? (isDisabled ? HINTS.inactive : null);
+      const linkReason = actionReason ?? (!isApproved ? 'Available after your registration is approved.' : null);
+      const linksDisabled = mergedDisabled || !isApproved;
       const statusOk = ['profile', 'in_the_game_not_compliant', 'complete', 'compliance'].includes((competitor.status || '').toLowerCase())
       const emailRegex = /.+@.+\..+/;
       const adultRecipient = (competitor.email_personal && emailRegex.test(competitor.email_personal)) || (competitor.email_school && emailRegex.test(competitor.email_school))
@@ -393,7 +397,7 @@ export const createCompetitorColumns = (
               <Edit className="h-4 w-4" />
             </Button>
           </HintTooltip>
-          <HintTooltip content={withDisabledReason(HINTS.profileLink, actionReason)} childFocusable={!mergedDisabled}>
+          <HintTooltip content={withDisabledReason(HINTS.profileLink, linkReason)} childFocusable={!linksDisabled}>
             <Button
               variant="ghost"
               size="sm"
@@ -426,13 +430,27 @@ export const createCompetitorColumns = (
                 }
               }}
               aria-label="Make a new profile link and email it"
-              className={`p-1 ${mergedDisabled ? 'text-meta-muted cursor-not-allowed' : 'text-meta-light hover:text-meta-accent'}`}
-              disabled={mergedDisabled}
-              aria-disabled={mergedDisabled}
+              className={`p-1 ${linksDisabled ? 'text-meta-muted cursor-not-allowed' : 'text-meta-light hover:text-meta-accent'}`}
+              disabled={linksDisabled}
+              aria-disabled={linksDisabled}
             >
               <LinkIcon className="h-4 w-4" />
             </Button>
           </HintTooltip>
+          {competitor.status !== 'pending' && (
+            <HintTooltip content={withDisabledReason('Account link', linkReason)} childFocusable={!linksDisabled}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => onAccountLink(competitor.id)}
+                aria-label="Account link"
+                className={`p-1 ${linksDisabled ? 'text-meta-muted cursor-not-allowed' : 'text-meta-light hover:text-meta-accent'}`}
+                disabled={linksDisabled}
+              >
+                <KeyRound aria-hidden="true" className="h-4 w-4" />
+              </Button>
+            </HintTooltip>
+          )}
           <HintTooltip content={registerTooltip} childFocusable={!registerDisabled}>
             <Button
               variant="ghost"

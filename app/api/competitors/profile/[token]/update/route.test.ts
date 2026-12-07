@@ -1,7 +1,10 @@
+import { captureMessage } from '@sentry/nextjs';
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CredentialUnavailableError } from '@/lib/secrets'
 import { PUT } from './route';
+
+vi.mock('@sentry/nextjs', () => ({ captureMessage: vi.fn() }));
 
 const mocks = vi.hoisted(() => ({
   findActiveProfileUpdateToken: vi.fn(),
@@ -43,6 +46,8 @@ vi.mock('@/lib/validation/email-deliverability', () => ({
   checkEmailDeliverability: mocks.checkEmailDeliverability,
 }));
 
+const readApproval = vi.fn();
+const insertAudit = vi.fn();
 let fixtureClient = 0;
 const scopedClient = { from: mocks.from };
 
@@ -61,6 +66,8 @@ function updateProfile(parentEmail?: string, captchaToken: string | null = 'fixt
 describe('competitor profile token update', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    readApproval.mockResolvedValue({ data: { is_approved: true }, error: null });
+    insertAudit.mockResolvedValue({ error: null });
     fixtureClient += 1;
     mocks.requestHostnames.mockReturnValue(['dashboard.example.invalid']);
     mocks.verifyTurnstile.mockResolvedValue(true);
@@ -71,7 +78,16 @@ describe('competitor profile token update', () => {
       maybeSingle: mocks.maybeSingle,
       update: mocks.update.mockImplementation(() => query),
     };
-    mocks.from.mockReturnValue(query);
+    mocks.from.mockImplementation((table: string) => {
+      if (table === 'activity_logs') return { insert: insertAudit };
+      if (table === 'profiles') return { select: () => ({ eq: () => ({ maybeSingle: readApproval }) }) };
+      return {
+        ...query,
+        select: (projection: string) => projection === 'coach_id'
+          ? { eq: () => ({ maybeSingle: async () => ({ data: { coach_id: 'fixture-coach' } }) }) }
+          : query,
+      };
+    });
     mocks.scopedClient.mockResolvedValue(scopedClient);
     mocks.serviceClient.mockReturnValue(scopedClient);
     mocks.calculateCompetitorStatus.mockReturnValue('pending');
@@ -169,7 +185,26 @@ describe('competitor profile token update', () => {
     });
   });
 
-  it('saves through coach_app for a visitor carrying student cookies and issues activation once', async () => {
+  it('returns 401 and audits when the coach is unapproved', async () => {
+    mocks.findActiveProfileUpdateToken.mockResolvedValue('fixture');
+    readApproval.mockResolvedValue({ data: { is_approved: false, email: 'coach@example.invalid' } });
+    const response = await updateProfile();
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ data: null, error: { code: 'UNAUTHORIZED', message: 'Unauthorized' } });
+    expect(insertAudit).toHaveBeenCalledExactlyOnceWith({
+      action: 'student_access_blocked',
+      entity_type: 'competitor',
+      entity_id: 'fixture',
+      metadata: { surface: 'profile_update' },
+    });
+    expect(captureMessage).toHaveBeenCalledExactlyOnceWith('Student access blocked', {
+      level: 'warning', tags: { surface: 'profile_update' },
+    });
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.provisionStudentAccount).not.toHaveBeenCalled();
+  });
+
+  it('saves through coach_app for a visitor carrying student cookies and provisions the account without issuing activation', async () => {
     mocks.findActiveProfileUpdateToken.mockResolvedValue('fixture');
     mocks.maybeSingle
       .mockResolvedValueOnce({ data: { parent_email: null }, error: null })
@@ -181,16 +216,16 @@ describe('competitor profile token update', () => {
 
     const response = await updateProfile();
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ data: { activation: { token: 'synthetic-activation', handle: 'cg-ab2cd3' } } });
+    expect((await response.json()).data).not.toHaveProperty('activation');
     expect(mocks.scopedClient).toHaveBeenCalledExactlyOnceWith('coach_app');
     expect(mocks.findActiveProfileUpdateToken).toHaveBeenCalledExactlyOnceWith('fixture-token', scopedClient);
     expect(mocks.serviceClient).not.toHaveBeenCalled();
     expect(mocks.provisionStudentAccount).toHaveBeenCalledExactlyOnceWith(scopedClient, 'fixture');
-    expect(mocks.issueActivationToken).toHaveBeenCalledExactlyOnceWith(scopedClient, 'fixture');
+    expect(mocks.issueActivationToken).not.toHaveBeenCalled();
 
     const replay = await updateProfile();
     expect(replay.status).toBe(404);
-    expect(mocks.issueActivationToken).toHaveBeenCalledOnce();
+    expect(mocks.issueActivationToken).not.toHaveBeenCalled();
   });
 
   it('keeps a completed profile save successful if account provisioning fails', async () => {

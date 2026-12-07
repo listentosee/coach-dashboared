@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -63,7 +63,6 @@ interface CompetitorProfile {
 
 export default function UpdateProfilePage() {
   const params = useParams();
-  const router = useRouter();
   const [profile, setProfile] = useState<CompetitorProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
@@ -271,14 +270,6 @@ export default function UpdateProfilePage() {
         throw new Error(errorData?.message || 'Failed to update profile');
       }
 
-      const { data } = await response.json().catch(() => ({}));
-      const activation = data?.activation;
-      if (typeof activation?.token === 'string' && typeof activation?.handle === 'string') {
-        const fragment = new URLSearchParams({ t: activation.token, h: activation.handle });
-        router.replace(`/auth/activate#${fragment}`);
-        return;
-      }
-
       setSuccess(true);
     } catch (error: unknown) {
       setError(error instanceof Error ? error.message : 'Failed to update profile');
@@ -348,7 +339,7 @@ export default function UpdateProfilePage() {
       <div className="min-h-screen flex items-center justify-center">
         <Card className="max-w-md">
           <CardHeader>
-            <CardTitle className="text-green-600">Profile Updated!</CardTitle>
+            <CardTitle className="text-green-600">Your profile is saved</CardTitle>
             <CardDescription>
               Your profile has been successfully updated. You can now close this page.
             </CardDescription>

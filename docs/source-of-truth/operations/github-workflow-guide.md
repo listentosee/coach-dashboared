@@ -1,7 +1,7 @@
 # GitHub Change Management Workflow Guide
 ## Production-Level Development with Preview Environments
 
-> **Current practice (2026-05):** the team’s default workflow is feature branch → PR → Vercel preview deploy + Supabase preview DB branch → squash-merge to `main`. The local-Supabase-via-Docker workflow described under PREREQUISITES is documented for completeness but is **not** how schema changes ship today. Migrations in `supabase/migrations/` are applied automatically: to the preview branch when a PR is opened, and to production when it merges into `main`. Do not apply them by hand. See [`db-migration-runbook.md`](./db-migration-runbook.md) for the canonical migration workflow.
+> **Current practice (2026-12-06):** the team’s default workflow is feature branch → PR → Vercel preview deploy → squash-merge to `main`. Supabase no longer creates a preview database per PR: automatic branching was turned off on 2026-12-06. Replay migrations on the local Supabase stack (`supabase db reset`) before merge. Migrations in `supabase/migrations/` are applied to production automatically when the PR merges into `main`. Do not apply them by hand. See [`db-migration-runbook.md`](./db-migration-runbook.md) for the canonical migration workflow.
 
 ---
 
@@ -106,15 +106,14 @@ git push origin feature-branch-name
 **In Cursor:** Source Control panel → "Create Pull Request" button
 
 **What happens automatically:**
-- **Supabase** creates preview database branch
-- **Supabase** runs migrations from `./supabase/migrations/`
-- **Supabase** seeds data from `./supabase/seed.sql`
-- **Vercel** updates preview deployment environment variables to point to Supabase preview branch
+- **Vercel** builds a preview deployment. It reads the production Supabase project with public keys only.
+- **Supabase** creates no preview database (automatic branching is off since 2026-12-06).
 
 ### 7. Test in Preview Environment
 - Click Vercel preview URL from GitHub PR
-- Verify all functionality works with preview database
-- Additional commits trigger new deployments + incremental migrations
+- Verify the change works in the preview deployment
+- Verify migrations with a local replay (`supabase db reset`), as the migration runbook describes
+- Additional commits trigger new deployments
 - Repeat steps 3-5 as needed
 
 ### 8. Merge Pull Request
@@ -123,9 +122,9 @@ git push origin feature-branch-name
 **What happens automatically:**
 - **GitHub** squash-merges the feature branch into `main`.
 - **Vercel** deploys `main` to production (`coach.cyber-guild.org`).
-- **Supabase** applies the PR's pending migrations to production, then tears down the preview branch.
+- **Supabase** applies the PR's pending migrations to production.
 
-**Merging a migration is a production schema change.** Confirm the Supabase Preview check is green first, and never apply the same SQL to production by hand: a manual apply puts production's migration ledger out of step with `supabase/migrations/` and breaks later deployments (see [`db-migration-runbook.md`](./db-migration-runbook.md)).
+**Merging a migration is a production schema change.** Confirm the migrations replay cleanly from an empty database first, and never apply the same SQL to production by hand: a manual apply puts production's migration ledger out of step with `supabase/migrations/` and breaks later deployments (see [`db-migration-runbook.md`](./db-migration-runbook.md)).
 
 ### 9. Update Local Repository
 ```bash
@@ -210,7 +209,8 @@ They provide an identical production environment for testing without risking liv
 
 ---
 
-**Last verified:** 2026-12-01 against commit `2579184a` (migration statements only; the rest stands as verified 2026-05-03 against `84d367e8`). The application environment names were verified on 2026-12-01 against the cutover source.
+**Last verified:** 2026-12-06: automatic branching off; the Supabase branch list shows only `main`. Before that, 2026-12-01 against commit `2579184a` (migration statements only; the rest stands as verified 2026-05-03 against `84d367e8`). The application environment names were verified on 2026-12-01 against the cutover source.
+**Notes (2026-12-06):** Supabase automatic branching turned off. Removed the per-PR preview database from the PR and merge steps; migrations now replay locally before merge.
 **Notes (2026-12-01):** Corrected the "merge PR" section and the top-of-doc note. Production migrations are applied by the Supabase GitHub integration on merge, not by hand; the earlier statement to the contrary was wrong.
 **Notes (2026-05-03):** Added a top-of-doc clarifier that the local-Supabase-via-Docker workflow is documented but not the team’s default path; updated env-var examples to use the post-2026-05-02 modern Supabase key names (`SUPABASE_SECRET_KEY`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`); corrected the "merge PR" section — production migrations are run manually in the Supabase Dashboard, not auto-applied; called out squash-merge as the project convention.
 

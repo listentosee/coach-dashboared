@@ -13,6 +13,13 @@ export class StudentAccountConflictError extends Error {
   }
 }
 
+export class StudentActivationDeniedError extends Error {
+  constructor() {
+    super("Student activation is not allowed");
+    this.name = "StudentActivationDeniedError";
+  }
+}
+
 async function readStudentAuthLink(
   supabase: AnySupabaseClient,
   competitorId: string,
@@ -85,17 +92,19 @@ function hashActivationToken(token: string): string {
 export async function issueActivationToken(
   supabase: AnySupabaseClient,
   competitorId: string,
-): Promise<string> {
+): Promise<{ token: string; expiresAt: string }> {
   if (!await readStudentAuthLink(supabase, competitorId)) throw new Error("Student account is unavailable");
 
   const token = randomBytes(32).toString("base64url");
+  const expiresAt = new Date(Date.now() + activationLifetimeMs).toISOString();
   const { error } = await supabase.from("student_activations").insert({
     competitor_id: competitorId,
     token_hash: hashActivationToken(token),
-    expires_at: new Date(Date.now() + activationLifetimeMs).toISOString(),
+    expires_at: expiresAt,
   });
+  if (error?.code === "42501") throw new StudentActivationDeniedError();
   if (error) throw new Error("Could not issue student activation");
-  return token;
+  return { token, expiresAt };
 }
 
 export async function redeemActivationToken(

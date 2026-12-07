@@ -4,12 +4,15 @@ import { SignedXml } from 'xml-crypto';
 import { SKILLBIT_ACS_URL, SKILLBIT_RELAY_STATE } from '@/lib/integrations/game-platform/saml/constants';
 import { makeSamlFixtureKeys } from '@/lib/integrations/game-platform/saml/fixtures/signing-keys';
 import { CredentialUnavailableError } from '@/lib/secrets/errors';
+import { captureMessage } from '@sentry/nextjs';
 import { GET } from './route';
+
+vi.mock('@sentry/nextjs', () => ({ captureMessage: vi.fn() }));
 
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(), resolveWorkloadRole: vi.fn(), createScopedServerClient: vi.fn(), getWorkload: vi.fn(), from: vi.fn(),
   eq: vi.fn(), select: vi.fn(), maybeSingle: vi.fn(), insert: vi.fn(), ensureGameHandle: vi.fn(),
-  readCredential: vi.fn(), logError: vi.fn(),
+  readApproval: vi.fn(), readCredential: vi.fn(), logError: vi.fn(),
 }));
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -40,7 +43,19 @@ beforeEach(() => {
   mocks.getUser.mockResolvedValue({ data: { user }, error: null });
   mocks.resolveWorkloadRole.mockResolvedValue('coach_student');
   mocks.getWorkload.mockReturnValue({ from: mocks.from });
-  mocks.from.mockReturnValue({ select: mocks.select, insert: mocks.insert });
+  mocks.readApproval.mockResolvedValue({ data: { is_approved: true }, error: null });
+  mocks.from.mockImplementation((table: string) => ({
+    select: (projection: string) => {
+      if (projection === 'coach_id') return {
+        eq: () => ({ maybeSingle: async () => ({ data: { coach_id: 'fixture-coach' } }) }),
+      };
+      if (table === 'profiles' && projection === 'is_approved') return {
+        eq: () => ({ maybeSingle: mocks.readApproval }),
+      };
+      return mocks.select(projection);
+    },
+    insert: mocks.insert,
+  }));
   mocks.select.mockReturnValue({ eq: mocks.eq });
   mocks.eq.mockReturnValue({ maybeSingle: mocks.maybeSingle });
   mocks.maybeSingle.mockResolvedValue({ data: competitor, error: null });
@@ -139,6 +154,7 @@ it.each([['coach', 'coach_app'], ['admin', 'coach_admin']])(
     mocks.maybeSingle.mockResolvedValueOnce({ data: { id: userId, first_name: 'Fixture', game_handle: null, role }, error: null });
     mocks.ensureGameHandle.mockResolvedValueOnce(handle);
     expect((await GET(request, {})).status).toBe(200);
+    expect(mocks.readApproval).not.toHaveBeenCalled();
     expect(mocks.resolveWorkloadRole).toHaveBeenCalledBefore(mocks.getWorkload);
     expect(mocks.getWorkload).toHaveBeenCalledTimes(1);
     expect(mocks.createScopedServerClient).not.toHaveBeenCalled();
@@ -159,4 +175,22 @@ it('refuses an administrator whose resolved session role falls back to the coach
   expect((await GET(request, {})).status).toBe(403);
   expect(mocks.ensureGameHandle).not.toHaveBeenCalled();
   expect(mocks.readCredential).not.toHaveBeenCalled();
+});
+
+it('returns 401 and audits before reading signing keys for a student of an unapproved coach', async () => {
+  mocks.readApproval.mockResolvedValueOnce({ data: { is_approved: false, email: 'coach@example.invalid' } });
+
+  const response = await GET(request, {});
+  expect(response.status).toBe(401);
+  expect(await response.json()).toEqual({ data: null, error: { code: 'UNAUTHORIZED', message: 'Unauthorized' } });
+  expect(mocks.readCredential).not.toHaveBeenCalled();
+  expect(mocks.insert).toHaveBeenCalledExactlyOnceWith({
+    action: 'student_access_blocked',
+    entity_type: 'competitor',
+    entity_id: competitorId,
+    metadata: { surface: 'saml_launch' },
+  });
+  expect(captureMessage).toHaveBeenCalledExactlyOnceWith('Student access blocked', {
+    level: 'warning', tags: { surface: 'saml_launch' },
+  });
 });

@@ -7,6 +7,7 @@ import { ensureGameHandle } from '@/lib/identity/game-handle';
 import { GAME_HANDLE_PATTERN } from '@/lib/identity/game-handle-format';
 import { SKILLBIT_ACS_URL, SKILLBIT_RELAY_STATE } from '@/lib/integrations/game-platform/saml/constants';
 import { buildSamlResponse, escapeXml, signSamlResponse, type SamlSubject } from '@/lib/integrations/game-platform/saml/response';
+import { assertStudentCoachApproved } from '@/lib/students/coach-approval';
 import { logger } from '@/lib/logging/safe-logger';
 import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import { ScopedIdentityUnavailableError } from '@/lib/supabase/scoped-token';
@@ -77,6 +78,7 @@ export const GET = apiHandler(async () => {
         .eq('auth_user_id', user.id)
         .maybeSingle();
       if (error) throw error;
+      if (competitor) await assertStudentCoachApproved(supabase, 'saml_launch', competitor.id);
       if (competitor?.status === 'pending') return apiError('FORBIDDEN', 'Finish your profile first.', 403);
       if (!competitor?.game_handle) return accountNotReady();
       return await launch({

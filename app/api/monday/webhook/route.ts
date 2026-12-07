@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
   try {
     const supabase = getServiceRoleSupabaseClient()
     const { data: profile, error: profileError } = await supabase
-      .from('profiles').select('id, email, last_name')
+      .from('profiles').select('id, email, last_name, disabled_at')
       .eq('monday_coach_id', pulseId).eq('role', 'coach')
       .eq('coach_registration_pending', false).eq('registration_meta->>version', '2')
       .maybeSingle()
@@ -77,7 +77,16 @@ export async function POST(request: NextRequest) {
       logger.warn('Monday welcome webhook', { reason: 'profile_lookup_failed' })
       return NextResponse.json({ error: 'Recipient lookup failed' }, { status: 502 })
     }
-    if (!profile?.email) return ignored()
+    if (!profile?.email || profile.disabled_at) return ignored()
+
+    const { data: approved, error: approvalError } = await supabase
+      .from('profiles').update({ is_approved: true })
+      .eq('id', profile.id).is('disabled_at', null).select('id').maybeSingle()
+    if (approvalError) {
+      logger.warn('Monday welcome webhook', { reason: 'approval_write_failed' })
+      return NextResponse.json({ error: 'Coach approval failed' }, { status: 502 })
+    }
+    if (!approved) return ignored()
 
     const { data: receipts, error: receiptError } = await supabase
       .from('activity_logs').select('id').eq('user_id', profile.id)

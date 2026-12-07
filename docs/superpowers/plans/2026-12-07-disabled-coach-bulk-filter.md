@@ -97,7 +97,7 @@
 
 **Contract preservation:** every replaced function keeps signature, return columns, definer setting, `search_path` and grants; admins are never filtered; an enabled coach's inserts, team writes, DMs and digests behave as before; `guard_profile_privileged_columns` is not replaced.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `Guard disabled coaches in the database`
 
 - [ ] **Step 1: Write the assertion file** (pattern: `20261207000000_coach_approval_gate.assert.sql`; `BEGIN … ROLLBACK`; fixtures are an enabled coach, a disabled coach with no records, and an admin, created through `auth.users`). Assertions:
   - As the admin, `create_announcement_and_broadcast('t','b')` and the one-argument overload each create a conversation whose members are exactly the enabled coach and the admin among the fixtures.

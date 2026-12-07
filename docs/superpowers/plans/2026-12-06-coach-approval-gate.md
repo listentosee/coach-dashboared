@@ -91,10 +91,10 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
 
 **Contract preservation:** admin-created coaches and admins stay approved; regenerate keeps its signature and admin acting-coach path; `coach_app` keeps SELECT/UPDATE on `student_activations`; no grant reaches `anon`/`PUBLIC`.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `Gate student link minting on coach approval`
 
-- [ ] **Step 1: Write the assertion file** (pattern: `__tests__/20261205120300_student_accounts.assert.sql`, `BEGIN … ROLLBACK`). Assertions:
-  - Inserting a `competitors` row as `coach_app` leaves `profile_update_token` and `profile_update_token_expires` null.
+- [x] **Step 1: Write the assertion file** (pattern: `__tests__/20261205120300_student_accounts.assert.sql`, `BEGIN … ROLLBACK`). Assertions:
+  - Inserting a `competitors` row as its authenticated coach owner leaves `profile_update_token` and `profile_update_token_expires` null.
   - `regenerate_competitor_profile_link` returns 0 rows when the coach has `is_approved = false` (both direct and admin acting-coach), 1 row when true.
   - `handle_new_user` on a self-registration-shaped `auth.users` insert yields `is_approved = false`; on an invited user, `true`.
   - `UPDATE profiles SET is_approved = true, disabled_at = now()` raises `check_violation`.
@@ -103,9 +103,9 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
   - `has_column_privilege('coach_student','public.profiles','is_approved','SELECT')` and `…'id'…` true; any other `profiles` column false; `has_table_privilege('anon'|'PUBLIC', 'public.profiles', 'SELECT')` false.
   - After backfill: no `role = 'coach'` profile with `registration_meta->>'version' = '2'`, `is_approved = true` and no `activity_logs` row `action = 'coach_registration_email_sent' AND metadata->>'kind' = 'welcome'`.
 
-- [ ] **Step 2: Run it against a disposable replay; confirm it fails** on the first assertion (trigger still mints).
+- [x] **Step 2: Run it against a disposable replay; confirm it fails** on the first assertion (trigger still mints).
 
-- [ ] **Step 3: Write the migration**, one transaction, `SET LOCAL lock_timeout = '5s'`:
+- [x] **Step 3: Write the migration**, one transaction, `SET LOCAL lock_timeout = '5s'`:
   1. `ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS disabled_at timestamptz;`
   2. `ALTER TABLE public.profiles ADD CONSTRAINT profiles_disabled_not_approved CHECK (NOT (is_approved AND disabled_at IS NOT NULL));`
   3. Replace `guard_profile_privileged_columns` with the `20261204033500` body plus `OR NEW.disabled_at IS NOT NULL` (INSERT) and `OR NEW.disabled_at IS DISTINCT FROM OLD.disabled_at` (UPDATE).
@@ -116,9 +116,9 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
   8. `GRANT SELECT (id, is_approved) ON public.profiles TO coach_student; CREATE POLICY central_student_select_profiles ON public.profiles FOR SELECT TO coach_student USING (true);`
   9. Backfill, in this order: clear `profile_update_token`/`_expires` on competitors of the target coaches; delete unused `student_activations` (`used_at IS NULL`) of their competitors; set `is_approved = false` on the target coaches. Target coaches: `role = 'coach' AND registration_meta->>'version' = '2' AND NOT EXISTS (activity_logs welcome receipt for p.id)`.
 
-- [ ] **Step 4: Run the assertion file on the replay; all pass.**
-- [ ] **Step 5: `pnpm db:roles:check`**; refresh only tracked files' fingerprints if it flags this file.
-- [ ] **Step 6: Commit** (`SOT: none — SOT lands in Task 9`).
+- [x] **Step 4: Run the assertion file on the replay; all pass.**
+- [x] **Step 5: `pnpm db:roles:check`**; refresh only tracked files' fingerprints if it flags this file.
+- [x] **Step 6: Commit** (`SOT: none — SOT lands in Task 9`).
 - [ ] **Step 7: After the PR preview branch replays,** run the assertion file there, then query the production catalog read-only for `anon`/`PUBLIC` privileges on `profiles` (expect none). Record both outputs in the PR.
 
 ### Task 2: The gate helper

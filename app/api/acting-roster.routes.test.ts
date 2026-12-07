@@ -378,7 +378,7 @@ const routeCases: RosterCase[] = [
   {
     route: 'POST /game-platform/teams/[id]/sync',
     invoke: () => syncGameTeam(request('POST', '?dryRun=true'), params({ id: team })),
-    active: 200, ended: 404,
+    active: 403, ended: 404,
   },
   {
     route: 'GET /releases/paged', invoke: () => listPagedReleases(request('GET'), {}), active: 200, ended: 200,

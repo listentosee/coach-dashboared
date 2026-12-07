@@ -74,15 +74,17 @@ export const PUT = apiHandler(async (
       return apiError('INTERNAL_ERROR', "Failed to update team", 500);
     }
 
-    let gamePlatformSync: any = null;
-    try {
-      gamePlatformSync = await syncTeamWithGamePlatform({
-        supabase,
-        teamId,
-      });
-    } catch (syncError: any) {
-      logger.error('Game Platform team sync failed after update');
-      gamePlatformSync = { error: 'Could not sync the team with Game Platform' };
+    let gamePlatformSync: Awaited<ReturnType<typeof syncTeamWithGamePlatform>> | { error: string } | null = null;
+    if (roster.actor !== 'assistant') {
+      try {
+        gamePlatformSync = await syncTeamWithGamePlatform({
+          supabase,
+          teamId,
+        });
+      } catch {
+        logger.error('Game Platform team sync failed after update');
+        gamePlatformSync = { error: 'Could not sync the team with Game Platform' };
+      }
     }
 
     return NextResponse.json(success({ team, gamePlatformSync }));

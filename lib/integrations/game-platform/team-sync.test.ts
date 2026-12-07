@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { readCredential } from '@/lib/secrets';
 import type { GamePlatformClient } from './client';
 import type { AnySupabaseClient } from './service';
 
@@ -162,6 +163,7 @@ it('keeps coach provisioning and roster assignment for the opted-in trusted bulk
   });
 
   expect(enqueueJob).not.toHaveBeenCalled();
+  expect(repository.getGamePlatformProfile).toHaveBeenCalledExactlyOnceWith(context.supabase, { coachId });
   expect(context.remote.createUser).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ syned_user_id: coachId }));
   expect(repository.upsertGamePlatformProfile).toHaveBeenCalledExactlyOnceWith(context.supabase, expect.objectContaining({
     coachId,
@@ -172,4 +174,61 @@ it('keeps coach provisioning and roster assignment for the opted-in trusted bulk
     syned_team_id: teamId,
     syned_user_id: competitorId,
   });
+});
+
+it.each([false, true])('skips a linked team under a different coach mapping before calling the provider (trusted: %s)', async (allowCoachProvisioning) => {
+  const { syncTeamWithGamePlatform } = await import('./service');
+  const context = fixture({ linkedTeam: true, cachedCoachId: staleCoachId });
+  repository.getGamePlatformProfile.mockResolvedValue({ synced_user_id: coachId, status: 'user_created' });
+
+  await expect(syncTeamWithGamePlatform({ ...context, teamId, allowCoachProvisioning })).resolves.toMatchObject({
+    status: 'skipped_coach_reassignment_pending',
+    team: { id: teamId, syned_coach_user_id: staleCoachId },
+  });
+
+  expect(repository.getGamePlatformProfile).toHaveBeenCalledExactlyOnceWith(context.supabase, { coachId });
+  for (const method of Object.values(context.remote)) expect(method).not.toHaveBeenCalled();
+  expect(context.teamWrites).not.toHaveBeenCalled();
+  expect(enqueueJob).not.toHaveBeenCalled();
+});
+
+it('counts a linked team held for coach reassignment as skipped', async () => {
+  const { syncAllTeamsWithGamePlatform } = await import('./service');
+  const context = fixture({ linkedTeam: true, cachedCoachId: staleCoachId });
+  repository.getGamePlatformProfile.mockResolvedValue({ synced_user_id: coachId, status: 'approved' });
+
+  await expect(syncAllTeamsWithGamePlatform(context)).resolves.toMatchObject({
+    total: 1,
+    synced: 0,
+    skipped: 1,
+    results: [{ teamId, status: 'skipped_coach_reassignment_pending' }],
+  });
+
+  for (const method of Object.values(context.remote)) expect(method).not.toHaveBeenCalled();
+});
+
+it('also holds an existing team linked only through its persisted team mapping', async () => {
+  const { syncTeamWithGamePlatform } = await import('./service');
+  const context = fixture({ cachedCoachId: staleCoachId });
+  repository.getGamePlatformProfile.mockResolvedValue({ synced_user_id: coachId, status: 'approved' });
+  repository.getGamePlatformTeamByTeamId.mockResolvedValue({ synced_team_id: teamId });
+
+  await expect(syncTeamWithGamePlatform({ ...context, teamId })).resolves.toMatchObject({
+    status: 'skipped_coach_reassignment_pending',
+  });
+
+  expect(context.remote.createTeam).not.toHaveBeenCalled();
+  expect(context.remote.getTeamAssignments).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('determines a known reassignment hold without opening provider credentials (trusted: %s)', async (allowCoachProvisioning) => {
+  const { syncTeamWithGamePlatform } = await import('./service');
+  const { supabase } = fixture({ linkedTeam: true, cachedCoachId: staleCoachId });
+  repository.getGamePlatformProfile.mockResolvedValue({ synced_user_id: coachId, status: 'approved' });
+
+  await expect(syncTeamWithGamePlatform({ supabase, teamId, allowCoachProvisioning })).resolves.toMatchObject({
+    status: 'skipped_coach_reassignment_pending',
+  });
+
+  expect(readCredential).not.toHaveBeenCalled();
 });

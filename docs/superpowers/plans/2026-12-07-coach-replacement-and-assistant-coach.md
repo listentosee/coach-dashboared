@@ -307,7 +307,7 @@
 ### Task 7: Game platform after a transfer
 
 **Files:**
-- Modify: `lib/integrations/game-platform/service.ts` (+ test), `app/api/game-platform/teams/[id]/sync/route.ts` (+ test)
+- Modify: `lib/integrations/game-platform/service.ts` (+ test), `app/api/game-platform/teams/[id]/sync/route.ts` (+ test), and the team creation, update and member change routes with their tests.
 
 **Interfaces:**
 - Produces: `SyncTeamResult.status` gains `'skipped_coach_reassignment_pending'`.
@@ -320,9 +320,9 @@
 
 **Verification contract:** `pnpm vitest run lib/integrations/game-platform app/api/game-platform` passes with the client mocked.
 
-**Contract preservation:** a team that was never transferred syncs exactly as today.
+**Contract preservation:** a team that was never transferred syncs for its head coach or an admin as before. Scott’s D14 decision keeps assistant edits local and directs an assistant who requests sync to the head coach or an admin.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `Hold game platform sync for transferred teams`
 
 - [ ] **Step 1: Failing test:** a team whose stored `syned_coach_user_id` differs from its current owner's game platform ID is not sent to the platform; the result is the new skip status and the job's `skipped` count rises by one.
 - [ ] **Step 2: Implement the check before the client call. Run; pass. Commit** `Hold game platform sync for transferred teams`.

@@ -475,7 +475,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 865,
+      "line": 883,
       "column": 7,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -483,7 +483,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1344,
+      "line": 1362,
       "column": 7,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -491,7 +491,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1450,
+      "line": 1468,
       "column": 7,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -499,7 +499,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1703,
+      "line": 1721,
       "column": 7,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -507,7 +507,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 2034,
+      "line": 2052,
       "column": 7,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -10867,7 +10867,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 278,
+      "line": 287,
       "column": 59,
       "kind": "table",
       "object": "public.profiles",
@@ -10917,7 +10917,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 325,
+      "line": 334,
       "column": 40,
       "kind": "table",
       "object": "public.profiles",
@@ -10973,7 +10973,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 352,
+      "line": 361,
       "column": 45,
       "kind": "table",
       "object": "public.competitors",
@@ -11023,7 +11023,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 379,
+      "line": 388,
       "column": 50,
       "kind": "table",
       "object": "public.teams",
@@ -11178,7 +11178,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 392,
+      "line": 401,
       "column": 59,
       "kind": "table",
       "object": "public.profiles",
@@ -11333,7 +11333,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 503,
+      "line": 521,
       "column": 60,
       "kind": "table",
       "object": "public.team_members",
@@ -11488,7 +11488,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 525,
+      "line": 543,
       "column": 78,
       "kind": "table",
       "object": "public.competitors",
@@ -11643,7 +11643,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 563,
+      "line": 581,
       "column": 66,
       "kind": "table",
       "object": "public.competitors",
@@ -11798,7 +11798,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 695,
+      "line": 713,
       "column": 9,
       "kind": "table",
       "object": "public.competitors",
@@ -11851,7 +11851,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 741,
+      "line": 759,
       "column": 33,
       "kind": "table",
       "object": "public.teams",
@@ -12012,7 +12012,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 773,
+      "line": 791,
       "column": 9,
       "kind": "table",
       "object": "public.teams",
@@ -12170,7 +12170,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 809,
+      "line": 827,
       "column": 33,
       "kind": "table",
       "object": "public.game_platform_stats",
@@ -12186,7 +12186,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 1344,
+          "line": 1362,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -12228,7 +12228,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 833,
+      "line": 851,
       "column": 45,
       "kind": "table",
       "object": "public.competitors",
@@ -12295,7 +12295,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 880,
+      "line": 898,
       "column": 41,
       "kind": "table",
       "object": "public.game_platform_sync_state",
@@ -12345,7 +12345,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 889,
+      "line": 907,
       "column": 39,
       "kind": "table",
       "object": "public.game_platform_sync_state",
@@ -12395,7 +12395,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 998,
+      "line": 1016,
       "column": 52,
       "kind": "table",
       "object": "public.game_platform_sync_state",
@@ -12420,7 +12420,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 865,
+          "line": 883,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -12462,7 +12462,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1032,
+      "line": 1050,
       "column": 54,
       "kind": "table",
       "object": "public.game_platform_sync_state",
@@ -12481,7 +12481,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 865,
+          "line": 883,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -12523,7 +12523,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1073,
+      "line": 1091,
       "column": 11,
       "kind": "table",
       "object": "public.game_platform_challenge_solves",
@@ -12537,7 +12537,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 865,
+          "line": 883,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -12579,7 +12579,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1079,
+      "line": 1097,
       "column": 11,
       "kind": "table",
       "object": "public.game_platform_flash_ctf_events",
@@ -12593,129 +12593,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 865,
-          "column": 7,
-          "origin": "scoped",
-          "factory": "getServiceRoleSupabaseClient",
-          "role": "verified-session"
-        },
-        {
-          "path": "lib/jobs/runner.ts",
-          "line": 30,
-          "column": 20,
-          "origin": "scoped",
-          "factory": "getServiceRoleSupabaseClient",
-          "role": "verified-session"
-        }
-      ],
-      "unresolvedOrigin": false,
-      "ingresses": [
-        {
-          "path": "app/api/admin/jobs/run-worker/route.ts",
-          "line": 10,
-          "column": 32,
-          "entry": "POST",
-          "evidence": [
-            {
-              "path": "app/api/admin/jobs/run-worker/route.ts",
-              "line": 14,
-              "column": 54,
-              "check": "session-getUser"
-            }
-          ]
-        },
-        {
-          "path": "app/api/jobs/run/route.ts",
-          "line": 46,
-          "column": 36,
-          "entry": "POST",
-          "evidence": []
-        }
-      ]
-    },
-    {
-      "path": "lib/integrations/game-platform/service.ts",
-      "line": 1181,
-      "column": 45,
-      "kind": "table",
-      "object": "public.game_platform_challenge_solves",
-      "verbs": [
-        "upsert"
-      ],
-      "projections": [],
-      "embeds": [],
-      "argumentKeys": null,
-      "writeColumns": [
-        {
-          "verb": "upsert",
-          "columns": null
-        }
-      ],
-      "origins": [
-        {
-          "path": "lib/integrations/game-platform/service.ts",
-          "line": 865,
-          "column": 7,
-          "origin": "scoped",
-          "factory": "getServiceRoleSupabaseClient",
-          "role": "verified-session"
-        },
-        {
-          "path": "lib/jobs/runner.ts",
-          "line": 30,
-          "column": 20,
-          "origin": "scoped",
-          "factory": "getServiceRoleSupabaseClient",
-          "role": "verified-session"
-        }
-      ],
-      "unresolvedOrigin": false,
-      "ingresses": [
-        {
-          "path": "app/api/admin/jobs/run-worker/route.ts",
-          "line": 10,
-          "column": 32,
-          "entry": "POST",
-          "evidence": [
-            {
-              "path": "app/api/admin/jobs/run-worker/route.ts",
-              "line": 14,
-              "column": 54,
-              "check": "session-getUser"
-            }
-          ]
-        },
-        {
-          "path": "app/api/jobs/run/route.ts",
-          "line": 46,
-          "column": 36,
-          "entry": "POST",
-          "evidence": []
-        }
-      ]
-    },
-    {
-      "path": "lib/integrations/game-platform/service.ts",
-      "line": 1190,
-      "column": 52,
-      "kind": "table",
-      "object": "public.game_platform_challenge_solves",
-      "verbs": [
-        "upsert"
-      ],
-      "projections": [],
-      "embeds": [],
-      "argumentKeys": null,
-      "writeColumns": [
-        {
-          "verb": "upsert",
-          "columns": null
-        }
-      ],
-      "origins": [
-        {
-          "path": "lib/integrations/game-platform/service.ts",
-          "line": 865,
+          "line": 883,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -12758,6 +12636,128 @@
     {
       "path": "lib/integrations/game-platform/service.ts",
       "line": 1199,
+      "column": 45,
+      "kind": "table",
+      "object": "public.game_platform_challenge_solves",
+      "verbs": [
+        "upsert"
+      ],
+      "projections": [],
+      "embeds": [],
+      "argumentKeys": null,
+      "writeColumns": [
+        {
+          "verb": "upsert",
+          "columns": null
+        }
+      ],
+      "origins": [
+        {
+          "path": "lib/integrations/game-platform/service.ts",
+          "line": 883,
+          "column": 7,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        },
+        {
+          "path": "lib/jobs/runner.ts",
+          "line": 30,
+          "column": 20,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        }
+      ],
+      "unresolvedOrigin": false,
+      "ingresses": [
+        {
+          "path": "app/api/admin/jobs/run-worker/route.ts",
+          "line": 10,
+          "column": 32,
+          "entry": "POST",
+          "evidence": [
+            {
+              "path": "app/api/admin/jobs/run-worker/route.ts",
+              "line": 14,
+              "column": 54,
+              "check": "session-getUser"
+            }
+          ]
+        },
+        {
+          "path": "app/api/jobs/run/route.ts",
+          "line": 46,
+          "column": 36,
+          "entry": "POST",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "path": "lib/integrations/game-platform/service.ts",
+      "line": 1208,
+      "column": 52,
+      "kind": "table",
+      "object": "public.game_platform_challenge_solves",
+      "verbs": [
+        "upsert"
+      ],
+      "projections": [],
+      "embeds": [],
+      "argumentKeys": null,
+      "writeColumns": [
+        {
+          "verb": "upsert",
+          "columns": null
+        }
+      ],
+      "origins": [
+        {
+          "path": "lib/integrations/game-platform/service.ts",
+          "line": 883,
+          "column": 7,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        },
+        {
+          "path": "lib/jobs/runner.ts",
+          "line": 30,
+          "column": 20,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        }
+      ],
+      "unresolvedOrigin": false,
+      "ingresses": [
+        {
+          "path": "app/api/admin/jobs/run-worker/route.ts",
+          "line": 10,
+          "column": 32,
+          "entry": "POST",
+          "evidence": [
+            {
+              "path": "app/api/admin/jobs/run-worker/route.ts",
+              "line": 14,
+              "column": 54,
+              "check": "session-getUser"
+            }
+          ]
+        },
+        {
+          "path": "app/api/jobs/run/route.ts",
+          "line": 46,
+          "column": 36,
+          "entry": "POST",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "path": "lib/integrations/game-platform/service.ts",
+      "line": 1217,
       "column": 52,
       "kind": "table",
       "object": "public.game_platform_flash_ctf_events",
@@ -12776,7 +12776,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 865,
+          "line": 883,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -12818,7 +12818,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1211,
+      "line": 1229,
       "column": 41,
       "kind": "table",
       "object": "public.game_platform_stats",
@@ -12834,7 +12834,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 865,
+          "line": 883,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -12876,7 +12876,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1225,
+      "line": 1243,
       "column": 13,
       "kind": "table",
       "object": "public.game_platform_stats",
@@ -12898,7 +12898,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 865,
+          "line": 883,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -12940,7 +12940,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1249,
+      "line": 1267,
       "column": 49,
       "kind": "table",
       "object": "public.game_platform_sync_state",
@@ -12959,7 +12959,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 865,
+          "line": 883,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -13001,7 +13001,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1268,
+      "line": 1286,
       "column": 52,
       "kind": "table",
       "object": "public.competitors",
@@ -13057,7 +13057,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1347,
+      "line": 1365,
       "column": 56,
       "kind": "table",
       "object": "public.game_platform_challenge_solves",
@@ -13073,7 +13073,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 1344,
+          "line": 1362,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -13115,7 +13115,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1364,
+      "line": 1382,
       "column": 56,
       "kind": "table",
       "object": "public.game_platform_flash_ctf_events",
@@ -13131,7 +13131,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 1344,
+          "line": 1362,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -13173,7 +13173,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1399,
+      "line": 1417,
       "column": 42,
       "kind": "table",
       "object": "public.game_platform_stats",
@@ -13192,7 +13192,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 1344,
+          "line": 1362,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -13234,7 +13234,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1407,
+      "line": 1425,
       "column": 42,
       "kind": "table",
       "object": "public.game_platform_stats",
@@ -13253,7 +13253,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 1344,
+          "line": 1362,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -13295,7 +13295,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1419,
+      "line": 1437,
       "column": 43,
       "kind": "table",
       "object": "public.game_platform_sync_state",
@@ -13316,7 +13316,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 1344,
+          "line": 1362,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -13358,7 +13358,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1454,
+      "line": 1472,
       "column": 27,
       "kind": "table",
       "object": "public.competitors",
@@ -13408,7 +13408,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1526,
+      "line": 1544,
       "column": 22,
       "kind": "table",
       "object": "public.game_platform_sync_state",
@@ -13424,7 +13424,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 1450,
+          "line": 1468,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -13466,7 +13466,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1554,
+      "line": 1572,
       "column": 25,
       "kind": "table",
       "object": "public.competitors",
@@ -13516,7 +13516,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1635,
+      "line": 1653,
       "column": 15,
       "kind": "table",
       "object": "public.competitors",
@@ -13566,7 +13566,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1663,
+      "line": 1681,
       "column": 22,
       "kind": "table",
       "object": "public.competitors",
@@ -13616,7 +13616,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1711,
+      "line": 1729,
       "column": 56,
       "kind": "table",
       "object": "public.game_platform_sync_runs",
@@ -13641,7 +13641,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 1703,
+          "line": 1721,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -13683,7 +13683,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1733,
+      "line": 1751,
       "column": 38,
       "kind": "table",
       "object": "public.game_platform_sync_runs",
@@ -13699,7 +13699,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 1703,
+          "line": 1721,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -13741,7 +13741,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1770,
+      "line": 1788,
       "column": 27,
       "kind": "table",
       "object": "public.competitors",
@@ -13791,7 +13791,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1783,
+      "line": 1801,
       "column": 13,
       "kind": "table",
       "object": "public.game_platform_sync_runs",
@@ -13813,7 +13813,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 1703,
+          "line": 1721,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -13855,7 +13855,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1818,
+      "line": 1836,
       "column": 45,
       "kind": "table",
       "object": "public.game_platform_flash_ctf_events",
@@ -13871,7 +13871,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 1703,
+          "line": 1721,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -13913,7 +13913,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1843,
+      "line": 1861,
       "column": 49,
       "kind": "table",
       "object": "public.game_platform_flash_ctf_events",
@@ -13929,7 +13929,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 1703,
+          "line": 1721,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -13971,7 +13971,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1927,
+      "line": 1945,
       "column": 9,
       "kind": "table",
       "object": "public.game_platform_sync_runs",
@@ -13995,7 +13995,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 1703,
+          "line": 1721,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -14037,7 +14037,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 1973,
+      "line": 1991,
       "column": 19,
       "kind": "table",
       "object": "public.teams",
@@ -14087,7 +14087,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 2037,
+      "line": 2055,
       "column": 25,
       "kind": "table",
       "object": "public.competitors",
@@ -14137,7 +14137,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 2061,
+      "line": 2079,
       "column": 62,
       "kind": "table",
       "object": "public.game_platform_profiles",
@@ -14187,7 +14187,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 2088,
+      "line": 2106,
       "column": 66,
       "kind": "table",
       "object": "public.game_platform_sync_state",
@@ -14203,7 +14203,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 2034,
+          "line": 2052,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -14245,7 +14245,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 2154,
+      "line": 2172,
       "column": 13,
       "kind": "table",
       "object": "public.game_platform_sync_state",
@@ -14270,7 +14270,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 2034,
+          "line": 2052,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -14312,7 +14312,7 @@
     },
     {
       "path": "lib/integrations/game-platform/service.ts",
-      "line": 2175,
+      "line": 2193,
       "column": 13,
       "kind": "table",
       "object": "public.game_platform_sync_state",
@@ -14337,7 +14337,7 @@
       "origins": [
         {
           "path": "lib/integrations/game-platform/service.ts",
-          "line": 2034,
+          "line": 2052,
           "column": 7,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -19982,7 +19982,7 @@
     "app/api/game-platform/report-card/[competitorId]/route.ts": "60a4f14c87657ef5858c8412ffad9dd5ea660c596db49b74be6bcc51eb5bafe0",
     "app/api/game-platform/saml/launch/route.ts": "8dafe55f2dbb621065217cd49d396ba015005c1744ae7e283044a99d5fd36f7b",
     "app/api/game-platform/saml/metadata/route.ts": "6f1ac257c8483d0e11ef0cd56c34cfe964c167ed14e4275515bd273bbcfc2e8a",
-    "app/api/game-platform/teams/[id]/sync/route.ts": "b27611abead47db1058e0f73f9038f50a519ed16282cf8d67e0002b1fb2a8775",
+    "app/api/game-platform/teams/[id]/sync/route.ts": "9aa2d2d59538f835b4787af2ddfb65ab9c8f42b7abd8db1ab8fafb87c6902d4b",
     "app/api/internal/notifications/unread/route.ts": "4705bd06346f2b4cc20637bf149963bbdd06d1a108592c3ff73b5d6d345990cc",
     "app/api/jobs/run/route.ts": "b14ddc6ede6ac55e1960c3e39b8b82167e7e153d79c5f22a04291573bace0627",
     "app/api/messaging/announcements/competitors/drafts/[id]/route.ts": "b39afbb67476fb6d0a88351715d6f4406487637a65d3c8522232ed9342a90e42",
@@ -19995,12 +19995,12 @@
     "app/api/public/schools/route.ts": "05bceac9a25b17d318e84a70d90e1bb2dac0a8375b943fffe3ea83beb3eaa8e7",
     "app/api/sendgrid/events/route.ts": "3fbafd96eea33f4678cb8187078cee9e0191daf82f95211ab08d2232375a77cf",
     "app/api/student/activate/route.ts": "0366867544e334f743559db1ec8bc211a9de54a3247c85872a0e4bec187a97f3",
-    "app/api/teams/[id]/members/[competitor_id]/route.ts": "40c58bf98759bffb8a4baf595f89f9341c0e5b682153b1222c44c136c4d766a0",
-    "app/api/teams/[id]/members/add/route.ts": "723600e80f17ca9c8d89330f03d04c795f0dd63a229fe44bc74cd4728533cada",
+    "app/api/teams/[id]/members/[competitor_id]/route.ts": "0d99a7dfb5cf74e387550cbb895ac36f661d07a188d8859feba16bacadbaa1ee",
+    "app/api/teams/[id]/members/add/route.ts": "5982ba4b141c17187c80eeb6377dd9ef79529db28392ad4f48666e10b8ccc1a7",
     "app/api/teams/[id]/route.ts": "02b36868ef2805d0efaf16459221c59d65b574bcffc13b2f7241fca86880b9d1",
-    "app/api/teams/[id]/update/route.ts": "89c9341559c1c5709f579823861366452d62ac4e20174e25c90a4425891aea08",
+    "app/api/teams/[id]/update/route.ts": "9eba7cdabdae8debdb5778484446683d0615844b85ce3a65fc8657fe1350e1a7",
     "app/api/teams/[id]/upload-image/route.ts": "b5c5dd983adf0c582387db29d64337a526b759d8d06796542a3a5f6ecbe7c8c4",
-    "app/api/teams/create/route.ts": "f5c6b408fb9860e46fedd74eb0e765fdccd2ab516f95bc324c51286c6bac9b2d",
+    "app/api/teams/create/route.ts": "41ddda86f784b9c3eb259a844a73fb793d9b5399c539d1df9eb19b33f6c321ac",
     "app/api/validate-parent-email/route.ts": "7b503b94d6960f9f474e2fa246c48943941dd7263dced3a309f5151d3061a37a",
     "app/api/validation/email/route.ts": "5382a108342aa0c8d33c1b1370e0291db31114e0354bd1930ce51810852ba2d9",
     "app/api/zoho/_lib/token.ts": "0710f217910cfcab398c472645f482eb74a7a7f79d712da4569e75f012463f3a",
@@ -20078,7 +20078,7 @@
     "lib/integrations/game-platform/repository.ts": "3ac5f21fbc440b98e37a41c6ee830a3294ff125bb6a1d777cd447ad10eb6f5d3",
     "lib/integrations/game-platform/saml/constants.ts": "ae40e66aba9ca86edcf6b316a48147684bbafec4feb414f464ad008dabf7eedf",
     "lib/integrations/game-platform/saml/response.ts": "a44e117b1bc0cc6cfa184e4ab5ddaa3ebba83b834f8f35c5bf7a47053cdcd696",
-    "lib/integrations/game-platform/service.ts": "f144effb1ade64a5854d65a0cbec8321c3d46472b9960e37d4bc021b9bf120cf",
+    "lib/integrations/game-platform/service.ts": "ff71455c5a209ce860fadfa0694df18376728bcb20ec196bf37efcd3cf0f4d97",
     "lib/integrations/gemini/image.ts": "57ca29cb83ebcff6050663f13dc9182b22941f75d7469c6f5d9c1985c6b8fab5",
     "lib/integrations/monday.ts": "93b20f9015f329f7836ac771cb3db7e87ab7840f6f149588113cf1c2ddb93e3e",
     "lib/integrations/monday/board-mapper.ts": "88738e17415178afc297ce22d986ec44aa096450ca8bcd0566a876a405f67760",

@@ -86,15 +86,17 @@ export const POST = apiHandler(async (request: NextRequest) => {
         }
       });
 
-    let gamePlatformSync: any = null;
-    try {
-      gamePlatformSync = await syncTeamWithGamePlatform({
-        supabase,
-        teamId: team.id,
-      });
-    } catch (syncError: any) {
-      logger.error('Game Platform team sync failed after create');
-      gamePlatformSync = { error: 'Could not sync the team with Game Platform' };
+    let gamePlatformSync: Awaited<ReturnType<typeof syncTeamWithGamePlatform>> | { error: string } | null = null;
+    if (roster.actor !== 'assistant') {
+      try {
+        gamePlatformSync = await syncTeamWithGamePlatform({
+          supabase,
+          teamId: team.id,
+        });
+      } catch {
+        logger.error('Game Platform team sync failed after create');
+        gamePlatformSync = { error: 'Could not sync the team with Game Platform' };
+      }
     }
 
     return NextResponse.json(success({

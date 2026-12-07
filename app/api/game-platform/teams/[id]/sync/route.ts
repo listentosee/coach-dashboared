@@ -54,6 +54,10 @@ export const POST = apiHandler(async (
       return apiError('NOT_FOUND', "Team not found or access denied", 404);
     }
 
+    if (roster.actor === 'assistant') {
+      return apiError('FORBIDDEN', 'Ask the head coach or an admin to sync this team.', 403);
+    }
+
     const dryRunOverride = dryRunSchema.parse(request.nextUrl.searchParams.get('dryRun'));
     const dryRun = typeof dryRunOverride === 'string'
       ? dryRunOverride === 'true'

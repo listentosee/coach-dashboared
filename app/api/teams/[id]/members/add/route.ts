@@ -140,7 +140,8 @@ export const POST = apiHandler(async (
       return apiError('INVALID_REQUEST', "Failed to add member", 400);
     }
 
-    const needsOnboarding = !competitor.game_platform_id;
+    const canSyncTeam = roster.actor !== 'assistant';
+    const needsOnboarding = canSyncTeam && !competitor.game_platform_id;
     if (needsOnboarding) {
       try {
         await enqueueJob({
@@ -180,7 +181,7 @@ export const POST = apiHandler(async (
 
     // Onboarding synchronizes current team memberships after the platform link is ready.
     let gamePlatformSync: Awaited<ReturnType<typeof syncTeamWithGamePlatform>> | { error: string } | null = null;
-    if (!needsOnboarding) {
+    if (canSyncTeam && !needsOnboarding) {
       try {
         gamePlatformSync = await syncTeamWithGamePlatform({ supabase, teamId: id });
       } catch {

@@ -91,7 +91,8 @@ export const DELETE = apiHandler(async (
         });
     }
 
-    if (teamMember) {
+    const canSyncTeam = roster.actor !== 'assistant';
+    if (canSyncTeam && teamMember) {
       try {
         const { data: remainingMemberships } = await supabase
           .from('team_members')
@@ -126,12 +127,14 @@ export const DELETE = apiHandler(async (
       }
     }
 
-    let gamePlatformSync: Awaited<ReturnType<typeof syncTeamWithGamePlatform>> | { error: string };
-    try {
-      gamePlatformSync = await syncTeamWithGamePlatform({ supabase, teamId });
-    } catch {
-      logger.error('Game Platform team sync failed after member removal');
-      gamePlatformSync = { error: 'Game Platform team sync failed' };
+    let gamePlatformSync: Awaited<ReturnType<typeof syncTeamWithGamePlatform>> | { error: string } | null = null;
+    if (canSyncTeam) {
+      try {
+        gamePlatformSync = await syncTeamWithGamePlatform({ supabase, teamId });
+      } catch {
+        logger.error('Game Platform team sync failed after member removal');
+        gamePlatformSync = { error: 'Game Platform team sync failed' };
+      }
     }
 
     return NextResponse.json(success({

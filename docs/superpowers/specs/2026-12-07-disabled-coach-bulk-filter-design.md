@@ -1,37 +1,55 @@
 # Disabled coaches are skipped by every bulk path
 
-**Date:** 2026-12-07 · **Status:** Draft for Scott's review · **Path:** architectural · **Follows:** PR #216 (`2026-12-06-coach-approval-gate-and-student-links-design.md` §3.5)
+**Date:** 2026-12-07 · **Status:** Revision 2, for Scott's review (answers to revision 1 folded in) · **Path:** architectural · **Follows:** PR #216 (`2026-12-06-coach-approval-gate-and-student-links-design.md` §3.5)
 
 ## 1. Intent
 
 Scott, 2026-12-07: "We need to make sure that all message functions and other items that bulk touch a coach needs to filter out the disabled coaches." And: "This impacts almost every part of the system so it needs to be considered carefully."
 
-PR #216 made Disable stop a coach signing in and stop their students' access. It changed nothing about what the system sends to, or does on behalf of, that coach. Success means: once a coach is disabled, no bulk or scheduled path messages them, emails them, emails their students or parents, or spends an external call on their roster, and a new bulk path cannot be added without making that choice.
+PR #216 made Disable stop a coach signing in and stop their students' access. It changed nothing about what the system sends to, or does on behalf of, that coach. Success means: once a coach is disabled, nothing messages them, emails them, lists them in a selector, counts them, or runs work for them, and a new bulk path cannot be added without making that choice.
 
-## 2. What is true today (verified 2026-12-07)
+## 2. Decisions (Scott, 2026-12-07)
 
-- `profiles.disabled_at` is set only by `POST /api/admin/coach-access`. The constraint `profiles_disabled_not_approved` guarantees a disabled coach has `is_approved = false`.
-- Production holds 46 coaches: 2 disabled, 2 enabled but unapproved.
-- Besides the coach-access route, only two places read `disabled_at`: the Monday webhook (refuses to approve a disabled coach) and the Assist Coach list.
-- Student-side surfaces are already closed for a disabled coach, because they check `is_approved` (`lib/students/coach-approval.ts`). Game Platform team sync already refuses an unapproved coach (`service.ts:396-400`).
-- Nothing else filters. The full inventory is §4.
+| # | Decision | Scott's words |
+|---|---|---|
+| D1 | Coach counts exclude disabled coaches. | "Excludes" |
+| D2 | An admin cannot select a disabled coach. To work with one, the admin enables them; approval stays revoked. | "An admin cannot see a disabled coach in the selector. If they need to do anything with the coach they can enable them and keep their approval revoked." |
+| D3 | A coach cannot be disabled while they still have live students or activity. | "We should probably not allow a coach to be disabled until all their students and activity have been archived." |
+| D4 | Disabled coaches are hidden in the coach switcher. | "Hide them in the coach switcher." |
+| D5 | Past announcement memberships: investigate the impact. | "I don't think that will impact anything but it should be looked into." Finding in §4.5: no impact; the rows stay. |
+
+D3 is worded "probably". §3.2 turns it into a concrete rule; §8 asks Scott to confirm that rule and its one consequence.
 
 ## 3. Design
 
 ### 3.1 The rule
 
-A **disabled coach** is a `profiles` row with `disabled_at IS NOT NULL`. The rule has two halves:
+A **disabled coach** is a `profiles` row with `disabled_at IS NOT NULL`. The constraint `profiles_disabled_not_approved` already guarantees such a coach is unapproved.
 
-1. **Coach as target.** No bulk or scheduled path selects a disabled coach as a recipient, a conversation member, or the subject of an external call.
-2. **Coach as owner.** No bulk or scheduled path acts on a competitor, team or agreement whose `coach_id` is a disabled coach.
+1. **A disabled coach owns no live records** (D3). This is an invariant the database enforces, so no path that walks students, teams or agreements needs a filter.
+2. **A disabled coach is never selected as a target**: not as a recipient, a conversation member, a selectable coach, a counted coach, or the subject of an external call.
 
-The rule keys on `disabled_at`, not `is_approved`. A revoked but enabled coach still signs in, so they keep receiving messages and emails. Their students stay blocked by the existing approval gate.
+The rule keys on `disabled_at`, not `is_approved`. A revoked but enabled coach still signs in, appears in selectors and receives messages. Their students stay blocked by the existing approval gate.
 
-Read-only admin views are outside the rule: an admin must still be able to find and review a disabled coach and their records (§3.5).
+### 3.2 The invariant: no live records (D3)
 
-### 3.2 One predicate in SQL
+"Live records" means rows in `public.competitors` or `public.teams` with that `coach_id`. Agreements, team members, game statistics and student activations all hang off those two tables, and the season archive (`run_season_archive`) removes them together. The coach's own history (messages, survey answers, their Game Platform profile, activity log) is not student data and stays.
 
-A new function is the only place SQL spells the rule:
+Enforced at three points:
+
+| Point | Behavior |
+|---|---|
+| `POST /api/admin/coach-access`, action `disable` | Before the Auth ban, count the coach's competitors and teams. If either is non-zero, answer 409 "Archive this coach's students and teams before disabling. Revoke approval to block access now." Nothing changes. |
+| Trigger on `profiles`, before update of `disabled_at` | Raises when `disabled_at` goes from NULL to a value and the coach owns a competitor or team. Backstop for a race or a caller other than the route. |
+| Trigger on `competitors` and `teams`, before insert or update of `coach_id` | Raises when the new `coach_id` is a disabled coach. Keeps the invariant true after Disable. |
+
+If the profile trigger refuses after the Auth ban succeeded (a student was added between the route's count and its write), the route lifts the ban again and answers the same 409.
+
+Verified 2026-12-07 in production: 46 coaches, 2 disabled, and both disabled coaches own 0 competitors, 0 teams and 0 agreements. The invariant already holds, so the migration needs no data repair. Its assertion re-checks this before adding the triggers and aborts if it is false.
+
+Consequence: there is no per-coach archive, only the season archive. A coach who retires mid-season with students is **revoked**, which already blocks every student surface, and is disabled after the season archive runs.
+
+### 3.3 One predicate in SQL
 
 ```sql
 CREATE FUNCTION public.coach_is_disabled(p_profile_id uuid) RETURNS boolean
@@ -41,36 +59,31 @@ AS $$ SELECT EXISTS (SELECT 1 FROM public.profiles p
 ```
 
 - It returns one boolean and no profile data. EXECUTE goes to `authenticated`, `coach_app` and `coach_admin`; it is revoked from `PUBLIC` and `anon`.
-- It is definer because the conversation RPCs in §4.1 run for any signed-in coach, who cannot read another coach's profile row under RLS.
-- A signed-in coach can therefore learn whether a known user ID is disabled. That is the same fact they learn when a DM to that user is refused. No signed-out caller can reach it.
+- It is definer because the conversation RPCs and the two ownership triggers run for a signed-in coach, who cannot read another coach's profile row under RLS.
+- A signed-in user can therefore learn whether a known user ID is disabled. That is the same fact they learn when a DM to that user is refused. No signed-out caller can reach it.
 
-### 3.3 One helper in TypeScript
+### 3.4 One helper in TypeScript
 
-New module `lib/coaches/disabled.ts` is the only place application code spells the rule:
+New module `lib/coaches/disabled.ts`:
 
 | Export | Use |
 |---|---|
 | `excludeDisabledCoaches(query)` | Appends `.is('disabled_at', null)` to a `profiles` query. |
-| `getDisabledCoachIds(supabase): Promise<string[]>` | Reads the IDs of disabled coaches (paged, so the 1,000-row cap cannot truncate it). |
-| `excludeDisabledCoachOwners(query, ids, column = 'coach_id')` | Appends `.not(column, 'in', …)` when `ids` is non-empty. |
 | `isCoachDisabled(supabase, coachId): Promise<boolean>` | For paths given one explicit coach ID. Fails closed: an unreadable row counts as disabled. |
 
-Owner-side filtering uses the ID list, not an embedded join, so it works the same on `competitors`, `teams` and `agreements` and does not depend on relationship names.
+Revision 1 also had owner-side helpers (`getDisabledCoachIds`, `excludeDisabledCoachOwners`). The invariant in §3.2 makes them unnecessary, so they are dropped.
 
-### 3.4 Explicit single-coach requests
+### 3.5 Explicit single-coach requests
 
-Several bulk paths accept an optional coach ID (job payloads, the mailer's coach filter, certificate send `ids`). When the named coach is disabled, the path does nothing and reports `skipped: coach_disabled` with a count. It does not fail the job. An admin who wants the action re-enables the coach first.
+Paths that accept a coach ID (job payloads, the mailer's coach filter, certificate send `ids`, the admin context) treat a disabled coach as not found. A job succeeds with `skipped: coach_disabled`; it does not fail or retry.
 
-### 3.5 What is deliberately not filtered
+### 3.6 Where a disabled coach is still shown
 
-- Admin read views: the coach switcher (`list_coaches_minimal`), Assist Coach, Operations Analytics, releases and activity logs. Disabled coaches and their records stay visible.
-- Existing conversations. A disabled coach stays a member of conversations they were already in, so history, read status and replies by others are unchanged. They receive no email about them (§4.1 row 3).
-- Single-record actions an admin takes while acting as a specific coach (for example sending one release). See question Q2.
-- The season archive (`run_season_archive`). Retention applies to every student regardless of coach state.
+Only Assist Coach, because that is where an admin enables them. Its list already reads `disabled_at` and shows the state. Historic records keep the coach's name where it is already stored: sent messages, conversation member lists, read receipts and the activity log.
 
-### 3.6 A gate so the next bulk path cannot forget
+### 3.7 A gate so the next path cannot forget
 
-`scripts/lint-patterns.ts` already fails CI on findings (`pnpm lint:patterns --check`, B7). Add one rule: a query on `profiles` filtered to `role = 'coach'` without a single-row terminator must sit in a file that imports from `lib/coaches/disabled`, or carry a `// disabled-coaches: included — <reason>` comment. The read-only paths in §3.5 get that comment. SQL has no equivalent lint, so the migration assertion file (§6) checks each function in §4 by behavior.
+`scripts/lint-patterns.ts` already fails CI on findings (`pnpm lint:patterns --check`, B7). Add one rule: a query on `profiles` filtered to `role = 'coach'` without a single-row terminator must sit in a file that imports from `lib/coaches/disabled`, or carry a `// disabled-coaches: included — <reason>` comment. Assist Coach gets that comment. SQL has no equivalent lint, so the migration assertion file (§7) checks each function in §4 by behavior.
 
 ## 4. Inventory and changes
 
@@ -88,81 +101,113 @@ Several bulk paths accept an optional coach ID (job payloads, the mailer's coach
 
 Not changed: `admin_alert_queue` and job `admin_alert_dispatch` address admins only (`messages/route.ts:158-162` filters `role = 'admin'`). `post_private_reply` writes into a conversation the sender already belongs to and sends nothing.
 
-### 4.2 Email to a disabled coach's students and parents
+### 4.2 Selectors (D2, D4)
 
 | # | Path | Today | Change |
 |---|---|---|---|
-| 6 | `resolveRecipients` (`lib/messaging/competitor-announcement.ts`) → mailer send and job `competitor_announcement_dispatch` | Every active competitor, or one coach's | `excludeDisabledCoachOwners`; a disabled coach filter resolves to zero recipients |
-| 7 | Job `release_parent_email_verification` (hourly) | Parents of every minor with a stale sent agreement | Skip agreements whose competitor's coach is disabled, reason `coach_disabled` |
-| 8 | `POST /api/admin/certificates/send`, audience `competitor` | The given competitors | Skip competitors of a disabled coach |
+| 6 | `list_coaches_minimal()` (catalog) → `/api/users/coaches` → admin coach switcher, dashboard coach names, mailer coach filter | Every coach | Adds `AND p.disabled_at IS NULL` |
+| 7 | `POST /api/admin/context` (sets the acting-coach cookie) | Accepts any coach, admin or gm profile | Answers 404 for a disabled coach |
+| 8 | `GET /api/admin/context` | Returns the cookie's coach | If that coach is now disabled, clears the cookie and returns no coach |
+| 9 | Coach list in `/api/admin/analytics` (`route.ts:24-28`) | Every coach | `excludeDisabledCoaches` |
+| 10 | `PATCH /api/admin/school-geo/[id]` | Any coach | 404 for a disabled coach |
 
-### 4.3 External calls on a disabled coach's roster
-
-| # | Path | Today | Change |
-|---|---|---|---|
-| 9 | Job `game_platform_onboard_coaches` backfill | Every coach | `excludeDisabledCoaches`; explicit IDs per §3.4 |
-| 10 | `onboardCoachToGamePlatform` (`service.ts:271`) | Any coach | Refuse a disabled coach (covers every caller) |
-| 11 | `syncAllCompetitorGameStats` and `fetchCompetitorBatch` (job `game_platform_sync`, every 15 min) | Every competitor with a platform ID | `excludeDisabledCoachOwners` |
-| 12 | `sweepPendingTotalsRefresh` (job `game_platform_totals_sweep`, every 15 min) | Same | Same |
-| 13 | `refreshGamePlatformProfiles` (job `game_platform_profile_refresh`) | Every competitor | Same |
-| 14 | `syncAllTeamsWithGamePlatform` | Every team with a platform ID; a disabled coach's team is already refused one by one | `excludeDisabledCoachOwners`, so the refusals stop being logged as sync errors |
-| 15 | Job `game_platform_onboard_competitors` backfill | Every eligible competitor | Same |
-| 16 | Job `game_platform_flash_ctf_sync` (daily) | To be read in the plan's first task | Same rule; exact query named in the plan |
-| 17 | Job `team_image_bulk_generate` (paid image generation) | Every team without an image | `excludeDisabledCoachOwners` on `teams` |
-
-Scott, 2026-12-04: "We have to completely rebuild the Game API this year." Rows 10–16 change only the selection query through the shared helper, so the rebuild inherits the rule by calling the same helper.
-
-### 4.4 Counts
+### 4.3 Counts (D1)
 
 | # | Path | Today | Change |
 |---|---|---|---|
-| 18 | Coach totals in `/api/admin/analytics` and the donor share report (`lib/analytics/shared-report.ts:229,233`) | Count every coach | See question Q1 |
+| 11 | Coach total in `/api/admin/analytics` (`route.ts:42`) | Every coach | `excludeDisabledCoaches` |
+| 12 | Coach total and coach list in the donor share report (`lib/analytics/shared-report.ts:229,233`) | Every coach | `excludeDisabledCoaches` |
+
+Student and team totals need no change: a disabled coach has none (§3.2).
+
+### 4.4 External calls for a coach
+
+| # | Path | Today | Change |
+|---|---|---|---|
+| 13 | Job `game_platform_onboard_coaches` backfill | Every coach | `excludeDisabledCoaches`; explicit IDs per §3.5 |
+| 14 | `onboardCoachToGamePlatform` (`service.ts:271`) | Any coach | Refuse a disabled coach (covers every caller) |
+
+### 4.5 Covered by the invariant, no code change
+
+These walk competitors, teams or agreements. A disabled coach has none, and the triggers in §3.2 keep it so.
+
+- Student and parent email: `resolveRecipients` (mailer and job `competitor_announcement_dispatch`), job `release_parent_email_verification`, certificate send with audience `competitor`.
+- Game Platform: `syncAllCompetitorGameStats` and `fetchCompetitorBatch`, `sweepPendingTotalsRefresh`, `refreshGamePlatformProfiles`, `syncAllTeamsWithGamePlatform`, jobs `game_platform_onboard_competitors` and `game_platform_flash_ctf_sync`.
+- Job `team_image_bulk_generate`.
+- Releases, reports and exports that list students by coach.
+
+**Past announcement memberships (D5).** The two disabled coaches hold 36 and 13 `conversation_members` rows (31 and 9 in announcements). Every reader of those rows was checked:
+
+| Reader | Effect of keeping the rows |
+|---|---|
+| Unread digest (`fetch_unread_alert_candidates`) | None after row 3 |
+| Member list (`list_members_with_profile`) | The coach still appears as a member of past conversations. Historic and accurate |
+| Read status (`/api/messaging/read-status`, `get_message_read_status`) | Lists who has read a message. A disabled coach never reads, so they never appear. No "unread by" list exists |
+| Admin alerts | Admins only; unaffected |
+| A new message in an existing DM or group with the coach | Stored; no email (row 3); the sender is not told. If the coach is re-enabled they find it unread |
+
+Finding: no functional impact. The rows stay, so re-enabling a coach restores their history.
 
 ## 5. States and failure paths
 
 | Event | Result |
 |---|---|
-| Coach disabled, then a broadcast is sent | Not added as a member; sees nothing if later re-enabled (the announcement predates their re-enable) |
-| Coach disabled while a competitor announcement is queued | Recipients were resolved at send time and the dispatch job runs within minutes; the queued emails still go. Accepted: the window is one job cycle |
-| Coach disabled with unread messages | No digest email. On re-enable the next weekly digest includes them |
-| Coach re-enabled | Every path includes them again at its next run; nothing to replay. Missed broadcasts stay missed |
-| Job named one disabled coach | Succeeds with `skipped: coach_disabled`; no retry loop |
-| `getDisabledCoachIds` read fails | The job or route fails closed (error, no send). A scheduled job retries on its next run |
-| DM or group names a disabled user | RPC raises; route returns the existing generic 400; no conversation is created |
-| Disable succeeds in Auth but the profile write fails (existing partial failure) | `disabled_at` is unset, so the coach is not filtered until the admin repeats the action. Unchanged from PR #216 |
+| Admin disables a coach who has students or teams | 409, nothing changes; the message points to Revoke |
+| Student is added between the route's count and its write | Profile trigger raises; route lifts the Auth ban; 409 |
+| Lifting that ban also fails | Coach is banned in Auth but `disabled_at` is unset: they cannot sign in, are not filtered, and show as enabled. The route answers 500 "Could not update coach sign-in"; the admin repeats Disable (now refused cleanly) or uses Enable. Logged without PII |
+| Anything inserts a competitor or team for a disabled coach | Trigger raises `42501`; the calling route answers its existing generic error |
+| Broadcast sent while a coach is disabled | Not added as a member; if re-enabled later they do not see that announcement |
+| Coach disabled with unread messages | No digest email. After re-enable the next weekly digest includes them |
+| Coach re-enabled | Every path includes them at its next run; nothing to replay |
+| Job names one disabled coach | Succeeds with `skipped: coach_disabled` |
+| DM or group names a disabled user | RPC raises; generic 400; no conversation created |
+| Admin has a coach selected, then that coach is disabled | Next context read clears the cookie |
+| Disable succeeds in Auth but the profile write fails for another reason | Unchanged from PR #216: repeat the action |
 
-Legal state transitions are unchanged from the 2026-12-06 spec §4. This spec adds no state.
+Legal transitions: enabled → disabled only with zero competitors and zero teams. All others are unchanged from the 2026-12-06 spec §4.
 
-## 6. Testing
+## 6. Deviation from the approved 2026-12-06 spec
 
-- **Migration assertions** (`supabase/migrations/__tests__/…assert.sql`, run on a local replay per the runbook): with one enabled coach, one disabled coach and one admin, a broadcast adds exactly the enabled coach and the admin; `list_users_minimal` omits the disabled coach; `fetch_unread_alert_candidates` omits them with unread present; each DM and group RPC raises for a disabled member and succeeds for an enabled one; `coach_is_disabled` is not executable by `anon`.
-- **Unit tests** for `lib/coaches/disabled.ts`: each export, the empty-list case, paging, and fail-closed.
-- **Per-path tests**: one test per row 5–17 showing a disabled coach or their roster is skipped and an enabled one is not. Row 6 reuses `competitor-announcement.test.ts`, whose seven existing failures (mock lacks `.eq()`) must be fixed first; that fix is in scope because the new test depends on it.
-- **Lint rule** test: a fixture file with an unfiltered coach query fails; the same file with the helper import or the comment passes.
-- **Production check after merge**, with the synthetic coach used on 2026-12-07 (`scott+p2p4`): disable, send a broadcast, confirm no membership row and no digest candidate, re-enable, restore approval.
+§3.5 of that spec lets an admin disable any coach at any time, and describes Disable as the way to cut off a retired coach's students ("Students get 401"). D3 changes that: Disable is refused while students or teams exist, and Revoke is the way to cut off students. The Assist Coach copy and `authentication-standards.md` change to match.
 
-## 7. Questions for Scott
+## 7. Testing
 
-1. **Coach counts (row 18).** Should Operations Analytics and the donor share report count disabled coaches? My recommendation: exclude them from the coach total and the coach list on the donor report, and leave student and team totals alone, because those are history.
-2. **Admin acting as a disabled coach.** Should single actions (send one release, mint one link, launch the game) be refused when the acting-coach context is a disabled coach? Link minting is already refused through `is_approved`. My recommendation: leave the rest allowed; an admin doing it by hand is a deliberate act.
-3. **Existing announcement memberships.** Disabled coaches stay members of past announcements. Should the migration remove those rows? My recommendation: no. They cause no email after row 3, and removing them changes read-status history.
-4. **Label in the coach switcher.** The admin coach switcher lists disabled coaches without marking them. Marking them needs `list_coaches_minimal` to return one more column. My recommendation: leave it out of this change; Assist Coach already shows the state.
+- **Migration assertions** (`supabase/migrations/__tests__/…assert.sql`, run on a local replay per the runbook), with one enabled coach, one disabled coach and one admin:
+  - a broadcast adds exactly the enabled coach and the admin;
+  - `list_users_minimal` and `list_coaches_minimal` omit the disabled coach;
+  - `fetch_unread_alert_candidates` omits them with unread present;
+  - each DM and group RPC raises for a disabled member and succeeds for an enabled one;
+  - setting `disabled_at` on a coach with a competitor, and separately with a team, raises;
+  - inserting a competitor or a team for a disabled coach, and moving one to them, raises;
+  - `coach_is_disabled` is not executable by `anon`.
+- **Coach access route tests**: Disable is refused with students, refused with teams, allowed with neither; no Auth call is made on refusal; the trigger-refusal path lifts the ban.
+- **Unit tests** for `lib/coaches/disabled.ts`, including fail-closed.
+- **Per-path tests** for rows 5 and 7–14.
+- **Lint rule** test: a fixture with an unfiltered coach query fails; with the helper import or the comment it passes.
+- **Production check after merge**, with the synthetic coach `scott+p2p4` (3 students): Disable is refused; Revoke works. Then with a synthetic coach who has no students: disable, send a broadcast, confirm no membership row, no digest candidate and no switcher entry; enable.
+
+## 8. Question for Scott
+
+1. **D3 as written in §3.2.** "Students and activity archived" is defined as zero competitors and zero teams, and the consequence is that a coach with students can only be revoked until the season archive runs. Is that the rule you want? The alternative is a per-coach archive action, which is a separate feature and not in this spec.
 
 ## Prior Art and Sanctioned Primitives
 
-Capabilities audited: a single definition of "disabled coach" in SQL, the same in application code, recipient filtering in definer RPCs, owner filtering on PostgREST queries, a CI gate against regressions, and skip reporting in jobs.
-Leveraged components: Supabase Postgres (functions, grants), PostgREST through `@supabase/supabase-js`, the repository's job runner and pattern lint.
+Capabilities audited: a single definition of "disabled coach" in SQL, the same in application code, recipient filtering in definer RPCs, an ownership invariant, a precondition on Disable, a CI gate against regressions, and skip reporting in jobs.
+Leveraged components: Supabase Postgres (functions, triggers, grants), Supabase Auth Admin, PostgREST through `@supabase/supabase-js`, the repository's job runner and pattern lint.
 
-- **Postgres function privileges.** Official docs: https://www.postgresql.org/docs/current/sql-createfunction.html and https://supabase.com/docs/guides/database/functions. Sanctioned primitive: a `STABLE SECURITY DEFINER` function with an empty `search_path` and explicit `REVOKE … FROM PUBLIC` then `GRANT EXECUTE`. Repository precedent: `caller_may_act_as`, `is_admin`, and the B3x rule that no routine is executable by `PUBLIC`. Deviation: none.
+- **Postgres function privileges.** Official docs: https://www.postgresql.org/docs/current/sql-createfunction.html and https://supabase.com/docs/guides/database/functions. Sanctioned primitive: a `STABLE SECURITY DEFINER` function with an empty `search_path`, `REVOKE … FROM PUBLIC`, then `GRANT EXECUTE`. Repository precedent: `caller_may_act_as`, `is_admin`, and the B3x rule that no routine is executable by `PUBLIC`. Deviation: none.
+- **Row triggers for an invariant across tables.** Official docs: https://www.postgresql.org/docs/current/sql-createtrigger.html. Sanctioned primitive: `BEFORE INSERT OR UPDATE OF <column>` triggers that `RAISE EXCEPTION`. A `CHECK` constraint cannot reference another table. Repository precedent: `guard_profile_privileged_columns`, `guard_competitor_server_owned_writes`, `guard_team_image_pointer`. Deviation: none.
 - **Replacing the RPCs.** Sanctioned primitive: `CREATE OR REPLACE FUNCTION` with unchanged signatures, which keeps existing grants. Repository precedent: `20261207000000_coach_approval_gate.sql`. Deviation: none.
-- **PostgREST filters.** Official docs: https://supabase.com/docs/reference/javascript/is and https://supabase.com/docs/reference/javascript/not. Sanctioned primitive: `.is('disabled_at', null)` and `.not('coach_id', 'in', '(…)')`. Repository precedent: `app/api/monday/webhook/route.ts:84`. Deviation: none.
-- **Central data access.** Repository precedent: the workload client from `getServiceRoleSupabaseClient()` and the `central_*` grants; `coach_app` and `coach_admin` already read `profiles.disabled_at`. No new grant on a table and no per-route definer RPC.
+- **Lifting a ban.** Official source: Supabase Auth `AdminUserAttributes.ban_duration` (`'none'` lifts the ban), through `lib/supabase/auth-admin.ts`. Repository precedent: the Enable action in `app/api/admin/coach-access/route.ts`. Deviation: none.
+- **PostgREST filter.** Official docs: https://supabase.com/docs/reference/javascript/is. Sanctioned primitive: `.is('disabled_at', null)`. Repository precedent: `app/api/monday/webhook/route.ts:84`. Deviation: none.
+- **Central data access.** Repository precedent: the workload client from `getServiceRoleSupabaseClient()` and the `central_*` grants; `coach_app` and `coach_admin` already read `profiles.disabled_at`. No new table grant and no per-route definer RPC.
 - **Regression gate.** Repository precedent: `scripts/lint-patterns.ts`, enforced in CI since PR #182. Reused with one added rule.
-- **Job skip reporting.** Repository precedent: the `skipped` counters and reasons in `releaseParentEmailVerification.ts` and `gamePlatformOnboardCompetitors.ts`. Reused.
+- **Job skip reporting.** Repository precedent: the `skipped` counters in `gamePlatformOnboardCompetitors.ts`. Reused.
 
 Custom mechanisms approved:
-- `public.coach_is_disabled(uuid)`: a one-line predicate. RLS cannot supply it, because the conversation RPCs run for coaches who may not read other coaches' rows. Lifecycle cost: one function to keep in the catalog pin.
-- `lib/coaches/disabled.ts`: four small exports over existing filters. Chosen over inline filters so the rule has one spelling and the lint has something to look for.
+- `public.coach_is_disabled(uuid)`: a one-line predicate. RLS cannot supply it, because its callers include coaches who may not read other coaches' rows. Lifecycle cost: one function in the catalog.
+- Three guard triggers (one function for `profiles`, one shared by `competitors` and `teams`). They replace twelve application filters with a rule the database keeps. Lifecycle cost: a refused write surfaces as a generic error in the calling route.
+- `lib/coaches/disabled.ts`: two small exports, so the rule has one spelling and the lint has something to look for.
 
 ## Source-of-Truth Impact
 
@@ -171,19 +216,21 @@ Custom mechanisms approved:
   - `docs/source-of-truth/architecture/messaging-architecture.md` (announcements, sender binding);
   - `docs/source-of-truth/operations/db-migration-runbook.md`;
   - `docs/superpowers/specs/2026-12-06-coach-approval-gate-and-student-links-design.md`;
-  - `docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md`.
+  - `docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md`;
+  - `docs/superpowers/specs/2026-11-30-student-data-archive-design.md`.
 - Binding invariants:
   - `disabled_at` stays server-owned; a disabled coach is never approved.
   - Anon never gets internal data; no routine is executable by `PUBLIC`.
   - Central data access uses grants and policies, not per-route definer routines.
   - Login errors stay generic; nothing here changes a sign-in response.
-  - No PII in logs; skip reports carry counts and IDs only.
+  - No PII in logs; skip reports and refusals carry counts and IDs only.
   - `list_conversations_enriched` and `list_conversations_summary` stay in sync (neither is changed).
   - Merging the migration applies it to production; it is replayed locally first.
-- Conflicts discovered: none.
+- Conflicts discovered: the 2026-12-06 spec §3.5 allows Disable at any time. Resolved by D3; see §6.
 - Required documentation updates:
-  - `authentication-standards.md`, "Coach approval and disable": the rule in §3.1, the two primitives, and what is not filtered.
-  - `messaging-architecture.md`: broadcast membership, the recipient picker, the digest and DM or group refusal.
-  - `docs/source-of-truth/integrations/` game platform document: the sync selection rule.
-  - `api-route-inventory.md` if a route's response gains a skip count.
+  - `authentication-standards.md`, "Coach approval and disable": the rule in §3.1, the Disable precondition, the ownership triggers, the two primitives, and Revoke as the mid-season action.
+  - `messaging-architecture.md`: broadcast membership, the recipient picker, the digest, and DM or group refusal.
+  - `coaches-dashboard-architecture.md`: the coach switcher and admin context.
+  - `docs/source-of-truth/integrations/game-platform-integration.md`: coach onboarding skips disabled coaches.
+  - `api-route-inventory.md`: the new 409 on coach access and the 404s in §4.2.
   - The affected bucket README rows and Last verified footers.

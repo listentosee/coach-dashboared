@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   profileEq: vi.fn(),
   profile: vi.fn(),
   listCoaches: vi.fn(),
+  filterDisabledCoaches: vi.fn(),
   competitorSelect: vi.fn(),
   competitorEq: vi.fn(),
   listCompetitors: vi.fn(),
@@ -101,13 +102,14 @@ describe('verified admin game platform roster', () => {
     mocks.getUser.mockResolvedValue({ data: { user: { id: admin } }, error: null });
     mocks.profile.mockResolvedValue({ data: { role: 'admin' }, error: null });
     mocks.profileEq.mockReturnValue({ single: mocks.profile });
+    mocks.filterDisabledCoaches.mockReturnValue({ order: mocks.listCoaches });
     mocks.listCoaches.mockResolvedValue({ data: coaches, error: null });
 
     mocks.from.mockImplementation((relation: string) => {
       if (relation === 'profiles') {
         return { select: (fields: string) => fields === 'role'
           ? { eq: mocks.profileEq }
-          : { eq: () => ({ order: mocks.listCoaches }) },
+          : { eq: () => ({ is: mocks.filterDisabledCoaches }) },
         };
       }
       if (relation === 'competitors') return { select: mocks.competitorSelect };
@@ -166,6 +168,7 @@ describe('verified admin game platform roster', () => {
 
     expect(mocks.createServerClient).toHaveBeenCalledTimes(1);
     expect(mocks.profileEq).toHaveBeenCalledExactlyOnceWith('id', admin);
+    expect(mocks.filterDisabledCoaches).toHaveBeenCalledExactlyOnceWith('disabled_at', null);
     expect(mocks.competitorEq).toHaveBeenCalledExactlyOnceWith('coach_id', coachA);
     expect(mocks.mappingSelect).toHaveBeenCalledExactlyOnceWith(
       'competitor_id, metactf_role, synced_user_id, metactf_user_id, metactf_username, status',

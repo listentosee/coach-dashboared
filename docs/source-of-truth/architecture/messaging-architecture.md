@@ -8,6 +8,10 @@
 
 A signed-in caller inserts a message with their verified Auth user ID as `sender_id`. The database rejects a different or missing actor and rejects changes to an existing sender through the API. Conversation membership and admin rules continue to govern message access. Broadcast and private-reply RPCs use the caller's verified ID. Trusted server message writers keep their existing service authorization.
 
+## Disabled coach recipients
+
+Both announcement broadcast overloads add enabled coaches and admins. The messaging recipient picker and unread digest omit disabled coaches. Creating a DM or group rejects a disabled recipient with the generic `Recipient unavailable` error. The DM lookup-or-create function checks the recipient before looking for an existing conversation. Past memberships, messages and read receipts remain in their original conversations. Coach certificate and survey sends omit disabled recipients and report a skip count for explicit IDs excluded from the coach query. [Messaging migration](../../../supabase/migrations/20261207210000_disabled_coach_guards.sql) · [Coach sends](../../../app/api/admin/certificates/send/route.ts)
+
 ## Database Tables
 
 ```sql
@@ -684,11 +688,11 @@ msg-701 | You | "Hi admin, I need help..." | flagged: false
 
 ---
 
-### Use Case 9.4: Admin Sends Announcement to All Users
+### Use Case 9.4: Admin Sends Announcement to Enabled Coaches
 
 **NEW FEATURE: Admin-only capability**
 
-**Scenario:** Admin Sarah needs to notify all coaches about scheduled maintenance.
+**Scenario:** Admin Sarah needs to notify enabled coaches about scheduled maintenance.
 
 **Step 1: Sarah clicks "Send Announcement" button**
 ```typescript
@@ -732,11 +736,11 @@ VALUES (
 INSERT INTO conversation_members (conversation_id, user_id)
 VALUES ('conv-announce-001', 'sarah-id');
 
--- Add ALL coaches as members (based on recipient_type)
+-- Add enabled coaches as members
 INSERT INTO conversation_members (conversation_id, user_id)
 SELECT 'conv-announce-001', id
 FROM profiles
-WHERE role = 'coach';
+WHERE role = 'coach' AND disabled_at IS NULL;
 
 -- Insert announcement message
 INSERT INTO messages (id, conversation_id, sender_id, body, created_at)
@@ -759,13 +763,13 @@ conversation_members:
   conv-announce-001 | alice-id  | archived_at: NULL (coach)
   conv-announce-001 | bob-id    | archived_at: NULL (coach)
   conv-announce-001 | carol-id  | archived_at: NULL (coach)
-  ... (all coaches)
+  ... (other enabled coaches)
 
 messages:
   msg-announce-001 | conv-announce-001 | sarah-id | "The dashboard will be offline..." | 10:00
 ```
 
-**Step 2: All coaches see announcement in their inbox**
+**Step 2: Enabled coaches see the announcement in their inbox**
 
 **Alice's inbox query:**
 ```sql
@@ -825,7 +829,7 @@ USING (
 );
 ```
 
-**Result:** ✅ Admin can broadcast to all users. Users receive as read-only.
+**Result:** ✅ Admin can broadcast to enabled coaches. Recipients see a read-only announcement.
 
 ---
 
@@ -924,7 +928,7 @@ Original session still active:
 - ✅ Mark messages as read/unread
 
 **Admin-Only Features:**
-- ✅ Send announcements to groups (coaches, all)
+- ✅ Send announcements to enabled coaches
 - ✅ Announcements are read-only for recipients
 - ✅ Announcements have special badge/UI treatment
 - ✅ NO context switching in main session
@@ -973,7 +977,7 @@ Messaging JSON routes return `{ data, error }`. Request schema failures return 4
 
 The draft list and detail routes verify the caller with `getUser()` and check the admin profile before reading `competitor_announcement_campaigns` with that session. `announcement_campaigns_admin_read` authorizes the admin SELECT. Both reads limit results to draft campaigns. The detail route returns 404 for a missing or non-draft ID and a generic 500 for a database failure. Draft saves and deletes use their existing admin-gated server client.
 
-**Last verified:** 2026-12-01 for verified message sender enforcement, for the message attachment expansion and contract (local synthetic tests, then the pull request previews and production), and for competitor announcement email draft access on `phase1/p2-announcement-drafts-session`. The broader messaging architecture was verified 2026-05-03 at `1c60208a`. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
+**Last verified:** 2026-12-07 for disabled-coach exclusions and recipient refusals in disposable PostgreSQL 17, and coach sends in mocked route tests. 2026-12-01 for verified message sender enforcement, for the message attachment expansion and contract (local synthetic tests, then the pull request previews and production), and for competitor announcement email draft access on `phase1/p2-announcement-drafts-session`. The broader messaging architecture was verified 2026-05-03 at `1c60208a`. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
 **Notes:** Added a top-of-doc reconciliation note covering two schema drifts: (1) archive flow is now message-level only (`message_user_state.archived_at`) — `conversation_members.archived_at` exists but is unused by current code; conversation-level archive state is derived inside `list_conversations_enriched` / `list_conversations_summary`. (2) `conversations` uses a `type` column (`dm | group | announcement`), not an `is_announcement` boolean; admin announcements go through `POST /api/messaging/announcements/send` calling the `create_announcement_and_broadcast` RPC. Use cases below remain useful as conceptual walkthroughs but the SQL examples are illustrative, not literal.
 
 **B7d verification** on 2026-12-03 covered message and announcement responses, request validation, attachment uploads and downloads, and draft reads.

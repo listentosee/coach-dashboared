@@ -1,7 +1,7 @@
 [
   {
     "path": "app/api/admin/certificates/send/route.ts",
-    "line": 378,
+    "line": 386,
     "column": 28,
     "issue": "embedded-relation",
     "owner": "Certificates and surveys maintainer",
@@ -154,7 +154,7 @@
   },
   {
     "path": "app/api/monday/webhook/route.ts",
-    "line": 28,
+    "line": 29,
     "column": 1,
     "issue": "ingress",
     "owner": "Supabase access maintainer",
@@ -280,7 +280,7 @@
   },
   {
     "path": "app/coach-survey/[id]/page.tsx",
-    "line": 36,
+    "line": 37,
     "column": 1,
     "issue": "ingress",
     "owner": "Supabase access maintainer",
@@ -289,7 +289,7 @@
   },
   {
     "path": "app/dashboard/admin-tools/analytics/page.tsx",
-    "line": 71,
+    "line": 72,
     "column": 37,
     "issue": "dynamic-object",
     "owner": "Dashboard administration maintainer",
@@ -298,7 +298,7 @@
   },
   {
     "path": "app/dashboard/admin-tools/analytics/page.tsx",
-    "line": 71,
+    "line": 72,
     "column": 37,
     "issue": "dynamic-projection",
     "owner": "Dashboard administration maintainer",
@@ -307,7 +307,7 @@
   },
   {
     "path": "app/dashboard/admin-tools/analytics/page.tsx",
-    "line": 501,
+    "line": 505,
     "column": 36,
     "issue": "embedded-relation",
     "owner": "Dashboard administration maintainer",
@@ -325,7 +325,7 @@
   },
   {
     "path": "lib/analytics/shared-report.ts",
-    "line": 198,
+    "line": 199,
     "column": 37,
     "issue": "dynamic-object",
     "owner": "Supabase access maintainer",
@@ -334,7 +334,7 @@
   },
   {
     "path": "lib/analytics/shared-report.ts",
-    "line": 198,
+    "line": 199,
     "column": 37,
     "issue": "dynamic-projection",
     "owner": "Supabase access maintainer",
@@ -343,7 +343,7 @@
   },
   {
     "path": "lib/analytics/shared-report.ts",
-    "line": 406,
+    "line": 409,
     "column": 46,
     "issue": "embedded-relation",
     "owner": "Supabase access maintainer",
@@ -406,7 +406,7 @@
   },
   {
     "path": "lib/integrations/game-platform/service.ts",
-    "line": 831,
+    "line": 833,
     "column": 45,
     "issue": "embedded-relation",
     "owner": "Game Platform integration maintainer",

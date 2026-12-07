@@ -5,8 +5,10 @@ on:
   pull_request:
     paths:
       - 'app/**'
+      - 'components/**'
       - 'lib/**'
       - 'scripts/lint-patterns.ts'
+      - 'scripts/lint-disabled-coaches.ts'
       - 'docs/source-of-truth/architecture/api-route-inventory.md'
       - 'docs/source-of-truth/architecture/authentication-standards.md'
       - '.github/workflows/lint-patterns.yml'
@@ -17,8 +19,10 @@ on:
     branches: [main]
     paths:
       - 'app/**'
+      - 'components/**'
       - 'lib/**'
       - 'scripts/lint-patterns.ts'
+      - 'scripts/lint-disabled-coaches.ts'
       - 'docs/source-of-truth/architecture/api-route-inventory.md'
       - 'docs/source-of-truth/architecture/authentication-standards.md'
       - '.github/workflows/lint-patterns.yml'
@@ -43,3 +47,4 @@ jobs:
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm lint:patterns --check
+      - run: pnpm lint:disabled-coaches

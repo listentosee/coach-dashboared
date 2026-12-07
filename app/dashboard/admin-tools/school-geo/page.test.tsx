@@ -54,6 +54,7 @@ describe('SchoolGeoAdminPage', () => {
   const profile = vi.fn()
   const order = vi.fn()
   const eq = vi.fn()
+  const is = vi.fn()
   const select = vi.fn()
   const from = vi.fn()
 
@@ -63,7 +64,8 @@ describe('SchoolGeoAdminPage', () => {
     getUser.mockResolvedValue({ data: { user: { id: 'fixture-admin' } }, error: null })
     profile.mockResolvedValue({ data: { role: 'admin' }, error: null })
     order.mockResolvedValue({ data: [coachA, coachB], error: null })
-    eq.mockReturnValue({ order })
+    eq.mockReturnValue({ is })
+    is.mockReturnValue({ order })
     select.mockImplementation((columns: string) => {
       if (columns === 'role') return { eq: () => ({ single: profile }) }
       return { eq }
@@ -134,6 +136,7 @@ describe('SchoolGeoAdminPage', () => {
     expect(from.mock.calls).toEqual([['profiles'], ['profiles']])
     expect(select).toHaveBeenCalledWith('id, full_name, email, school_name, monday_coach_id, school_geo')
     expect(eq).toHaveBeenCalledExactlyOnceWith('role', 'coach')
+    expect(is).toHaveBeenCalledExactlyOnceWith('disabled_at', null)
     expect(order).toHaveBeenCalledExactlyOnceWith('full_name')
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled()
   })

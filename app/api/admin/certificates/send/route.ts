@@ -1,5 +1,6 @@
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
+import { excludeDisabledCoaches } from '@/lib/coaches/disabled';
 import { ApiException, AuthError } from '@/lib/errors';
 import { logger } from '@/lib/logging/safe-logger';
 import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
@@ -212,10 +213,11 @@ export const POST = apiHandler(async (req: NextRequest) => {
     const deliveryMethod = parsed.deliveryMethod || 'email';
 
     if (audience === 'coach') {
-      let coachQuery = serviceClient
-        .from('profiles')
-        .select('id, full_name, email, email_alert_address')
-        .eq('role', 'coach');
+      let coachQuery = excludeDisabledCoaches(
+        serviceClient.from('profiles')
+          .select('id, full_name, email, email_alert_address')
+          .eq('role', 'coach'),
+      );
 
       if (ids?.length) {
         coachQuery = coachQuery.in('id', ids);
@@ -223,6 +225,8 @@ export const POST = apiHandler(async (req: NextRequest) => {
 
       const { data: coaches, error } = await coachQuery;
       if (error) throw error;
+
+      const skippedDisabled = ids?.length ? new Set(ids).size - (coaches?.length ?? 0) : 0;
 
       let completedCoachIds = new Set<string>();
       if (onlyIncomplete && coaches?.length) {
@@ -267,6 +271,7 @@ export const POST = apiHandler(async (req: NextRequest) => {
           deliveryMethod,
           onlyIncomplete,
           skippedCompleted: completedCoachIds.size,
+          skippedDisabled,
           recipients,
         }));
       }
@@ -284,6 +289,7 @@ export const POST = apiHandler(async (req: NextRequest) => {
           deliveryMethod,
           onlyIncomplete,
           skippedCompleted: completedCoachIds.size,
+          skippedDisabled,
         }));
       }
 
@@ -318,6 +324,7 @@ export const POST = apiHandler(async (req: NextRequest) => {
           deliveryMethod,
           onlyIncomplete,
           skippedCompleted: completedCoachIds.size,
+          skippedDisabled,
         }));
       }
 
@@ -372,6 +379,7 @@ export const POST = apiHandler(async (req: NextRequest) => {
         deliveryMethod,
         onlyIncomplete,
         skippedCompleted: completedCoachIds.size,
+        skippedDisabled,
       }));
     }
 

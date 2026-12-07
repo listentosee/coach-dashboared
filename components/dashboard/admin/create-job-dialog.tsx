@@ -1,5 +1,6 @@
 'use client';
 
+import { excludeDisabledCoaches } from '@/lib/coaches/disabled';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Plus } from 'lucide-react';
@@ -85,11 +86,12 @@ export function CreateJobDialog() {
 
   useEffect(() => {
     async function fetchCoaches() {
-      const { data } = await supabase
-        .from('profiles')
-        .select('id, full_name, email')
-        .eq('role', 'coach')
-        .order('full_name');
+      const { data } = await excludeDisabledCoaches(
+        supabase
+          .from('profiles')
+          .select('id, full_name, email')
+          .eq('role', 'coach'),
+      ).order('full_name');
 
       if (data) setCoaches(data);
     }

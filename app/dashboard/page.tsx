@@ -1,5 +1,6 @@
 'use client';
 
+// disabled-coaches: included — reads one coach's approval
 import { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { Card, CardContent } from '@/components/ui/card';

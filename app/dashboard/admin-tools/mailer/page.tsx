@@ -1,3 +1,4 @@
+import { excludeDisabledCoaches } from '@/lib/coaches/disabled';
 import { redirect } from 'next/navigation';
 import { createServerClient } from '@/lib/supabase/server';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -27,11 +28,12 @@ export default async function MailerDashboardPage() {
   }
 
   // Fetch coaches for the composer filter dropdown
-  const { data: coaches } = await supabase
-    .from('profiles')
-    .select('id, full_name, email')
-    .eq('role', 'coach')
-    .order('full_name');
+  const { data: coaches } = await excludeDisabledCoaches(
+    supabase
+      .from('profiles')
+      .select('id, full_name, email')
+      .eq('role', 'coach'),
+  ).order('full_name');
 
   const coachRows = (coaches as { id: string; full_name: string | null; email: string | null }[] | null) ?? [];
 

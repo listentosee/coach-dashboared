@@ -1,4 +1,5 @@
 'use client';
+// disabled-coaches: included — lists disabled coaches so an admin can enable them
 
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
@@ -28,7 +29,7 @@ const coachAccessActions = {
   },
   disable: {
     label: 'Disable coach',
-    description: 'The coach will lose sign-in access and their approval. Students will lose dashboard and game access.',
+    description: 'The coach will lose sign-in access and their approval, and will no longer appear in messaging, selectors or counts. Available once the coach has no students or teams.',
   },
   enable: {
     label: 'Enable coach',

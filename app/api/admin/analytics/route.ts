@@ -1,3 +1,4 @@
+import { excludeDisabledCoaches } from '@/lib/coaches/disabled'
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException, AuthError } from '@/lib/errors';
@@ -21,11 +22,12 @@ export const GET = apiHandler(async (req: NextRequest) => {
     if (profile?.role !== 'admin') throw new AuthError('INSUFFICIENT_ROLE')
 
     // Coaches list
-    const { data: coaches } = await supabase
-      .from('profiles')
-      .select('id, full_name, email')
-      .eq('role', 'coach')
-      .order('full_name')
+    const { data: coaches } = await excludeDisabledCoaches(
+      supabase
+        .from('profiles')
+        .select('id, full_name, email')
+        .eq('role', 'coach'),
+    ).order('full_name')
 
     // Helper to count competitors by optional filters
     const countCompetitors = async (filters: Record<string, any>) => {
@@ -39,7 +41,7 @@ export const GET = apiHandler(async (req: NextRequest) => {
 
     // Totals
     const [{ count: coachCount }, competitorTotal, { count: teamCount }] = await Promise.all([
-      supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'coach'),
+      excludeDisabledCoaches(supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'coach')),
       (async () => countCompetitors(coachFilter))(),
       (async () => {
         let t = supabase.from('teams').select('id', { count: 'exact', head: true })

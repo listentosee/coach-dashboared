@@ -1,6 +1,6 @@
 # Replacing a coach mid-year and designating one assistant coach
 
-Status: revision 3 (2026-12-07). All questions answered (D1–D13); awaiting Scott's approval of the spec. Follows PR #218 (disabled-coach guards).
+Status: revision 4 (2026-12-07). Approved by Scott at revision 3 ("Approve the spec"). Revision 4 records what planning found (§10). Follows PR #218 (disabled-coach guards).
 
 ## 1. Intent
 
@@ -146,7 +146,7 @@ What does not move, and why:
 - `student_archive` rows and past `competitor_announcement_campaigns.audience_coach_id`: history.
 - Signed agreements: they hang off the competitor, so they follow the roster with no change.
 
-One storage item needs handling: team image paths embed the owner (`_team_uploads/<coach_id>/<team_id>/` and `_team_published/<coach_id>/<team_id>` in `app/api/teams/[id]/upload-image/route.ts`). **Unverified:** whether the published pointer stores the full path. The plan must either keep stored paths valid after the owner changes or move the objects, and test it.
+One storage item needs handling: team image paths embed the owner (`_team_uploads/<coach_id>/<team_id>/` and `_team_published/<coach_id>/<team_id>` in `app/api/teams/[id]/upload-image/route.ts`). Resolved while planning (§10): `teams.image_url` stores the full path, and both the storage policy function and the pointer guard compare the path's coach segment with the owner. The plan authorizes team images by the team's current owner instead, so stored paths stay valid and no object is moved.
 
 Profile links and activation links issued by the old coach keep their expiry; they are keyed to the competitor, and the approval check reads the competitor's current coach.
 
@@ -222,13 +222,24 @@ Sessions: an ended assistant or replaced coach may still hold a valid session. T
 - The coach-access route fails the request if its audit row cannot be written (§4.7).
 - The admin coach switcher hides assistants.
 - The owner guard from PR #218 also refuses an assistant as owner.
-- Merging applies one migration to production.
+- `team_image_security.can_access_object` and `guard_team_image_pointer` authorize by the team's current owner (§10).
+- Game platform team sync is held for a transferred team until the SkillBit endpoint exists (§10).
+- Merging applies two migrations to production.
 
 ## 9. Questions for Scott
 
 All answered on 2026-12-07 and recorded as D8–D13. None open.
 
 One point the answers do not cover, noted so it is not assumed: a promoted assistant registered on the fee-waived path, and this design does not charge or record a fee at promotion.
+
+## 10. Revision 4: found while planning (2026-12-07)
+
+- **Workload tokens carry no user.** `lib/supabase/scoped-token.ts` signs `claims: {}`, so `auth.uid()` is null under `coach_app` and `coach_admin`. The action functions in §4.5 therefore take the actor's profile ID as a parameter, and the route verifies the caller first. Precedent: `regenerate_competitor_profile_link(uuid, uuid)`, `caller_may_act_as`.
+- **Team images.** `team_image_security.can_access_object` and `team_image_security.guard_team_image_pointer` (migration `20261201202100`) tie an image path to the owning coach's ID. Unchanged, the guard would refuse the transfer of any team with an image, and the new coach and any assistant could not read it. Both functions change to authorize by the team's current roster owner.
+- **Dashboard pages.** Seven dashboard files filter by the signed-in user's ID as `coach_id` in the browser. They need the acting roster too, through a small read-only endpoint and hook.
+- **Coach-access audit rule.** The audit row and the profile write can only be atomic inside one function, so §4.7's rule is implemented as an invoker function `admin_set_coach_access`, not as reordered route code.
+- **Game platform sync after a transfer.** §7 said to test sync after a transfer and hold it if it fails. There is no way to test against the live platform from the build, so the plan holds sync for a transferred team until the SkillBit endpoint exists.
+- **Existing grants suffice for the transfer.** `coach_admin` already holds UPDATE on `competitors.coach_id`, `teams.coach_id` and `profiles.is_approved`, and INSERT on `activity_logs` (production catalog, 2026-12-07).
 
 ## Prior Art and Sanctioned Primitives
 

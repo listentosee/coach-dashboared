@@ -324,7 +324,7 @@
 
 **Contract preservation:** every factual sentence added is checked against the merged code and the migration.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `SOT: disabled coaches`
 
 - [ ] **Step 1: `authentication-standards.md`:** state the rule (spec §3.1); Disable requires no competitors and no teams, with the three enforcement points; Revoke is the mid-season action; `coach_is_disabled` and `lib/coaches/disabled.ts` are the only spellings; Assist Coach is the only place a disabled coach is listed; the lint gate.
 - [ ] **Step 2: `messaging-architecture.md`:** broadcasts, the recipient picker and the unread digest omit disabled coaches; DM and group creation refuse one; past memberships are kept.

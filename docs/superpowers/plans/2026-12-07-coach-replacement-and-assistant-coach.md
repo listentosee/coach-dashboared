@@ -17,7 +17,7 @@
 - Workload tokens carry no user claims (`lib/supabase/scoped-token.ts` signs `claims: {}`), so `auth.uid()` is null under `coach_app` and `coach_admin`. Every action function takes the actor's profile ID as a parameter; the route verifies the caller with `supabase.auth.getUser()` first and passes `user.id`.
 - Action functions are `SECURITY INVOKER` with `SET search_path = ''`. EXECUTE is revoked from `PUBLIC`, `anon` and `authenticated` and granted only to the workload role named in the task. `roster_owner_id()` is the one definer function added; it is granted to `authenticated` only.
 - Every replaced policy keeps its name, command and roles. Every replaced function keeps its signature, return type, definer setting and `search_path`. Take each body from the latest migration that defines it and change only what the task names.
-- New grants for `coach_app` and `coach_admin` go through the role manifest (`deploy/db-roles/coach-role-grants.json` and `pnpm db:roles:render`), not ad hoc `GRANT` lines. `pnpm db:roles:check` must pass.
+- The feature migrations grant the workload roles only the named table columns and action functions they use. Keep historical role artifacts unchanged and verify with `pnpm db:roles:check`.
 - Nothing reaches `anon` or `PUBLIC`.
 - Rules: an assistant is a `profiles` row with `role = 'coach'` and a `coach_assistants` row with `status = 'active'`. An "open" link is `status in ('invited','active')`. An assistant's own `is_approved` is never consulted for roster access (D13).
 - Statuses: `invited`, `active`, `ended`. End reasons: `head_coach`, `admin`, `transfer`, `promoted`, `head_disabled`.
@@ -93,7 +93,6 @@
 **Files:**
 - Create: `supabase/migrations/20261208100000_coach_assistants_and_roster_owner.sql`
 - Create: `supabase/migrations/__tests__/20261208100000_coach_assistants_and_roster_owner.assert.sql`
-- Modify: `deploy/db-roles/coach-role-grants.json` and the rendered files `pnpm db:roles:render` produces
 
 **Interfaces:**
 - Produces: table `public.coach_assistants` (columns in spec §4.2); `public.roster_owner_id() returns uuid`; trigger function `public.guard_assistant_link()`; the extended `public.guard_owner_coach_enabled()`.
@@ -108,7 +107,7 @@
 
 **Contract preservation:** for a caller who is not an active assistant, every policy and function returns exactly what it returns today; PR #218's refusal of a disabled owner is unchanged.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `Add assistant links and the roster-owner predicate`
 
 - [ ] **Step 1: Write the assertion file first.** One transaction that rolls back, synthetic rows only. It asserts, by setting `request.jwt.claims` and `SET LOCAL ROLE authenticated`:
   - `roster_owner_id()` returns the caller for a head coach, the head coach for an active assistant, the caller for an `invited` link, an `ended` link, and an assistant whose own `disabled_at` is set.
@@ -123,12 +122,12 @@
 - [ ] **Step 3: Write the migration**, in this order inside one `BEGIN … COMMIT` with `SET LOCAL lock_timeout = '5s'`:
   1. `CREATE TABLE IF NOT EXISTS public.coach_assistants` with the columns, checks and the three partial unique indexes of spec §4.2; `invited_email` has `CHECK (invited_email = lower(btrim(invited_email)))`. Enable RLS. One policy for `authenticated`: SELECT where `auth.uid() in (head_coach_id, assistant_id)`. No write policy for `authenticated`.
   2. `public.roster_owner_id()` per spec §4.3 as revised by D13: return `head_coach_id` of the caller's `active` link when the caller's own `disabled_at` is null; otherwise `auth.uid()`.
-  3. `public.guard_assistant_link()` and its `BEFORE INSERT OR UPDATE` trigger on `coach_assistants`, taking `FOR SHARE` locks on both profiles.
+  3. `public.guard_assistant_link()` and its `BEFORE INSERT OR UPDATE` trigger on `coach_assistants`, taking `FOR UPDATE` locks on both profiles in ascending ID order.
   4. Replace `public.guard_owner_coach_enabled()`: keep the PR #218 body and add, after the disabled check, a refusal when `NEW.coach_id` is the `assistant_id` of an open link.
-  5. Replace the 20 policies listed in spec §4.3, swapping `auth.uid()` for `public.roster_owner_id()` in the roster comparison only. In `gp_profiles_coach_read` and `gp_sync_events_profile_link` swap only the competitor branch.
+  5. Replace the 17 policies listed in spec §4.3, swapping `auth.uid()` for `public.roster_owner_id()` in the roster comparison only. In `gp_profiles_coach_read` and `gp_sync_events_profile_link` swap only the competitor branch.
   6. Replace `readable_game_activity_synced_user_ids`, `recompute_owned_competitor_status` and `regenerate_competitor_profile_link` with the same swap. Where a function is reached through a workload role (null `auth.uid()`), leave its parameter-based branch as it is.
   7. Replace `team_image_security.can_access_object` and `team_image_security.guard_team_image_pointer`: authorize by the team's current owner. In `can_access_object`, the caller passes when admin or when `public.roster_owner_id()` equals `teams.coach_id` of the team named in the path; the coach segment of the path is no longer compared with the caller or with `teams.coach_id`. In the guard, an UPDATE that changes `coach_id` and leaves `image_url` and `id` unchanged returns `NEW`; for a new `image_url`, the upload prefix is checked against `NEW.coach_id` as today and the actor check accepts `public.roster_owner_id() = NEW.coach_id`.
-  8. Grants for `coach_app` and `coach_admin` on `coach_assistants` (SELECT, INSERT, UPDATE on the columns the action functions and routes use) and their `central_*` policies, added through the role manifest.
+  8. Grants for `coach_app` and `coach_admin` on `coach_assistants` (SELECT, INSERT, UPDATE on the columns the action functions and routes use) and their `central_*` policies in this migration.
 - [ ] **Step 4: Replay twice; run the assertion file; pass. Run `pnpm db:roles:check`.**
 - [ ] **Step 5: Commit** `Add assistant links and the roster-owner predicate`.
 

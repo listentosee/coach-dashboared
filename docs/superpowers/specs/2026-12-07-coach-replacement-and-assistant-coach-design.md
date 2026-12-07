@@ -77,7 +77,7 @@ RLS: the head coach and the assistant can read their own link. No client writes;
 
 `STABLE SECURITY DEFINER`, empty `search_path`, EXECUTE to `authenticated` only. It returns the head coach's ID when `auth.uid()` is an **active** assistant whose own profile is not disabled, and `auth.uid()` otherwise. The assistant's own `is_approved` is not consulted (D13). Student links and game access keep depending on the roster owner's approval, as today.
 
-The 20 `authenticated` policies that key a coach's rows on `auth.uid()` are replaced, same names and commands, with `auth.uid()` swapped for `public.roster_owner_id()`. Verified in the production catalog on 2026-12-07, they sit on these tables:
+The 17 `authenticated` policies that key a coach's rows on `auth.uid()` are replaced, same names and commands, with `auth.uid()` swapped for `public.roster_owner_id()`. Verified in the production catalog on 2026-12-07, they sit on these tables:
 
 `competitors` (3), `teams` (3), `team_members` (1), `agreements` (2), `competitor_certificates` (1), `game_platform_stats` (1), `game_platform_teams` (3), `game_platform_profiles` (1, competitor branch only), `game_platform_sync_events` (1, competitor branch only), `survey_results` (1, the competitor policy).
 
@@ -202,7 +202,7 @@ Sessions: an ended assistant or replaced coach may still hold a valid session. T
 
 ## 6. Testing
 
-- SQL assertion file replayed on a disposable database: constraints, both guard triggers, `roster_owner_id()` for head coach, active assistant, ended assistant, unapproved assistant and admin; each of the 20 policies read and written as an assistant and as an unrelated coach; transfer with and without promotion; the two-session transfer race.
+- SQL assertion file replayed on a disposable database: constraints, both guard triggers, `roster_owner_id()` for head coach, active assistant, ended assistant, unapproved assistant and admin; the 17 roster policies exercised as an assistant and as an unrelated coach; transfer with and without promotion; the two-session transfer race.
 - Unit tests for `resolveActingRoster` (all actors, fail-closed) and for each of the 24 routes' ownership branch.
 - Negative tests: an ended assistant gets no rows; an unrelated coach gets no rows; `anon` cannot execute any new function; no new routine is executable by `PUBLIC`.
 - Audit tests: each action writes exactly one row; a forced audit failure leaves the change unapplied.
@@ -217,7 +217,7 @@ Sessions: an ended assistant or replaced coach may still hold a valid session. T
 
 ## 8. Changes to existing behavior
 
-- Twenty `authenticated` RLS policies and three definer functions key on `roster_owner_id()` instead of `auth.uid()`. For anyone who is not an active assistant the result is identical.
+- Seventeen `authenticated` RLS policies and three definer functions key on `roster_owner_id()` instead of `auth.uid()`. For anyone who is not an active assistant the result is identical.
 - Twenty-four routes resolve the acting coach through one helper.
 - The coach-access route fails the request if its audit row cannot be written (§4.7).
 - The admin coach switcher hides assistants.

@@ -203,12 +203,12 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
 
 **Contract preservation:** coaches launching the game are not gated (G3); approved students see the same dashboard.
 
-- [ ] **Task complete:** commit _pending_
-- [ ] **Step 1: Failing tests.** Page: `calls unauthorized() and records student_dashboard when the coach is unapproved`; `shows "Ask your coach for your profile link." when pending`. Launch: `student of an unapproved coach gets 401 and a saml_launch audit row`; `coach launch is not gated`.
-- [ ] **Step 2: Run; confirm failures.**
-- [ ] **Step 3: Implement.** Page: read `competitors.id, coach_id` (already selected) then `isCoachApproved`; on false, record and call `unauthorized()`. Replace the pending heading text. Launch: in the `coach_student` branch, gate with the competitor id before building the SAML response.
-- [ ] **Step 4: Run; pass. Run `vercel build`.**
-- [ ] **Step 5: Commit.**
+- [x] **Task complete:** commit `Gate the student dashboard and SkillBit launch`
+- [x] **Step 1: Failing tests.** Page: `calls unauthorized() and records student_dashboard when the coach is unapproved`; `shows "Ask your coach for your profile link." when pending`. Launch: `student of an unapproved coach gets 401 and a saml_launch audit row`; `coach launch is not gated`.
+- [x] **Step 2: Run; confirm failures.**
+- [x] **Step 3: Implement.** Page: include `id` in the existing competitor projection then `isCoachApproved`; on false, record and call `unauthorized()`. Replace the pending heading text. Launch: in the `coach_student` branch, gate with the competitor id before building the SAML response.
+- [x] **Step 4: Run; pass. Run `vercel build`.**
+- [x] **Step 5: Commit.**
 
 ### Task 5: Coach-minted links
 

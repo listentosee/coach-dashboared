@@ -31,6 +31,7 @@ const nextConfig = {
     NEXT_DISABLE_DEVTOOLS: process.env.NEXT_DISABLE_DEVTOOLS || '1',
   },
   experimental: {
+    authInterrupts: true,
     webpackBuildWorker: true,
     parallelServerBuildTraces: true,
     parallelServerCompiles: true,

@@ -1,3 +1,4 @@
+// disabled-coaches: included — single lookup that already refuses a disabled coach
 import crypto from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'

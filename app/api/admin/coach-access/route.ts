@@ -1,3 +1,4 @@
+// disabled-coaches: included — changes one coach by ID, including a disabled one
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { apiHandler } from '@/lib/api/handler';

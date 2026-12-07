@@ -1,4 +1,5 @@
 'use client';
+// disabled-coaches: included — lists disabled coaches so an admin can enable them
 
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';

@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx --max-warnings=0",
     "lint:patterns": "tsx scripts/lint-patterns.ts",
+    "lint:disabled-coaches": "tsx scripts/lint-disabled-coaches.ts",
     "typecheck": "tsc -p . --noEmit || true",
     "test": "vitest run",
     "test:unit": "vitest run",

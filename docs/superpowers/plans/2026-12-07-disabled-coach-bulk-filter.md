@@ -290,7 +290,7 @@
 
 **Contract preservation:** `scripts/lint-patterns.ts` and the generated route inventory are untouched.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `Fail CI on coach queries that skip the disabled rule`
 
 - [ ] **Step 1: Failing tests** for `findUnfilteredCoachQueries`:
   - A source containing `.eq('role', 'coach')` (either quote style, any spacing) with no helper import and no marker → one finding naming the file.

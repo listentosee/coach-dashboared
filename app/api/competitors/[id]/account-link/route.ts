@@ -5,11 +5,13 @@ import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { AuthError } from '@/lib/errors';
 import { logger } from '@/lib/logging/safe-logger';
+import { isCoachApproved } from '@/lib/students/coach-approval';
 import { issueActivationToken, provisionStudentAccount, StudentActivationDeniedError } from '@/lib/students/account';
 import { createScopedServerClient } from '@/lib/supabase/scoped-server';
 import { createServerClient } from '@/lib/supabase/server';
 
 const competitorParamSchema = z.object({ id: z.string().uuid() });
+const approvalRequired = 'Available after your registration is approved.';
 
 export const POST = apiHandler(async (
   request: NextRequest,
@@ -39,10 +41,14 @@ export const POST = apiHandler(async (
 
   // The coach_app INSERT policy also applies when an admin is acting as the coach.
   const workload = await createScopedServerClient('coach_app');
+  if (!await isCoachApproved(workload, competitor.id)) {
+    return apiError('COACH_NOT_APPROVED', approvalRequired, 403);
+  }
+
   const { handle } = await provisionStudentAccount(workload, competitor.id);
   const { token, expiresAt } = await issueActivationToken(workload, competitor.id).catch((error: unknown) => {
     if (error instanceof StudentActivationDeniedError) {
-      return apiError('COACH_NOT_APPROVED', 'Available after your registration is approved.', 403);
+      return apiError('COACH_NOT_APPROVED', approvalRequired, 403);
     }
     throw error;
   });

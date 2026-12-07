@@ -232,10 +232,10 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
 
 **Contract preservation:** regenerate keeps its response shape for approved coaches; admin acting-coach cookie path unchanged.
 
-- [x] **Task complete:** commit `Mint separate coach-issued student account links`
+- [x] **Task complete:** commit `Mint separate coach-issued student account links`, follow-up `Check coach approval before provisioning a student account`
 - [x] **Step 1: Failing tests.** Account link: `403 for a pending profile`; `403 COACH_NOT_APPROVED when the insert policy refuses`; `admin acting as an unapproved coach is refused` (Review Focus 2); `returns accountUrl for an approved coach's complete profile`; one `account_link_issued` audit row with no PII. Regenerate: `returns 403 COACH_NOT_APPROVED when the RPC returns no row for an owned competitor`. Create: `response has no profileUpdateUrl`.
 - [x] **Step 2: Run; confirm failures.**
-- [x] **Step 3: Implement.** Account-link route mirrors regenerate's auth and ownership checks, refuses `status = 'pending'`, calls `provisionStudentAccount` then `issueActivationToken`; map the insert-policy failure to 403 `COACH_NOT_APPROVED` "Available after your registration is approved." Regenerate: when the ownership check passed but the RPC returns no row, return that 403. Create route: drop `profileUpdateUrl`; form: remove the post-create link display.
+- [x] **Step 3: Implement.** Account-link route mirrors regenerate's auth and ownership checks, refuses `status = 'pending'`, checks coach approval, calls `provisionStudentAccount` then `issueActivationToken`; map the insert-policy failure to 403 `COACH_NOT_APPROVED` "Available after your registration is approved." Regenerate: when the ownership check passed but the RPC returns no row, return that 403. Create route: drop `profileUpdateUrl`; form: remove the post-create link display.
 - [x] **Step 4: Run; pass.**
 - [x] **Step 5: Commit.**
 

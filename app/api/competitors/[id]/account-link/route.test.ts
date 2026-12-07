@@ -5,7 +5,7 @@ import { POST } from './route';
 
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(), profile: vi.fn(), context: vi.fn(), competitor: vi.fn(), filter: vi.fn(),
-  scoped: vi.fn(), provision: vi.fn(), issue: vi.fn(), audit: vi.fn(),
+  scoped: vi.fn(), isCoachApproved: vi.fn(), provision: vi.fn(), issue: vi.fn(), audit: vi.fn(),
 }));
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: mocks.context }) }));
 vi.mock('@/lib/supabase/server', () => ({
@@ -21,6 +21,7 @@ vi.mock('@/lib/supabase/server', () => ({
     },
   }),
 }));
+vi.mock('@/lib/students/coach-approval', () => ({ isCoachApproved: mocks.isCoachApproved }));
 vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: mocks.scoped }));
 vi.mock('@/lib/supabase/auth-admin', () => ({ createUser: vi.fn(), listUsers: vi.fn() }));
 vi.mock('@/lib/students/account', async (importOriginal) => ({
@@ -51,6 +52,7 @@ beforeEach(() => {
   mocks.profile.mockResolvedValue({ data: { role: 'coach' }, error: null });
   mocks.competitor.mockResolvedValue({ data: { id, status: 'profile' }, error: null });
   mocks.scoped.mockResolvedValue(workload);
+  mocks.isCoachApproved.mockResolvedValue(true);
   mocks.provision.mockResolvedValue({ authUserId: 'fixture-student', handle });
   mocks.issue.mockResolvedValue({ token, expiresAt });
   mocks.audit.mockResolvedValue({ error: null });
@@ -110,5 +112,19 @@ it('enforces the same activation insert policy for an admin acting as a coach', 
   expect(await response.json()).toEqual(denied);
   expect(mocks.filter).toHaveBeenCalledWith('coach_id', 'selected-coach');
   expect(mocks.scoped).toHaveBeenCalledExactlyOnceWith('coach_app');
+  expect(mocks.audit).not.toHaveBeenCalled();
+});
+
+it.each(['coach', 'admin'])('denies an unapproved coach before provisioning for a %s caller', async (role) => {
+  mocks.profile.mockResolvedValueOnce({ data: { role }, error: null });
+  if (role === 'admin') mocks.context.mockReturnValueOnce({ value: 'selected-coach' });
+  mocks.isCoachApproved.mockResolvedValueOnce(false);
+
+  const response = await request();
+  expect(response.status).toBe(403);
+  expect(await response.json()).toEqual(denied);
+  expect(mocks.isCoachApproved).toHaveBeenCalledExactlyOnceWith(workload, id);
+  expect(mocks.provision).not.toHaveBeenCalled();
+  expect(mocks.issue).not.toHaveBeenCalled();
   expect(mocks.audit).not.toHaveBeenCalled();
 });

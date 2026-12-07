@@ -140,8 +140,8 @@
 **Interfaces:**
 - Consumes: Task 1.
 - Produces (all `SECURITY INVOKER`, `RETURNS jsonb`):
-  - `public.designate_assistant(p_actor uuid, p_email text)` → `{ link_id, status }` · EXECUTE `coach_app`
-  - `public.activate_assistant_link(p_profile_id uuid)` → `{ link_id, head_coach_id } | null` · EXECUTE `coach_app`
+  - `public.designate_assistant(p_actor uuid, p_email text, p_verified_profile_id uuid DEFAULT NULL)` → `{ link_id, status }` · EXECUTE `coach_app`
+  - `public.activate_assistant_link(p_profile_id uuid, p_verified_email text)` → `{ link_id, head_coach_id } | null` · EXECUTE `coach_app`
   - `public.end_assistant(p_actor uuid, p_link_id uuid, p_reason text)` → `{ link_id }` · EXECUTE `coach_app`, `coach_admin`
   - `public.admin_transfer_roster(p_actor uuid, p_from uuid, p_to uuid)` → `{ competitors_moved, teams_moved, assistant_outcome, promoted }` · EXECUTE `coach_admin`
 
@@ -155,7 +155,7 @@
 
 **Contract preservation:** `guard_competitor_server_owned_writes`, `guard_profile_privileged_columns` and the PR #218 guards stay as they are. Before writing the transfer, read both functions' current bodies in `supabase/migrations/` and confirm a `coach_admin` update of `competitors.coach_id` and `profiles.is_approved` passes them. If either refuses, stop and ask; do not weaken a guard.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `Add assistant and roster-transfer actions with audit rows`
 
 - [ ] **Step 1: Write the assertion file first**, run as `coach_app` or `coach_admin` with null `auth.uid()`:
   - `designate_assistant`: unknown email → `invited`; email of an enabled, registered, roster-free coach → `active` with `assistant_id` set; mixed-case and padded email matches; a second designation → `23514`; actor is an open assistant → `42501`; target is a head coach with a roster → `23514`; target is the actor → `23514`. Each success writes one `coach_assistant_designated` row, plus one `coach_assistant_activated` row when it lands `active`.

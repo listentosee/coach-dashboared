@@ -1,6 +1,6 @@
 # Database Change Runbook
 
-This is the canonical workflow for schema and data changes. Every database change ships as a migration file in `supabase/migrations/`, is verified on a Supabase preview branch, and reaches production when its pull request merges into `main`.
+This is the canonical workflow for schema and data changes. Every database change ships as a migration file in `supabase/migrations/`, is replayed from an empty database before merge, and reaches production when its pull request merges into `main`.
 
 Agent instruction files such as `CLAUDE.md` summarize this runbook. If they disagree with it, this runbook is correct and the instruction file must be fixed.
 
@@ -9,9 +9,9 @@ Agent instruction files such as `CLAUDE.md` summarize this runbook. If they disa
 ## How database changes ship
 
 - **`supabase/migrations/` is the deployed source of truth.** It must contain exactly the versions recorded in production's `supabase_migrations.schema_migrations` table, plus any new migrations in the current pull request.
-- **Opening a pull request** makes the Supabase GitHub integration create a preview branch and replay `supabase/migrations/` on it. The result is reported as the **Supabase Preview** check. Preview branches start with no production data.
+- **Opening a pull request creates no Supabase database.** Automatic branching in the Supabase GitHub integration was turned off on 2026-12-06 because every pull request with a migration created a billed preview database. The **Supabase Preview** check no longer runs. **Deploy to production** stays on.
 - **Merging into `main`** runs Supabase's production deployment workflow, which applies the pending migrations to the production project (`ejoplrkrqvddiklwsfoj`). Vercel deploys the app from the same merge. See [Deploying to production](https://supabase.com/docs/guides/deployment/branching#deploying-to-production).
-- **Merging a migration is a production schema change.** Say so in the pull request, and do not merge until the Supabase Preview check is green.
+- **Merging a migration is a production schema change.** Say so in the pull request, and do not merge until the migrations replay cleanly from an empty database (section 2).
 
 ---
 
@@ -26,26 +26,24 @@ Agent instruction files such as `CLAUDE.md` summarize this runbook. If they disa
      ```
    - **not a prefix of another version, and not prefixed by one.** A file named `20260209_x.sql` beside `20260209000001_y.sql` sorts differently by filename than by version, and the deployment's ordered comparison then fails.
 3. Write idempotent SQL where possible (`CREATE … IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, `CREATE OR REPLACE`).
-4. A migration may only depend on objects created by earlier migration files. Preview branches replay the folder from an empty database.
+4. A migration may only depend on objects created by earlier migration files. A replay applies the folder to an empty database.
 5. Put assertion scripts in `supabase/migrations/__tests__/`. The deployment does not treat files in that subfolder as migrations.
 6. Commit the file. Do not apply it anywhere by hand.
 
 ---
 
-## 2. Verify on the preview branch
+## 2. Verify before merge
 
-1. Open the pull request. The integration applies the migrations to the preview branch and reports **Supabase Preview**.
-2. If the check fails, read its summary on the pull request or under Branches in the Supabase dashboard, fix the migration, and push again.
-3. Smoke-test the Vercel preview deployment against the preview branch.
-4. For a risky change, also run its assertion script on a throwaway development branch, then delete the branch. Development branches are billed hourly.
-
-A preview branch records which migrations it has applied and applies only new ones on each commit. If you rename or remove a migration that the preview branch already applied, reset the preview branch (or delete it and reopen the pull request), then push again. See [Rolling back migrations](https://supabase.com/docs/guides/deployment/branching/troubleshooting#rolling-back-migrations).
+1. Start the local stack (Docker) with `supabase start`, then run `supabase db reset`. It recreates the local database and applies every file in `supabase/migrations/`, then `supabase/seed.sql`. See [`supabase db reset`](https://supabase.com/docs/reference/cli/supabase-db-reset) and the [local development workflow](https://supabase.com/docs/guides/local-development/cli-workflows).
+2. If the replay fails, fix the migration and reset again.
+3. For a risky change, run its assertion script against the local database.
+4. A hosted Supabase branch is billed hourly. Create one only when a check cannot run locally, with the owner's agreement, and delete it when done.
 
 ---
 
 ## 3. Release to production
 
-1. Before merging, confirm the Supabase Preview check is green on the latest commit.
+1. Before merging, confirm the latest commit's migrations replay cleanly from an empty database (section 2).
 2. For an intrusive migration, schedule a quiet window and take a backup first.
 3. Merge the pull request. The merge deploys the app and applies the migrations together, so application code must tolerate the short interval in which only one of the two is live.
 4. After the merge, confirm the production deployment succeeded under Branches → main in the Supabase dashboard, and that the new versions are present:
@@ -57,7 +55,7 @@ A preview branch records which migrations it has applied and applies only new on
 
 ## 4. Never change production by hand
 
-Do not apply a repository migration to production with the SQL Editor, `psql`, or MCP `apply_migration`. A manual apply records a different version, or none, in `supabase_migrations.schema_migrations`. The repository and the ledger then disagree, production deployments stop, and the Supabase Preview check fails on every pull request. Supabase's guidance is the same: [never change the remote database directly](https://supabase.com/docs/guides/deployment/database-migrations#working-with-a-team).
+Do not apply a repository migration to production with the SQL Editor, `psql`, or MCP `apply_migration`. A manual apply records a different version, or none, in `supabase_migrations.schema_migrations`. The repository and the ledger then disagree, and every later production deployment fails. Supabase's guidance is the same: [never change the remote database directly](https://supabase.com/docs/guides/deployment/database-migrations#working-with-a-team).
 
 If an emergency forces a manual change to production, restore agreement in the same piece of work:
 
@@ -69,10 +67,10 @@ If an emergency forces a manual change to production, restore agreement in the s
 
 ## 5. Troubleshooting
 
-| Message on the Supabase Preview check | Meaning | Fix |
+| Message from a replay or production deployment | Meaning | Fix |
 |---|---|---|
 | `duplicate key value violates unique constraint "schema_migrations_pkey"` | Two migration files share a version. | Give one file a new, unique version. |
-| `Remote migration versions not found in local migrations directory` | The database's ledger has a version with no matching file. This also appears when one version is a prefix of another, or when a preview branch remembers a migration that was since renamed. | Restore or correctly re-version the file, then reset the preview branch and push again. |
+| `Remote migration versions not found in local migrations directory` | The database's ledger has a version with no matching file. This also appears when one version is a prefix of another, or when a database remembers a migration that was since renamed. | Restore or correctly re-version the file, then reset the affected database and replay again. |
 | `Found local migration files to be inserted before the last migration on remote database` | A new file's version sorts before the latest applied version. | Re-version the file so it sorts last. |
 | `relation "…" does not exist` | A migration depends on an object that no earlier file creates. | Add or reorder the creating migration. |
 
@@ -90,15 +88,13 @@ Pull request #117 brought the two back into agreement. It renamed eight migratio
 
 ## Privilege compatibility on replay
 
-Existing row policies and effective SQL privileges both need to admit the query. The tracked historical revokes can leave a fresh preview with narrower grants than production. Verify the replay with the actual projections and filters and a synthetic signed-in caller, including a nonempty result from any embedded relation. Put only the required table or column grants in the migration ledger.
+Existing row policies and effective SQL privileges both need to admit the query. The tracked historical revokes can leave a fresh replay with narrower grants than production. Verify the replay with the actual projections and filters and a synthetic signed-in caller, including a nonempty result from any embedded relation. Put only the required table or column grants in the migration ledger.
 
-The team-image session migration (`20261201201000`) restores authenticated SELECT on `teams.id,name,image_url,coach_id` and `team_members.team_id,competitor_id`, plus UPDATE on `teams.image_url,updated_at`. Existing admin and coach ownership policies continue to govern rows. The status route relies on the earlier job queue admin SELECT migration (`20261201200000`). The team-image assertion covers the admin projections and writes and the ordinary coach's ownership boundary. Preview checks exercise managed Storage separately.
+The team-image session migration (`20261201201000`) restores authenticated SELECT on `teams.id,name,image_url,coach_id` and `team_members.team_id,competitor_id`, plus UPDATE on `teams.image_url,updated_at`. Existing admin and coach ownership policies continue to govern rows. The status route relies on the earlier job queue admin SELECT migration (`20261201200000`). The team-image assertion covers the admin projections and writes and the ordinary coach's ownership boundary. Managed Storage needs a separate check; a local replay does not exercise it.
 
-## Vercel and Supabase preview environments
+## Vercel preview environments
 
-When a pull request opens:
-- **Vercel** builds a preview deployment using the `Preview` environment variables.
-- **Supabase** provisions a preview branch and applies the migrations from this repository.
+When a pull request opens, **Vercel** builds a preview deployment using the `Preview` environment variables. Supabase creates no preview database (automatic branching is off since 2026-12-06).
 
 To ensure the preview stack works end to end:
 
@@ -117,17 +113,6 @@ To ensure the preview stack works end to end:
 - **Built-ins** are automatically available: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`.
 - For custom variables used in Edge Functions or RPCs:
   - Production: run `supabase secrets set --env-file .env` or use the **Dashboard → Functions → Secrets** UI.
-  - Preview branches: replicate secrets. In CI, run `supabase secrets set` using values stored in GitHub Actions secrets (see example below).
-- Example GitHub Actions snippet:
-  ```yaml
-  - name: Configure Supabase secrets
-    run: |
-      supabase secrets set \
-        --db-url "$SUPABASE_DB_URL" \
-        --env-file preview.env
-    env:
-      SUPABASE_DB_URL: ${{ secrets.PREVIEW_SUPABASE_DB_URL }}
-  ```
 
 ### 4. Local development
 - Use `.env.local` or `.env` to mirror the keys (use the same names as production). Run `supabase secrets set --env-file .env` to push them into the local Supabase stack if you run edge functions locally.
@@ -138,13 +123,12 @@ To ensure the preview stack works end to end:
   ```bash
   supabase functions deploy <function-name>
   ```
-- Confirm preview deployments and the Supabase branch both succeed before merging to main.
+- Confirm the Vercel preview deployment succeeds before merging to main.
 
 ### Summary workflow
 1. Define keys in `.env.example`.
 2. Prod changes → update Vercel Production env + Supabase project secrets.
-3. Preview branch opened → CI copies secrets to Supabase preview; Vercel Preview env already has the matching keys.
-4. Migrations ship with the pull request: the preview branch applies them when it opens, and production applies them on merge.
+3. Migrations ship with the pull request, replay locally before merge, and production applies them on merge.
 
 ## Scoped workload roles and catalog drift
 
@@ -237,5 +221,6 @@ pnpm db:roles:drift -- --mode unchanged --catalog candidate-before.json --expect
 
 A migration that changes grants replaces this baseline with a newly reviewed capture and SHA-256 in the same pull request.
 
-**Last verified:** 2026-12-01 against commit `2579184a` for the migration workflow and the local P6a replay for the team-image session grants. The reconnected integration targets were recorded on 2026-12-01 and cross-checked against the cutover source. The scoped role render, SET-only membership, application-data denials, inverse and legacy parity were verified on 2026-12-01 in disposable PostgreSQL 17. The scoped catalog controls distinguish existing managed pg_net privileges from new reachable paths. B1 verified the local grant and reachability checks with the legacy credential allowlist on 2026-12-02. The role-only migration and assertion remain tracked. The signed-out privilege check and its CI replay were verified locally on 2026-12-02 in B3x. The SQL networking retirement and its catalog guard passed disposable PostgreSQL 17 replays on 2026-12-02. The 2026-12-02 retirement replay checked removal of the six dormant SQL routines and pg_net, absence of the 51 temporary workload EXECUTE grants and a new PostgreSQL 17 function created with the global owner default. The retirement checks were rerun on 2026-12-02 with the provider preview helper present and absent, including a disabled webhook rejection. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md). 2026-12-02: checked the central workload manifest against a production-shaped replay. Phase C replayed the tracked migrations and applied the cleanup twice in disposable PostgreSQL 17. On 2026-12-03, both disposable database replays applied the single Vault reader migration twice and checked the exact 24 pairs and workload denials. The scheduler retirement applied twice in both replays and verified the exact remaining 22 pairs. The B6 migration also applied twice in both database shapes. The production-shaped fixture verified the catalog delta and the generated rollback. On 2026-12-03 (B8 A3) the release owner's production capture passed the full-stage anonymous drift check and was pinned as the post-cutover baseline; `db:roles:drift --mode unchanged` accepted it. On 2026-12-05 the release owner's post-Phase 1 capture replaced that pin after every difference was traced to a tracked migration; `--mode unchanged` accepts it.
+**Last verified:** 2026-12-06 for the preview change: automatic branching off, and the Supabase branch list shows only `main` after PR #216's preview branch was deleted. Before that, 2026-12-01 against commit `2579184a` for the migration workflow and the local P6a replay for the team-image session grants. The reconnected integration targets were recorded on 2026-12-01 and cross-checked against the cutover source. The scoped role render, SET-only membership, application-data denials, inverse and legacy parity were verified on 2026-12-01 in disposable PostgreSQL 17. The scoped catalog controls distinguish existing managed pg_net privileges from new reachable paths. B1 verified the local grant and reachability checks with the legacy credential allowlist on 2026-12-02. The role-only migration and assertion remain tracked. The signed-out privilege check and its CI replay were verified locally on 2026-12-02 in B3x. The SQL networking retirement and its catalog guard passed disposable PostgreSQL 17 replays on 2026-12-02. The 2026-12-02 retirement replay checked removal of the six dormant SQL routines and pg_net, absence of the 51 temporary workload EXECUTE grants and a new PostgreSQL 17 function created with the global owner default. The retirement checks were rerun on 2026-12-02 with the provider preview helper present and absent, including a disabled webhook rejection. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md). 2026-12-02: checked the central workload manifest against a production-shaped replay. Phase C replayed the tracked migrations and applied the cleanup twice in disposable PostgreSQL 17. On 2026-12-03, both disposable database replays applied the single Vault reader migration twice and checked the exact 24 pairs and workload denials. The scheduler retirement applied twice in both replays and verified the exact remaining 22 pairs. The B6 migration also applied twice in both database shapes. The production-shaped fixture verified the catalog delta and the generated rollback. On 2026-12-03 (B8 A3) the release owner's production capture passed the full-stage anonymous drift check and was pinned as the post-cutover baseline; `db:roles:drift --mode unchanged` accepted it. On 2026-12-05 the release owner's post-Phase 1 capture replaced that pin after every difference was traced to a tracked migration; `--mode unchanged` accepts it.
+**Notes (2026-12-06):** Supabase automatic branching turned off. Section 2 now replays migrations locally; removed the Supabase Preview check gate and the preview-branch secret steps.
 **Notes:** Rewrote the migration workflow. The previous version told readers to apply SQL to production by hand and treated migration files as a historical record; production deployments are in fact applied by the Supabase GitHub integration on merge, confirmed from Supabase's branching documentation and from the production deployment that followed pull request #117. Added version naming and ordering rules, the manual-change recovery procedure, troubleshooting, and the 2026-12-01 reconciliation history. The Vercel environment section records the 2026-12-01 integration reconnect. On 2026-12-03, the Auth Admin workload migration was applied twice in tracked and production-shaped disposable PostgreSQL 17 replays. The same day, tracked and production-shaped replays verified the 21 Vault name replacements, idempotence, and preservation of reader ACLs and definitions outside the name literals. Hosted registration and enrollment are verified by the release owner.

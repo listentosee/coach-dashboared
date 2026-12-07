@@ -129,10 +129,10 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
 
 **Interfaces:**
 - Produces:
-  - `type StudentSurface = 'profile_read' | 'profile_update' | 'send_participation' | 'activate' | 'student_dashboard' | 'saml_launch'`
+  - `type StudentSurface = 'profile_read' | 'profile_update' | 'send_participation' | 'parent_email_check' | 'activate' | 'student_dashboard' | 'saml_launch'`
   - `isCoachApproved(supabase: AnySupabaseClient, competitorId: string): Promise<boolean>` — reads `competitors.coach_id`, then `profiles.is_approved`; any error, missing row or `false` → `false`.
   - `recordStudentAccessBlocked(supabase: AnySupabaseClient, surface: StudentSurface, competitorId: string): Promise<void>` — audit insert and Sentry warning; swallows and logs (no PII) an audit failure.
-  - `assertStudentCoachApproved(supabase, surface, competitorId): Promise<NextResponse | null>` — `null` when approved; otherwise records and returns `apiError('UNAUTHORIZED', 'Unauthorized', 401)`.
+  - `assertStudentCoachApproved(supabase, surface, competitorId): Promise<void>` — resolves when approved; otherwise records and throws via `apiError('UNAUTHORIZED', 'Unauthorized', 401)`.
 
 **Risk:** high — security gate.
 
@@ -144,17 +144,17 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
 
 **Contract preservation:** N/A — new file.
 
-- [ ] **Task complete:** commit _pending_
-- [ ] **Step 1: Write failing tests:**
-  - `returns null when the coach is approved`
+- [x] **Task complete:** commit `Add the shared student coach approval gate`
+- [x] **Step 1: Write failing tests:**
+  - `passes when the coach is approved`
   - `returns 401 UNAUTHORIZED and writes one student_access_blocked row with metadata { surface } when unapproved`
   - `fails closed when the competitor or profile read errors` (Review Focus 1)
   - `still returns 401 when the audit insert fails, and logs without PII`
   - `sends a Sentry warning tagged with the surface only` — assert the serialized audit row and Sentry call contain no name, email or token fixture strings.
-- [ ] **Step 2: Run; expect failures (module missing).**
-- [ ] **Step 3: Implement the three functions.**
-- [ ] **Step 4: Run; pass.**
-- [ ] **Step 5: Commit.**
+- [x] **Step 2: Run; expect failures (module missing).**
+- [x] **Step 3: Implement the three functions.**
+- [x] **Step 4: Run; pass.**
+- [x] **Step 5: Commit.**
 
 ### Task 3: Gate the signed-out student surfaces; stop activation on profile save
 

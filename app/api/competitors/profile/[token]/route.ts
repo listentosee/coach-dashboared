@@ -1,4 +1,5 @@
 // Admission: Public read requires the active profile update link capability and a token-scoped record lookup.
+import { assertStudentCoachApproved } from '@/lib/students/coach-approval';
 import { rejectPublicRateLimit } from '@/lib/api/public-rate-limit';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
@@ -22,6 +23,8 @@ export const GET = apiHandler(async (
     if (!competitorId) {
       return apiError("NOT_FOUND", "Profile not found or token expired", 404);
     }
+
+    await assertStudentCoachApproved(supabase, 'profile_read', competitorId);
 
     const { data: competitor, error } = await supabase
       .from('competitors')

@@ -1,10 +1,11 @@
 import React from 'react';
-import { redirect } from 'next/navigation';
+import { redirect, unauthorized } from 'next/navigation';
 import { AnnouncementsPanel } from '@/components/student/announcements-panel';
 import { EnterGameButton } from '@/components/student/enter-game-button';
 import { ScoresCard } from '@/components/student/scores-card';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { listStudentAnnouncements } from '@/lib/students/announcements';
+import { isCoachApproved, recordStudentAccessBlocked } from '@/lib/students/coach-approval';
 import { logger } from '@/lib/logging/safe-logger';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 
@@ -14,14 +15,23 @@ export default async function StudentPage() {
   if (sessionError || !user) redirect('/auth/login');
   if (user.app_metadata?.account_type !== 'student') redirect('/dashboard');
 
-  const student = await readStudentDashboard(user.id);
+  const student = await readStudentProfile(user.id);
   if (!student) {
     return <p className="text-slate-300">Your student dashboard is temporarily unavailable.</p>;
   }
-  const { profile, announcements } = student;
-  if (profile.status === 'pending') {
-    return <h1 className="text-xl font-semibold">Finish your profile with the link from your coach</h1>;
+  const { profile, supabase } = student;
+  if (!await isCoachApproved(supabase, profile.id)) {
+    await recordStudentAccessBlocked(supabase, 'student_dashboard', profile.id);
+    unauthorized();
   }
+  if (profile.status === 'pending') {
+    return <h1 className="text-xl font-semibold">Ask your coach for your profile link.</h1>;
+  }
+
+  const announcements = await listStudentAnnouncements(supabase, profile.coach_id).catch(() => {
+    logger.error('Student dashboard announcement lookup failed');
+    return null;
+  });
 
   return (
     <div className="space-y-6">
@@ -50,20 +60,14 @@ export default async function StudentPage() {
   );
 }
 
-async function readStudentDashboard(userId: string) {
+async function readStudentProfile(userId: string) {
   try {
     const supabase = getServiceRoleSupabaseClient();
     const { data, error } = await supabase.from('competitors')
-      .select('first_name, game_handle, coach_id, status')
+      .select('id, first_name, game_handle, coach_id, status')
       .eq('auth_user_id', userId)
       .single();
-    if (!error && data) {
-      const announcements = data.status === 'pending' ? [] : await listStudentAnnouncements(supabase, data.coach_id).catch(() => {
-        logger.error('Student dashboard announcement lookup failed');
-        return null;
-      });
-      return { profile: data, announcements };
-    }
+    if (!error && data) return { profile: data, supabase };
   } catch {
     // Database failures and absent profiles expose the same student-facing state.
   }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { assertStudentCoachApproved } from '@/lib/students/coach-approval';
 import { rejectPublicRateLimit } from '@/lib/api/public-rate-limit';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
@@ -43,6 +44,8 @@ export const POST = apiHandler(async (request: NextRequest, context: { params: P
     if (competitor.profile_update_token_expires && new Date(competitor.profile_update_token_expires) < new Date()) {
       return apiError("INVALID_REQUEST", "Link has expired. Contact your coach for a new link.", 400)
     }
+
+    await assertStudentCoachApproved(supabase, 'send_participation', competitor.id);
 
     // 18+ only
     if (!competitor.is_18_or_over) {

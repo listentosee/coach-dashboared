@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { supabase } from '@/lib/supabase/client';
 
 interface Coach {
@@ -11,15 +13,41 @@ interface Coach {
   email: string;
   full_name: string;
   school_name: string;
+  is_approved: boolean;
+  disabled: boolean;
 }
+
+const coachAccessActions = {
+  revoke: {
+    label: 'Revoke approval',
+    description: 'Students will lose dashboard and game access. The coach can still sign in.',
+  },
+  restore: {
+    label: 'Restore approval',
+    description: 'Students can use the dashboard and game again. The coach can create student links.',
+  },
+  disable: {
+    label: 'Disable coach',
+    description: 'The coach will lose sign-in access and their approval. Students will lose dashboard and game access.',
+  },
+  enable: {
+    label: 'Enable coach',
+    description: 'The coach can sign in again. Restore approval separately to give students access.',
+  },
+} as const;
+
+type CoachAccessAction = keyof typeof coachAccessActions;
 
 export default function CoachAssistTool() {
   const [coaches, setCoaches] = useState<Coach[]>([]);
   const [selectedCoachId, setSelectedCoachId] = useState<string>('');
-  const [isLoading, setIsLoading] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
-  const [result, setResult] = useState<{ type: 'success' | 'error'; message: string; link?: string } | null>(null);
   const [resetResult, setResetResult] = useState<{ type: 'success' | 'error'; message: string; temp?: string } | null>(null);
+
+  const [accessAction, setAccessAction] = useState<CoachAccessAction | null>(null);
+  const [changingAccess, setChangingAccess] = useState(false);
+  const [accessResult, setAccessResult] = useState<{ error: boolean; message: string } | null>(null);
+  const selectedCoach = coaches.find((coach) => coach.id === selectedCoachId);
 
   useEffect(() => {
     fetchCoaches();
@@ -29,12 +57,12 @@ export default function CoachAssistTool() {
     try {
       const { data, error } = await supabase
         .from('profiles')
-        .select('id, email, full_name, school_name')
+        .select('id, email, full_name, school_name, is_approved, disabled_at')
         .eq('role', 'coach')
         .order('full_name');
 
       if (error) throw error;
-      setCoaches(data || []);
+      setCoaches((data ?? []).map(({ disabled_at, ...coach }) => ({ ...coach, disabled: Boolean(disabled_at) })));
     } catch (error) {
       console.error('Error fetching coaches:', error);
     }
@@ -74,6 +102,32 @@ export default function CoachAssistTool() {
     }
   }
 
+  const changeAccess = async () => {
+    if (!selectedCoach || !accessAction) return;
+
+    setChangingAccess(true);
+    setAccessResult(null);
+    try {
+      const response = await fetch('/api/admin/coach-access', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ coachId: selectedCoach.id, action: accessAction }),
+      });
+      const { data, error } = await response.json();
+      if (!response.ok || !data) throw new Error(error?.message || 'Could not update coach access.');
+
+      setCoaches((current) => current.map((coach) => coach.id === selectedCoach.id
+        ? { ...coach, is_approved: data.isApproved, disabled: data.disabled }
+        : coach));
+      setAccessResult({ error: false, message: 'Coach access updated.' });
+    } catch (error) {
+      setAccessResult({ error: true, message: error instanceof Error ? error.message : 'Could not update coach access.' });
+    } finally {
+      setChangingAccess(false);
+      setAccessAction(null);
+    }
+  };
+
   return (
     <Card>
       <CardHeader>
@@ -92,14 +146,17 @@ export default function CoachAssistTool() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-2">
             <label className="text-sm font-medium">Select Coach</label>
-            <Select value={selectedCoachId} onValueChange={setSelectedCoachId}>
+            <Select value={selectedCoachId} disabled={changingAccess} onValueChange={(id) => {
+              setSelectedCoachId(id);
+              setAccessResult(null);
+            }}>
               <SelectTrigger>
                 <SelectValue placeholder="Choose a coach..." />
               </SelectTrigger>
               <SelectContent>
                 {coaches.map((coach) => (
                   <SelectItem key={coach.id} value={coach.id}>
-                    {coach.full_name} - {coach.school_name}
+                    {coach.full_name} - {coach.school_name} ({coach.disabled ? 'Disabled' : coach.is_approved ? 'Approved' : 'Approval required'})
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -118,7 +175,51 @@ export default function CoachAssistTool() {
             {isResetting ? 'Resetting...' : 'Reset Password (Admin)'}
           </Button>
         </div>
-        {/* Magic-link UI removed */}
+        {selectedCoach && (
+          <section aria-label="Coach access" className="space-y-3 rounded-md border p-3">
+            <div className="flex items-center gap-2 text-sm">
+              <span className="font-medium">Coach access</span>
+              <Badge variant="outline">
+                {selectedCoach.disabled ? 'Disabled' : selectedCoach.is_approved ? 'Approved' : 'Approval required'}
+              </Badge>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={() => setAccessAction('revoke')} disabled={changingAccess || !selectedCoach.is_approved}>
+                Revoke approval
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setAccessAction('restore')} disabled={changingAccess || selectedCoach.is_approved || selectedCoach.disabled}>
+                Restore approval
+              </Button>
+              <Button size="sm" variant="destructive" onClick={() => setAccessAction('disable')} disabled={changingAccess || selectedCoach.disabled}>
+                Disable coach
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setAccessAction('enable')} disabled={changingAccess || !selectedCoach.disabled}>
+                Enable coach
+              </Button>
+            </div>
+            {accessResult && <p role={accessResult.error ? 'alert' : 'status'} className="text-sm">{accessResult.message}</p>}
+          </section>
+        )}
+
+        <Dialog
+          open={accessAction !== null}
+          onOpenChange={(open) => { if (!open && !changingAccess) setAccessAction(null); }}
+        >
+          {accessAction && selectedCoach && (
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>{coachAccessActions[accessAction].label} for {selectedCoach.full_name}?</DialogTitle>
+                <DialogDescription>{coachAccessActions[accessAction].description}</DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setAccessAction(null)} disabled={changingAccess}>Cancel</Button>
+                <Button variant={accessAction === 'disable' ? 'destructive' : 'default'} onClick={changeAccess} disabled={changingAccess}>
+                  {changingAccess ? 'Updating…' : coachAccessActions[accessAction].label}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          )}
+        </Dialog>
 
         {resetResult && (
           <Card className={`${resetResult.type === 'success' ? 'border-green-200 bg-green-50' : 'border-red-200 bg-red-50'}`}>

@@ -448,9 +448,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
-    // Generate profile update link
-    const profileUpdateUrl = `${process.env.NEXT_PUBLIC_APP_URL}/update-profile/${competitor.profile_update_token}`;
-
     // Log activity
     await supabase
       .from('activity_logs')
@@ -462,10 +459,7 @@ export async function POST(request: NextRequest) {
         metadata: { competitor_name: `${competitor.first_name} ${competitor.last_name}` }
       });
 
-    return NextResponse.json({
-      competitor,
-      profileUpdateUrl
-    }, { status: 201 });
+    return NextResponse.json({ data: { competitor }, error: null }, { status: 201 });
 
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -591,7 +585,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 // (The shadcn `useToast`/`@/components/ui/use-toast` pattern was migrated to
 // Sonner; this sample is preserved for historical context only.)
 import { useToast } from '@/components/ui/use-toast';
-import { PlusCircle, Copy } from 'lucide-react';
+import { PlusCircle } from 'lucide-react';
 
 const formSchema = z.object({
   first_name: z.string().min(2, 'First name must be at least 2 characters'),
@@ -604,7 +598,7 @@ const formSchema = z.object({
 
 export function CompetitorForm({ onSuccess }: { onSuccess?: () => void }) {
   const [open, setOpen] = useState(false);
-  const [profileLink, setProfileLink] = useState<string | null>(null);
+  const [created, setCreated] = useState(false);
   const { toast } = useToast();
   
   const form = useForm<z.infer<typeof formSchema>>({
@@ -629,12 +623,10 @@ export function CompetitorForm({ onSuccess }: { onSuccess?: () => void }) {
 
       if (!response.ok) throw new Error('Failed to create competitor');
       
-      const data = await response.json();
-      setProfileLink(data.profileUpdateUrl);
-      
+      setCreated(true);
+
       toast({
         title: 'Competitor added successfully',
-        description: 'A secure link has been generated for profile completion.',
       });
       
       form.reset();
@@ -648,16 +640,6 @@ export function CompetitorForm({ onSuccess }: { onSuccess?: () => void }) {
     }
   }
 
-  const copyToClipboard = () => {
-    if (profileLink) {
-      navigator.clipboard.writeText(profileLink);
-      toast({
-        title: 'Link copied',
-        description: 'Profile update link has been copied to clipboard.',
-      });
-    }
-  };
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -670,32 +652,18 @@ export function CompetitorForm({ onSuccess }: { onSuccess?: () => void }) {
         <DialogHeader>
           <DialogTitle>Add New Competitor</DialogTitle>
           <DialogDescription>
-            Enter the competitor's basic information. They will receive a secure link to complete their profile.
+            Enter the competitor's basic information.
           </DialogDescription>
         </DialogHeader>
         
-        {profileLink ? (
+        {created ? (
           <div className="space-y-4">
-            <div className="bg-green-50 border border-green-200 rounded-lg p-4">
-              <h4 className="font-semibold text-green-800 mb-2">Success!</h4>
-              <p className="text-sm text-green-700 mb-3">
-                Share this secure link with the competitor to complete their profile:
-              </p>
-              <div className="flex gap-2">
-                <Input value={profileLink} readOnly className="text-xs" />
-                <Button size="sm" onClick={copyToClipboard}>
-                  <Copy className="h-4 w-4" />
-                </Button>
-              </div>
-              <p className="text-xs text-green-600 mt-2">
-                This link expires in 7 days
-              </p>
-            </div>
-            <Button onClick={() => {
-              setProfileLink(null);
-              setOpen(false);
-            }} className="w-full">
+            <p>Competitor added.</p>
+            <Button onClick={() => setCreated(false)} className="w-full">
               Add Another Competitor
+            </Button>
+            <Button onClick={() => { setCreated(false); setOpen(false); }} variant="outline">
+              Close
             </Button>
           </div>
         ) : (
@@ -1260,5 +1228,5 @@ For questions or clarifications during implementation, refer to this document as
 
 ---
 
-**Last verified:** 2026-12-05 (Competitors toolbar tooltips for Bulk import, Teams and Enter the game; tooltip palette, Bulk import link, action tooltips that name their action and disabled reason, action wording checked against the Coach Library guides, Game Platform count and Flash CTF tooltips, one-line Competitors rows, and the Releases division badge) for the listing-page toolbar, tooltip scope and density conventions, including the admin tools and Coach Tools pages, and the competitor status table, against the `feat/dashboard-tooltips-density` source. 2026-12-01 for the admin activity, school geography, certificate audit and survey session reads, using route tests and a local replay based on `b465acc9`. The original coach registration and Monday synchronization were verified on 2026-12-01. The v2 completion requirements were verified locally through `5b8c3cd2` on 2026-12-05. The broader component map was verified on 2026-05-03 at `1c60208a`. The Vercel and local application environment names were verified on 2026-12-01 against the cutover source. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
+**Last verified:** 2026-12-06 for the create-route response and the post-create form flow. Approved coaches issue student links from the competitor row actions. 2026-12-05 (Competitors toolbar tooltips for Bulk import, Teams and Enter the game; tooltip palette, Bulk import link, action tooltips that name their action and disabled reason, action wording checked against the Coach Library guides, Game Platform count and Flash CTF tooltips, one-line Competitors rows, and the Releases division badge) for the listing-page toolbar, tooltip scope and density conventions, including the admin tools and Coach Tools pages, and the competitor status table, against the `feat/dashboard-tooltips-density` source. 2026-12-01 for the admin activity, school geography, certificate audit and survey session reads, using route tests and a local replay based on `b465acc9`. The original coach registration and Monday synchronization were verified on 2026-12-01. The v2 completion requirements were verified locally through `5b8c3cd2` on 2026-12-05. The broader component map was verified on 2026-05-03 at `1c60208a`. The Vercel and local application environment names were verified on 2026-12-01 against the cutover source. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
 **Notes:** Updated tech-stack versions (Next 14 → 15.5, React 18.2 → 18.3, Sentry 7 → 8). Switched Adobe Sign references to Zoho Sign across External Services, Phase 4, CORS, env vars, and the API routes table — actual integration lives at `app/api/zoho/**`. Patched the AuthService sample to import `createServerClient` from `@/lib/supabase/server` (not `@supabase/supabase-js`) and noted the `useToast` → Sonner toast migration. Verified `getServiceRoleSupabaseClient`, the wrapper layer, and the middleware sample match `middleware.ts`. Several samples (CompetitorForm, MAINTENANCE_TASKS, /api/health route, component-tree route groups) remain illustrative — they describe design intent, not literal current code.

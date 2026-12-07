@@ -20,6 +20,7 @@ import {
   ExternalLink,
   BookOpen
 } from 'lucide-react';
+import { ApprovalBanner } from '@/components/dashboard/approval-banner';
 import AdminToolsLink from '@/components/dashboard/admin-tools-link';
 import SingleSessionGuard from '@/components/SingleSessionGuard';
 import AdminContextSwitcher from '@/components/admin/AdminContextSwitcher';
@@ -49,7 +50,7 @@ function DashboardLayoutInner({
         // Fetch coach profile
         const { data: profileData } = await supabase
           .from('profiles')
-          .select('first_name, last_name, role')
+          .select('first_name, last_name, role, is_approved')
           .eq('id', user.id)
           .single();
         
@@ -280,6 +281,7 @@ function DashboardLayoutInner({
         <div className="flex min-h-[calc(100vh-1.5rem)] flex-col gap-4 px-4 pt-4 pb-0 overflow-hidden">
           {/* Admin-only: Context switcher renders nothing for non-admins */}
           <AdminContextSwitcher />
+          {profile?.role === 'coach' && <ApprovalBanner isApproved={profile.is_approved === true} />}
           <div className="flex-1 min-h-0">
             {children}
           </div>

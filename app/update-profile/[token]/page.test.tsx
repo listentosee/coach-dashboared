@@ -4,11 +4,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ProfilePage from './page'
 
-const mocks = vi.hoisted(() => ({ fetch: vi.fn(), reset: vi.fn(), alert: vi.fn() }))
+const mocks = vi.hoisted(() => ({ fetch: vi.fn(), reset: vi.fn(), alert: vi.fn(), replace: vi.fn() }))
 
 vi.mock('next/navigation', () => ({
   useParams: () => ({ token: 'fixture-link' }),
-  useRouter: () => ({}),
+  useRouter: () => ({ replace: mocks.replace }),
 }))
 vi.mock('@/components/auth/turnstile-widget', () => ({
   TurnstileWidget: React.forwardRef(function FixtureWidget(
@@ -92,7 +92,9 @@ describe('/update-profile Turnstile', () => {
     expect(save.disabled).toBe(false)
     mocks.fetch.mockResolvedValueOnce(Response.json({ data: { ok: true }, error: null }))
     fireEvent.submit(save.form!)
-    expect(await screen.findByText('Profile Updated!')).toBeTruthy()
+    expect(await screen.findByText('Your profile is saved')).toBeTruthy()
+    expect(screen.queryByText('Set your password')).toBeNull()
+    expect(mocks.replace).not.toHaveBeenCalled()
     expect(mocks.fetch.mock.calls[3][0]).toBe('/api/competitors/profile/fixture-link/update')
     expect(JSON.parse(mocks.fetch.mock.calls[3][1].body)).toMatchObject({
       captchaToken: 'fixture-profile-update-2',

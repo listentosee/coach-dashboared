@@ -1,4 +1,5 @@
 // Admission: activating a student account requires Turnstile and a single-use access token.
+import { assertStudentCoachApproved } from '@/lib/students/coach-approval';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { apiHandler } from '@/lib/api/handler';
@@ -47,6 +48,8 @@ export const POST = apiHandler(async (request: NextRequest) => {
     const supabase = await createScopedServerClient('coach_app');
     const activation = await redeemActivationToken(supabase, token);
     if (!activation) return expiredLink();
+
+    await assertStudentCoachApproved(supabase, 'activate', activation.competitorId);
 
     const { data: competitor, error: profileError } = await supabase.from('competitors')
       .select('game_handle')

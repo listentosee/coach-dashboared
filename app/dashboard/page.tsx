@@ -110,7 +110,11 @@ export default function DashboardPage() {
   const sessionCoachId = session?.user?.id ?? null
   const [coachProfile, setCoachProfile] = useState<any>(null);
   const [divisionFilter, setDivisionFilter] = useState<'all' | 'middle_school' | 'high_school' | 'college'>('all');
-  const [isAdmin, setIsAdmin] = useState(false)
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [actingCoachApproval, setActingCoachApproval] = useState<{ id: string; approved: boolean } | null>(null);
+  const isApproved = isAdmin
+    ? actingCoachApproval?.id === coachId && actingCoachApproval?.approved === true
+    : coachProfile?.is_approved === true;
   const [coachDirectory, setCoachDirectory] = useState<Record<string, { name?: string | null; email?: string | null }>>({})
   const [visibleCount, setVisibleCount] = useState(40)
   const sentinelRef = useRef<HTMLDivElement | null>(null)
@@ -140,13 +144,20 @@ export default function DashboardPage() {
       if (user) {
         const { data: profileData } = await supabase
           .from('profiles')
-          .select('first_name, last_name, role')
+          .select('first_name, last_name, role, is_approved')
           .eq('id', user.id)
           .single();
         
         setCoachProfile(profileData);
         amAdmin = ((profileData as any)?.role === 'admin')
         setIsAdmin(!!amAdmin)
+        if (amAdmin && coachId) {
+          const { data: actingCoach } = await supabase.from('profiles')
+            .select('is_approved').eq('id', coachId).eq('role', 'coach').maybeSingle();
+          setActingCoachApproval({ id: coachId, approved: actingCoach?.is_approved === true });
+        } else {
+          setActingCoachApproval(null);
+        }
       }
 
       const isAdminNow = (amAdmin === null ? isAdmin : amAdmin)
@@ -623,6 +634,22 @@ export default function DashboardPage() {
     }
   }, []);
 
+  const handleAccountLink = async (competitorId: string) => {
+    try {
+      const response = await fetch(`/api/competitors/${competitorId}/account-link`, { method: 'POST' });
+      const { data, error } = await response.json();
+      if (!response.ok || typeof data?.accountUrl !== 'string') {
+        toast.error(error?.code === 'COACH_NOT_APPROVED'
+          ? 'Available after your registration is approved.'
+          : 'Could not create an account link.');
+        return;
+      }
+      await handleCopy(data.accountUrl, 'Account link copied to clipboard.');
+    } catch {
+      toast.error('Could not create an account link.');
+    }
+  };
+
   const composeEmail = useCallback(async (mode: 'mailto' | 'gmail' | 'outlook') => {
     if (!profileLinkDialog) return;
     if (!profileLinkDialog.recipients.length) return;
@@ -868,6 +895,7 @@ export default function DashboardPage() {
             columns={createCompetitorColumns(
               handleEdit,
               handleRegenerateLink,
+              { isApproved, onAccountLink: handleAccountLink },
               handleRegister,
               registeringId,
               handleDisable,

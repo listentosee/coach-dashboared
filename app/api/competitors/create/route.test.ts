@@ -56,6 +56,7 @@ it('creates an ordinary coach-owned profile without linking a request-supplied p
   }), {});
 
   expect(response.status).toBe(201);
+  expect((await response.json()).data).not.toHaveProperty('profileUpdateUrl');
   const [profile] = mocks.insertCompetitor.mock.calls[0];
   expect(profile).toMatchObject({ coach_id: 'fixture-coach', division: 'high_school' });
   expect(profile).not.toHaveProperty('game_platform_id');

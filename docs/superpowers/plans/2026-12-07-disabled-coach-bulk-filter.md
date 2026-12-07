@@ -181,7 +181,7 @@
 
 **Contract preservation:** revoke, restore and enable behave exactly as today; Disable for a coach with no records keeps its order (ban, then profile write, then one audit row); responses keep the `{ isApproved, disabled }` shape; no audit row on a refusal.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `Refuse Disable while a coach has students or teams`
 
 - [ ] **Step 1: Write the failing tests:**
   - Disable with one competitor → 409, constraint copy, `updateUserById` not called, no profile update, no audit insert.

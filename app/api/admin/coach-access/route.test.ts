@@ -4,7 +4,12 @@ import { POST } from './route';
 
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(), caller: vi.fn(), openWorkload: vi.fn(), target: vi.fn(), update: vi.fn(),
-  updated: vi.fn(), audit: vi.fn(), updateUserById: vi.fn(),
+  updated: vi.fn(), audit: vi.fn(), updateUserById: vi.fn(), warn: vi.fn(),
+  competitors: vi.fn(), teams: vi.fn(),
+}));
+vi.mock('@/lib/logging/safe-logger', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/logging/safe-logger')>(),
+  logger: { warn: mocks.warn },
 }));
 vi.mock('@/lib/supabase/auth-admin', () => ({ updateUserById: mocks.updateUserById }));
 vi.mock('@/lib/supabase/server', () => ({
@@ -42,10 +47,21 @@ beforeEach(() => {
   mocks.updated.mockResolvedValue({ data: target, error: null });
   mocks.updateUserById.mockResolvedValue({ error: null });
   mocks.audit.mockResolvedValue({ error: null });
+  mocks.competitors.mockResolvedValue({ count: 0, error: null });
+  mocks.teams.mockResolvedValue({ count: 0, error: null });
   mocks.openWorkload.mockReturnValue({
-    from: (table: string) => table === 'profiles' ? {
-      select: () => ({ eq: () => ({ maybeSingle: mocks.target }) }), update: mocks.update,
-    } : { insert: mocks.audit },
+    from: (table: string) => {
+      if (table === 'profiles') {
+        return {
+          select: () => ({ eq: () => ({ maybeSingle: mocks.target }) }),
+          update: mocks.update,
+        };
+      }
+      if (table === 'competitors' || table === 'teams') {
+        return { select: () => ({ eq: mocks[table] }) };
+      }
+      return { insert: mocks.audit };
+    },
   });
 });
 
@@ -157,5 +173,61 @@ it('leaves Auth untouched if Assist Coach did not mark the target disabled', asy
   expect(response.status).toBe(409);
   expect(mocks.updateUserById).not.toHaveBeenCalled();
   expect(mocks.update).not.toHaveBeenCalled();
+  expect(mocks.audit).not.toHaveBeenCalled();
+});
+
+const disableConflict = "Archive this coach's students and teams before disabling. Revoke approval to block access now.";
+
+it.each(['competitors', 'teams'] as const)('refuses Disable with live %s before changing Auth', async (table) => {
+  mocks[table].mockResolvedValueOnce({ count: 1, error: null });
+
+  const response = await change('disable');
+
+  expect(response.status).toBe(409);
+  expect((await response.json()).error.message).toBe(disableConflict);
+  expect(mocks.competitors).toHaveBeenCalledExactlyOnceWith('coach_id', coachId);
+  expect(mocks.teams).toHaveBeenCalledExactlyOnceWith('coach_id', coachId);
+  expect(mocks.updateUserById).not.toHaveBeenCalled();
+  expect(mocks.update).not.toHaveBeenCalled();
+  expect(mocks.audit).not.toHaveBeenCalled();
+});
+
+it.each(['competitors', 'teams'] as const)('refuses Disable if the %s count fails', async (table) => {
+  mocks[table].mockResolvedValueOnce({ count: null, error: { message: 'fixture@example.invalid' } });
+
+  const response = await change('disable');
+
+  expect(response.status).toBe(500);
+  expect((await response.json()).error.message).toBe('Could not load coach access.');
+  expect(mocks.updateUserById).not.toHaveBeenCalled();
+  expect(mocks.update).not.toHaveBeenCalled();
+  expect(mocks.audit).not.toHaveBeenCalled();
+});
+
+it('lifts the Auth ban and returns the roster conflict when the database refuses the Disable', async () => {
+  mocks.updated.mockResolvedValueOnce({ data: null, error: { code: '23514' } });
+
+  const response = await change('disable');
+
+  expect(response.status).toBe(409);
+  expect((await response.json()).error.message).toBe(disableConflict);
+  expect(mocks.updateUserById.mock.calls).toEqual([
+    [coachId, { ban_duration: '876000h' }],
+    [coachId, { ban_duration: 'none' }],
+  ]);
+  expect(mocks.audit).not.toHaveBeenCalled();
+});
+
+it('reports a generic sign-in error when the Auth ban cannot be lifted', async () => {
+  mocks.updated.mockResolvedValueOnce({ data: null, error: { code: '23514' } });
+  mocks.updateUserById.mockResolvedValueOnce({ error: null })
+    .mockResolvedValueOnce({ error: { message: 'fixture@example.invalid' } });
+
+  const response = await change('disable');
+
+  expect(response.status).toBe(500);
+  expect((await response.json()).error.message).toBe('Could not update coach sign-in.');
+  expect(mocks.updateUserById).toHaveBeenLastCalledWith(coachId, { ban_duration: 'none' });
+  expect(mocks.warn).toHaveBeenCalledExactlyOnceWith('Could not lift coach ban after roster conflict');
   expect(mocks.audit).not.toHaveBeenCalled();
 });

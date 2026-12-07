@@ -7,6 +7,9 @@ import { logger } from '@/lib/logging/safe-logger';
 import { updateUserById } from '@/lib/supabase/auth-admin';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 
+const disableRosterConflict =
+  "Archive this coach's students and teams before disabling. Revoke approval to block access now.";
+
 const coachAccessSchema = z.object({
   coachId: z.string().uuid(),
   action: z.enum(['revoke', 'restore', 'disable', 'enable']),
@@ -37,6 +40,19 @@ export const POST = apiHandler(async (request: NextRequest) => {
     return apiError('CONFLICT', 'This coach is already enabled in Assist Coach.', 409);
   }
 
+  if (action === 'disable') {
+    const [competitors, teams] = await Promise.all([
+      workload.from('competitors').select('id', { count: 'exact', head: true }).eq('coach_id', coachId),
+      workload.from('teams').select('id', { count: 'exact', head: true }).eq('coach_id', coachId),
+    ]);
+    if (competitors.error || teams.error || competitors.count === null || teams.count === null) {
+      return apiError('INTERNAL_ERROR', 'Could not load coach access.', 500);
+    }
+    if (competitors.count > 0 || teams.count > 0) {
+      return apiError('CONFLICT', disableRosterConflict, 409);
+    }
+  }
+
   if (action === 'disable' || action === 'enable') {
     const { error } = await updateUserById(coachId, {
       ban_duration: action === 'disable' ? '876000h' : 'none',
@@ -53,6 +69,16 @@ export const POST = apiHandler(async (request: NextRequest) => {
   let update = workload.from('profiles').update(changes[action]).eq('id', coachId).eq('role', 'coach');
   if (action === 'restore') update = update.is('disabled_at', null);
   const { data: saved, error: saveError } = await update.select('is_approved, disabled_at').maybeSingle();
+  if (action === 'disable' && saveError?.code === '23514') {
+    try {
+      const { error } = await updateUserById(coachId, { ban_duration: 'none' });
+      if (error) throw error;
+    } catch {
+      logger.warn('Could not lift coach ban after roster conflict');
+      return apiError('INTERNAL_ERROR', 'Could not update coach sign-in.', 500);
+    }
+    return apiError('CONFLICT', disableRosterConflict, 409);
+  }
   if (saveError) return apiError('INTERNAL_ERROR', 'Could not update coach access.', 500);
   if (!saved) {
     return apiError('CONFLICT', 'Coach access changed. Refresh and try again.', 409);

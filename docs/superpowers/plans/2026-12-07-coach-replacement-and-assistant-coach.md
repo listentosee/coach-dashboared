@@ -246,7 +246,7 @@
 
 **Interfaces:**
 - Consumes: `designate_assistant`, `activate_assistant_link`, `end_assistant` from Task 2.
-- Produces: `POST /api/coaches/assistant` body `{ email: string }` → `{ status: 'invited' | 'active' }`; `DELETE` → `{ ended: true }`; `buildCoachColumns(…, { assistant: true })` writing `status5: { label: 'Ast. Coach' }` and Form State `Submitted`; `renderAssistantInvitation({ headCoachName, school, registerUrl })`.
+- Produces: `POST /api/coaches/assistant` body `{ email: string }` → `{ status: 'invited' | 'active', notice?: 'invitation_email_failed' | 'monday_update_failed' }`; `DELETE` → `{ ended: true }`; `buildCoachColumns(…, { assistant: true })` writing `status5: { label: 'Ast. Coach' }` and Form State `Submitted`; `renderAssistantInvitation({ headCoachName, school, registerUrl })`.
 
 **Risk:** high — registration finish route and outbound email.
 
@@ -256,9 +256,9 @@
 
 **Verification contract:** `pnpm vitest run app/api/coaches lib/integrations/monday lib/coach-registration components/dashboard` passes with Monday and SendGrid mocked.
 
-**Contract preservation:** a registration with no matching `invited` link behaves exactly as today on all three fee paths. A Monday or email failure still leaves `coach_registration_pending` set for retry.
+**Contract preservation:** a registration with no matching `invited` link behaves exactly as today on all three fee paths. A Monday or email failure during registration still leaves `coach_registration_pending` set for retry. At designation, an invitation email or Monday status failure leaves the link and its audit rows committed and returns the corresponding fixed notice. The head coach can remove the link and designate again. No automatic retry.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `Let a head coach designate and remove an assistant`
 
 - [ ] **Step 1: Failing tests:**
   - `POST` signed out → 401; as an assistant → 403; invalid email → 400; function `23514` → 409 with the matching copy; success sends one invitation email whose body has the head coach's name, school and the register link and no student data.

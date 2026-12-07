@@ -142,6 +142,28 @@ describe('Monday coach columns', () => {
     }
   })
 
+  it('sets assistant Form State and Status and omits fee fields on create', () => {
+    const columns = buildCoachColumnValues(otherCoach, 'create', { assistant: true })
+    expect(columns.dropdown_mkwhth7p).toEqual({ labels: ['Submitted'] })
+    expect(columns.status5).toEqual({ label: 'Ast. Coach' })
+    for (const id of ['text_mktzba06', 'text_mktza4ca', 'text_mktz10ba', 'text_mktzk7y2', 'text_mktzz749']) {
+      expect(columns).not.toHaveProperty(id)
+    }
+  })
+
+  it('clears old fee fields when updating an assistant registration', () => {
+    const columns = buildCoachColumnValues(otherCoach, 'update', { assistant: true })
+    expect(columns).toMatchObject({
+      dropdown_mkwhth7p: { labels: ['Submitted'] },
+      status5: { label: 'Ast. Coach' },
+      text_mktzba06: null,
+      text_mktza4ca: null,
+      text_mktz10ba: null,
+      text_mktzk7y2: null,
+      text_mktzz749: null,
+    })
+  })
+
   it('maps the fee path to the board status label', () => {
     expect(coachStatusLabel(schoolCoach.meta)).toBe('Submitted')
     expect(coachStatusLabel(otherCoach.meta)).toBe('Scholarship')

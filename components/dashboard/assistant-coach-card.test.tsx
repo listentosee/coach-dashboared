@@ -1,0 +1,118 @@
+// @vitest-environment happy-dom
+import React from 'react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AssistantCoachCard } from './assistant-coach-card';
+
+const fixture = vi.hoisted(() => ({
+  actor: 'coach' as 'coach' | 'assistant' | 'admin' | null,
+  fetch: vi.fn(),
+}));
+
+vi.mock('@/lib/coaches/useActingRoster', () => ({
+  useActingRoster: () => ({ actor: fixture.actor }),
+}));
+
+const endpoint = '/api/coaches/assistant';
+const reply = (data: unknown) => Response.json({ data, error: null });
+const current = (assistant: unknown = null) => reply({ assistant });
+
+function submitDesignation(email = 'assistant@example.invalid') {
+  fireEvent.change(screen.getByLabelText('Assistant email'), { target: { value: email } });
+  fireEvent.click(screen.getByRole('button', { name: 'Designate assistant' }));
+}
+
+describe('AssistantCoachCard', () => {
+  beforeEach(() => {
+    fixture.actor = 'coach';
+    fixture.fetch.mockReset();
+    vi.stubGlobal('fetch', fixture.fetch);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('does not display or load the designation card for an assistant', () => {
+    fixture.actor = 'assistant';
+    render(<AssistantCoachCard />);
+
+    expect(screen.queryByText('Assistant coach')).toBeNull();
+    expect(fixture.fetch).not.toHaveBeenCalled();
+  });
+
+  it('submits a designation and renders the invitation state from the server', async () => {
+    fixture.fetch.mockResolvedValueOnce(current())
+      .mockResolvedValueOnce(reply({ status: 'invited' }))
+      .mockResolvedValueOnce(current({ status: 'invited', email: 'assistant@example.invalid' }));
+    render(<AssistantCoachCard />);
+
+    await screen.findByLabelText('Assistant email');
+    submitDesignation();
+
+    expect(await screen.findByText('Invited')).toBeTruthy();
+    expect(screen.getByText('assistant@example.invalid')).toBeTruthy();
+    expect(fixture.fetch).toHaveBeenNthCalledWith(2, endpoint, expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ email: 'assistant@example.invalid' }),
+    }));
+  });
+
+  it('leaves a committed invite visible and explains recovery when email fails', async () => {
+    fixture.fetch.mockResolvedValueOnce(current())
+      .mockResolvedValueOnce(reply({ status: 'invited', notice: 'invitation_email_failed' }))
+      .mockResolvedValueOnce(current({ status: 'invited', email: 'assistant@example.invalid' }));
+    render(<AssistantCoachCard />);
+
+    await screen.findByLabelText('Assistant email');
+    submitDesignation();
+
+    expect(await screen.findByText('Invited')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toMatch(/email did not go through.*remove the assistant.*designate them again/i);
+    expect(fixture.fetch.mock.calls.filter(([, request]) => request?.method === 'POST')).toHaveLength(1);
+  });
+
+  it('shows the assistant name and a fixed provider notice after direct designation', async () => {
+    fixture.fetch.mockResolvedValueOnce(current())
+      .mockResolvedValueOnce(reply({ status: 'active', notice: 'monday_update_failed' }))
+      .mockResolvedValueOnce(current({ status: 'active', name: 'Riley Fixture' }));
+    render(<AssistantCoachCard />);
+
+    await screen.findByLabelText('Assistant email');
+    submitDesignation();
+
+    expect(await screen.findByText('Riley Fixture')).toBeTruthy();
+    expect(screen.getByText('Active')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toMatch(/Monday status update did not go through.*remove the assistant.*designate them again/i);
+  });
+
+  it('requires confirmation and removes the existing link only once when approved', async () => {
+    fixture.fetch.mockResolvedValueOnce(current({ status: 'active', name: 'Riley Fixture' }))
+      .mockResolvedValueOnce(reply({ ended: true }));
+    render(<AssistantCoachCard />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove assistant' }));
+    expect(await screen.findByText('Remove this assistant coach? They will lose access to your students and teams right away.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(fixture.fetch).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove assistant' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm removal' }));
+
+    await waitFor(() => expect(fixture.fetch).toHaveBeenLastCalledWith(endpoint, { method: 'DELETE' }));
+    expect(await screen.findByLabelText('Assistant email')).toBeTruthy();
+  });
+
+  it('shows the fixed roster conflict and keeps the form available', async () => {
+    fixture.fetch.mockResolvedValueOnce(current()).mockResolvedValueOnce(Response.json({
+      data: null, error: { message: 'That person cannot be added as an assistant coach.' },
+    }, { status: 409 }));
+    render(<AssistantCoachCard />);
+
+    await screen.findByLabelText('Assistant email');
+    submitDesignation();
+
+    expect((await screen.findByRole('alert')).textContent).toBe('That person cannot be added as an assistant coach.');
+    expect(screen.getByLabelText('Assistant email')).toBeTruthy();
+  });
+});

@@ -4,7 +4,7 @@ import {
   experienceOptions, feeOptions, paymentChoiceOptions, scholarshipAmountOptions,
   type RegistrationEmailKind, type RegistrationMetaV2,
 } from '@/lib/validation/coach-registration'
-import { renderRegistrationEmail, selectRegistrationEmails } from './emails'
+import { renderAssistantInvitation, renderRegistrationEmail, selectRegistrationEmails } from './emails'
 
 const waived: RegistrationMetaV2 = {
   version: 2,
@@ -165,5 +165,20 @@ describe('registration email rendering', () => {
     expect(result.html).toContain(`href="${REGISTRATION_SEASON.paymentUrl}"`)
     expect(result.text).toContain(REGISTRATION_SEASON.paymentUrl)
     expect(result.text).toContain(REGISTRATION_SEASON.paymentContact.email)
+  })
+})
+
+describe('assistant invitation email', () => {
+  it('includes the coach, school and registration URL with escaped HTML and readable plain text', () => {
+    const registerUrl = 'https://coach.example.test/auth/register?a=1&b=2'
+    const message = renderAssistantInvitation({ headCoachName: 'Roster <Coach>', school: 'School & District', registerUrl })
+
+    expect(message.subject).toContain('assistant coach')
+    expect(message.html).toContain('Roster &lt;Coach&gt; at School &amp; District')
+    expect(message.html).toContain('href="https://coach.example.test/auth/register?a=1&amp;b=2"')
+    expect(message.html).not.toContain('<Coach>')
+    expect(message.text).toContain('Roster <Coach> at School & District')
+    expect(message.text).toContain(registerUrl)
+    expect(message.text).not.toMatch(/<p>|<a href|email_school|parent_email|student name/i)
   })
 })

@@ -125,3 +125,25 @@ export function renderRegistrationEmail(
 
   return { subject, html, text }
 }
+
+export function renderAssistantInvitation({
+  headCoachName, school, registerUrl,
+}: {
+  headCoachName: string
+  school: string | null
+  registerUrl: string
+}): { subject: string; html: string; text: string } {
+  const subject = 'Invitation to register as an assistant coach'
+  const invitation = `${headCoachName}${school ? ` at ${school}` : ''} has invited you to be an assistant coach in the Inland Empire Mayors Cyber Cup.`
+  const instructions = 'Use the email address that received this invitation when you register.'
+  const signature = REGISTRATION_SEASON.adminSignature
+  const html = [
+    `<p>${escapeHtml(invitation)}</p>`,
+    `<p>${escapeHtml(instructions)}</p>`,
+    `<p><a href="${escapeHtml(registerUrl)}">Register as an assistant coach</a></p>`,
+    `<p>${signature.map(escapeHtml).join('<br>')}</p>`,
+  ].join('\n')
+  const text = [invitation, instructions, `Register as an assistant coach: ${registerUrl}`, signature.join('\n')].join('\n\n')
+
+  return { subject, html, text }
+}

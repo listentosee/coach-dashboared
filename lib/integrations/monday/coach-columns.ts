@@ -60,7 +60,13 @@ export function toMondayPhone(raw: string): { phone: string; countryShortName: '
   return { phone: '+1' + number.replace(/\D/g, '').slice(-10), countryShortName: 'US' };
 }
 
-export function buildCoachColumnValues(input: MondayCoachRecord, operation: 'create' | 'update' = 'create'): Record<string, unknown> {
+export type MondayCoachRegistrationOptions = { assistant?: boolean };
+
+export function buildCoachColumnValues(
+  input: MondayCoachRecord,
+  operation: 'create' | 'update' = 'create',
+  { assistant = false }: MondayCoachRegistrationOptions = {},
+): Record<string, unknown> {
   const columns = MONDAY_COACH_COLUMNS;
   const { meta } = input;
   const address = meta.school ?? meta.organization;
@@ -77,11 +83,13 @@ export function buildCoachColumnValues(input: MondayCoachRecord, operation: 'cre
     [columns.region]: meta.school?.region,
     [columns.alternateAddress]: meta.alternate_address,
     [columns.participatedBefore]: meta.participated_before ? 'Yes' : 'No',
-    [columns.feeOption]: meta.fee_option,
-    [columns.paymentChoice]: meta.payment_choice,
-    [columns.scholarshipAmount]: meta.scholarship?.amount,
-    [columns.scholarshipReason]: meta.scholarship?.reason,
-    [columns.otherFunding]: meta.scholarship?.other_funding,
+    ...(!assistant && {
+      [columns.feeOption]: meta.fee_option,
+      [columns.paymentChoice]: meta.payment_choice,
+      [columns.scholarshipAmount]: meta.scholarship?.amount,
+      [columns.scholarshipReason]: meta.scholarship?.reason,
+      [columns.otherFunding]: meta.scholarship?.other_funding,
+    }),
     [columns.comments]: meta.comments,
   };
   const values: Record<string, unknown> = {};
@@ -101,9 +109,9 @@ export function buildCoachColumnValues(input: MondayCoachRecord, operation: 'cre
   if (meta.all_students_over_18) values[columns.allStudentsOver18] = { checked: 'true' };
   if (input.liveScanCompleted) values[columns.liveScanCompleted] = { checked: 'true' };
   if (input.mandatedReporterCompleted) values[columns.mandatedReporterCompleted] = { checked: 'true' };
-  const formState = coachStatusLabel(meta);
+  const formState = assistant ? 'Submitted' : coachStatusLabel(meta);
   values[columns.formState] = { labels: [formState] };
-  values[columns.status] = { label: MONDAY_COACH_STATUS_LABELS[formState] };
+  values[columns.status] = { label: assistant ? 'Ast. Coach' : MONDAY_COACH_STATUS_LABELS[formState] };
 
   // Monday accepts null for the mapped text, phone, dropdown, checkbox and connect boards columns.
   if (operation === 'update') {

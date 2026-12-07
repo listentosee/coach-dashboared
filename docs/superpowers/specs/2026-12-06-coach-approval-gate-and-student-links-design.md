@@ -67,7 +67,7 @@ When the competitor's coach is unapproved the check:
 
 Under G6 these surfaces cannot be reached legitimately, so every hit is logged.
 
-`coach_student` cannot read `profiles` today. Following the central data access rule (grants and policies, no per-route definer routines), add a column grant `SELECT (id, is_approved) ON profiles TO coach_student` and a policy that limits the row to the signed-in student's own coach (`id = (SELECT coach_id FROM competitors WHERE auth_user_id = auth.uid())`). Check this against the production catalog under the anon rule: nothing reaches `anon` or `PUBLIC`.
+`coach_student` cannot read `profiles` today. Following the central data access rule (grants and policies, no per-route definer routines), add a column grant `SELECT (id, is_approved) ON profiles TO coach_student` and a policy `central_student_select_profiles` with `USING (true)`. A row filter on `auth.uid()` is not possible: the scoped `coach_student` token is a workload token whose subject is the issuer, not the student (`lib/supabase/scoped-token.ts`). This follows the existing `central_student_select_competitors` (`USING (true)`, column-limited); the server code filters to the student's own competitor and coach. Only `id` and `is_approved` are exposed. Check this against the production catalog under the anon rule: nothing reaches `anon` or `PUBLIC`.
 
 ### 3.4 Coach dashboard
 
@@ -126,7 +126,7 @@ Other deviations:
   - Inserting a competitor leaves `profile_update_token` null.
   - Regenerate returns nothing for an unapproved coach and a token for an approved one, including the admin acting-coach path.
   - Self-registration creates `is_approved = false`; an admin-created coach gets `true`.
-  - `coach_student` reads only its own coach's `id, is_approved`; `anon` reads nothing.
+  - `coach_student` can read `profiles.id` and `profiles.is_approved` and no other column; `anon` and `PUBLIC` read nothing.
 - Route tests per surface: an approved coach passes; an unapproved coach gets 401, one `student_access_blocked` row with `surface` and no PII, and a Sentry warning.
 - Webhook tests: `Completed` sets approval before the send, a failed write returns 502, and a repeat is idempotent.
 - Profile save tests: no activation in the response, and the account is still provisioned.

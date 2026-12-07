@@ -1,3 +1,4 @@
+import { excludeDisabledCoaches } from '@/lib/coaches/disabled';
 import { z } from 'zod';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
@@ -39,13 +40,14 @@ export const PUT = apiHandler(async (req: NextRequest, { params }: { params: Pro
   const schoolGeo = normalizeSchoolGeo(school_geo);
   const serviceSupabase = getServiceRoleSupabaseClient();
 
-  const { data, error } = await serviceSupabase
-    .from('profiles')
-    .update({ school_geo: schoolGeo })
-    .eq('id', id)
-    .eq('role', 'coach')
-    .select('id, school_geo')
-    .single();
+  const { data, error } = await excludeDisabledCoaches(
+    serviceSupabase
+      .from('profiles')
+      .update({ school_geo: schoolGeo })
+      .eq('id', id)
+      .eq('role', 'coach')
+      .select('id, school_geo'),
+  ).single();
 
   if (error || !data) {
     return apiError('NOT_FOUND', "Coach not found", 404);

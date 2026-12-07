@@ -1,3 +1,4 @@
+import { excludeDisabledCoaches } from '@/lib/coaches/disabled';
 import { redirect } from 'next/navigation';
 import { createServerClient } from '@/lib/supabase/server';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -74,11 +75,12 @@ export default async function GamePlatformRosterPage({
   let loadFailed = false;
 
   try {
-    const { data: coaches, error: coachError } = await supabase
-      .from('profiles')
-      .select('id, full_name, email')
-      .eq('role', 'coach')
-      .order('full_name');
+    const { data: coaches, error: coachError } = await excludeDisabledCoaches(
+      supabase
+        .from('profiles')
+        .select('id, full_name, email')
+        .eq('role', 'coach'),
+    ).order('full_name');
     if (coachError) throw coachError;
     coachRows = coaches ?? [];
 

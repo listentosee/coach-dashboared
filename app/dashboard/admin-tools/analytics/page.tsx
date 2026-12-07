@@ -1,3 +1,4 @@
+import { excludeDisabledCoaches } from '@/lib/coaches/disabled'
 import { createServerClient } from '@/lib/supabase/server'
 import { DemographicCharts, DemographicChartConfig } from '@/components/dashboard/admin/demographic-charts'
 import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase'
@@ -194,11 +195,12 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   }
 
   // Coach list for selector
-  const { data: coaches } = await supabase
-    .from('profiles')
-    .select('id, full_name, email, school_name')
-    .eq('role', 'coach')
-    .order('full_name')
+  const { data: coaches } = await excludeDisabledCoaches(
+    supabase
+      .from('profiles')
+      .select('id, full_name, email, school_name')
+      .eq('role', 'coach'),
+  ).order('full_name')
 
   const { data: coachCounts } = await serviceSupabase
     .from('coach_competitor_counts')
@@ -208,10 +210,12 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
 
   let schoolMapPoints: SchoolMapPoint[] = []
   {
-    let schoolMapQuery = supabase
-      .from('profiles')
-      .select('id, full_name, email, school_name, division, school_geo')
-      .eq('role', 'coach')
+    let schoolMapQuery = excludeDisabledCoaches(
+      supabase
+        .from('profiles')
+        .select('id, full_name, email, school_name, division, school_geo')
+        .eq('role', 'coach'),
+    )
 
     if (coachId) {
       schoolMapQuery = schoolMapQuery.eq('id', coachId)
@@ -246,7 +250,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
 
   // Basic counts (optionally filtered by coach)
   const [{ count: coachCount }, { count: competitorCount }, { count: teamCount }] = await Promise.all([
-    supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'coach'),
+    excludeDisabledCoaches(supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'coach')),
     (async () => {
       let q = supabase.from('competitors').select('id', { count: 'exact', head: true })
       if (coachId) q = q.eq('coach_id', coachId)

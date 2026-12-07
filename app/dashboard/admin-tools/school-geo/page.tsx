@@ -1,3 +1,4 @@
+import { excludeDisabledCoaches } from '@/lib/coaches/disabled';
 import { redirect } from 'next/navigation';
 import { createServerClient } from '@/lib/supabase/server';
 import { SchoolGeoManager } from '@/components/dashboard/admin/school-geo-manager';
@@ -26,11 +27,12 @@ export default async function SchoolGeoAdminPage() {
     redirect('/dashboard');
   }
 
-  const { data: rows, error } = await supabase
-    .from('profiles')
-    .select('id, full_name, email, school_name, monday_coach_id, school_geo')
-    .eq('role', 'coach')
-    .order('full_name');
+  const { data: rows, error } = await excludeDisabledCoaches(
+    supabase
+      .from('profiles')
+      .select('id, full_name, email, school_name, monday_coach_id, school_geo')
+      .eq('role', 'coach'),
+  ).order('full_name');
 
   if (error) {
     throw new Error('Failed to load school geography');

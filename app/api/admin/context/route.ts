@@ -9,6 +9,10 @@ import { cookies } from 'next/headers'
 
 const COOKIE_NAME = 'admin_coach_id'
 
+const cookieOptions = {
+  httpOnly: true, sameSite: 'lax', path: '/', secure: process.env.NODE_ENV === 'production',
+} as const
+
 async function assertAdmin(supabase: ReturnType<typeof createServerClient>) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) throw new AuthError('NOT_AUTHENTICATED')
@@ -28,9 +32,14 @@ export const GET = apiHandler(async (_req: NextRequest) => {
     if (coachId) {
       const { data: coach } = await supabase
         .from('profiles')
-        .select('first_name,last_name,email')
+        .select('first_name,last_name,email,role,disabled_at')
         .eq('id', coachId)
         .single()
+      if (coach?.role === 'coach' && coach.disabled_at !== null) {
+        const res = NextResponse.json(success({ coach_id: null, coach_name: null }))
+        res.cookies.set(COOKIE_NAME, '', { ...cookieOptions, maxAge: 0 })
+        return res
+      }
       if (coach) {
         const name = `${coach.first_name || ''} ${coach.last_name || ''}`.trim()
         coachName = name || coach.email || undefined
@@ -61,15 +70,17 @@ export const POST = apiHandler(async (req: NextRequest) => {
       // Validate coach exists
       const { data: coach } = await supabase
         .from('profiles')
-        .select('id, first_name, last_name, email, role')
+        .select('id, first_name, last_name, email, role, disabled_at')
         .eq('id', coachId)
         .single()
-      if (!coach || (coach.role !== 'coach' && coach.role !== 'admin' && coach.role !== 'gm')) {
+      if (!coach
+        || (coach.role !== 'coach' && coach.role !== 'admin' && coach.role !== 'gm')
+        || (coach.role === 'coach' && coach.disabled_at !== null)) {
         return apiError('NOT_FOUND', "Coach not found", 404)
       }
-      res.cookies.set(COOKIE_NAME, coachId, { httpOnly: true, sameSite: 'lax', path: '/', secure: process.env.NODE_ENV === 'production' })
+      res.cookies.set(COOKIE_NAME, coachId, cookieOptions)
     } else {
-      res.cookies.set(COOKIE_NAME, '', { httpOnly: true, sameSite: 'lax', path: '/', secure: process.env.NODE_ENV === 'production', maxAge: 0 })
+      res.cookies.set(COOKIE_NAME, '', { ...cookieOptions, maxAge: 0 })
     }
 
     return res

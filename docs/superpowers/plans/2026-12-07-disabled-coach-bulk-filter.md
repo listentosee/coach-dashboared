@@ -256,7 +256,7 @@
 
 **Contract preservation:** every list keeps its columns, ordering and response shape; admin and `gm` targets in the context route behave as before; student and team totals are untouched.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `Hide disabled coaches from selectors and counts`
 
 - [ ] **Step 1: Failing tests for the context route:**
   - POST with a disabled coach → 404, no cookie set.

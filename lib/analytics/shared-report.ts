@@ -1,3 +1,4 @@
+import { excludeDisabledCoaches } from '@/lib/coaches/disabled';
 import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
 import type { DemographicChartConfig } from '@/components/dashboard/admin/demographic-charts';
 
@@ -226,13 +227,15 @@ export async function buildSharedAnalyticsReport(): Promise<SharedAnalyticsRepor
     { data: allCompetitors },
     { data: agreementsData },
   ] = await Promise.all([
-    supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'coach'),
+    excludeDisabledCoaches(supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'coach')),
     supabase.from('competitors').select('id', { count: 'exact', head: true }),
     supabase.from('teams').select('id', { count: 'exact', head: true }),
-    supabase
-      .from('profiles')
-      .select('id, full_name, email, school_name, division, school_geo')
-      .eq('role', 'coach'),
+    excludeDisabledCoaches(
+      supabase
+        .from('profiles')
+        .select('id, full_name, email, school_name, division, school_geo')
+        .eq('role', 'coach'),
+    ),
     supabase
       .from('competitors')
       .select('gender, race, ethnicity, level_of_technology, years_competing, division, program_track')

@@ -1,3 +1,4 @@
+import { excludeDisabledCoaches } from '@/lib/coaches/disabled';
 import { createCertificateServiceClient } from '@/lib/certificates/public';
 import { CoachSurveyFrame } from './survey-frame';
 
@@ -55,12 +56,13 @@ export default async function CoachSurveyPage({ params }: CoachSurveyPageProps) 
   // Look up the coach profile — confirms the ID is real *and* belongs to a
   // coach (not, say, an admin or a competitor's auth user). Anonymous URL,
   // so we use the service-role client (RLS would otherwise hide the row).
-  const { data: coachProfile, error: profileError } = await supabase
-    .from('profiles')
-    .select('id, full_name, role')
-    .eq('id', id)
-    .eq('role', 'coach')
-    .maybeSingle();
+  const { data: coachProfile, error: profileError } = await excludeDisabledCoaches(
+    supabase
+      .from('profiles')
+      .select('id, full_name, role')
+      .eq('id', id)
+      .eq('role', 'coach'),
+  ).maybeSingle();
 
   if (profileError) {
     throw profileError;

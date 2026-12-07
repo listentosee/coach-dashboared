@@ -6,6 +6,7 @@ import {
   provisionStudentAccount,
   redeemActivationToken,
   StudentAccountConflictError,
+  StudentActivationDeniedError,
 } from "./account";
 
 const { createUser, listUsers, ensureGameHandle } = vi.hoisted(() => ({
@@ -146,7 +147,7 @@ describe("issueActivationToken", () => {
       .mockResolvedValueOnce(new Response(null, { status: 201 }));
     const before = Date.now();
 
-    const token = await issueActivationToken(supabase, competitorId);
+    const { token, expiresAt } = await issueActivationToken(supabase, competitorId);
 
     const after = Date.now();
     expect(token).toMatch(/^[a-zA-Z0-9_-]{43}$/);
@@ -158,11 +159,21 @@ describe("issueActivationToken", () => {
     expect(body).toEqual({
       competitor_id: competitorId,
       token_hash: createHash("sha256").update(token).digest("hex"),
-      expires_at: expect.any(String),
+      expires_at: expiresAt,
     });
     const issuedAt = Date.parse(body.expires_at) - 7 * 24 * 60 * 60 * 1000;
     expect(issuedAt).toBeGreaterThanOrEqual(before);
     expect(issuedAt).toBeLessThanOrEqual(after);
+  });
+
+  it("distinguishes an activation insert denial without exposing database detail", async () => {
+    const { fetchRequest, supabase } = makeDatabase();
+    fetchRequest.mockResolvedValueOnce(Response.json([{ auth_user_id: authUserId }]))
+      .mockResolvedValueOnce(Response.json({
+        code: "42501", message: "fixture-token fixture@example.invalid",
+      }, { status: 403 }));
+
+    await expect(issueActivationToken(supabase, competitorId)).rejects.toBeInstanceOf(StudentActivationDeniedError);
   });
 
   it("cannot issue a token before the student Auth link exists", async () => {

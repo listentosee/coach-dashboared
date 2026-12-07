@@ -215,11 +215,12 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
 **Files:**
 - Create: `app/api/competitors/[id]/account-link/route.ts`, `app/api/competitors/[id]/account-link/route.test.ts`
 - Modify: `app/api/competitors/[id]/regenerate-link/route.ts`, `app/api/competitors/create/route.ts`, `components/dashboard/competitor-form.tsx`
-- Test: `app/api/competitors/[id]/regenerate-link/route.test.ts`, create route test if present
+- Test: `app/api/competitors/[id]/regenerate-link/route.test.ts`, `app/api/competitors/create/route.test.ts`, `lib/students/account.test.ts`
+- Modify: `lib/students/account.ts`
 
 **Interfaces:**
 - Consumes: `issueActivationToken`, `provisionStudentAccount` (`lib/students/account.ts`).
-- Produces: `POST /api/competitors/[id]/account-link` → `{ accountUrl: string, expiresAt: string }`, URL `${baseUrl}/auth/activate#t=<token>&h=<handle>` (match the fragment format `app/auth/activate/page.tsx` reads today).
+- Produces: `POST /api/competitors/[id]/account-link` → `{ accountUrl: string, expiresAt: string }`, URL `${baseUrl}/auth/activate#t=<token>&h=<handle>` (matches the fragment format `app/auth/activate/page.tsx` reads). `issueActivationToken` returns the stored expiry with the token and throws `StudentActivationDeniedError` on a `42501` insert denial.
 
 **Risk:** high — mints credentials.
 
@@ -231,12 +232,12 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
 
 **Contract preservation:** regenerate keeps its response shape for approved coaches; admin acting-coach cookie path unchanged.
 
-- [ ] **Task complete:** commit _pending_
-- [ ] **Step 1: Failing tests.** Account link: `403 for a pending profile`; `403 COACH_NOT_APPROVED when the insert policy refuses`; `admin acting as an unapproved coach is refused` (Review Focus 2); `returns accountUrl for an approved coach's complete profile`; one `account_link_issued` audit row with no PII. Regenerate: `returns 403 COACH_NOT_APPROVED when the RPC returns no row for an owned competitor`. Create: `response has no profileUpdateUrl`.
-- [ ] **Step 2: Run; confirm failures.**
-- [ ] **Step 3: Implement.** Account-link route mirrors regenerate's auth and ownership checks, refuses `status = 'pending'`, calls `provisionStudentAccount` then `issueActivationToken`; map the insert-policy failure to 403 `COACH_NOT_APPROVED` "Available after your registration is approved." Regenerate: when the ownership check passed but the RPC returns no row, return that 403. Create route: drop `profileUpdateUrl`; form: remove the post-create link display.
-- [ ] **Step 4: Run; pass.**
-- [ ] **Step 5: Commit.**
+- [x] **Task complete:** commit `Mint separate coach-issued student account links`
+- [x] **Step 1: Failing tests.** Account link: `403 for a pending profile`; `403 COACH_NOT_APPROVED when the insert policy refuses`; `admin acting as an unapproved coach is refused` (Review Focus 2); `returns accountUrl for an approved coach's complete profile`; one `account_link_issued` audit row with no PII. Regenerate: `returns 403 COACH_NOT_APPROVED when the RPC returns no row for an owned competitor`. Create: `response has no profileUpdateUrl`.
+- [x] **Step 2: Run; confirm failures.**
+- [x] **Step 3: Implement.** Account-link route mirrors regenerate's auth and ownership checks, refuses `status = 'pending'`, calls `provisionStudentAccount` then `issueActivationToken`; map the insert-policy failure to 403 `COACH_NOT_APPROVED` "Available after your registration is approved." Regenerate: when the ownership check passed but the RPC returns no row, return that 403. Create route: drop `profileUpdateUrl`; form: remove the post-create link display.
+- [x] **Step 4: Run; pass.**
+- [x] **Step 5: Commit.**
 
 ### Task 6: Monday webhook approval
 

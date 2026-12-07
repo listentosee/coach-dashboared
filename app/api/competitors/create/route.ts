@@ -105,13 +105,6 @@ export const POST = apiHandler(async (request: NextRequest) => {
 
     logger.info('Competitor created successfully');
 
-    // Generate profile update link using current request origin (production-safe)
-    const forwardedProto = request.headers.get('x-forwarded-proto') || 'https'
-    const host = request.headers.get('host')
-    const originFromRequest = host ? `${forwardedProto}://${host}` : undefined
-    const baseUrl = originFromRequest || process.env.NEXT_PUBLIC_APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000')
-    const profileUpdateUrl = `${baseUrl}/update-profile/${competitor.profile_update_token}`;
-
     // Log activity
     await supabase
       .from('activity_logs')
@@ -127,10 +120,7 @@ export const POST = apiHandler(async (request: NextRequest) => {
         }
       });
 
-    return NextResponse.json(success({
-      competitor,
-      profileUpdateUrl
-    }), { status: 201 });
+    return NextResponse.json(success({ competitor }), { status: 201 });
 
   } catch (error) {
     if (error instanceof ApiException) throw error;

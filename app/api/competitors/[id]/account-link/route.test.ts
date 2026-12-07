@@ -1,0 +1,114 @@
+import { NextRequest } from 'next/server';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { StudentActivationDeniedError } from '@/lib/students/account';
+import { POST } from './route';
+
+const mocks = vi.hoisted(() => ({
+  getUser: vi.fn(), profile: vi.fn(), context: vi.fn(), competitor: vi.fn(), filter: vi.fn(),
+  scoped: vi.fn(), provision: vi.fn(), issue: vi.fn(), audit: vi.fn(),
+}));
+vi.mock('next/headers', () => ({ cookies: async () => ({ get: mocks.context }) }));
+vi.mock('@/lib/supabase/server', () => ({
+  createServerClient: () => ({
+    auth: { getUser: mocks.getUser },
+    from: (table: string) => {
+      const query = {
+        select: () => query,
+        eq: mocks.filter.mockImplementation(() => query),
+        single: table === 'profiles' ? mocks.profile : mocks.competitor,
+      };
+      return query;
+    },
+  }),
+}));
+vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: mocks.scoped }));
+vi.mock('@/lib/supabase/auth-admin', () => ({ createUser: vi.fn(), listUsers: vi.fn() }));
+vi.mock('@/lib/students/account', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/students/account')>(),
+  provisionStudentAccount: mocks.provision,
+  issueActivationToken: mocks.issue,
+}));
+
+const id = '90c0adbb-6540-4d4d-9102-6aab46951d02';
+const token = Buffer.alloc(32, 1).toString('base64url');
+const handle = 'cg-ab2cd3';
+const expiresAt = '2026-12-14T00:00:00.000Z';
+const workload = { from: () => ({ insert: mocks.audit }) };
+const denied = {
+  data: null,
+  error: { code: 'COACH_NOT_APPROVED', message: 'Available after your registration is approved.' },
+};
+
+function request() {
+  return POST(new NextRequest(`https://dashboard.example.invalid/api/competitors/${id}/account-link`, {
+    method: 'POST',
+  }), { params: Promise.resolve({ id }) });
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.getUser.mockResolvedValue({ data: { user: { id: 'fixture-coach' } }, error: null });
+  mocks.profile.mockResolvedValue({ data: { role: 'coach' }, error: null });
+  mocks.competitor.mockResolvedValue({ data: { id, status: 'profile' }, error: null });
+  mocks.scoped.mockResolvedValue(workload);
+  mocks.provision.mockResolvedValue({ authUserId: 'fixture-student', handle });
+  mocks.issue.mockResolvedValue({ token, expiresAt });
+  mocks.audit.mockResolvedValue({ error: null });
+});
+
+it('denies a signed-out caller and a competitor outside the verified coach context', async () => {
+  mocks.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
+  expect((await request()).status).toBe(401);
+
+  mocks.competitor.mockResolvedValueOnce({ data: null, error: null });
+  expect((await request()).status).toBe(404);
+  expect(mocks.filter).toHaveBeenCalledWith('coach_id', 'fixture-coach');
+  expect(mocks.scoped).not.toHaveBeenCalled();
+});
+
+it('denies a pending profile before opening the account workload', async () => {
+  mocks.competitor.mockResolvedValueOnce({ data: { id, status: 'pending' }, error: null });
+
+  expect((await request()).status).toBe(403);
+  expect(mocks.provision).not.toHaveBeenCalled();
+  expect(mocks.issue).not.toHaveBeenCalled();
+});
+
+it('returns a fragment account link with the stored expiry and one sanitized audit row', async () => {
+  const response = await request();
+  expect(response.status).toBe(200);
+  expect(response.headers.get('Cache-Control')).toBe('no-store');
+  expect(await response.json()).toEqual({ data: {
+    accountUrl: `https://dashboard.example.invalid/auth/activate#t=${token}&h=${handle}`, expiresAt,
+  }, error: null });
+  expect(mocks.scoped).toHaveBeenCalledExactlyOnceWith('coach_app');
+  expect(mocks.provision).toHaveBeenCalledExactlyOnceWith(workload, id);
+  expect(mocks.provision).toHaveBeenCalledBefore(mocks.issue);
+  expect(mocks.issue).toHaveBeenCalledExactlyOnceWith(workload, id);
+  expect(mocks.audit).toHaveBeenCalledExactlyOnceWith({
+    user_id: 'fixture-coach', action: 'account_link_issued', entity_type: 'competitor',
+    entity_id: id, metadata: { coach_id: 'fixture-coach' },
+  });
+});
+
+it('maps the activation insert denial to the coach approval error', async () => {
+  mocks.issue.mockRejectedValueOnce(new StudentActivationDeniedError());
+
+  const response = await request();
+  expect(response.status).toBe(403);
+  expect(await response.json()).toEqual(denied);
+  expect(mocks.audit).not.toHaveBeenCalled();
+});
+
+it('enforces the same activation insert policy for an admin acting as a coach', async () => {
+  mocks.profile.mockResolvedValueOnce({ data: { role: 'admin' }, error: null });
+  mocks.context.mockReturnValueOnce({ value: 'selected-coach' });
+  mocks.issue.mockRejectedValueOnce(new StudentActivationDeniedError());
+
+  const response = await request();
+  expect(response.status).toBe(403);
+  expect(await response.json()).toEqual(denied);
+  expect(mocks.filter).toHaveBeenCalledWith('coach_id', 'selected-coach');
+  expect(mocks.scoped).toHaveBeenCalledExactlyOnceWith('coach_app');
+  expect(mocks.audit).not.toHaveBeenCalled();
+});

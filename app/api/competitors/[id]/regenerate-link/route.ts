@@ -50,16 +50,20 @@ export const POST = apiHandler(async (
         p_competitor_id: competitor.id,
         p_acting_coach_id: actingCoachId,
       })
-      .single();
+      .maybeSingle();
 
     const link = generatedLink as {
       profile_update_token: string;
       profile_update_token_expires: string;
     } | null;
 
-    if (linkError || !link) {
+    if (linkError) {
       logger.error('Could not regenerate the profile link');
       return apiError('INVALID_REQUEST', "Failed to regenerate token", 400);
+    }
+
+    if (!link) {
+      return apiError('COACH_NOT_APPROVED', 'Available after your registration is approved.', 403);
     }
 
     // Log the activity

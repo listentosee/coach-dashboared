@@ -2,19 +2,6 @@ BEGIN;
 
 SET LOCAL lock_timeout = '5s';
 
-DO $migration$
-BEGIN
-  IF EXISTS (
-    SELECT FROM public.profiles p
-    WHERE p.disabled_at IS NOT NULL
-      AND (EXISTS (SELECT FROM public.competitors c WHERE c.coach_id = p.id)
-           OR EXISTS (SELECT FROM public.teams t WHERE t.coach_id = p.id))
-  ) THEN
-    RAISE EXCEPTION 'Disabled coaches must have an empty roster';
-  END IF;
-END;
-$migration$;
-
 CREATE OR REPLACE FUNCTION public.coach_is_disabled(p_profile_id uuid)
 RETURNS boolean
 LANGUAGE sql
@@ -407,5 +394,19 @@ AS $$
     )
   ORDER BY unread_count DESC;
 $$;
+
+-- Check the invariant after all three trigger statements have blocked concurrent writers.
+DO $migration$
+BEGIN
+  IF EXISTS (
+    SELECT FROM public.profiles p
+    WHERE p.disabled_at IS NOT NULL
+      AND (EXISTS (SELECT FROM public.competitors c WHERE c.coach_id = p.id)
+           OR EXISTS (SELECT FROM public.teams t WHERE t.coach_id = p.id))
+  ) THEN
+    RAISE EXCEPTION 'Disabled coaches must have an empty roster';
+  END IF;
+END;
+$migration$;
 
 COMMIT;

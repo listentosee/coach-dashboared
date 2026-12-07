@@ -149,7 +149,7 @@
 
 **Contract preservation:** N/A — new module.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `Add the disabled-coach helper`
 
 - [ ] **Step 1: Write the failing tests:**
   - `excludeDisabledCoaches` calls `.is('disabled_at', null)` once and returns the builder's result.

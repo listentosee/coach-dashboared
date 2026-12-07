@@ -1,11 +1,13 @@
 'use client';
 // disabled-coaches: included — lists disabled coaches so an admin can enable them
 
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { supabase } from '@/lib/supabase/client';
 
@@ -151,7 +153,7 @@ export default function CoachAssistTool() {
               setSelectedCoachId(id);
               setAccessResult(null);
             }}>
-              <SelectTrigger>
+              <SelectTrigger aria-label="Select Coach">
                 <SelectValue placeholder="Choose a coach..." />
               </SelectTrigger>
               <SelectContent>
@@ -202,6 +204,16 @@ export default function CoachAssistTool() {
           </section>
         )}
 
+        {selectedCoach && (
+          <RosterControls key={selectedCoach.id} coach={selectedCoach} onTransferred={(toCoachId, promoted) => {
+            setCoaches((current) => current.map((coach) => {
+              if (coach.id === selectedCoach.id) return { ...coach, is_approved: false };
+              if (promoted && coach.id === toCoachId) return { ...coach, is_approved: true };
+              return coach;
+            }));
+          }} />
+        )}
+
         <Dialog
           open={accessAction !== null}
           onOpenChange={(open) => { if (!open && !changingAccess) setAccessAction(null); }}
@@ -250,5 +262,182 @@ export default function CoachAssistTool() {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+interface RosterSummary {
+  recipients: { id: string; name: string; isActiveAssistant: boolean }[];
+  competitorsCount: number;
+  teamsCount: number;
+  assistant: { id: string; status: 'invited' | 'active'; name: string | null } | null;
+}
+
+const rosterEndpoint = '/api/admin/roster-transfer';
+const mondayOwedMessage = 'The roster moved. The Monday status update did not go through. Retry.';
+
+async function sendRosterChange<T>(url: string, method: 'POST' | 'DELETE', body: Record<string, string>): Promise<T> {
+  const response = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const { data, error } = await response.json();
+  if (!response.ok || !data) throw new Error(error?.message || 'Could not update the roster.');
+  return data;
+}
+
+function RosterControls({ coach, onTransferred }: {
+  coach: Coach;
+  onTransferred: (toCoachId: string, promoted: boolean) => void;
+}) {
+  const [roster, setRoster] = useState<RosterSummary | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [dialog, setDialog] = useState<'transfer' | 'end' | null>(null);
+  const [recipientId, setRecipientId] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [retryRecipient, setRetryRecipient] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
+  const recipient = roster?.recipients.find(({ id }) => id === recipientId);
+
+  useEffect(() => {
+    const request = new AbortController();
+    setRoster(null);
+    fetch(`${rosterEndpoint}?from=${encodeURIComponent(coach.id)}`, { signal: request.signal, cache: 'no-store' })
+      .then(async (response) => {
+        const { data, error } = await response.json();
+        if (!response.ok || !data) throw new Error(error?.message || 'Could not load the coach roster.');
+        if (!request.signal.aborted) setRoster(data);
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setMessage({ error: true, text: 'Could not load the coach roster.' });
+      });
+    return () => request.abort();
+  }, [coach.id, coach.disabled, revision]);
+
+  async function changeRoster() {
+    if (busy || !dialog || !roster) return;
+    if (dialog === 'transfer' && (!recipient || confirmation !== 'TRANSFER')) return;
+    if (dialog === 'end' && !roster.assistant) return;
+    setBusy(true);
+    setMessage(null);
+
+    try {
+      if (dialog === 'end' && roster.assistant) {
+        await sendRosterChange(rosterEndpoint, 'DELETE', { headCoachId: coach.id, linkId: roster.assistant.id });
+        setRoster({ ...roster, assistant: null });
+        setMessage({ error: false, text: 'Assistant access ended.' });
+      } else if (recipient) {
+        const result = await sendRosterChange<{ promoted: boolean; mondayPending: boolean }>(
+          rosterEndpoint, 'POST', { fromCoachId: coach.id, toCoachId: recipient.id, confirm: confirmation },
+        );
+        onTransferred(recipient.id, result.promoted);
+        setRetryRecipient(result.mondayPending ? recipient.id : null);
+        setMessage(result.mondayPending ? null : { error: false, text: 'Roster transferred.' });
+        setRoster(null);
+      }
+      setDialog(null);
+      setRevision((current) => current + 1);
+    } catch (error) {
+      setMessage({ error: true, text: error instanceof Error ? error.message : 'Could not update the roster.' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function retryMonday() {
+    if (busy || !retryRecipient) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const { mondayPending } = await sendRosterChange<{ mondayPending: boolean }>(
+        `${rosterEndpoint}?retry=monday`, 'POST', { fromCoachId: coach.id, toCoachId: retryRecipient },
+      );
+      if (!mondayPending) {
+        setRetryRecipient(null);
+        setMessage({ error: false, text: 'Monday status updated.' });
+      }
+    } catch (error) {
+      setMessage({ error: true, text: error instanceof Error ? error.message : 'Could not update the Monday status.' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openDialog(action: 'transfer' | 'end') {
+    setRecipientId('');
+    setConfirmation('');
+    setMessage(null);
+    setDialog(action);
+  }
+
+  return (
+    <section aria-label="Roster and assistant" className="space-y-3 rounded-md border p-3 text-sm">
+      {roster && (
+        <>
+          <div className="space-y-1">
+            <p className="font-medium">Assistant coach</p>
+            {roster.assistant
+              ? <div className="flex flex-wrap items-center gap-2">
+                <span>{roster.assistant.name ?? 'Assistant coach'}</span>
+                <Badge variant="outline">{roster.assistant.status === 'active' ? 'Active' : 'Invited'}</Badge>
+              </div>
+              : <p className="text-muted-foreground">No assistant assigned</p>}
+          </div>
+          <p>{roster.competitorsCount} students · {roster.teamsCount} teams</p>
+          <div className="flex flex-wrap gap-2">
+            {roster.assistant && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => openDialog('end')}>End assistant</Button>}
+            <Button type="button" size="sm" variant="outline" disabled={busy || (!roster.competitorsCount && !roster.teamsCount) || !roster.recipients.length}
+              onClick={() => openDialog('transfer')}>Transfer roster</Button>
+          </div>
+        </>
+      )}
+      {!roster && !message && <p role="status" className="text-muted-foreground">Loading roster and assistant…</p>}
+      {message && !dialog && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
+      {retryRecipient && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="status">{mondayOwedMessage}</p>
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={retryMonday}>Retry</Button>
+        </div>
+      )}
+      <Dialog open={dialog !== null} onOpenChange={(open) => { if (!open && !busy) setDialog(null); }}>
+        {dialog && roster && (
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{dialog === 'transfer' ? 'Transfer roster' : 'End assistant access'}</DialogTitle>
+              <DialogDescription>
+                {dialog === 'end'
+                  ? 'Remove this assistant coach? They will lose access to your students and teams right away.'
+                  : recipient
+                    ? `Move ${roster.competitorsCount} students and ${roster.teamsCount} teams to ${recipient.name}? ${coach.full_name} will lose approval and access to this roster. Type TRANSFER to confirm.`
+                    : 'Select the coach who will receive this roster.'}
+              </DialogDescription>
+            </DialogHeader>
+            {dialog === 'transfer' && (
+              <div className="space-y-3">
+                <div className="space-y-2">
+                  <Label htmlFor="roster-transfer-recipient">Recipient</Label>
+                  <select id="roster-transfer-recipient" className="w-full rounded-md border border-input bg-background p-2"
+                    value={recipientId} onChange={(event) => { setRecipientId(event.target.value); setConfirmation(''); }} disabled={busy}>
+                    <option value="">Select a coach</option>
+                    {roster.recipients.map(({ id, name, isActiveAssistant }) => <option key={id} value={id}>{name}{isActiveAssistant ? ' (active assistant)' : ''}</option>)}
+                  </select>
+                </div>
+                {recipient && <div className="space-y-2">
+                  <Label htmlFor="roster-transfer-confirm">Confirmation</Label>
+                  <Input id="roster-transfer-confirm" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} disabled={busy} />
+                </div>}
+              </div>
+            )}
+            {message?.error && <p role="alert" className="text-sm">{message.text}</p>}
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={busy} onClick={() => setDialog(null)}>Cancel</Button>
+              <Button type="button" variant="destructive" disabled={busy || (dialog === 'transfer' && (!recipient || confirmation !== 'TRANSFER'))}
+                onClick={changeRoster}>{dialog === 'transfer' ? 'Transfer roster' : 'End assistant'}</Button>
+            </DialogFooter>
+          </DialogContent>
+        )}
+      </Dialog>
+    </section>
   );
 }

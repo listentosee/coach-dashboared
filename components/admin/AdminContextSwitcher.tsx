@@ -17,7 +17,7 @@ export default function AdminContextSwitcher() {
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
-  const load = async () => {
+  const load = async (notifyOnClear = true) => {
     setLoading(true)
     try {
       // Avoid 403 noise: check role client-side first
@@ -26,18 +26,19 @@ export default function AdminContextSwitcher() {
       const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
       const isAdmin = (profile as any)?.role === 'admin'
       if (!isAdmin) { setVisible(false); return }
-      const r = await fetch('/api/admin/context')
+      const r = await fetch('/api/admin/context?include=eligible_coaches')
       if (!r.ok) { setVisible(false); return }
       setVisible(true)
       const { data: context } = await r.json()
       setCoachId(context?.coach_id || null)
       setCoachName(context?.coach_name || '')
-      // Load coach options (admin-only endpoint)
-      const c = await fetch('/api/users/coaches')
-      if (c.ok) {
-        const { data } = await c.json()
-        const list: Coach[] = (data?.coaches || []).map((u: any) => ({ id: u.id, name: u.name || u.email || u.id, email: u.email, competitorCount: u.competitor_count ?? 0 }))
-        setCoaches(list)
+      const list: Coach[] = (context?.eligible_coaches || []).map(
+        ({ id, name, email, competitor_count }: { id: string; name: string; email: string | null; competitor_count: number }) =>
+          ({ id, name, email: email ?? undefined, competitorCount: competitor_count }),
+      )
+      setCoaches(list)
+      if (notifyOnClear && context?.context_cleared === true) {
+        window.dispatchEvent(new Event('admin-context-changed'))
       }
     } finally { setLoading(false) }
   }
@@ -63,7 +64,7 @@ export default function AdminContextSwitcher() {
     try {
       const r = await fetch('/api/admin/context', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ coach_id: id }) })
       if (r.ok) {
-        await load()
+        await load(false)
         window.dispatchEvent(new Event('admin-context-changed'))
       }
     } finally { setSubmitting(false) }

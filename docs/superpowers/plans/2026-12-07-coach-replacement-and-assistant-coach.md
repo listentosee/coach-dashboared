@@ -272,7 +272,7 @@
 ### Task 6: Admin transfer, and audit rows that cannot be skipped
 
 **Files:**
-- Create: `app/api/admin/roster-transfer/route.ts` (+ test) — `GET ?from=` eligible recipients and counts, `POST` transfer, `POST ?retry=monday`
+- Create: `app/api/admin/roster-transfer/route.ts` (+ test) — `GET ?from=` eligible recipients and counts, `POST` transfer, `POST ?retry=monday`, and `DELETE` to end the displayed assistant link
 - Modify: `app/api/admin/coach-access/route.ts` (+ test)
 - Modify: `components/dashboard/coach-assist-tool.tsx` (+ test)
 - Modify: `app/api/admin/context/route.ts` and `components/admin/AdminContextSwitcher.tsx` (hide open assistants)
@@ -280,7 +280,7 @@
 
 **Interfaces:**
 - Consumes: `admin_transfer_roster`, `end_assistant`.
-- Produces: `POST /api/admin/roster-transfer` body `{ fromCoachId, toCoachId, confirm: 'TRANSFER' }` → `{ competitorsMoved, teamsMoved, promoted, mondayPending }`.
+- Produces: `POST /api/admin/roster-transfer` body `{ fromCoachId, toCoachId, confirm: 'TRANSFER' }` → `{ competitorsMoved, teamsMoved, promoted, mondayPending }`. `DELETE /api/admin/roster-transfer` takes `{ headCoachId, linkId }` and returns `{ ended: true }` after verifying that exact open link.
 
 **Risk:** high — admin action on student ownership; changes failure behavior of an existing route.
 
@@ -290,9 +290,9 @@
 
 **Verification contract:** `pnpm vitest run app/api/admin components/dashboard lib/analytics` passes.
 
-**Contract preservation:** Revoke, Restore, Disable and Enable keep their order and responses when the audit row is written. The only change: a failed audit insert now returns 500 "Could not record this change." and, for Disable and Enable, the Auth ban is put back to its prior state.
+**Contract preservation:** Revoke, Restore, Disable and Enable keep their order and responses when the audit row is written. The only change: a failed audit insert now returns 500 "Could not record this change." and, for Disable and Enable, a definite database failure restores the prior Auth ban. If the RPC response is lost, reread the profile and restore the ban only when the requested state did not commit. A failed reread returns a fixed error and records a reconciliation warning.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `Add admin roster transfer and make coach-access audit rows mandatory`
 
 - [ ] **Step 1: Failing tests:**
   - Transfer: non-admin → 403; missing `confirm` → 400; function `23514` → 409 with the recipient copy; success returns the counts; a promotion calls the Monday update with `Completed` after the function returns; Monday failure → 200 with `mondayPending: true` and one `logger.warn` without IDs; `?retry=monday` repeats only the Monday call.

@@ -387,4 +387,199 @@ BEGIN
 END;
 $test$;
 
+
+-- Verify the coach access actions with the existing coach_admin privileges.
+SELECT gen_random_uuid() AS access_head, gen_random_uuid() AS access_assistant,
+       gen_random_uuid() AS access_disabled, gen_random_uuid() AS access_inviting_head,
+       gen_random_uuid() AS access_head_link, gen_random_uuid() AS access_inviting_link \gset
+SELECT set_config('coach_access_test.head', :'access_head', true),
+       set_config('coach_access_test.assistant', :'access_assistant', true),
+       set_config('coach_access_test.disabled', :'access_disabled', true),
+       set_config('coach_access_test.inviting_head', :'access_inviting_head', true),
+       set_config('coach_access_test.head_link', :'access_head_link', true),
+       set_config('coach_access_test.inviting_link', :'access_inviting_link', true) \g /dev/null
+
+INSERT INTO auth.users (id, email, invited_at, email_confirmed_at, raw_app_meta_data, raw_user_meta_data)
+SELECT id, id::text || '@fixture.invalid', now(), now(), '{"provider":"email"}', '{}'
+FROM unnest(ARRAY[:'access_head', :'access_assistant', :'access_disabled', :'access_inviting_head']::uuid[]) fixture(id);
+
+UPDATE public.profiles SET is_approved = false WHERE id IN (:'access_assistant', :'access_disabled');
+UPDATE public.profiles SET disabled_at = now() WHERE id = :'access_disabled';
+
+INSERT INTO public.coach_assistants (id, head_coach_id, assistant_id, invited_email, status, activated_at)
+VALUES (:'access_head_link', :'access_head', :'access_assistant', :'access_assistant' || '@fixture.invalid', 'active', now()),
+       (:'access_inviting_link', :'access_inviting_head', NULL, 'pending-access@fixture.invalid', 'invited', NULL);
+
+CREATE FUNCTION pg_temp.reject_coach_access_audit()
+RETURNS trigger LANGUAGE plpgsql AS $function$
+BEGIN
+  IF NEW.action = current_setting('coach_access_test.reject_action', true) THEN
+    RAISE EXCEPTION 'Private fixture audit failure';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER reject_coach_access_audit BEFORE INSERT ON public.activity_logs
+FOR EACH ROW EXECUTE FUNCTION pg_temp.reject_coach_access_audit();
+
+SET LOCAL ROLE coach_admin;
+SELECT set_config('request.jwt.claims', '{"role":"coach_admin"}', true) \g /dev/null
+DO $test$
+DECLARE
+  admin_id uuid := current_setting('roster_actions.admin')::uuid;
+  head_id uuid := current_setting('coach_access_test.head')::uuid;
+  assistant_id uuid := current_setting('coach_access_test.assistant')::uuid;
+  disabled_id uuid := current_setting('coach_access_test.disabled')::uuid;
+  head_link uuid := current_setting('coach_access_test.head_link')::uuid;
+  fixture record;
+BEGIN
+  FOR fixture IN SELECT * FROM (VALUES
+    ('revoke', head_id, 'admin_coach_revoke'),
+    ('restore', assistant_id, 'admin_coach_restore'),
+    ('disable', head_id, 'admin_coach_disable'),
+    ('enable', disabled_id, 'admin_coach_enable'),
+    ('disable', assistant_id, 'coach_assistant_ended')
+  ) AS cases(action, target_id, failed_audit)
+  LOOP
+    PERFORM set_config('coach_access_test.reject_action', fixture.failed_audit, true);
+    BEGIN
+      PERFORM public.admin_set_coach_access(admin_id, fixture.target_id, fixture.action);
+      RAISE EXCEPTION 'Coach access action % ignored an audit failure', fixture.action;
+    EXCEPTION WHEN SQLSTATE 'PCA01' THEN
+      IF SQLERRM <> 'Could not record this change.' THEN RAISE; END IF;
+    END;
+  END LOOP;
+
+  IF NOT EXISTS (SELECT FROM public.profiles WHERE id = head_id AND is_approved AND disabled_at IS NULL)
+     OR NOT EXISTS (SELECT FROM public.profiles WHERE id = assistant_id AND NOT is_approved AND disabled_at IS NULL)
+     OR NOT EXISTS (SELECT FROM public.profiles WHERE id = disabled_id AND NOT is_approved AND disabled_at IS NOT NULL)
+     OR NOT EXISTS (SELECT FROM public.coach_assistants WHERE id = head_link AND status = 'active') THEN
+    RAISE EXCEPTION 'A profile change or assistant link ending survived a failed audit';
+  END IF;
+END;
+$test$;
+RESET ROLE;
+
+DO $test$
+BEGIN
+  IF EXISTS (
+    SELECT FROM public.activity_logs
+    WHERE entity_id IN (current_setting('coach_access_test.head')::uuid,
+      current_setting('coach_access_test.assistant')::uuid, current_setting('coach_access_test.disabled')::uuid,
+      current_setting('coach_access_test.head_link')::uuid)
+  ) THEN
+    RAISE EXCEPTION 'An audit row survived its transaction failure';
+  END IF;
+END;
+$test$;
+
+DROP TRIGGER reject_coach_access_audit ON public.activity_logs;
+
+SET LOCAL ROLE coach_admin;
+DO $test$
+DECLARE
+  admin_id uuid := current_setting('roster_actions.admin')::uuid;
+  head_id uuid := current_setting('coach_access_test.head')::uuid;
+  assistant_id uuid := current_setting('coach_access_test.assistant')::uuid;
+  disabled_id uuid := current_setting('coach_access_test.disabled')::uuid;
+  inviting_head_id uuid := current_setting('coach_access_test.inviting_head')::uuid;
+  live_roster_id uuid := current_setting('roster_actions.promoted')::uuid;
+  access_state jsonb;
+BEGIN
+  BEGIN
+    PERFORM public.admin_set_coach_access(head_id, assistant_id, 'revoke');
+    RAISE EXCEPTION 'A non-admin changed coach access';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM public.admin_set_coach_access(admin_id, live_roster_id, 'disable');
+    RAISE EXCEPTION 'Disable ignored the live roster guard';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  access_state := public.admin_set_coach_access(admin_id, head_id, 'revoke');
+  IF access_state IS DISTINCT FROM '{"is_approved":false,"disabled_at":null}'::jsonb THEN
+    RAISE EXCEPTION 'Revoke did not clear approval for an enabled coach';
+  END IF;
+  access_state := public.admin_set_coach_access(admin_id, head_id, 'restore');
+  IF access_state IS DISTINCT FROM '{"is_approved":true,"disabled_at":null}'::jsonb THEN
+    RAISE EXCEPTION 'Restore did not approve an enabled coach';
+  END IF;
+  access_state := public.admin_set_coach_access(admin_id, disabled_id, 'enable');
+  IF access_state IS DISTINCT FROM '{"is_approved":false,"disabled_at":null}'::jsonb THEN
+    RAISE EXCEPTION 'Enable did not remove the disabled flag and preserve revoked approval';
+  END IF;
+  access_state := public.admin_set_coach_access(admin_id, assistant_id, 'disable');
+  IF access_state -> 'is_approved' IS DISTINCT FROM 'false'::jsonb
+     OR access_state ->> 'disabled_at' IS NULL THEN
+    RAISE EXCEPTION 'Disable did not return the assistant''s disabled state';
+  END IF;
+  access_state := public.admin_set_coach_access(admin_id, inviting_head_id, 'disable');
+  IF access_state -> 'is_approved' IS DISTINCT FROM 'false'::jsonb
+     OR access_state ->> 'disabled_at' IS NULL THEN
+    RAISE EXCEPTION 'Disable did not return the head coach''s disabled state';
+  END IF;
+END;
+$test$;
+RESET ROLE;
+
+DO $test$
+DECLARE
+  admin_id uuid := current_setting('roster_actions.admin')::uuid;
+  head_id uuid := current_setting('coach_access_test.head')::uuid;
+  assistant_id uuid := current_setting('coach_access_test.assistant')::uuid;
+  disabled_id uuid := current_setting('coach_access_test.disabled')::uuid;
+  head_link uuid := current_setting('coach_access_test.head_link')::uuid;
+  inviting_head_id uuid := current_setting('coach_access_test.inviting_head')::uuid;
+  inviting_link uuid := current_setting('coach_access_test.inviting_link')::uuid;
+  routine regprocedure := 'public.admin_set_coach_access(uuid,uuid,text)'::regprocedure;
+  fixture record;
+BEGIN
+  FOR fixture IN SELECT * FROM (VALUES
+    ('admin_coach_revoke', head_id),
+    ('admin_coach_restore', head_id),
+    ('admin_coach_disable', assistant_id),
+    ('admin_coach_disable', inviting_head_id),
+    ('admin_coach_enable', disabled_id)
+  ) AS cases(action, target_id)
+  LOOP
+    IF (SELECT count(*) FROM public.activity_logs WHERE user_id = admin_id
+        AND action = fixture.action AND entity_type = 'profiles' AND entity_id = fixture.target_id
+        AND metadata = jsonb_build_object('coach_id', fixture.target_id)) <> 1 THEN
+      RAISE EXCEPTION 'Action % did not write exactly one coach access audit row', fixture.action;
+    END IF;
+  END LOOP;
+
+  FOR fixture IN SELECT * FROM (VALUES
+    (head_link, head_id, assistant_id, 'admin'),
+    (inviting_link, inviting_head_id, NULL::uuid, 'head_disabled')
+  ) AS cases(link_id, head_id, assistant_id, reason)
+  LOOP
+    IF NOT EXISTS (SELECT FROM public.coach_assistants WHERE id = fixture.link_id
+        AND status = 'ended' AND ended_by = admin_id AND end_reason = fixture.reason)
+     OR (SELECT count(*) FROM public.activity_logs WHERE user_id = admin_id
+        AND action = 'coach_assistant_ended' AND entity_type = 'coach_assistants'
+        AND entity_id = fixture.link_id
+        AND metadata = jsonb_build_object('head_coach_id', fixture.head_id,
+          'assistant_id', fixture.assistant_id, 'end_reason', fixture.reason)) <> 1 THEN
+      RAISE EXCEPTION 'Disable did not end and audit the assistant link with reason %', fixture.reason;
+    END IF;
+  END LOOP;
+
+  IF NOT has_function_privilege('coach_admin', routine::oid, 'EXECUTE')
+     OR has_function_privilege('coach_app', routine::oid, 'EXECUTE')
+     OR has_function_privilege('anon', routine::oid, 'EXECUTE')
+     OR has_function_privilege('authenticated', routine::oid, 'EXECUTE')
+     OR has_function_privilege('service_role', routine::oid, 'EXECUTE')
+     OR EXISTS (
+       SELECT FROM pg_proc proc CROSS JOIN LATERAL aclexplode(proc.proacl) acl
+       WHERE proc.oid = routine::oid AND (proc.prosecdef OR (acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'))
+     ) THEN
+    RAISE EXCEPTION 'Coach access function privileges do not match the workload contract';
+  END IF;
+END;
+$test$;
+
 ROLLBACK;

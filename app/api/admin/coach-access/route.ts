@@ -5,7 +5,7 @@ import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { AuthError } from '@/lib/errors';
 import { logger } from '@/lib/logging/safe-logger';
-import { updateUserById } from '@/lib/supabase/auth-admin';
+import { getUserById, updateUserById } from '@/lib/supabase/auth-admin';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 
 const disableRosterConflict =
@@ -54,49 +54,88 @@ export const POST = apiHandler(async (request: NextRequest) => {
     }
   }
 
-  if (action === 'disable' || action === 'enable') {
-    const { error } = await updateUserById(coachId, {
-      ban_duration: action === 'disable' ? '876000h' : 'none',
-    });
-    if (error) return apiError('INTERNAL_ERROR', 'Could not update coach sign-in.', 500);
-  }
-
-  const changes = {
-    revoke: { is_approved: false },
-    restore: { is_approved: true },
-    disable: { is_approved: false, disabled_at: coach.disabled_at ?? new Date().toISOString() },
-    enable: { disabled_at: null },
-  };
-  let update = workload.from('profiles').update(changes[action]).eq('id', coachId).eq('role', 'coach');
-  if (action === 'restore') update = update.is('disabled_at', null);
-  const { data: saved, error: saveError } = await update.select('is_approved, disabled_at').maybeSingle();
-  if (action === 'disable' && saveError?.code === '23514') {
+  const changesSignIn = action === 'disable' || action === 'enable';
+  let previousBanUntil = 0;
+  if (changesSignIn) {
     try {
-      const { error } = await updateUserById(coachId, { ban_duration: 'none' });
+      const { data, error: lookupAuthError } = await getUserById(coachId);
+      if (lookupAuthError || !data.user) throw new Error('Could not read coach sign-in');
+      const bannedUntil = 'banned_until' in data.user ? data.user.banned_until : null;
+      if (typeof bannedUntil === 'string') {
+        previousBanUntil = Date.parse(bannedUntil);
+        if (!Number.isFinite(previousBanUntil)) throw new Error('Invalid coach ban expiry');
+      }
+      const { error } = await updateUserById(coachId, {
+        ban_duration: action === 'disable' ? '876000h' : 'none',
+      });
       if (error) throw error;
     } catch {
-      logger.warn('Could not lift coach ban after roster conflict');
       return apiError('INTERNAL_ERROR', 'Could not update coach sign-in.', 500);
     }
+  }
+
+  let saved: { is_approved: boolean | null; disabled_at: string | null } | null = null;
+  let saveError: { code?: string } | null = null;
+  let uncertainOutcome = false;
+  try {
+    const result = await workload.rpc('admin_set_coach_access', {
+      p_actor: user.id,
+      p_coach: coachId,
+      p_action: action,
+    });
+    saved = result.data;
+    saveError = result.error;
+    // PostgREST uses status 0 for fetch errors. Gateway failures can also lose the response.
+    uncertainOutcome = Boolean(saveError) && [0, 502, 503, 504].includes(result.status);
+  } catch {
+    saveError = {};
+    uncertainOutcome = true;
+  }
+
+  if (saved && !saveError) {
+    return NextResponse.json(success({ isApproved: saved.is_approved === true, disabled: Boolean(saved.disabled_at) }));
+  }
+
+  if (changesSignIn && uncertainOutcome) {
+    let currentlyDisabled: boolean;
+    try {
+      const { data: currentCoach, error } = await workload.from('profiles')
+        .select('role, disabled_at').eq('id', coachId).maybeSingle();
+      if (error || currentCoach?.role !== 'coach' ||
+          (currentCoach.disabled_at !== null && typeof currentCoach.disabled_at !== 'string')) {
+        throw new Error('Could not confirm coach access outcome');
+      }
+      currentlyDisabled = currentCoach.disabled_at !== null;
+    } catch {
+      logger.warn('Could not reconcile coach sign-in after an uncertain access change');
+      return apiError('INTERNAL_ERROR', 'Could not update coach access.', 500);
+    }
+    if (currentlyDisabled === (action === 'disable')) {
+      // The profile agrees with Auth, but it cannot confirm this request's audit outcome.
+      return apiError('INTERNAL_ERROR', 'Could not update coach access.', 500);
+    }
+  }
+
+  if (changesSignIn) {
+    try {
+      // Auth accepts a duration, so restore the remaining time on the original ban.
+      const remainingBan = previousBanUntil - Date.now();
+      const { error } = await updateUserById(coachId, {
+        ban_duration: remainingBan > 0 ? `${remainingBan}ms` : 'none',
+      });
+      if (error) throw error;
+    } catch {
+      logger.warn('Could not restore coach sign-in after access change failed');
+      return apiError('INTERNAL_ERROR', 'Could not update coach sign-in.', 500);
+    }
+  }
+
+  if (saveError?.code === 'PCA01') {
+    return apiError('INTERNAL_ERROR', 'Could not record this change.', 500);
+  }
+  if (action === 'disable' && saveError?.code === '23514') {
     return apiError('CONFLICT', disableRosterConflict, 409);
   }
   if (saveError) return apiError('INTERNAL_ERROR', 'Could not update coach access.', 500);
-  if (!saved) {
-    return apiError('CONFLICT', 'Coach access changed. Refresh and try again.', 409);
-  }
-
-  try {
-    const { error } = await workload.from('activity_logs').insert({
-      user_id: user.id,
-      action: `admin_coach_${action}`,
-      entity_type: 'profiles',
-      entity_id: coachId,
-      metadata: { coach_id: coachId },
-    });
-    if (error) throw error;
-  } catch {
-    logger.warn('Could not write coach access audit');
-  }
-
-  return NextResponse.json(success({ isApproved: saved.is_approved === true, disabled: Boolean(saved.disabled_at) }));
+  return apiError('CONFLICT', 'Coach access changed. Refresh and try again.', 409);
 });

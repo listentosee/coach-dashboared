@@ -1,4 +1,5 @@
 import { excludeDisabledCoaches } from '@/lib/coaches/disabled';
+import { countRosterCoaches, loadOpenAssistantIds } from '@/lib/coaches/roster-coach-count';
 import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
 import type { DemographicChartConfig } from '@/components/dashboard/admin/demographic-charts';
 
@@ -219,7 +220,7 @@ export async function buildSharedAnalyticsReport(): Promise<SharedAnalyticsRepor
   const supabase = getServiceRoleSupabaseClient();
 
   const [
-    { count: coachCount },
+    coachCount,
     { count: competitorCount },
     { count: teamCount },
     { data: schoolRows },
@@ -227,7 +228,7 @@ export async function buildSharedAnalyticsReport(): Promise<SharedAnalyticsRepor
     { data: allCompetitors },
     { data: agreementsData },
   ] = await Promise.all([
-    excludeDisabledCoaches(supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'coach')),
+    loadOpenAssistantIds(supabase).then(ids => countRosterCoaches(supabase, ids)),
     supabase.from('competitors').select('id', { count: 'exact', head: true }),
     supabase.from('teams').select('id', { count: 'exact', head: true }),
     excludeDisabledCoaches(

@@ -1,4 +1,5 @@
 import { excludeDisabledCoaches } from '@/lib/coaches/disabled'
+import { countRosterCoaches, loadOpenAssistantIds } from '@/lib/coaches/roster-coach-count'
 import { createServerClient } from '@/lib/supabase/server'
 import { DemographicCharts, DemographicChartConfig } from '@/components/dashboard/admin/demographic-charts'
 import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase'
@@ -183,8 +184,6 @@ function MetricBarList({
 
 export default async function AdminAnalyticsPage({ searchParams }: { searchParams?: Promise<{ coach_id?: string }> }) {
   const supabase = createServerClient()
-  const serviceSupabase = getServiceRoleSupabaseClient()
-
   const resolvedParams = searchParams ? await searchParams : undefined
   const coachId = resolvedParams?.coach_id
 
@@ -194,13 +193,21 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
     return <div className="p-6 text-meta-light">Unauthorized</div>
   }
 
+  const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
+  if (profile?.role !== 'admin') {
+    return <div className="p-6 text-meta-light">Unauthorized</div>
+  }
+  const serviceSupabase = getServiceRoleSupabaseClient()
+  const openAssistantIds = await loadOpenAssistantIds(serviceSupabase)
+
   // Coach list for selector
-  const { data: coaches } = await excludeDisabledCoaches(
+  const { data: coachRows } = await excludeDisabledCoaches(
     supabase
       .from('profiles')
       .select('id, full_name, email, school_name')
       .eq('role', 'coach'),
   ).order('full_name')
+  const coaches = (coachRows || []).filter(coach => !openAssistantIds.has(coach.id))
 
   const { data: coachCounts } = await serviceSupabase
     .from('coach_competitor_counts')
@@ -249,8 +256,8 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   }
 
   // Basic counts (optionally filtered by coach)
-  const [{ count: coachCount }, { count: competitorCount }, { count: teamCount }] = await Promise.all([
-    excludeDisabledCoaches(supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'coach')),
+  const [coachCount, { count: competitorCount }, { count: teamCount }] = await Promise.all([
+    countRosterCoaches(serviceSupabase, openAssistantIds),
     (async () => {
       let q = supabase.from('competitors').select('id', { count: 'exact', head: true })
       if (coachId) q = q.eq('coach_id', coachId)

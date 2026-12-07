@@ -289,7 +289,7 @@
   },
   {
     "path": "app/dashboard/admin-tools/analytics/page.tsx",
-    "line": 72,
+    "line": 73,
     "column": 37,
     "issue": "dynamic-object",
     "owner": "Dashboard administration maintainer",
@@ -298,7 +298,7 @@
   },
   {
     "path": "app/dashboard/admin-tools/analytics/page.tsx",
-    "line": 72,
+    "line": 73,
     "column": 37,
     "issue": "dynamic-projection",
     "owner": "Dashboard administration maintainer",
@@ -307,7 +307,7 @@
   },
   {
     "path": "app/dashboard/admin-tools/analytics/page.tsx",
-    "line": 505,
+    "line": 512,
     "column": 36,
     "issue": "embedded-relation",
     "owner": "Dashboard administration maintainer",
@@ -325,7 +325,7 @@
   },
   {
     "path": "lib/analytics/shared-report.ts",
-    "line": 199,
+    "line": 200,
     "column": 37,
     "issue": "dynamic-object",
     "owner": "Supabase access maintainer",
@@ -334,7 +334,7 @@
   },
   {
     "path": "lib/analytics/shared-report.ts",
-    "line": 199,
+    "line": 200,
     "column": 37,
     "issue": "dynamic-projection",
     "owner": "Supabase access maintainer",
@@ -343,7 +343,7 @@
   },
   {
     "path": "lib/analytics/shared-report.ts",
-    "line": 409,
+    "line": 410,
     "column": 46,
     "issue": "embedded-relation",
     "owner": "Supabase access maintainer",

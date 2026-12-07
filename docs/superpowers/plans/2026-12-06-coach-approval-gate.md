@@ -285,10 +285,10 @@ Tests pinning each line are named in Tasks 2, 5, 6, 8 and 3.
 
 **Contract preservation:** admin context switcher behavior unchanged.
 
-- [ ] **Task complete:** commit _pending_
-- [ ] **Step 1: Failing tests:** banner renders the exact copy when unapproved and nothing when approved; both actions disabled with "Available after your registration is approved." when unapproved; "Account link" absent for a `pending` competitor.
-- [ ] **Step 2–4: Run, implement, pass.**
-- [ ] **Step 5: Commit.**
+- [x] **Task complete:** commit `Show coach approval and gate dashboard link actions`
+- [x] **Step 1: Failing tests:** banner renders the exact copy when unapproved and nothing when approved; both actions disabled with "Available after your registration is approved." when unapproved; "Account link" absent for a `pending` competitor.
+- [x] **Step 2–4: Run, implement, pass.**
+- [x] **Step 5: Commit.**
 
 ### Task 8: Admin revoke, restore, disable, enable
 

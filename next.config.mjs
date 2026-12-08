@@ -1,3 +1,5 @@
+import { withSentryConfig } from '@sentry/nextjs/config'
+
 let userConfig = undefined
 
 if (!process.env.NEXT_DISABLE_DEVTOOLS) {
@@ -65,4 +67,13 @@ if (userConfig) {
   }
 }
 
-export default nextConfig
+// Source maps upload only when SENTRY_AUTH_TOKEN is set at build time.
+export default withSentryConfig(nextConfig, {
+  org: 'listentosee',
+  project: 'coach-dashboard',
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  silent: !process.env.CI,
+  // On Vercel the SDK otherwise generates a public /sentry-tunnel route and a
+  // rewrite to it. This app adds no public routes for monitoring.
+  tunnelRoute: false,
+})

@@ -1,12 +1,14 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { POST } from './route';
+import { retiredEmail } from '@/lib/coaches/retire-assistant';
 
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(), caller: vi.fn(), openWorkload: vi.fn(), target: vi.fn(),
   rpc: vi.fn(), getUserById: vi.fn(), updateUserById: vi.fn(), warn: vi.fn(),
-  competitors: vi.fn(), teams: vi.fn(),
+  competitors: vi.fn(), teams: vi.fn(), activeAssistant: vi.fn(), retirementState: vi.fn(),
 }));
+vi.mock('server-only', () => ({}));
 vi.mock('@/lib/logging/safe-logger', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/logging/safe-logger')>(),
   logger: { warn: mocks.warn },
@@ -25,6 +27,9 @@ vi.mock('@/lib/supabase/server', () => ({
 
 const callerId = '90c0adbb-6540-4d4d-9102-6aab46951d02';
 const coachId = '782abc1a-ddd4-4420-ba5d-cdde3484bc2b';
+const assistantId = '782abc1a-ddd4-4420-ba5d-cdde3484bc2c';
+const originalEmail = 'assistant@example.test';
+const retiredRefusal = 'This assistant account was retired. Send a new invitation or have them register again.';
 const disabledAt = '2026-12-06T00:00:00.000Z';
 const target = { id: coachId, role: 'coach', is_approved: true, disabled_at: null };
 const disabledTarget = { ...target, is_approved: false, disabled_at: disabledAt };
@@ -46,12 +51,19 @@ beforeEach(() => {
   mocks.updateUserById.mockResolvedValue({ error: null });
   mocks.competitors.mockResolvedValue({ count: 0, error: null });
   mocks.teams.mockResolvedValue({ count: 0, error: null });
+  mocks.activeAssistant.mockResolvedValue({ data: null, error: null });
+  mocks.retirementState.mockResolvedValue({ data: { released_email: null }, error: null });
   mocks.openWorkload.mockReturnValue({
     from: (table: string) => {
       if (table === 'profiles') {
         return {
-          select: () => ({ eq: () => ({ maybeSingle: mocks.target }) }),
+          select: (columns: string) => ({
+            eq: () => ({ maybeSingle: columns === 'released_email' ? mocks.retirementState : mocks.target }),
+          }),
         };
+      }
+      if (table === 'coach_assistants') {
+        return { select: () => ({ eq: () => ({ or: () => ({ maybeSingle: mocks.activeAssistant }) }) }) };
       }
       if (table === 'competitors' || table === 'teams') {
         return { select: () => ({ eq: mocks[table] }) };
@@ -303,4 +315,104 @@ it('returns a generic sign-in error if Auth compensation fails', async () => {
   expect((await response.json()).error.message).toBe('Could not update coach sign-in.');
   expect(mocks.updateUserById).toHaveBeenLastCalledWith(coachId, { ban_duration: 'none' });
   expect(mocks.warn).toHaveBeenCalledExactlyOnceWith('Could not restore coach sign-in after access change failed');
+});
+
+function headWithActiveAssistant() {
+  mocks.activeAssistant.mockResolvedValueOnce({ data: { assistant_id: assistantId }, error: null });
+  mocks.getUserById.mockImplementation(async (id: string) => ({
+    data: { user: { id, email: originalEmail, banned_until: null } }, error: null,
+  }));
+}
+
+it('refuses to enable a retired account before touching Auth', async () => {
+  mocks.target.mockResolvedValueOnce({ data: { ...disabledTarget, released_email: originalEmail }, error: null });
+  const response = await change('enable');
+  expect(response.status).toBe(409);
+  expect((await response.json()).error.message).toBe(retiredRefusal);
+  expect(mocks.getUserById).not.toHaveBeenCalled();
+  expect(mocks.updateUserById).not.toHaveBeenCalled();
+  expect(mocks.rpc).not.toHaveBeenCalled();
+});
+
+it('maps the database refusal to the same retired-account copy', async () => {
+  mocks.target.mockResolvedValueOnce({ data: disabledTarget, error: null });
+  mocks.rpc.mockResolvedValueOnce({ data: null, error: { code: '23514' }, status: 409 });
+  const response = await change('enable');
+  expect(response.status).toBe(409);
+  expect((await response.json()).error.message).toBe(retiredRefusal);
+});
+
+it('releases the email when the disabled coach is an active assistant', async () => {
+  mocks.activeAssistant.mockResolvedValueOnce({ data: { assistant_id: coachId }, error: null });
+  mocks.getUserById.mockResolvedValueOnce({
+    data: { user: { id: coachId, email: originalEmail, banned_until: null } }, error: null,
+  });
+  mocks.rpc.mockResolvedValueOnce({ data: { ...disabledTarget, retired_assistant_id: coachId }, error: null });
+  const response = await change('disable');
+  expect(response.status).toBe(200);
+  expect(mocks.updateUserById).toHaveBeenCalledExactlyOnceWith(coachId, { email: retiredEmail(coachId), ban_duration: '876000h' });
+  expect(mocks.updateUserById).toHaveBeenCalledBefore(mocks.rpc);
+});
+
+it('retires the assistant when a head coach is disabled', async () => {
+  headWithActiveAssistant();
+  mocks.rpc.mockResolvedValueOnce({ data: { ...disabledTarget, retired_assistant_id: assistantId }, error: null });
+  expect((await change('disable')).status).toBe(200);
+  expect(mocks.updateUserById.mock.calls).toEqual([
+    [coachId, { ban_duration: '876000h' }],
+    [assistantId, { email: retiredEmail(assistantId), ban_duration: '876000h' }],
+  ]);
+  expect(mocks.updateUserById.mock.invocationCallOrder[1]).toBeLessThan(mocks.rpc.mock.invocationCallOrder[0]);
+});
+
+it('restores the head coach when the assistant cannot be retired', async () => {
+  headWithActiveAssistant();
+  mocks.updateUserById.mockResolvedValueOnce({ error: null }).mockResolvedValueOnce({ error: {} });
+  const response = await change('disable');
+  expect(response.status).toBe(500);
+  expect((await response.json()).error.message).toBe('Could not update coach sign-in.');
+  expect(mocks.updateUserById.mock.calls).toEqual([
+    [coachId, { ban_duration: '876000h' }],
+    [assistantId, { email: retiredEmail(assistantId), ban_duration: '876000h' }],
+    [coachId, { ban_duration: 'none' }],
+  ]);
+  expect(mocks.rpc).not.toHaveBeenCalled();
+});
+
+it('restores both accounts when the audit fails', async () => {
+  headWithActiveAssistant();
+  mocks.rpc.mockResolvedValueOnce({ data: null, error: { code: 'PCA01' }, status: 400 });
+  const response = await change('disable');
+  expect(response.status).toBe(500);
+  expect((await response.json()).error.message).toBe('Could not record this change.');
+  expect(mocks.updateUserById).toHaveBeenCalledTimes(4);
+  expect(mocks.updateUserById).toHaveBeenCalledWith(coachId, { ban_duration: 'none' });
+  expect(mocks.updateUserById).toHaveBeenCalledWith(assistantId, { email: originalEmail, ban_duration: 'none' });
+});
+
+it('keeps the assistant retired when a known failure follows a concurrent retirement', async () => {
+  headWithActiveAssistant();
+  mocks.retirementState.mockResolvedValueOnce({ data: { released_email: originalEmail }, error: null });
+  mocks.rpc.mockResolvedValueOnce({ data: null, error: { code: 'PCA01' }, status: 400 });
+  const response = await change('disable');
+  expect((await response.json()).error.message).toBe('Could not record this change.');
+  expect(mocks.updateUserById).toHaveBeenCalledTimes(3);
+  expect(mocks.updateUserById).not.toHaveBeenCalledWith(assistantId, { email: originalEmail, ban_duration: 'none' });
+});
+
+it('retires in Auth an assistant the database retired without preparation', async () => {
+  mocks.getUserById.mockImplementation(async (id: string) => ({
+    data: { user: { id, email: originalEmail, banned_until: null } }, error: null,
+  }));
+  mocks.rpc.mockResolvedValueOnce({ data: { ...disabledTarget, retired_assistant_id: assistantId }, error: null });
+  expect((await change('disable')).status).toBe(200);
+  expect(mocks.updateUserById).toHaveBeenNthCalledWith(1, coachId, { ban_duration: '876000h' });
+  expect(mocks.updateUserById).toHaveBeenNthCalledWith(2, assistantId, { email: retiredEmail(assistantId), ban_duration: '876000h' });
+  expect(mocks.updateUserById.mock.invocationCallOrder[1]).toBeGreaterThan(mocks.rpc.mock.invocationCallOrder[0]);
+});
+
+it('keeps an ordinary Disable unchanged with one ban and no retirement', async () => {
+  mocks.rpc.mockResolvedValueOnce({ data: { ...disabledTarget, retired_assistant_id: null }, error: null });
+  expect((await change('disable')).status).toBe(200);
+  expect(mocks.updateUserById).toHaveBeenCalledExactlyOnceWith(coachId, { ban_duration: '876000h' });
 });

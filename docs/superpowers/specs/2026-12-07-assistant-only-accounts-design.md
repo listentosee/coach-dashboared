@@ -131,6 +131,8 @@ Not yet proven, and the first task of the plan (local stack, before any other co
 
 ### Proof, 2026-12-08
 
+The local Auth observations below are background. Auth proof comes from the production check in Step 1 of [After merge](../plans/2026-12-08-assistant-only-accounts.md#after-merge-controller-and-scott-not-an-implementer-task).
+
 The Auth proof passed on a bare local stack with Supabase CLI 2.75.0 and GoTrue `v2.186.0`. The stack used default local ports and contained zero repository migrations or seeds. The profile reuse assertion is in Task 2.
 
 | Plan step | Observed |

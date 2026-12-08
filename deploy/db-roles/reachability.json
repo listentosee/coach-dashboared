@@ -179,7 +179,7 @@
     },
     {
       "path": "app/api/coaches/assistant/route.ts",
-      "line": 189,
+      "line": 195,
       "column": 27,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -2924,7 +2924,7 @@
     },
     {
       "path": "app/api/coaches/assistant/route.ts",
-      "line": 189,
+      "line": 195,
       "column": 27,
       "kind": "rpc",
       "object": "public.end_assistant",
@@ -2942,7 +2942,7 @@
       "origins": [
         {
           "path": "app/api/coaches/assistant/route.ts",
-          "line": 189,
+          "line": 195,
           "column": 27,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -2953,13 +2953,13 @@
       "ingresses": [
         {
           "path": "app/api/coaches/assistant/route.ts",
-          "line": 181,
+          "line": 187,
           "column": 34,
           "entry": "DELETE",
           "evidence": [
             {
               "path": "app/api/coaches/assistant/route.ts",
-              "line": 183,
+              "line": 189,
               "column": 54,
               "check": "session-getUser"
             }
@@ -19965,7 +19965,7 @@
     "app/api/coach-reports/work-based-learning-hours/export/route.ts": "61535661ef68495364c1648e23fef8fefd548173026f9147b588fda894a2743f",
     "app/api/coach-reports/work-based-learning-hours/route.ts": "b2af9c9d28ed969c2bd453f0da3582e3f5eafc574742a75b261020d333bd04e1",
     "app/api/coaches/acting-roster/route.ts": "de23b201d17604f9ef8757958ee9f439c314d13c59c2f380ed82d070e2e17847",
-    "app/api/coaches/assistant/route.ts": "8f1068f928ba87a63afc8fd4000be59d2b8877840f5b82b61a7b750495a77179",
+    "app/api/coaches/assistant/route.ts": "5a1125d0ae624576e20ea1387a4eb356deb5bc7227b0fa9568bcff607f59b407",
     "app/api/coaches/register/route.ts": "a5a47a47f8550467e0ac18f87c5b6d258e0d64507e486dda1ce08b40bb45ed0a",
     "app/api/competitors/[id]/account-link/route.ts": "21ccd6180e64231ff599b1be85afded6aa3cf8c4e510e259e6449935a984da87",
     "app/api/competitors/[id]/update/route.ts": "1bee9503e9ea4c5612127c7acdb23ea85d8872836d948dd766f16c5bf29e58f5",
@@ -20084,7 +20084,7 @@
     "lib/integrations/monday/board-mapper.ts": "88738e17415178afc297ce22d986ec44aa096450ca8bcd0566a876a405f67760",
     "lib/integrations/monday/coach-columns.ts": "2d7414af398c73f9d232bf2a051ecd4345a34f7f111748fd6405688cfe190fb6",
     "lib/integrations/monday/errors.ts": "b7be0d270ed21f4b43f0859291e22fe90716e3bdaa7e182bcf0ca17ccf65335e",
-    "lib/integrations/sendgrid/send-email-alert.ts": "c4fdea4c9f6c825da323ff39698bc203b1a5f99d6bdd9e795a38b5c6d3b9a6ea",
+    "lib/integrations/sendgrid/send-email-alert.ts": "18010a76c92ab287f18d75d3b3e535efe4d3db2bde549c7183f32ee7a7bc5b46",
     "lib/integrations/zoho/oauth.ts": "55f3f432d199a87d2a8280952082276d059a507883135fdfb6d6bd23f02b3ecf",
     "lib/jobs/env.ts": "3743d00fb1cbc5b3bf2b9fb30d8be5ac6c88ab81b772c556fa37488ac8e3eb75",
     "lib/jobs/handlers/adminAlertDispatch.ts": "be6b8d197b08cca86889e073bf48419126b5d2345f015e023a7bf7549c76021e",
@@ -20108,8 +20108,8 @@
     "lib/logging/safe-logger.ts": "75b842da68c2d536d5a784db80f16f93b65c089f07882b27ff445222bfc8893f",
     "lib/messaging/competitor-announcement.ts": "37a282cc1bb70393a0d1a70ecc8dee09bb2513c8048fb2b1b628b21842d3fc33",
     "lib/rate-limit.ts": "45ef7b78c994b939d66d31f550673b01f3e99fb375d595a8a930249ad046bbb6",
-    "lib/secrets/errors.ts": "2bef5482a2c7fc07f155094e3f416fa1062eb0de1a4c1554cd1c82d493707724",
-    "lib/secrets/index.ts": "086a48f1c20aca591b8e9634b0b4baaf4b08ffd0a45e4173c61164cc5e830715",
+    "lib/secrets/errors.ts": "550d3aeda122e09cd41624af415b07ad89d58928851c98a1091ac1817fcb8c84",
+    "lib/secrets/index.ts": "02f283e7cb199bddcb17ee23420877464b671811d65011f805ef83d06c7031f1",
     "lib/students/account.ts": "70520483bd21b7e99352d7dd7bda53a0f0aefd6fed14fc5aa323e249c638acc0",
     "lib/students/announcements.ts": "233238b99e1fb23d511100428dd76dfd2c9d8b199d0f049cc820404433866b7f",
     "lib/students/coach-approval.ts": "a08c1c75849aa5e9c606e8839f4b568747fa3964e486db054a3989c95e941ee9",

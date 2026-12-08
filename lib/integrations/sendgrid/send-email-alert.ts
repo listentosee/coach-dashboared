@@ -2,6 +2,9 @@ import 'server-only';
 
 import { readCredential } from '@/lib/secrets';
 
+// Carries a fixed failure code for logs. The response body is unchanged.
+export const EMAIL_FAILURE_REASON_HEADER = 'x-email-failure-reason';
+
 export interface EmailAlertInput {
   to: string;
   templateId?: string;
@@ -75,13 +78,18 @@ export async function sendEmailAlert(input: EmailAlertInput): Promise<Response> 
         success: false,
         error: `SendGrid API error: ${response.status}`,
         details: await response.text(),
-      }, { status: response.status });
+      }, { status: response.status, headers: { [EMAIL_FAILURE_REASON_HEADER]: `sendgrid_${response.status}` } });
     }
     return Response.json({ success: true });
   } catch (error) {
+    // A fixed code for logs: the credential stage, or the error class name.
+    const stage = (error as { stage?: unknown } | null)?.stage;
+    const reason = error instanceof Error && error.name === 'CredentialUnavailableError' && typeof stage === 'string'
+      ? `credential_${stage}`
+      : error instanceof Error ? `thrown_${error.name}` : 'thrown';
     return Response.json({
       success: false,
       error: (error instanceof Error && error.message) || 'Failed to send email alert',
-    }, { status: 500 });
+    }, { status: 500, headers: { [EMAIL_FAILURE_REASON_HEADER]: reason } });
   }
 }

@@ -116,6 +116,7 @@ describe('SendGrid email alert', () => {
     readCredential.mockRejectedValueOnce(new CredentialUnavailableError());
     const res = await sendEmailAlert({ to: recipient });
     expect(res.status).toBe(500);
+    expect(res.headers.get('x-email-failure-reason')).toBe('credential_unknown');
     expect(await res.json()).toEqual({ success: false, error: 'Credential unavailable' });
     expect(mailFetch).not.toHaveBeenCalled();
   });
@@ -125,6 +126,7 @@ describe('SendGrid email alert', () => {
     const res = await sendEmailAlert({ to: recipient });
     expect(res.ok).toBe(false);
     expect(res.status).toBe(429);
+    expect(res.headers.get('x-email-failure-reason')).toBe('sendgrid_429');
     expect(await res.text()).toBe(JSON.stringify({ success: false, error: 'SendGrid API error: 429', details: 'fixture provider detail' }));
   });
 });

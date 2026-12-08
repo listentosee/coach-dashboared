@@ -2,7 +2,7 @@ import 'server-only'
 
 import manifest from '@/deploy/db-roles/vault-readers.json'
 import { createScopedServerClient } from '@/lib/supabase/scoped-server'
-import type { ScopedDatabaseRole } from '@/lib/supabase/scoped-token'
+import { ScopedIdentityUnavailableError, type ScopedDatabaseRole } from '@/lib/supabase/scoped-token'
 import { CredentialUnavailableError } from './errors'
 
 export { CredentialUnavailableError } from './errors'
@@ -13,7 +13,7 @@ async function lookupCredential(secretName: string, role: ScopedDatabaseRole, si
   const client = await createScopedServerClient(role)
   signal.throwIfAborted()
   const { data, error } = await client.rpc('get_coach_secret', { p_name: secretName }).abortSignal(signal)
-  if (error || typeof data !== 'string' || !data.trim()) throw new CredentialUnavailableError()
+  if (error || typeof data !== 'string' || !data.trim()) throw new CredentialUnavailableError(error ? 'lookup' : 'empty')
   return data
 }
 
@@ -26,12 +26,13 @@ async function boundedLookup(secretName: string, role: ScopedDatabaseRole): Prom
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           controller.abort()
-          reject(new CredentialUnavailableError())
+          reject(new CredentialUnavailableError('timeout'))
         }, 5_000)
       }),
     ])
-  } catch {
-    throw new CredentialUnavailableError()
+  } catch (error) {
+    if (error instanceof CredentialUnavailableError) throw error
+    throw new CredentialUnavailableError(error instanceof ScopedIdentityUnavailableError ? 'identity' : 'unknown')
   } finally {
     clearTimeout(timer)
   }
@@ -41,9 +42,9 @@ export function createCredentialReader() {
   const pending = new Map<string, Promise<string>>()
 
   return async (operation: CredentialOperation, role: ScopedDatabaseRole): Promise<string> => {
-    if (!Object.hasOwn(manifest.readers, operation)) throw new CredentialUnavailableError()
+    if (!Object.hasOwn(manifest.readers, operation)) throw new CredentialUnavailableError('manifest')
     const reader = manifest.readers[operation]
-    if (!reader.roles.includes(role)) throw new CredentialUnavailableError()
+    if (!reader.roles.includes(role)) throw new CredentialUnavailableError('manifest')
 
     const key = `${role}:${operation}`
     let result = pending.get(key)

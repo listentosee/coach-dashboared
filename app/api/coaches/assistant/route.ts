@@ -155,6 +155,8 @@ export const POST = apiHandler(async (request: NextRequest) => {
   }
 
   if (status !== 'invited') throw new Error('Invalid assistant designation result');
+  // Fixed reason code only: no address, provider body or error message is logged.
+  let reason = 'unknown';
   try {
     const registerUrl = new URL('/auth/register', process.env.NEXT_PUBLIC_APP_URL || 'https://coach.cyber-guild.org').href;
     const { sender } = REGISTRATION_SEASON;
@@ -170,11 +172,15 @@ export const POST = apiHandler(async (request: NextRequest) => {
       }),
     });
     if (result.ok) return NextResponse.json(success({ status }));
-  } catch {
+    reason = result.headers.get('x-email-failure-reason') ?? `status_${result.status}`;
+  } catch (error) {
     // The designation and its audit record committed before sending the invitation.
+    reason = error instanceof Error ? `thrown_${error.name}` : 'thrown';
   }
 
-  logger.warn('Assistant coach invitation email failed');
+  logger.warn('Assistant coach invitation email failed', {
+    reason: /^[A-Za-z0-9_]{1,60}$/.test(reason) ? reason : 'unknown',
+  });
   return NextResponse.json(success({ status, notice: 'invitation_email_failed' }));
 });
 

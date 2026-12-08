@@ -98,18 +98,25 @@ describe('AssistantCoachCard', () => {
     expect(fixture.fetch.mock.calls.filter(([, request]) => request?.method === 'POST')).toHaveLength(1);
   });
 
-  it('shows the assistant name and a fixed provider notice after direct designation', async () => {
+  it('shows no removed provider notice', async () => {
     fixture.fetch.mockResolvedValueOnce(current())
-      .mockResolvedValueOnce(reply({ status: 'active', notice: 'monday_update_failed' }))
-      .mockResolvedValueOnce(current({ status: 'active', name: 'Riley Fixture' }));
+      .mockResolvedValueOnce(reply({ status: 'invited', notice: 'monday_update_failed' }))
+      .mockResolvedValueOnce(current({ status: 'invited', email: 'assistant@example.invalid' }));
     render(<AssistantCoachCard />);
 
     await screen.findByLabelText('Assistant email');
     submitDesignation();
 
-    expect(await screen.findByText('Riley Fixture')).toBeTruthy();
-    expect(screen.getByText('Active')).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toMatch(/Monday status update did not go through.*remove the assistant.*designate them again/i);
+    expect(await screen.findByText('Invited')).toBeTruthy();
+    expect(screen.queryByText(/Monday status update/)).toBeNull();
+  });
+
+  it('keeps the existing removal sentence for an invitation', async () => {
+    fixture.fetch.mockResolvedValueOnce(current({ status: 'invited', email: 'assistant@example.invalid' }));
+    render(<AssistantCoachCard />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove assistant' }));
+    expect(await screen.findByText('Remove this assistant coach? They will lose access to your students and teams right away.')).toBeTruthy();
   });
 
   it('requires confirmation and removes the existing link only once when approved', async () => {
@@ -118,7 +125,7 @@ describe('AssistantCoachCard', () => {
     render(<AssistantCoachCard />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Remove assistant' }));
-    expect(await screen.findByText('Remove this assistant coach? They will lose access to your students and teams right away.')).toBeTruthy();
+    expect(await screen.findByText('Remove Riley Fixture? Their account will be disabled and they will lose access.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(fixture.fetch).toHaveBeenCalledTimes(1);
 

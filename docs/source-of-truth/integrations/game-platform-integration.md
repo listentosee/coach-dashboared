@@ -142,6 +142,12 @@ The Coach Dashboard JSON routes for the Game Platform use the shared API respons
 
 The application uses a **job queue system** (see [`../operations/supabase-cron-spec.md`](../operations/supabase-cron-spec.md)) where Supabase `pg_cron` enqueues tasks into the `job_queue` table, and a Next.js worker at `/api/jobs/run` processes them. All jobs respect the `job_queue_settings.processing_enabled` flag and can be monitored/retried via Admin Tools.
 
+### Sync run records
+
+Each sync batch (`syncAllCompetitorGameStats`) writes one `game_platform_sync_runs` row: `running` when it starts, then `completed` with its counts. A failure for one competitor is caught and counted. A failed competitor list marks the row `failed`. Any other throw leaves the row in `running`: the sync has no outer handler that settles it.
+
+A row with status `failed` and the message "Abandoned: the run never recorded an outcome (settled 2026-12-08)" is such a left-over. Migration `20261208230000_settle_abandoned_game_platform_sync_runs.sql` settled the rows that were `running` and started before 2026-12-01 (1,411 in production, started 2025-10-03 to 2026-06-08) and left `completed_at` null. It does not stop new left-overs.
+
 ### Job Types
 
 #### 1. Incremental Challenge Solves Sync (`game_platform_sync`)
@@ -843,6 +849,6 @@ The report under Coach Tools (`/dashboard/work-based-learning-hours`) estimates 
 
 B7c verification on 2026-12-03 covered coach and acting-coach ownership queries and the response envelope.
 
-**Last verified:** 2026-12-07 with local tests for assistant team edits, explicit sync refusal, both deletion bindings and dashboard error copy, and the linked-team reassignment hold in the service and batch summary. Disposable PostgreSQL verified scoped DELETE against both stored bindings using the documented legacy grants in the fixture transaction. [Team edit tests](../../../app/api/teams/%5Bid%5D/update/route.test.ts) · [Team membership tests](../../../app/api/teams/%5Bid%5D/members/onboarding.test.ts) · [Sync route tests](../../../app/api/game-platform/teams/%5Bid%5D/sync/route.test.ts) · [Team sync fixtures](../../../lib/integrations/game-platform/team-sync.test.ts) · [Team delete tests](../../../app/api/teams/%5Bid%5D/route.test.ts) · [Delete message tests](../../../app/dashboard/teams/page.test.tsx)
+**Last verified:** 2026-12-07 with local tests for assistant team edits, explicit sync refusal, both deletion bindings and dashboard error copy, and the linked-team reassignment hold in the service and batch summary. Disposable PostgreSQL verified scoped DELETE against both stored bindings using the documented legacy grants in the fixture transaction. [Team edit tests](../../../app/api/teams/%5Bid%5D/update/route.test.ts) · [Team membership tests](../../../app/api/teams/%5Bid%5D/members/onboarding.test.ts) · [Sync route tests](../../../app/api/game-platform/teams/%5Bid%5D/sync/route.test.ts) · [Team sync fixtures](../../../lib/integrations/game-platform/team-sync.test.ts) · [Team delete tests](../../../app/api/teams/%5Bid%5D/route.test.ts) · [Delete message tests](../../../app/dashboard/teams/page.test.tsx) 2026-12-08: the abandoned sync-run settle migration was verified on synthetic rows in the migration replay.
 
 Earlier checks on 2026-12-07 covered disabled-coach onboarding skips in mocked worker and service tests. The roster filter passed the verified admin session page tests. 2026-12-05 for coach registration without MetaCTF provisioning, in route tests. 2026-12-05 for the coach roster sign-in indicator and Enter the game placement (one-line Competitors rows), and for the Work Based Learning Hours page toolbar and tooltip text against the `feat/dashboard-tooltips-density` source. 2026-12-05 against Phase 1 baseline `a9c4562c` and the subsequent administrator-role migration. The competitor service and worker skips, handle allocation and SAML signature were verified with local tests and fixtures. Hosted JIT acceptance remains a release check.

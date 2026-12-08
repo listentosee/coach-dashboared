@@ -3,7 +3,7 @@
   "factories": [
     {
       "path": "app/api/admin/analytics/route.ts",
-      "line": 25,
+      "line": 27,
       "column": 22,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -395,7 +395,7 @@
     },
     {
       "path": "app/dashboard/admin-tools/analytics/page.tsx",
-      "line": 200,
+      "line": 142,
       "column": 27,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -443,7 +443,7 @@
     },
     {
       "path": "lib/analytics/shared-report.ts",
-      "line": 220,
+      "line": 166,
       "column": 20,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -7186,49 +7186,8 @@
     },
     {
       "path": "app/dashboard/admin-tools/analytics/page.tsx",
-      "line": 73,
-      "column": 37,
-      "kind": "table",
-      "object": null,
-      "verbs": [
-        "select"
-      ],
-      "projections": [],
-      "embeds": [],
-      "argumentKeys": null,
-      "writeColumns": [],
-      "origins": [
-        {
-          "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 200,
-          "column": 27,
-          "origin": "scoped",
-          "factory": "getServiceRoleSupabaseClient",
-          "role": "verified-session"
-        }
-      ],
-      "unresolvedOrigin": false,
-      "ingresses": [
-        {
-          "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 185,
-          "column": 1,
-          "entry": "AdminAnalyticsPage",
-          "evidence": [
-            {
-              "path": "app/dashboard/admin-tools/analytics/page.tsx",
-              "line": 191,
-              "column": 36,
-              "check": "session-getUser"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "path": "app/dashboard/admin-tools/analytics/page.tsx",
-      "line": 212,
-      "column": 39,
+      "line": 162,
+      "column": 5,
       "kind": "table",
       "object": "public.coach_competitor_counts",
       "verbs": [
@@ -7243,7 +7202,7 @@
       "origins": [
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 200,
+          "line": 142,
           "column": 27,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -7254,13 +7213,13 @@
       "ingresses": [
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 185,
+          "line": 127,
           "column": 1,
           "entry": "AdminAnalyticsPage",
           "evidence": [
             {
               "path": "app/dashboard/admin-tools/analytics/page.tsx",
-              "line": 191,
+              "line": 133,
               "column": 36,
               "check": "session-getUser"
             }
@@ -7270,8 +7229,8 @@
     },
     {
       "path": "app/dashboard/admin-tools/analytics/page.tsx",
-      "line": 291,
-      "column": 5,
+      "line": 241,
+      "column": 7,
       "kind": "table",
       "object": "public.competitors",
       "verbs": [
@@ -7286,7 +7245,7 @@
       "origins": [
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 200,
+          "line": 142,
           "column": 27,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -7297,13 +7256,13 @@
       "ingresses": [
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 185,
+          "line": 127,
           "column": 1,
           "entry": "AdminAnalyticsPage",
           "evidence": [
             {
               "path": "app/dashboard/admin-tools/analytics/page.tsx",
-              "line": 191,
+              "line": 133,
               "column": 36,
               "check": "session-getUser"
             }
@@ -7313,8 +7272,8 @@
     },
     {
       "path": "app/dashboard/admin-tools/analytics/page.tsx",
-      "line": 292,
-      "column": 5,
+      "line": 247,
+      "column": 7,
       "kind": "table",
       "object": "public.team_members",
       "verbs": [
@@ -7329,7 +7288,7 @@
       "origins": [
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 200,
+          "line": 142,
           "column": 27,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -7340,13 +7299,13 @@
       "ingresses": [
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 185,
+          "line": 127,
           "column": 1,
           "entry": "AdminAnalyticsPage",
           "evidence": [
             {
               "path": "app/dashboard/admin-tools/analytics/page.tsx",
-              "line": 191,
+              "line": 133,
               "column": 36,
               "check": "session-getUser"
             }
@@ -7356,8 +7315,8 @@
     },
     {
       "path": "app/dashboard/admin-tools/analytics/page.tsx",
-      "line": 293,
-      "column": 5,
+      "line": 250,
+      "column": 7,
       "kind": "table",
       "object": "public.game_platform_profiles",
       "verbs": [
@@ -7372,7 +7331,7 @@
       "origins": [
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 200,
+          "line": 142,
           "column": 27,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -7383,13 +7342,13 @@
       "ingresses": [
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 185,
+          "line": 127,
           "column": 1,
           "entry": "AdminAnalyticsPage",
           "evidence": [
             {
               "path": "app/dashboard/admin-tools/analytics/page.tsx",
-              "line": 191,
+              "line": 133,
               "column": 36,
               "check": "session-getUser"
             }
@@ -7399,8 +7358,8 @@
     },
     {
       "path": "app/dashboard/admin-tools/analytics/page.tsx",
-      "line": 294,
-      "column": 5,
+      "line": 257,
+      "column": 7,
       "kind": "table",
       "object": "public.teams",
       "verbs": [
@@ -7415,7 +7374,7 @@
       "origins": [
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 200,
+          "line": 142,
           "column": 27,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -7426,13 +7385,13 @@
       "ingresses": [
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 185,
+          "line": 127,
           "column": 1,
           "entry": "AdminAnalyticsPage",
           "evidence": [
             {
               "path": "app/dashboard/admin-tools/analytics/page.tsx",
-              "line": 191,
+              "line": 133,
               "column": 36,
               "check": "session-getUser"
             }
@@ -7442,15 +7401,15 @@
     },
     {
       "path": "app/dashboard/admin-tools/analytics/page.tsx",
-      "line": 512,
-      "column": 36,
+      "line": 462,
+      "column": 38,
       "kind": "table",
       "object": "public.competitors",
       "verbs": [
         "select"
       ],
       "projections": [
-        "\n        id,\n        division,\n        program_track,\n        game_platform_id,\n        team_members(team_id, teams(id, division))\n      "
+        "\n          id,\n          division,\n          program_track,\n          game_platform_id,\n          team_members(team_id, teams(id, division))\n        "
       ],
       "embeds": [
         {
@@ -7473,7 +7432,7 @@
       "origins": [
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 200,
+          "line": 142,
           "column": 27,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -7484,13 +7443,13 @@
       "ingresses": [
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 185,
+          "line": 127,
           "column": 1,
           "entry": "AdminAnalyticsPage",
           "evidence": [
             {
               "path": "app/dashboard/admin-tools/analytics/page.tsx",
-              "line": 191,
+              "line": 133,
               "column": 36,
               "check": "session-getUser"
             }
@@ -7500,8 +7459,8 @@
     },
     {
       "path": "app/dashboard/admin-tools/analytics/page.tsx",
-      "line": 539,
-      "column": 7,
+      "line": 490,
+      "column": 11,
       "kind": "table",
       "object": "public.game_platform_profiles",
       "verbs": [
@@ -7516,7 +7475,7 @@
       "origins": [
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 200,
+          "line": 142,
           "column": 27,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -7527,13 +7486,13 @@
       "ingresses": [
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 185,
+          "line": 127,
           "column": 1,
           "entry": "AdminAnalyticsPage",
           "evidence": [
             {
               "path": "app/dashboard/admin-tools/analytics/page.tsx",
-              "line": 191,
+              "line": 133,
               "column": 36,
               "check": "session-getUser"
             }
@@ -7543,8 +7502,8 @@
     },
     {
       "path": "app/dashboard/admin-tools/analytics/page.tsx",
-      "line": 543,
-      "column": 7,
+      "line": 497,
+      "column": 11,
       "kind": "table",
       "object": "public.game_platform_stats",
       "verbs": [
@@ -7559,7 +7518,7 @@
       "origins": [
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 200,
+          "line": 142,
           "column": 27,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -7570,13 +7529,13 @@
       "ingresses": [
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 185,
+          "line": 127,
           "column": 1,
           "entry": "AdminAnalyticsPage",
           "evidence": [
             {
               "path": "app/dashboard/admin-tools/analytics/page.tsx",
-              "line": 191,
+              "line": 133,
               "column": 36,
               "check": "session-getUser"
             }
@@ -7586,7 +7545,179 @@
     },
     {
       "path": "app/dashboard/admin-tools/analytics/page.tsx",
-      "line": 823,
+      "line": 510,
+      "column": 11,
+      "kind": "table",
+      "object": "public.game_platform_profiles",
+      "verbs": [
+        "select"
+      ],
+      "projections": [
+        "competitor_id, synced_user_id"
+      ],
+      "embeds": [],
+      "argumentKeys": null,
+      "writeColumns": [],
+      "origins": [
+        {
+          "path": "app/dashboard/admin-tools/analytics/page.tsx",
+          "line": 142,
+          "column": 27,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        }
+      ],
+      "unresolvedOrigin": false,
+      "ingresses": [
+        {
+          "path": "app/dashboard/admin-tools/analytics/page.tsx",
+          "line": 127,
+          "column": 1,
+          "entry": "AdminAnalyticsPage",
+          "evidence": [
+            {
+              "path": "app/dashboard/admin-tools/analytics/page.tsx",
+              "line": 133,
+              "column": 36,
+              "check": "session-getUser"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "app/dashboard/admin-tools/analytics/page.tsx",
+      "line": 517,
+      "column": 11,
+      "kind": "table",
+      "object": "public.game_platform_stats",
+      "verbs": [
+        "select"
+      ],
+      "projections": [
+        "competitor_id, challenges_completed"
+      ],
+      "embeds": [],
+      "argumentKeys": null,
+      "writeColumns": [],
+      "origins": [
+        {
+          "path": "app/dashboard/admin-tools/analytics/page.tsx",
+          "line": 142,
+          "column": 27,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        }
+      ],
+      "unresolvedOrigin": false,
+      "ingresses": [
+        {
+          "path": "app/dashboard/admin-tools/analytics/page.tsx",
+          "line": 127,
+          "column": 1,
+          "entry": "AdminAnalyticsPage",
+          "evidence": [
+            {
+              "path": "app/dashboard/admin-tools/analytics/page.tsx",
+              "line": 133,
+              "column": 36,
+              "check": "session-getUser"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "app/dashboard/admin-tools/analytics/page.tsx",
+      "line": 576,
+      "column": 9,
+      "kind": "table",
+      "object": "public.game_platform_challenge_solves",
+      "verbs": [
+        "select"
+      ],
+      "projections": [
+        "synced_user_id, challenge_category, challenge_points, solved_at, source"
+      ],
+      "embeds": [],
+      "argumentKeys": null,
+      "writeColumns": [],
+      "origins": [
+        {
+          "path": "app/dashboard/admin-tools/analytics/page.tsx",
+          "line": 142,
+          "column": 27,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        }
+      ],
+      "unresolvedOrigin": false,
+      "ingresses": [
+        {
+          "path": "app/dashboard/admin-tools/analytics/page.tsx",
+          "line": 127,
+          "column": 1,
+          "entry": "AdminAnalyticsPage",
+          "evidence": [
+            {
+              "path": "app/dashboard/admin-tools/analytics/page.tsx",
+              "line": 133,
+              "column": 36,
+              "check": "session-getUser"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "app/dashboard/admin-tools/analytics/page.tsx",
+      "line": 583,
+      "column": 9,
+      "kind": "table",
+      "object": "public.game_platform_flash_ctf_events",
+      "verbs": [
+        "select"
+      ],
+      "projections": [
+        "synced_user_id, event_id, started_at"
+      ],
+      "embeds": [],
+      "argumentKeys": null,
+      "writeColumns": [],
+      "origins": [
+        {
+          "path": "app/dashboard/admin-tools/analytics/page.tsx",
+          "line": 142,
+          "column": 27,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        }
+      ],
+      "unresolvedOrigin": false,
+      "ingresses": [
+        {
+          "path": "app/dashboard/admin-tools/analytics/page.tsx",
+          "line": 127,
+          "column": 1,
+          "entry": "AdminAnalyticsPage",
+          "evidence": [
+            {
+              "path": "app/dashboard/admin-tools/analytics/page.tsx",
+              "line": 133,
+              "column": 36,
+              "check": "session-getUser"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "app/dashboard/admin-tools/analytics/page.tsx",
+      "line": 798,
       "column": 43,
       "kind": "rpc",
       "object": "public.get_analytics_challenge_activity_monthly",
@@ -7600,7 +7731,7 @@
       "origins": [
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 200,
+          "line": 142,
           "column": 27,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -7611,13 +7742,13 @@
       "ingresses": [
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 185,
+          "line": 127,
           "column": 1,
           "entry": "AdminAnalyticsPage",
           "evidence": [
             {
               "path": "app/dashboard/admin-tools/analytics/page.tsx",
-              "line": 191,
+              "line": 133,
               "column": 36,
               "check": "session-getUser"
             }
@@ -7938,41 +8069,7 @@
     },
     {
       "path": "lib/analytics/shared-report.ts",
-      "line": 200,
-      "column": 37,
-      "kind": "table",
-      "object": null,
-      "verbs": [
-        "select"
-      ],
-      "projections": [],
-      "embeds": [],
-      "argumentKeys": null,
-      "writeColumns": [],
-      "origins": [
-        {
-          "path": "lib/analytics/shared-report.ts",
-          "line": 220,
-          "column": 20,
-          "origin": "scoped",
-          "factory": "getServiceRoleSupabaseClient",
-          "role": "verified-session"
-        }
-      ],
-      "unresolvedOrigin": false,
-      "ingresses": [
-        {
-          "path": "app/shared/analytics/[token]/page.tsx",
-          "line": 66,
-          "column": 1,
-          "entry": "SharedAnalyticsPage",
-          "evidence": []
-        }
-      ]
-    },
-    {
-      "path": "lib/analytics/shared-report.ts",
-      "line": 232,
+      "line": 178,
       "column": 5,
       "kind": "table",
       "object": "public.competitors",
@@ -7988,7 +8085,7 @@
       "origins": [
         {
           "path": "lib/analytics/shared-report.ts",
-          "line": 220,
+          "line": 166,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -8008,7 +8105,7 @@
     },
     {
       "path": "lib/analytics/shared-report.ts",
-      "line": 233,
+      "line": 179,
       "column": 5,
       "kind": "table",
       "object": "public.teams",
@@ -8024,7 +8121,7 @@
       "origins": [
         {
           "path": "lib/analytics/shared-report.ts",
-          "line": 220,
+          "line": 166,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -8044,8 +8141,8 @@
     },
     {
       "path": "lib/analytics/shared-report.ts",
-      "line": 235,
-      "column": 7,
+      "line": 182,
+      "column": 9,
       "kind": "table",
       "object": "public.profiles",
       "verbs": [
@@ -8060,7 +8157,7 @@
       "origins": [
         {
           "path": "lib/analytics/shared-report.ts",
-          "line": 220,
+          "line": 166,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -8080,8 +8177,8 @@
     },
     {
       "path": "lib/analytics/shared-report.ts",
-      "line": 240,
-      "column": 5,
+      "line": 189,
+      "column": 7,
       "kind": "table",
       "object": "public.competitors",
       "verbs": [
@@ -8096,7 +8193,7 @@
       "origins": [
         {
           "path": "lib/analytics/shared-report.ts",
-          "line": 220,
+          "line": 166,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -8116,8 +8213,8 @@
     },
     {
       "path": "lib/analytics/shared-report.ts",
-      "line": 244,
-      "column": 5,
+      "line": 196,
+      "column": 7,
       "kind": "table",
       "object": "public.competitors",
       "verbs": [
@@ -8132,7 +8229,7 @@
       "origins": [
         {
           "path": "lib/analytics/shared-report.ts",
-          "line": 220,
+          "line": 166,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -8152,8 +8249,8 @@
     },
     {
       "path": "lib/analytics/shared-report.ts",
-      "line": 247,
-      "column": 5,
+      "line": 202,
+      "column": 7,
       "kind": "table",
       "object": "public.agreements",
       "verbs": [
@@ -8168,7 +8265,7 @@
       "origins": [
         {
           "path": "lib/analytics/shared-report.ts",
-          "line": 220,
+          "line": 166,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -8188,15 +8285,15 @@
     },
     {
       "path": "lib/analytics/shared-report.ts",
-      "line": 410,
-      "column": 46,
+      "line": 370,
+      "column": 5,
       "kind": "table",
       "object": "public.competitors",
       "verbs": [
         "select"
       ],
       "projections": [
-        "\n      id,\n      division,\n      program_track,\n      game_platform_id,\n      team_members(team_id, teams(id, division))\n    "
+        "\n        id,\n        division,\n        program_track,\n        game_platform_id,\n        team_members(team_id, teams(id, division))\n      "
       ],
       "embeds": [
         {
@@ -8219,7 +8316,7 @@
       "origins": [
         {
           "path": "lib/analytics/shared-report.ts",
-          "line": 220,
+          "line": 166,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -8239,8 +8336,8 @@
     },
     {
       "path": "lib/analytics/shared-report.ts",
-      "line": 438,
-      "column": 7,
+      "line": 403,
+      "column": 9,
       "kind": "table",
       "object": "public.game_platform_profiles",
       "verbs": [
@@ -8255,7 +8352,7 @@
       "origins": [
         {
           "path": "lib/analytics/shared-report.ts",
-          "line": 220,
+          "line": 166,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -8275,8 +8372,8 @@
     },
     {
       "path": "lib/analytics/shared-report.ts",
-      "line": 442,
-      "column": 7,
+      "line": 410,
+      "column": 9,
       "kind": "table",
       "object": "public.game_platform_stats",
       "verbs": [
@@ -8291,7 +8388,79 @@
       "origins": [
         {
           "path": "lib/analytics/shared-report.ts",
-          "line": 220,
+          "line": 166,
+          "column": 20,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        }
+      ],
+      "unresolvedOrigin": false,
+      "ingresses": [
+        {
+          "path": "app/shared/analytics/[token]/page.tsx",
+          "line": 66,
+          "column": 1,
+          "entry": "SharedAnalyticsPage",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "path": "lib/analytics/shared-report.ts",
+      "line": 466,
+      "column": 9,
+      "kind": "table",
+      "object": "public.game_platform_challenge_solves",
+      "verbs": [
+        "select"
+      ],
+      "projections": [
+        "synced_user_id, challenge_category, solved_at"
+      ],
+      "embeds": [],
+      "argumentKeys": null,
+      "writeColumns": [],
+      "origins": [
+        {
+          "path": "lib/analytics/shared-report.ts",
+          "line": 166,
+          "column": 20,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        }
+      ],
+      "unresolvedOrigin": false,
+      "ingresses": [
+        {
+          "path": "app/shared/analytics/[token]/page.tsx",
+          "line": 66,
+          "column": 1,
+          "entry": "SharedAnalyticsPage",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "path": "lib/analytics/shared-report.ts",
+      "line": 473,
+      "column": 9,
+      "kind": "table",
+      "object": "public.game_platform_flash_ctf_events",
+      "verbs": [
+        "select"
+      ],
+      "projections": [
+        "synced_user_id, event_id, started_at"
+      ],
+      "embeds": [],
+      "argumentKeys": null,
+      "writeColumns": [],
+      "origins": [
+        {
+          "path": "lib/analytics/shared-report.ts",
+          "line": 166,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -9019,7 +9188,7 @@
       "origins": [
         {
           "path": "app/api/admin/analytics/route.ts",
-          "line": 25,
+          "line": 27,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -9035,7 +9204,7 @@
         },
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 200,
+          "line": 142,
           "column": 27,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -9043,7 +9212,7 @@
         },
         {
           "path": "lib/analytics/shared-report.ts",
-          "line": 220,
+          "line": 166,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -9054,13 +9223,13 @@
       "ingresses": [
         {
           "path": "app/api/admin/analytics/route.ts",
-          "line": 12,
+          "line": 14,
           "column": 31,
           "entry": "GET",
           "evidence": [
             {
               "path": "app/api/admin/analytics/route.ts",
-              "line": 18,
+              "line": 20,
               "column": 38,
               "check": "session-getUser"
             }
@@ -9082,13 +9251,13 @@
         },
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 185,
+          "line": 127,
           "column": 1,
           "entry": "AdminAnalyticsPage",
           "evidence": [
             {
               "path": "app/dashboard/admin-tools/analytics/page.tsx",
-              "line": 191,
+              "line": 133,
               "column": 36,
               "check": "session-getUser"
             }
@@ -9121,7 +9290,7 @@
       "origins": [
         {
           "path": "app/api/admin/analytics/route.ts",
-          "line": 25,
+          "line": 27,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -9129,7 +9298,7 @@
         },
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 200,
+          "line": 142,
           "column": 27,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -9137,7 +9306,7 @@
         },
         {
           "path": "lib/analytics/shared-report.ts",
-          "line": 220,
+          "line": 166,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -9148,13 +9317,13 @@
       "ingresses": [
         {
           "path": "app/api/admin/analytics/route.ts",
-          "line": 12,
+          "line": 14,
           "column": 31,
           "entry": "GET",
           "evidence": [
             {
               "path": "app/api/admin/analytics/route.ts",
-              "line": 18,
+              "line": 20,
               "column": 38,
               "check": "session-getUser"
             }
@@ -9162,13 +9331,13 @@
         },
         {
           "path": "app/dashboard/admin-tools/analytics/page.tsx",
-          "line": 185,
+          "line": 127,
           "column": 1,
           "entry": "AdminAnalyticsPage",
           "evidence": [
             {
               "path": "app/dashboard/admin-tools/analytics/page.tsx",
-              "line": 191,
+              "line": 133,
               "column": 36,
               "check": "session-getUser"
             }
@@ -20181,7 +20350,7 @@
     }
   ],
   "fingerprints": {
-    "app/api/admin/analytics/route.ts": "be7cc2c34438c36cc6c9326e3f27d1346aa04b2a26c1bb8aebb2d6b8b725eb03",
+    "app/api/admin/analytics/route.ts": "0f2e3fbd6301d326a8c2c34fe658cbfaa0a356f87d833ccb6d79ec51396eb98d",
     "app/api/admin/analytics/share/route.ts": "a38193dd7c32c6026835bd9015499e68f1b9f0da001094184e04f42d8fb8ae6d",
     "app/api/admin/archive/run-season/route.ts": "264a6675b1241f1a6a2207277d282bd6dd717a7a46b335bf8c291a991c62b2e2",
     "app/api/admin/certificates/generate/route.ts": "a9ddd94169f33648325e94933a6dc0213d3fc0ec84ffa4a5acda3a78ca6fd7f5",
@@ -20258,7 +20427,7 @@
     "app/certificate/claim/[token]/survey-frame.tsx": "9fee8423d5d3cf7752169a46ac70775f9df8bda0391462139123ae9131c5b288",
     "app/coach-survey/[id]/page.tsx": "1f61792b6d5111660db1e51d08586fe8129cad1d5297c466ceed79dda9060eba",
     "app/coach-survey/[id]/survey-frame.tsx": "e920f4fecd11b4e4988fc9e8c10190ddc432d1f2f84648c7440e20b499ae46d6",
-    "app/dashboard/admin-tools/analytics/page.tsx": "be9ed7d373cf9adb29bcceadc317fe3f6a24a33f366da05faa33670eecf3928b",
+    "app/dashboard/admin-tools/analytics/page.tsx": "ff3589a0b0912825adc5e8f395cb49164bf362f4a7ddbe10a5ed12e34a222c39",
     "app/dashboard/admin-tools/mailer/mailer-dashboard-client.tsx": "72c11e5236991b554da87ed67cc2ed5b3d4867104bd0099005489d6ca4f14f97",
     "app/dashboard/admin-tools/mailer/page.tsx": "df03e2c9863303984925ae245fe5b732510491891d11d4acb73673357b9b9d9f",
     "app/shared/analytics/[token]/page.tsx": "5a0741ec621dad9df27018e1062236e918a41e10ff7f62b0641b912013a753c6",
@@ -20288,8 +20457,9 @@
     "components/ui/tooltip.tsx": "ce6afa34fb9dae51053a863b4c3f7c6e55f3da23b00149f31a8e4402bc963be0",
     "lib/analytics/activity-buckets.ts": "992056d23f321c4dcfc831a29d3bae2a2241fe717c1329a21efc0050ea70ecdd",
     "lib/analytics/school-geo.ts": "1e6b4a2f5c821857641b74ae93ee70586e55557e69831312c6cfa2eff21ad90c",
+    "lib/analytics/sent-agreements.ts": "0ff8fcf443286f221338f70ce45b9daf8558cb05a53f1573afea3fdbafb92272",
     "lib/analytics/share-links.ts": "447df32502977420eb6fb1b37df28a4c425535cf24b8b6009849c5fe5e1c5264",
-    "lib/analytics/shared-report.ts": "80b5a366ba9f19c9ea92d0667b2e7f20a0d99b2a8808a76894d9c953231c84e5",
+    "lib/analytics/shared-report.ts": "4b1ba0c2f66c77cf7bb2323eeca1e314dc44c16fbc2ea2d70771a1c46dddc124",
     "lib/api/handler.ts": "7c0480b73060420a90acaf4f63cbc9ed41a46044d8d846f6b2755bd63a1d34d8",
     "lib/api/public-rate-limit.ts": "590768d0cc94daa2e0a2f7e24465339765f1134c80ba76400d56ae4f403d335b",
     "lib/api/response.ts": "5a718816d70a081562bd4bc3995af8c28b0de338b945bd68e96cfaf02c8324ca",
@@ -20358,6 +20528,7 @@
     "lib/students/announcements.ts": "233238b99e1fb23d511100428dd76dfd2c9d8b199d0f049cc820404433866b7f",
     "lib/students/coach-approval.ts": "a08c1c75849aa5e9c606e8839f4b568747fa3964e486db054a3989c95e941ee9",
     "lib/supabase/auth-admin.ts": "882cd1c27e9a601cc45f21a929875204024d935a709e238c7b0289cb9c4e29d8",
+    "lib/supabase/fetch-all-rows.ts": "68f06e0b29aaf25129d8fc5868f4555498f69305eb18a659b5940494c11d7b76",
     "lib/supabase/scoped-server.ts": "2012f953c28d5d05c913696ea4a014a56ddc4eb2defe5efa8c9107fedbf030af",
     "lib/supabase/scoped-token.ts": "fa5fbde7c182850c9ee380424c18dcd831e18d83843a94a29e64e8adf095b761",
     "lib/supabase/server.ts": "ea9c578e70bf00090e21213845a22cadb19d1e772340ce97f1e77109ea8bfdf6",

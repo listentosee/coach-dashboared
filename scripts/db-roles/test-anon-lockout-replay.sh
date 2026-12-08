@@ -166,6 +166,15 @@ SQL
       printf '%s\n' 'ROLLBACK;'
     } | run_sql postgres
   fi
+  if [[ "${migration##*/}" == 20261208230000_settle_abandoned_game_platform_sync_runs.sql ]]; then
+    # The settle changes stored rows: prove it on synthetic rows, then roll back.
+    {
+      printf '%s\n' 'BEGIN;'
+      cat supabase/migrations/__tests__/fixtures/20261208230000_sync_runs_before_settle.sql "$migration" \
+        supabase/migrations/__tests__/20261208230000_settle_abandoned_game_platform_sync_runs.assert.sql
+      printf '%s\n' 'ROLLBACK;'
+    } | run_sql postgres
+  fi
   run_sql postgres < "$migration"
 
   case "${migration##*/}" in

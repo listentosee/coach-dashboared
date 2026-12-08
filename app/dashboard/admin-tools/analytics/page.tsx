@@ -3,6 +3,8 @@ import { countRosterCoaches, loadOpenAssistantIds } from '@/lib/coaches/roster-c
 import { createServerClient } from '@/lib/supabase/server'
 import { DemographicCharts, DemographicChartConfig } from '@/components/dashboard/admin/demographic-charts'
 import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase'
+import { fetchAllRows, fetchAllRowsByIds } from '@/lib/supabase/fetch-all-rows'
+import { countSentAgreementCompetitors } from '@/lib/analytics/sent-agreements'
 import { CoachSummaryTable, CoachSummaryRow } from '@/components/dashboard/admin/coach-summary-table'
 import { TeamSummaryTable, TeamSummaryRow } from '@/components/dashboard/admin/team-summary-table'
 import { SchoolDistributionMap } from '@/components/dashboard/admin/school-distribution-map'
@@ -28,70 +30,10 @@ interface SchoolMapPoint {
   lon: number
 }
 
-interface ServiceSupabaseLike {
-  from: (table: string) => {
-    select: (columns: string) => {
-      in: (column: string, values: string[]) => {
-        range: (from: number, to: number) => Promise<{ data: any[] | null; error: any }>
-      }
-    }
-  }
-}
-
 const numberFormatter = new Intl.NumberFormat('en-US')
 
 function formatNumber(value: number) {
   return numberFormatter.format(value)
-}
-
-async function fetchAllRowsByIds<T>({
-  client,
-  table,
-  columns,
-  idColumn,
-  ids,
-  chunkSize = 50,
-  pageSize = 1000,
-}: {
-  client: ServiceSupabaseLike
-  table: string
-  columns: string
-  idColumn: string
-  ids: string[]
-  chunkSize?: number
-  pageSize?: number
-}): Promise<T[]> {
-  if (!ids.length) return []
-
-  const rows: T[] = []
-
-  for (let chunkStart = 0; chunkStart < ids.length; chunkStart += chunkSize) {
-    const chunk = ids.slice(chunkStart, chunkStart + chunkSize)
-    let from = 0
-
-    while (true) {
-      const { data, error } = await client
-        .from(table)
-        .select(columns)
-        .in(idColumn, chunk)
-        .range(from, from + pageSize - 1)
-
-      if (error) {
-        throw error
-      }
-
-      const page = (data || []) as T[]
-      rows.push(...page)
-
-      if (page.length < pageSize) {
-        break
-      }
-
-      from += pageSize
-    }
-  }
-
-  return rows
 }
 
 function formatDivisionLabel(division?: string | null, programTrack?: string | null) {
@@ -201,34 +143,46 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   const openAssistantIds = await loadOpenAssistantIds(serviceSupabase)
 
   // Coach list for selector
-  const { data: coachRows } = await excludeDisabledCoaches(
-    supabase
-      .from('profiles')
-      .select('id, full_name, email, school_name')
-      .eq('role', 'coach'),
-  ).order('full_name')
-  const coaches = (coachRows || []).filter(coach => !openAssistantIds.has(coach.id))
+  const coachRows = await fetchAllRows<{
+    id: string
+    full_name: string | null
+    email: string | null
+    school_name: string | null
+  }>(() =>
+    excludeDisabledCoaches(
+      supabase
+        .from('profiles')
+        .select('id, full_name, email, school_name', { count: 'exact' })
+        .eq('role', 'coach'),
+    ).order('full_name').order('id'),
+  )
+  const coaches = coachRows.filter(coach => !openAssistantIds.has(coach.id))
 
-  const { data: coachCounts } = await serviceSupabase
-    .from('coach_competitor_counts')
-    .select('coach_id, competitor_count')
+  const coachCounts = await fetchAllRows<{ coach_id: string; competitor_count: number | null }>(() =>
+    serviceSupabase
+      .from('coach_competitor_counts')
+      .select('coach_id, competitor_count', { count: 'exact' })
+      .order('coach_id'),
+  )
 
   const coachCountMap = new Map((coachCounts || []).map((row: any) => [row.coach_id, Number(row.competitor_count) || 0]))
 
   let schoolMapPoints: SchoolMapPoint[] = []
   {
-    let schoolMapQuery = excludeDisabledCoaches(
-      supabase
-        .from('profiles')
-        .select('id, full_name, email, school_name, division, school_geo')
-        .eq('role', 'coach'),
-    )
+    const schoolRows = await fetchAllRows<unknown>(() => {
+      let schoolMapQuery = excludeDisabledCoaches(
+        supabase
+          .from('profiles')
+          .select('id, full_name, email, school_name, division, school_geo', { count: 'exact' })
+          .eq('role', 'coach'),
+      )
 
-    if (coachId) {
-      schoolMapQuery = schoolMapQuery.eq('id', coachId)
-    }
+      if (coachId) {
+        schoolMapQuery = schoolMapQuery.eq('id', coachId)
+      }
 
-    const { data: schoolRows } = await schoolMapQuery
+      return schoolMapQuery.order('id')
+    })
 
     schoolMapPoints = ((schoolRows || []) as Array<{
       id: string
@@ -282,16 +236,29 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   statusCounts.profile = (statusCounts.profile || 0) + (statusCounts.compliance || 0)
 
   // Coach summary grid data
-  const [
-    { data: allCompetitors },
-    { data: allTeamMembers },
-    { data: allGameProfiles },
-    { data: allTeams },
-  ] = await Promise.all([
-    serviceSupabase.from('competitors').select('id, coach_id, status, years_competing, game_platform_id'),
-    serviceSupabase.from('team_members').select('competitor_id, team_id'),
-    serviceSupabase.from('game_platform_profiles').select('competitor_id, status').in('status', ['approved', 'user_created']),
-    serviceSupabase.from('teams').select('id, name, division, coach_id, image_url'),
+  const [allCompetitors, allTeamMembers, allGameProfiles, allTeams] = await Promise.all([
+    fetchAllRows<any>(() =>
+      serviceSupabase
+        .from('competitors')
+        .select('id, coach_id, status, years_competing, game_platform_id', { count: 'exact' })
+        .order('id'),
+    ),
+    fetchAllRows<any>(() =>
+      serviceSupabase.from('team_members').select('competitor_id, team_id', { count: 'exact' }).order('id'),
+    ),
+    fetchAllRows<any>(() =>
+      serviceSupabase
+        .from('game_platform_profiles')
+        .select('competitor_id, status', { count: 'exact' })
+        .in('status', ['approved', 'user_created'])
+        .order('id'),
+    ),
+    fetchAllRows<any>(() =>
+      serviceSupabase
+        .from('teams')
+        .select('id, name, division, coach_id, image_url', { count: 'exact' })
+        .order('id'),
+    ),
   ])
 
   // Build lookup sets
@@ -357,24 +324,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
 
   // sent: agreement row exists but no dates stamped yet
   // To compute 'sent' under a coach, filter agreements by competitor ids owned by that coach
-  let competitorIds: string[] | undefined = undefined
-  if (coachId) {
-    const { data: idRows } = await supabase.from('competitors').select('id').eq('coach_id', coachId)
-    competitorIds = (idRows || []).map(r => r.id)
-  }
-  let aQ = supabase
-    .from('agreements')
-    .select('competitor_id, manual_completed_at, zoho_completed')
-  if (competitorIds && competitorIds.length > 0) aQ = aQ.in('competitor_id', competitorIds)
-  const { data: sentRows } = await aQ
-  const sentIds = new Set((sentRows || []).filter(a => !a.manual_completed_at && !(a as any).zoho_completed).map(a => a.competitor_id))
-  let sentCount = 0
-  if (sentIds.size > 0) {
-    let sc = supabase.from('competitors').select('id', { count: 'exact', head: true }).in('id', Array.from(sentIds))
-    if (coachId) sc = sc.eq('coach_id', coachId)
-    const { count } = await sc
-    sentCount = count || 0
-  }
+  const sentCount = await countSentAgreementCompetitors(supabase, coachId)
 
   const notStarted = (competitorCount || 0) - (completeRelease || 0) - (sentCount || 0)
 
@@ -390,19 +340,18 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
     program_track: string | null
   }> = []
   {
-    let demoQuery = supabase
-      .from('competitors')
-      .select('gender, race, ethnicity, level_of_technology, years_competing, division, program_track')
-      .in('status', eligibleStatuses)
+    demographicRows = await fetchAllRows<typeof demographicRows[number]>(() => {
+      let demoQuery = supabase
+        .from('competitors')
+        .select('gender, race, ethnicity, level_of_technology, years_competing, division, program_track', { count: 'exact' })
+        .in('status', eligibleStatuses)
 
-    if (coachId) {
-      demoQuery = demoQuery.eq('coach_id', coachId)
-    }
+      if (coachId) {
+        demoQuery = demoQuery.eq('coach_id', coachId)
+      }
 
-    const { data: demoData } = await demoQuery
-    if (demoData) {
-      demographicRows = demoData as typeof demographicRows
-    }
+      return demoQuery.order('id')
+    })
   }
 
   const normalizeLabel = (value: string | null | undefined) => {
@@ -509,24 +458,23 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   }> = []
 
   {
-    let platformCompetitorsQuery = serviceSupabase
-      .from('competitors')
-      .select(`
-        id,
-        division,
-        program_track,
-        game_platform_id,
-        team_members(team_id, teams(id, division))
-      `)
+    platformCompetitors = await fetchAllRows<typeof platformCompetitors[number]>(() => {
+      let platformCompetitorsQuery = serviceSupabase
+        .from('competitors')
+        .select(`
+          id,
+          division,
+          program_track,
+          game_platform_id,
+          team_members(team_id, teams(id, division))
+        `, { count: 'exact' })
 
-    if (coachId) {
-      platformCompetitorsQuery = platformCompetitorsQuery.eq('coach_id', coachId)
-    }
+      if (coachId) {
+        platformCompetitorsQuery = platformCompetitorsQuery.eq('coach_id', coachId)
+      }
 
-    const { data } = await platformCompetitorsQuery
-    if (data) {
-      platformCompetitors = data as typeof platformCompetitors
-    }
+      return platformCompetitorsQuery.order('id')
+    })
   }
 
   const platformCompetitorIds = platformCompetitors.map((competitor) => competitor.id)
@@ -535,19 +483,46 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   let platformStatsRows: Array<{ competitor_id: string; challenges_completed: number | null }> = []
 
   if (platformCompetitorIds.length) {
-    const [{ data: mappingData }, { data: statsData }] = await Promise.all([
-      serviceSupabase
-        .from('game_platform_profiles')
-        .select('competitor_id, synced_user_id')
-        .in('competitor_id', platformCompetitorIds),
-      serviceSupabase
-        .from('game_platform_stats')
-        .select('competitor_id, challenges_completed')
-        .in('competitor_id', platformCompetitorIds),
-    ])
-
-    platformMappings = (mappingData || []) as typeof platformMappings
-    platformStatsRows = (statsData || []) as typeof platformStatsRows
+    if (coachId) {
+      // One coach: filter by that coach's competitor ids, sent in chunks.
+      const [mappingData, statsData] = await Promise.all([
+        fetchAllRowsByIds<typeof platformMappings[number]>(platformCompetitorIds, (chunk) =>
+          serviceSupabase
+            .from('game_platform_profiles')
+            .select('competitor_id, synced_user_id', { count: 'exact' })
+            .in('competitor_id', chunk)
+            .order('id'),
+        ),
+        fetchAllRowsByIds<typeof platformStatsRows[number]>(platformCompetitorIds, (chunk) =>
+          serviceSupabase
+            .from('game_platform_stats')
+            .select('competitor_id, challenges_completed', { count: 'exact' })
+            .in('competitor_id', chunk)
+            .order('id'),
+        ),
+      ])
+      platformMappings = mappingData
+      platformStatsRows = statsData
+    } else {
+      // Every coach: read both tables whole instead of sending every competitor id in the request URL.
+      const [mappingData, statsData] = await Promise.all([
+        fetchAllRows<typeof platformMappings[number]>(() =>
+          serviceSupabase
+            .from('game_platform_profiles')
+            .select('competitor_id, synced_user_id', { count: 'exact' })
+            .not('competitor_id', 'is', null)
+            .order('id'),
+        ),
+        fetchAllRows<typeof platformStatsRows[number]>(() =>
+          serviceSupabase
+            .from('game_platform_stats')
+            .select('competitor_id, challenges_completed', { count: 'exact' })
+            .order('id'),
+        ),
+      ])
+      platformMappings = mappingData
+      platformStatsRows = statsData
+    }
   }
 
   const syncedUserIdByCompetitorId = new Map<string, string>()
@@ -597,20 +572,20 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
 
   if (syncedUserIds.length) {
     const [solvesData, flashData] = await Promise.all([
-      fetchAllRowsByIds<typeof platformChallengeSolves[number]>({
-        client: serviceSupabase as ServiceSupabaseLike,
-        table: 'game_platform_challenge_solves',
-        columns: 'synced_user_id, challenge_category, challenge_points, solved_at, source',
-        idColumn: 'synced_user_id',
-        ids: syncedUserIds,
-      }),
-      fetchAllRowsByIds<typeof platformFlashEvents[number]>({
-        client: serviceSupabase as ServiceSupabaseLike,
-        table: 'game_platform_flash_ctf_events',
-        columns: 'synced_user_id, event_id, started_at',
-        idColumn: 'synced_user_id',
-        ids: syncedUserIds,
-      }),
+      fetchAllRowsByIds<typeof platformChallengeSolves[number]>(syncedUserIds, (chunk) =>
+        serviceSupabase
+          .from('game_platform_challenge_solves')
+          .select('synced_user_id, challenge_category, challenge_points, solved_at, source', { count: 'exact' })
+          .in('synced_user_id', chunk)
+          .order('id'),
+      ),
+      fetchAllRowsByIds<typeof platformFlashEvents[number]>(syncedUserIds, (chunk) =>
+        serviceSupabase
+          .from('game_platform_flash_ctf_events')
+          .select('synced_user_id, event_id, started_at', { count: 'exact' })
+          .in('synced_user_id', chunk)
+          .order('id'),
+      ),
     ])
 
     platformChallengeSolves = solvesData

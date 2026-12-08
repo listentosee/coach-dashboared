@@ -289,26 +289,8 @@
   },
   {
     "path": "app/dashboard/admin-tools/analytics/page.tsx",
-    "line": 73,
-    "column": 37,
-    "issue": "dynamic-object",
-    "owner": "Dashboard administration maintainer",
-    "disposition": "pending",
-    "proof": "Enumerate the concrete table and projection combinations passed to fetchAllRowsByIds through both analytics entry points. Verify all embedded resources, requested IDs and caller scope against the deployed catalog."
-  },
-  {
-    "path": "app/dashboard/admin-tools/analytics/page.tsx",
-    "line": 73,
-    "column": 37,
-    "issue": "dynamic-projection",
-    "owner": "Dashboard administration maintainer",
-    "disposition": "pending",
-    "proof": "Enumerate the concrete table and projection combinations passed to fetchAllRowsByIds through both analytics entry points. Verify all embedded resources, requested IDs and caller scope against the deployed catalog."
-  },
-  {
-    "path": "app/dashboard/admin-tools/analytics/page.tsx",
-    "line": 512,
-    "column": 36,
+    "line": 462,
+    "column": 38,
     "issue": "embedded-relation",
     "owner": "Dashboard administration maintainer",
     "disposition": "pending",
@@ -325,26 +307,8 @@
   },
   {
     "path": "lib/analytics/shared-report.ts",
-    "line": 200,
-    "column": 37,
-    "issue": "dynamic-object",
-    "owner": "Supabase access maintainer",
-    "disposition": "pending",
-    "proof": "Enumerate the concrete table and projection combinations passed to fetchAllRowsByIds through both analytics entry points. Verify all embedded resources, requested IDs and caller scope against the deployed catalog."
-  },
-  {
-    "path": "lib/analytics/shared-report.ts",
-    "line": 200,
-    "column": 37,
-    "issue": "dynamic-projection",
-    "owner": "Supabase access maintainer",
-    "disposition": "pending",
-    "proof": "Enumerate the concrete table and projection combinations passed to fetchAllRowsByIds through both analytics entry points. Verify all embedded resources, requested IDs and caller scope against the deployed catalog."
-  },
-  {
-    "path": "lib/analytics/shared-report.ts",
-    "line": 410,
-    "column": 46,
+    "line": 370,
+    "column": 5,
     "issue": "embedded-relation",
     "owner": "Supabase access maintainer",
     "disposition": "pending",

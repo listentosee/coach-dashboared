@@ -19,6 +19,17 @@ Coach reporting resolves verified student bindings within the authenticated rost
   - `challenge-activity-chart.tsx`
 - **Auth**: server-side `supabase.auth.getUser()` + `profiles.role = 'admin'` gate; service-role client (`getServiceRoleSupabaseClient()`) used for cross-coach aggregation.
 
+## Reading whole tables
+
+One Data API request returns at most the project's maximum row count (1,000 by default) and reports no error when it cuts a result short. Every list the analytics surfaces build totals from is therefore read in pages.
+
+- **Helper**: `lib/supabase/fetch-all-rows.ts`. `fetchAllRows(build)` pages a query with `.range()`. `fetchAllRowsByIds(ids, build)` sends an id filter in chunks of 50, because the ids travel in the request URL, and pages each chunk.
+- **Rules for a paged query**: build a new query for each page, order it by a unique column (`.order('id')`), and select with `{ count: 'exact' }`. With a count, paging stops when every row has arrived, whatever the server's page cap is. Without one it stops at the first page shorter than 1,000 rows.
+- **A failed read throws.** The page and the shared report no longer treat a failed list query as an empty list, so a broken query shows an error instead of zeros.
+- **Where it is used**: every list read in `app/dashboard/admin-tools/analytics/page.tsx`, `lib/analytics/shared-report.ts` (the shared view) and the coach list in `app/api/admin/analytics/route.ts`. Plain counts still use `{ count: 'exact', head: true }`, which the row cap does not affect.
+- **All coaches versus one coach**: with no coach filter, the page and the shared report read `game_platform_profiles` and `game_platform_stats` whole. With a coach filter, the page filters them by that coach's competitor ids, in chunks.
+- **Sent releases**: `lib/analytics/sent-agreements.ts` (`countSentAgreementCompetitors`) counts competitors with an agreement that has no manual completion date and no Zoho completion. `agreements.competitor_id` is a required foreign key to `competitors`, so the distinct competitor ids are the count. The page and the JSON endpoint both use it.
+
 ## Challenge & Activity data sources
 
 - **Non-CTF vs CTF split, per-group outside-school-day, and the "never entered a CTF" line** are coach-scoped and derived in the page from `game_platform_challenge_solves`, grouped by `source` (`'odl'` = non-CTF, `'flash_ctf'` = CTF). Pacific-time bucketing lives in the pure helper `lib/analytics/activity-buckets.ts` (`classifyPacificActivity`, `summarizeActivityBreakdown`). A student "entered a CTF" iff they have ≥1 `flash_ctf` solve.
@@ -57,5 +68,5 @@ This was inserted as a sub-menu item under the Admin Tool menu in admin context.
 
 ---
 
-**Last verified:** 2026-05-03 against commit `e5b937b9`. Game activity scoping and report projection checked on local replay on 2026-12-01. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
+**Last verified:** 2026-05-03 against commit `e5b937b9`. Game activity scoping and report projection checked on local replay on 2026-12-01. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md). 2026-12-08: paged reads verified with unit tests against a 2,500-row mock (`lib/supabase/fetch-all-rows.test.ts`, `lib/analytics/sent-agreements.test.ts`); not exercised against production data, which held 3 competitors that day.
 **Notes:** Verified analytics page + API route exist; implementation exceeds the original checklist. Final-competition leaderboard is **parked** for a future feature add — not a current-state gap.

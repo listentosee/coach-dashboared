@@ -82,7 +82,10 @@ describe('game-platform report-card projection', () => {
         select: () => ({ eq: () => ({ single: mocks.getCompetitor }) }),
       };
       if (table === 'profiles') return {
-        select: () => ({ eq: () => ({ single: mocks.getCallerProfile }) }),
+        select: () => ({ eq: () => ({ maybeSingle: mocks.getCallerProfile }) }),
+      };
+      if (table === 'coach_assistants') return {
+        select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }),
       };
       if (table === 'nice_framework_work_roles') return {
         select: () => ({
@@ -102,7 +105,7 @@ describe('game-platform report-card projection', () => {
       ['get_competitor_game_report_activity', { p_competitor_id: competitorId }],
     ]);
     expect(mocks.from.mock.calls).toEqual([
-      ['competitors'], ['profiles'], ['nice_framework_work_roles'],
+      ['competitors'], ['profiles'], ['coach_assistants'], ['nice_framework_work_roles'],
     ]);
     expect(body.competitor).toMatchObject({
       id: competitorId,

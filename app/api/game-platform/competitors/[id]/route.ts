@@ -1,3 +1,4 @@
+import { ADMIN_COACH_COOKIE, resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { z } from 'zod';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
@@ -5,7 +6,6 @@ import { ApiException, AuthError } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
-import { isUserAdmin } from '@/lib/utils/admin-check';
 import { enqueueJob } from '@/lib/jobs/queue';
 import { logger } from '@/lib/logging/safe-logger';
 
@@ -30,13 +30,14 @@ export const POST = apiHandler(async (
       throw new AuthError('NOT_AUTHENTICATED');
     }
 
-    const isAdmin = await isUserAdmin(supabase, user.id);
-    const actingCoachId = isAdmin ? cookieStore.get('admin_coach_id')?.value || null : null;
-
-    const coachId = isAdmin ? actingCoachId : user.id;
-    if (!coachId) {
-      return apiError('FORBIDDEN', "Select a coach context to edit", 403);
+    const roster = await resolveActingRoster(supabase, user.id, cookieStore.get(ADMIN_COACH_COOKIE)?.value || null);
+    if (!roster.ok) {
+      if (roster.reason === 'admin_needs_context') {
+        return apiError('FORBIDDEN', 'Select a coach context to edit', 403);
+      }
+      return apiError('FORBIDDEN', 'Coach access required', 403);
     }
+    const coachId = roster.ownerId;
 
     const { id } = competitorParamSchema.parse(await context.params);
 

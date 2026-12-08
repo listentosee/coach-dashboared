@@ -20,6 +20,8 @@ import {
   ExternalLink,
   BookOpen
 } from 'lucide-react';
+import { ActingRosterProvider, useActingRoster } from '@/lib/coaches/useActingRoster';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ApprovalBanner } from '@/components/dashboard/approval-banner';
 import AdminToolsLink from '@/components/dashboard/admin-tools-link';
 import SingleSessionGuard from '@/components/SingleSessionGuard';
@@ -34,6 +36,7 @@ function DashboardLayoutInner({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const { actor, ownerName, school, ownerApproved } = useActingRoster();
   const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<any>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -50,7 +53,7 @@ function DashboardLayoutInner({
         // Fetch coach profile
         const { data: profileData } = await supabase
           .from('profiles')
-          .select('first_name, last_name, role, is_approved')
+          .select('first_name, last_name, role')
           .eq('id', user.id)
           .single();
         
@@ -281,7 +284,14 @@ function DashboardLayoutInner({
         <div className="flex min-h-[calc(100vh-1.5rem)] flex-col gap-4 px-4 pt-4 pb-0 overflow-hidden">
           {/* Admin-only: Context switcher renders nothing for non-admins */}
           <AdminContextSwitcher />
-          {profile?.role === 'coach' && <ApprovalBanner isApproved={profile.is_approved === true} />}
+          {actor === 'assistant' && (
+            <Alert role="status" className="border-meta-border bg-meta-card text-meta-light">
+              <AlertDescription>
+                Assisting {ownerName ?? 'your head coach'}{school ? `, ${school}` : ''}
+              </AlertDescription>
+            </Alert>
+          )}
+          {(actor === 'coach' || actor === 'assistant') && <ApprovalBanner isApproved={ownerApproved} />}
           <div className="flex-1 min-h-0">
             {children}
           </div>
@@ -306,9 +316,11 @@ export default function DashboardLayout({
 }) {
   return (
     <SearchProvider>
-      <TooltipProvider delayDuration={200}>
-        <DashboardLayoutInner>{children}</DashboardLayoutInner>
-      </TooltipProvider>
+      <ActingRosterProvider>
+        <TooltipProvider delayDuration={200}>
+          <DashboardLayoutInner>{children}</DashboardLayoutInner>
+        </TooltipProvider>
+      </ActingRosterProvider>
     </SearchProvider>
   );
 }

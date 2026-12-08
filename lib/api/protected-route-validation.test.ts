@@ -16,7 +16,15 @@ vi.mock('next/headers', () => ({ cookies: vi.fn(() => ({ get: () => undefined })
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     auth: { getUser: mocks.getUser },
-    from: () => ({ select: () => ({ eq: () => ({ single: mocks.readProfile }) }) }),
+    from: (table: string) => {
+      const query = {
+        select: () => query,
+        eq: () => query,
+        single: mocks.readProfile,
+        maybeSingle: table === 'profiles' ? mocks.readProfile : async () => ({ data: null, error: null }),
+      };
+      return query;
+    },
   }),
   getServiceRoleSupabaseClient: mocks.getBusinessClient,
 }));

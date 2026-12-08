@@ -1,3 +1,4 @@
+import { resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException, AuthError } from '@/lib/errors';
@@ -25,11 +26,15 @@ export const POST = apiHandler(async (request: NextRequest) => {
     const body = await request.json();
     const { first_name, last_name } = DuplicateCheckSchema.parse(body);
 
+    const roster = await resolveActingRoster(supabase, user.id, null);
+    if (!roster.ok && roster.reason === 'not_a_coach') throw new AuthError('INSUFFICIENT_ROLE');
+    const coachId = roster.ok ? roster.ownerId : user.id;
+
     // Check for competitors with similar names (same coach)
     const { data: duplicates, error } = await supabase
       .from('competitors')
       .select('id, first_name, last_name, email_school, grade, status')
-      .eq('coach_id', user.id)
+      .eq('coach_id', coachId)
       .or(`first_name.ilike.${first_name},last_name.ilike.${last_name}`)
       .limit(5);
 

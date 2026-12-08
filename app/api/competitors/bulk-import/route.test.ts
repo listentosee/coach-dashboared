@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   enqueueJob: vi.fn(),
   existing: vi.fn(),
+  assistantLink: vi.fn(),
 }));
 vi.mock('@/lib/jobs/queue', () => ({ enqueueJob: mocks.enqueueJob }));
 vi.mock('@/lib/audit/audit-logger', () => ({ AuditLogger: { logBulkImport: vi.fn() } }));
@@ -24,12 +25,14 @@ vi.mock('@/lib/supabase/server', () => ({
         eq: () => query,
         or: () => query,
         limit: () => query,
-        maybeSingle: mocks.existing,
+        maybeSingle: async () => {
+          if (table === 'profiles') return { data: { role: 'coach' }, error: null };
+          if (table === 'coach_assistants') return mocks.assistantLink();
+          return mocks.existing();
+        },
         insert: mocks.insert.mockImplementation(() => query),
         update: mocks.update.mockImplementation(() => query),
-        single: async () => table === 'profiles'
-          ? { data: { role: 'coach' }, error: null }
-          : { data: { id: 'fixture-student', status: 'profile', game_platform_id: null }, error: null },
+        single: async () => ({ data: { id: 'fixture-student', status: 'profile', game_platform_id: null }, error: null }),
       };
       return query;
     },
@@ -48,6 +51,7 @@ const ordinaryFields = {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.existing.mockResolvedValue({ data: null, error: null });
+  mocks.assistantLink.mockResolvedValue({ data: null, error: null });
 });
 
 function importRow(row: Record<string, unknown>) {
@@ -66,6 +70,22 @@ it('queues an inserted owner profile using the database-derived status', async (
   expect(mocks.enqueueJob).toHaveBeenCalledExactlyOnceWith({
     taskType: 'game_platform_onboard_competitors',
     payload: { competitorIds: ['fixture-student'], coachId: 'fixture-coach', onlyActive: true, source: 'bulk_import' },
+  });
+});
+
+it('queues assistant onboarding under the roster owner with the verified assistant as initiator', async () => {
+  mocks.assistantLink.mockResolvedValue({ data: { head_coach_id: 'fixture-head' }, error: null });
+
+  const response = await importRow(ordinaryFields);
+
+  expect(response.status).toBe(200);
+  expect(mocks.insert.mock.calls[0][0]).toMatchObject({ coach_id: 'fixture-head' });
+  expect(mocks.enqueueJob).toHaveBeenCalledExactlyOnceWith({
+    taskType: 'game_platform_onboard_competitors',
+    payload: {
+      competitorIds: ['fixture-student'], coachId: 'fixture-head', initiatedByUserId: 'fixture-coach',
+      onlyActive: true, source: 'bulk_import',
+    },
   });
 });
 

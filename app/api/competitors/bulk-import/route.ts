@@ -1,3 +1,4 @@
+import { resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { z } from 'zod';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
@@ -70,17 +71,14 @@ export const POST = apiHandler(async (req: NextRequest) => {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) throw new AuthError('NOT_AUTHENTICATED')
 
-    // Admin context handling
-    const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
-    const isAdmin = profile?.role === 'admin'
-    // Coach-only: disallow admins even with acting context
-    if (isAdmin) return apiError('FORBIDDEN', "Bulk import is available to coaches only", 403)
+    const roster = await resolveActingRoster(supabase, user.id, null)
+    if (!roster.ok) return apiError('FORBIDDEN', 'Bulk import is available to coaches only', 403)
 
     const body = importSchema.parse(await req.json().catch(() => ({})))
     const { onConflict, rows: inputRows } = body
     if (inputRows.length === 0) return apiError('INVALID_REQUEST', "No rows provided", 400)
 
-    const coachId = user.id
+    const coachId = roster.ownerId
 
     let inserted = 0, updated = 0, skipped = 0, errors = 0, duplicates = 0
     const errorDetails: Array<{ row: number; error: string }> = []
@@ -283,9 +281,10 @@ export const POST = apiHandler(async (req: NextRequest) => {
     // Log the bulk import operation for audit trail
     await AuditLogger.logBulkImport(supabase, {
       userId: user.id,
-      coachId: user.id,
+      coachId,
+      rosterOwnerId: user.id !== roster.ownerId ? coachId : undefined,
       stats: { inserted, updated, skipped, errors },
-      importMeta: body.importMeta,
+      ...(roster.actor !== 'assistant' && { importMeta: body.importMeta }),
       fieldCoverage,
       statusBreakdown: statusCounts,
     });
@@ -297,6 +296,7 @@ export const POST = apiHandler(async (req: NextRequest) => {
           payload: {
             competitorIds: autoOnboardIds,
             coachId,
+            ...(user.id !== coachId && { initiatedByUserId: user.id }),
             onlyActive: true,
             source: 'bulk_import',
           },

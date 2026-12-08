@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { logger } from '@/lib/logging/safe-logger';
+import { normalizeEmail } from '@/lib/validation/email-uniqueness';
 import { mondaySchoolIdSchema, type SchoolLookupMatch } from '@/lib/validation/school-lookup';
 import {
-  buildCoachColumnValues, MONDAY_COACH_COLUMNS, type MondayCoachRecord,
+  buildCoachColumnValues, MONDAY_COACH_COLUMNS, type MondayCoachRecord, type MondayCoachRegistrationOptions,
 } from './monday/coach-columns';
 import { MondayError, mondayGraphqlDetail, mondayGraphqlReason } from './monday/errors';
 
@@ -118,29 +119,27 @@ export class MondayClient {
     return { boardId: item.board.id, statusText: item.column_values[0]?.text ?? null };
   }
 
-  async upsertCoach(profile: MondayCoachRecord): Promise<string> {
+  async updateCoachStatus({ itemId, email, status }: {
+    itemId?: string | null;
+    email?: string | null;
+    status: 'Ast. Coach' | 'Completed';
+  }): Promise<void> {
+    const verifiedEmail = normalizeEmail(email);
+    const coachItemId = itemId || (verifiedEmail && await this.findItemIdByEmail(verifiedEmail));
+    if (!coachItemId) throw new MondayError('Monday coach item not found', 'no_item_returned');
+
+    await this.updateCoachColumns(coachItemId, { [MONDAY_COACH_COLUMNS.status]: { label: status } });
+  }
+
+  async upsertCoach(profile: MondayCoachRecord, options?: MondayCoachRegistrationOptions): Promise<string> {
     const email = profile.email.trim().toLowerCase();
     if (!email) throw new MondayError('Monday coach upsert requires an email', 'missing_email_column');
 
     const itemId = profile.mondayCoachId || await this.findItemIdByEmail(email);
-    const columnValues = buildCoachColumnValues(profile, itemId ? 'update' : 'create');
+    const columnValues = buildCoachColumnValues(profile, itemId ? 'update' : 'create', options);
+    if (itemId) return this.updateCoachColumns(itemId, columnValues);
 
     const variables = { boardId: this.boardId, columnValues: JSON.stringify(columnValues) };
-    if (itemId) {
-      const result = await this.requestGraphql<{ change_multiple_column_values: { id: string } | null }>(
-        `mutation UpdateCoach($boardId: ID!, $itemId: ID!, $columnValues: JSON!) {
-          change_multiple_column_values(board_id: $boardId, item_id: $itemId, column_values: $columnValues) {
-            id
-          }
-        }`,
-        { ...variables, itemId },
-      );
-      if (!result.change_multiple_column_values?.id) {
-        throw new MondayError('Monday did not return the updated coach item', 'no_item_returned');
-      }
-      return result.change_multiple_column_values.id;
-    }
-
     const idempotencyKey = createHash('sha256').update(JSON.stringify(['coach-create', this.boardId, email])).digest('hex');
     const result = await this.requestGraphql<{ create_item: { id: string } | null }>(
       `mutation CreateCoach($boardId: ID!, $itemName: String!, $columnValues: JSON!) {
@@ -153,6 +152,21 @@ export class MondayClient {
     );
     if (!result.create_item?.id) throw new MondayError('Monday did not return the new coach item', 'no_item_returned');
     return result.create_item.id;
+  }
+
+  private async updateCoachColumns(itemId: string, columnValues: Record<string, unknown>): Promise<string> {
+    const result = await this.requestGraphql<{ change_multiple_column_values: { id: string } | null }>(
+      `mutation UpdateCoach($boardId: ID!, $itemId: ID!, $columnValues: JSON!) {
+        change_multiple_column_values(board_id: $boardId, item_id: $itemId, column_values: $columnValues) {
+          id
+        }
+      }`,
+      { boardId: this.boardId, itemId, columnValues: JSON.stringify(columnValues) },
+    );
+    if (!result.change_multiple_column_values?.id) {
+      throw new MondayError('Monday did not return the updated coach item', 'no_item_returned');
+    }
+    return result.change_multiple_column_values.id;
   }
 
   private async findItemIdByEmail(email: string): Promise<string | null> {

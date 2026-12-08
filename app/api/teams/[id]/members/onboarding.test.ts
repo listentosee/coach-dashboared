@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => ({
   syncTeam: vi.fn(),
 }));
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
-vi.mock('@/lib/utils/admin-check', () => ({ isUserAdmin: async () => false }));
 vi.mock('@/lib/jobs/queue', () => ({ enqueueJob: mocks.enqueueJob }));
 vi.mock('@/lib/integrations/game-platform/service', () => ({
   onboardCompetitorToGamePlatform: mocks.onboardCompetitor,
@@ -45,8 +44,10 @@ function query(data: unknown, { filter = vi.fn(), insert = vi.fn(), remove = vi.
   return builder;
 }
 
-function setQueries(tables: Record<string, unknown[]>) {
+function setQueries(tables: Record<string, unknown[]>, headCoachId?: string) {
   mocks.from.mockImplementation((table: string) => {
+    if (table === 'profiles') return query({ role: 'coach' });
+    if (table === 'coach_assistants') return query(headCoachId ? { head_coach_id: headCoachId } : null);
     const next = tables[table]?.shift();
     if (!next) throw new Error('Unexpected fixture query');
     return next;
@@ -115,6 +116,50 @@ describe('team member onboarding', () => {
     expect(mocks.enqueueJob).not.toHaveBeenCalled();
     expect(mocks.onboardCompetitor).not.toHaveBeenCalled();
     expect(mocks.syncTeam).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ teamId }));
+  });
+
+  it.each([null, 'fixture-platform-id'])('adds an assistant’s member locally without sync or onboarding (%s)', async (gamePlatformId) => {
+    const head = 'fixture-head';
+    const insert = vi.fn();
+    setQueries({
+      teams: [query({ id: teamId, coach_id: head })],
+      competitors: [query({ id: competitorId, coach_id: head, game_platform_id: gamePlatformId })],
+      team_members: [query(null), query(null), query(membership, { insert })],
+      activity_logs: [query(null)],
+    }, head);
+    mocks.syncTeam.mockRejectedValue(new Error('fixture platform is unavailable'));
+
+    const response = await add();
+
+    expect(response.status).toBe(200);
+    expect(insert).toHaveBeenCalledExactlyOnceWith({ team_id: teamId, competitor_id: competitorId, position: 1 });
+    expect((await response.json()).data).toMatchObject({
+      teamMember: membership,
+      competitorOnboarding: null,
+      gamePlatformSync: null,
+    });
+    expect(mocks.syncTeam).not.toHaveBeenCalled();
+    expect(mocks.enqueueJob).not.toHaveBeenCalled();
+  });
+
+  it('removes an assistant’s member locally without sync or onboarding', async () => {
+    const head = 'fixture-head';
+    const deleteMembership = vi.fn();
+    setQueries({
+      teams: [query({ id: teamId, coach_id: head })],
+      competitors: [query({ id: competitorId, coach_id: head, game_platform_id: null })],
+      team_members: [query(membership), query(null, { remove: deleteMembership }), query([{ team_id: 'fixture-other-team' }])],
+      activity_logs: [query(null)],
+    }, head);
+    mocks.syncTeam.mockRejectedValue(new Error('fixture platform is unavailable'));
+
+    const response = await remove();
+
+    expect(response.status).toBe(200);
+    expect(deleteMembership).toHaveBeenCalledOnce();
+    expect((await response.json()).data).toMatchObject({ memberFound: true, gamePlatformSync: null });
+    expect(mocks.syncTeam).not.toHaveBeenCalled();
+    expect(mocks.enqueueJob).not.toHaveBeenCalled();
   });
 
   it.each([true, false])('rechecks ownership before queuing after removal (visible: %s)', async (visible) => {

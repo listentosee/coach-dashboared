@@ -1,3 +1,4 @@
+import { resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException, AuthError } from '@/lib/errors';
@@ -16,16 +17,8 @@ export const POST = apiHandler(async () => {
       throw new AuthError('NOT_AUTHENTICATED');
     }
 
-    // Verify user is a coach
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single();
-
-    if (!profile || profile.role !== 'coach') {
-      return apiError('FORBIDDEN', "Access denied", 403);
-    }
+    const roster = await resolveActingRoster(supabase, user.id, null);
+    if (!roster.ok) return apiError('FORBIDDEN', 'Access denied', 403);
 
     // Update all competitor statuses
     const result = await updateAllCompetitorStatuses(supabase);
@@ -47,7 +40,8 @@ export const POST = apiHandler(async () => {
           errors: result.errors,
           total: result.total,
           errorDetails: result.errorDetails,
-          coach_id: user.id
+          coach_id: roster.ownerId,
+          ...(user.id !== roster.ownerId && { roster_owner_id: roster.ownerId })
         }
       });
 

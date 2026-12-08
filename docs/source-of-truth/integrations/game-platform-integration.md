@@ -22,6 +22,14 @@ When a verified session syncs a team, it reads the current team owner's coach ma
 
 The Game Platform Roster at `/dashboard/admin-tools/game-platform-roster` verifies the signed-in admin and uses the same session for the enabled-coach list, selected coach's competitors, mapping rows, and six-column sync-state lookup. Only verified bindings contribute sync-state keys. Unlinked students remain in the roster with their mapping review status and no sync activity or linked platform ID. A failed roster query shows a fixed error without a partial roster.
 
+## Assistant roster changes and transferred teams
+
+Team creation, team edits, and adding or removing team members by an active assistant save only to the head coach’s local roster. The head coach or an admin can sync those changes to Game Platform. Once the team’s ownership is verified, the explicit sync route returns 403 to an assistant with the message **Ask the head coach or an admin to sync this team.** [Team creation](../../../app/api/teams/create/route.ts) · [Team edits](../../../app/api/teams/%5Bid%5D/update/route.ts) · [Adding members](../../../app/api/teams/%5Bid%5D/members/add/route.ts) · [Removing members](../../../app/api/teams/%5Bid%5D/members/%5Bcompetitor_id%5D/route.ts) · [Team sync route](../../../app/api/game-platform/teams/%5Bid%5D/sync/route.ts)
+
+A roster transfer preserves the remote team linkage. When a linked team’s stored `teams.syned_coach_user_id` differs from the current owner’s resolved Game Platform ID, sync returns `skipped_coach_reassignment_pending` and leaves its existing assignment in place. A team link can come from `teams.game_platform_id` or `game_platform_teams.synced_team_id`. Batch synchronization counts this result under skipped. [Team sync and batch summaries](../../../lib/integrations/game-platform/service.ts) · [Transfer function](../../../supabase/migrations/20261208100100_roster_actions.sql)
+
+An active assistant can delete an empty team locally when `teams.game_platform_id` is null and its `game_platform_teams` row has no non-null `synced_team_id`. Either binding makes the team synced for this rule. If the route finds a binding, it returns 403 with **Ask the head coach or an admin to delete this team.** and the Teams page shows that message. The restrictive database policy checks both IDs when an assistant deletes through an authenticated session. Head coaches and admins retain their existing deletion flow. [Delete route](../../../app/api/teams/%5Bid%5D/route.ts) · [Teams page](../../../app/dashboard/teams/page.tsx) · [Team delete policy](../../../supabase/migrations/20261208100100_roster_actions.sql)
+
 ## 1. Objectives
 - Give profile-complete students access to the game through SAML and keep existing linked rosters in sync. [SkillBit SAML](sso-partner-integration.md#skillbit-saml-launch)
 - Mirror team structure and roster changes between Coach Dashboard and the Game Platform in near real-time.
@@ -36,7 +44,7 @@ The Game Platform Roster at `/dashboard/admin-tools/game-platform-roster` verifi
 
 ## 3. Success Criteria
 1. Profile-complete students with a handle can launch SkillBit with SAML. A hosted first sign-in must verify partner-side just-in-time creation. [Launch route](../../../app/api/game-platform/saml/launch/route.ts) · [Release checks](../../superpowers/plans/2026-12-05-student-identity-phase1.md#release-check-after-all-tasks-merge-production)
-2. Team CRUD operations in Coach Dashboard automatically reflect on the Game Platform (create/update roster assignments within 60s).
+2. Game Platform sync carries supported team changes from Coach Dashboard. Assistant changes reach Game Platform when a head coach or admin syncs them. [Assistant roster changes and transferred teams](#assistant-roster-changes-and-transferred-teams)
 3. Dashboard shows synchronized data with last sync timestamps and actionable error states.
 4. Integration code is covered by unit/integration tests plus live API smoke coverage and an operational runbook exists.
 
@@ -97,7 +105,7 @@ The current `GamePlatformClient` ([lib/integrations/game-platform/client.ts](../
 
 ## 7. Backend Integration Plan
 
-The Coach Dashboard JSON routes for the Game Platform use the shared API response envelope. The team sync POST validates its team ID and dry-run query before the game-platform call. The session’s coach ID or verified admin acting-coach ID is applied to the team lookup before its single-row result is read.
+The Coach Dashboard JSON routes for the Game Platform use the shared API response envelope. The team sync POST validates the team ID, applies the resolved roster owner to the team lookup, and checks the actor and dry-run query before making a provider call. [Team sync route](../../../app/api/game-platform/teams/%5Bid%5D/sync/route.ts) · [Acting roster](../../../lib/coaches/acting-roster.ts)
 
 > **As-built note (2026-05-03):** This integration shipped. Files live under `lib/integrations/game-platform/` (not `lib/game-platform/`). The client implements 10 methods (see §5). Service layer is split across `service.ts`, `repository.ts`, `auto-onboard.ts`, plus job handlers in `lib/jobs/handlers/gamePlatform*.ts`.
 
@@ -107,13 +115,13 @@ The Coach Dashboard JSON routes for the Game Platform use the shared API respons
    - Accepts AbortSignal for cancellation and supports structured logging via `logger` option.
 2. **Service Layer (`lib/integrations/game-platform/service.ts`)**
    - `onboardCompetitorToGamePlatform` checks the competitor and coach scope, then returns `skipped_sso_jit`. [Service](../../../lib/integrations/game-platform/service.ts)
-   - `syncTeam(teamId)` ensures remote team exists, creates/updates metadata, syncs roster.
+   - `syncTeamWithGamePlatform` ensures a remote team exists and syncs its roster. A linked team awaiting coach reassignment returns the skip status above. [Team sync service](../../../lib/integrations/game-platform/service.ts)
    - `deleteTeamFromGamePlatform(teamId)` calls MetaCTF API to delete team, skips if not synced, logs errors but doesn't block local deletion.
    - `syncScores(teamId | null)` fetches ODL scores, stores snapshots.
 3. **Route Handlers (`app/api/game-platform/...`)**
    - `POST /api/game-platform/competitors/{id}` keeps the owned-row and integration checks and can queue the legacy job. That job reports a skip under Phase 1. [Route](../../../app/api/game-platform/competitors/%5Bid%5D/route.ts) · [Worker](../../../lib/jobs/handlers/gamePlatformOnboardCompetitors.ts)
    - `POST /teams/{id}/sync`: triggered from UI or background to push latest roster.
-   - `DELETE /api/teams/{id}`: validates no members exist, calls Game Platform deletion API, then deletes local record. Returns error if members exist or if local deletion fails. API deletion failures are logged but don't block local cleanup.
+   - `DELETE /api/teams/{id}` checks that the team has no members. An assistant can delete an unsynced team locally. A head coach or scoped admin follows the existing provider deletion flow before deleting the local record. Provider failures in that flow are logged and local cleanup continues. [Team deletion route](../../../app/api/teams/%5Bid%5D/route.ts)
    - `POST /scores/sync`: cron endpoint for scheduled score ingestion.
 4. **Status Calculation**
 - After Supabase update, reuse `calculateCompetitorStatus` to set `in_the_game_not_compliant` or `complete` once `game_platform_id` is stored.
@@ -821,7 +829,7 @@ This optimization is **complementary** to the batching architecture (Section 20)
 
 ## 23. Work Based Learning Hours Report (2026-07-03)
 
-Coach-facing report under Coach Tools (`/dashboard/work-based-learning-hours`) that estimates each of a coach's students' platform engagement time. Reviewable online (mirrors the workbook Detail) and exportable to Excel; scoped strictly per coach.
+The report under Coach Tools (`/dashboard/work-based-learning-hours`) estimates students’ platform engagement time for the resolved roster owner. The online report matches the workbook Detail sheet. For an active assistant, the report uses the head coach’s roster, display name and school. [Report route](../../../app/api/coach-reports/work-based-learning-hours/route.ts) · [Workbook route](../../../app/api/coach-reports/work-based-learning-hours/export/route.ts)
 
 - **RPC:** `get_work_based_learning_hours(p_synced_user_ids text[], p_start timestamptz, p_end timestamptz, p_gap_minutes int=30, p_tail_minutes int=10, p_orphan_minutes int=15, p_ctf_regular_minutes int=120, p_ctf_mayors_minutes int=210, p_mayors_name text='Inland Empire Mayors Cyber Cup 2026')` → `(synced_user_id, segment, activity, solves, sessions, minutes)`. `LANGUAGE sql STABLE`, GRANTed to `authenticated, service_role`. Migration `20260703160613_work_based_learning_hours_rpc.sql` (applied to prod 2026-07-03; file re-versioned to production's recorded version on 2026-12-01).
 - **Estimation model.** On-Demand time = sessionize `source='odl'` solves per canonical challenge type: a gap > 30 min starts a new session; a session of ≥2 solves = (last − first) + 10 min; a lone solve (orphan) = 15 min. Flash CTF time = per event with `challenges_solved > 0`, credit the FULL event window (Inland Empire Mayors Cyber Cup = 3.5 h; every other/regular monthly Flash CTF = 2 h). The 2 h / 3.5 h windows are **rule-based** because `game_platform_flash_ctf_events.ended_at` is not recorded. All assumptions are RPC parameters (defaults above).
@@ -835,4 +843,6 @@ Coach-facing report under Coach Tools (`/dashboard/work-based-learning-hours`) t
 
 B7c verification on 2026-12-03 covered coach and acting-coach ownership queries and the response envelope.
 
-**Last verified:** 2026-12-07 for disabled-coach onboarding skips in mocked worker and service tests. The roster filter passed the verified admin session page tests. 2026-12-05 for coach registration without MetaCTF provisioning, in route tests. 2026-12-05 for the coach roster sign-in indicator and Enter the game placement (one-line Competitors rows), and for the Work Based Learning Hours page toolbar and tooltip text against the `feat/dashboard-tooltips-density` source. 2026-12-05 against Phase 1 baseline `a9c4562c` and the subsequent administrator-role migration. The competitor service and worker skips, handle allocation and SAML signature were verified with local tests and fixtures. Hosted JIT acceptance remains a release check.
+**Last verified:** 2026-12-07 with local tests for assistant team edits, explicit sync refusal, both deletion bindings and dashboard error copy, and the linked-team reassignment hold in the service and batch summary. Disposable PostgreSQL verified scoped DELETE against both stored bindings using the documented legacy grants in the fixture transaction. [Team edit tests](../../../app/api/teams/%5Bid%5D/update/route.test.ts) · [Team membership tests](../../../app/api/teams/%5Bid%5D/members/onboarding.test.ts) · [Sync route tests](../../../app/api/game-platform/teams/%5Bid%5D/sync/route.test.ts) · [Team sync fixtures](../../../lib/integrations/game-platform/team-sync.test.ts) · [Team delete tests](../../../app/api/teams/%5Bid%5D/route.test.ts) · [Delete message tests](../../../app/dashboard/teams/page.test.tsx)
+
+Earlier checks on 2026-12-07 covered disabled-coach onboarding skips in mocked worker and service tests. The roster filter passed the verified admin session page tests. 2026-12-05 for coach registration without MetaCTF provisioning, in route tests. 2026-12-05 for the coach roster sign-in indicator and Enter the game placement (one-line Competitors rows), and for the Work Based Learning Hours page toolbar and tooltip text against the `feat/dashboard-tooltips-density` source. 2026-12-05 against Phase 1 baseline `a9c4562c` and the subsequent administrator-role migration. The competitor service and worker skips, handle allocation and SAML signature were verified with local tests and fixtures. Hosted JIT acceptance remains a release check.

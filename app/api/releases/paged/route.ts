@@ -1,3 +1,4 @@
+import { ADMIN_COACH_COOKIE, resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException, AuthError } from '@/lib/errors';
@@ -15,19 +16,15 @@ export const GET = apiHandler(async (request: NextRequest) => {
       throw new AuthError('NOT_AUTHENTICATED')
     }
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single()
-
-    const isAdmin = profile?.role === 'admin'
     const url = new URL(request.url)
     const offset = Math.max(parseInt(url.searchParams.get('offset') ?? '0', 10), 0)
     const limitParam = parseInt(url.searchParams.get('limit') ?? '40', 10)
     const limit = Math.min(Math.max(limitParam, 1), 100)
     const coachOverride = url.searchParams.get('coach_id')
-    const adminContextCoach = isAdmin ? (coachOverride || cookieStore.get('admin_coach_id')?.value || null) : null
+    const roster = await resolveActingRoster(supabase, user.id, coachOverride || cookieStore.get(ADMIN_COACH_COOKIE)?.value || null)
+    if (!roster.ok && roster.reason === 'not_a_coach') throw new AuthError('INSUFFICIENT_ROLE')
+    const isAdmin = !roster.ok || roster.actor === 'admin'
+    const adminContextCoach = roster.ok && roster.actor === 'admin' ? roster.ownerId : null
 
     const baseFilters = (query: any) =>
       query
@@ -38,13 +35,7 @@ export const GET = apiHandler(async (request: NextRequest) => {
       supabase.from('release_eligible_competitors').select('*', { count: 'exact' }),
     ).range(offset, offset + limit - 1)
 
-    if (isAdmin) {
-      if (adminContextCoach) {
-        compQuery = compQuery.eq('coach_id', adminContextCoach)
-      }
-    } else {
-      compQuery = compQuery.eq('coach_id', user.id)
-    }
+    if (roster.ok) compQuery = compQuery.eq('coach_id', roster.ownerId)
 
     const { data: competitors, error: compError, count } = await compQuery
     if (compError) {
@@ -83,11 +74,7 @@ export const GET = apiHandler(async (request: NextRequest) => {
         ),
       )
 
-      const summaryScoped = isAdmin
-        ? adminContextCoach
-          ? summaryQuery.eq('coach_id', adminContextCoach)
-          : summaryQuery
-        : summaryQuery.eq('coach_id', user.id)
+      const summaryScoped = roster.ok ? summaryQuery.eq('coach_id', roster.ownerId) : summaryQuery
 
       const { data: allCompetitors, error: summaryError } = await summaryScoped
       if (summaryError) {

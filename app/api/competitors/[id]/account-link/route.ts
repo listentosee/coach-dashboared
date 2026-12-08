@@ -1,3 +1,4 @@
+import { ADMIN_COACH_COOKIE, resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -20,13 +21,15 @@ export const POST = apiHandler(async (
   const { data: { user }, error: authError } = await session.auth.getUser();
   if (authError || !user) throw new AuthError('NOT_AUTHENTICATED');
 
-  const { data: profile } = await session.from('profiles').select('role').eq('id', user.id).single();
-  if (profile?.role !== 'coach' && profile?.role !== 'admin') {
+  const cookieStore = await cookies();
+  const roster = await resolveActingRoster(session, user.id, cookieStore.get(ADMIN_COACH_COOKIE)?.value || null);
+  if (!roster.ok) {
+    if (roster.reason === 'admin_needs_context') {
+      return apiError('FORBIDDEN', 'Select a coach context to edit', 403);
+    }
     return apiError('FORBIDDEN', 'Coach access required', 403);
   }
-
-  const coachId = profile.role === 'admin' ? (await cookies()).get('admin_coach_id')?.value : user.id;
-  if (!coachId) return apiError('FORBIDDEN', 'Select a coach context to edit', 403);
+  const coachId = roster.ownerId;
 
   const { id } = competitorParamSchema.parse(await context.params);
   const { data: competitor, error: competitorError } = await session
@@ -58,7 +61,10 @@ export const POST = apiHandler(async (
       action: 'account_link_issued',
       entity_type: 'competitor',
       entity_id: competitor.id,
-      metadata: { coach_id: coachId },
+      metadata: {
+        coach_id: coachId,
+        ...(user.id !== roster.ownerId && { roster_owner_id: coachId }),
+      },
     });
     if (error) throw error;
   } catch {

@@ -3,15 +3,18 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { POST } from './route';
 
 const mocks = vi.hoisted(() => ({
-  getUser: vi.fn(), caller: vi.fn(), openWorkload: vi.fn(), target: vi.fn(), update: vi.fn(),
-  updated: vi.fn(), audit: vi.fn(), updateUserById: vi.fn(), warn: vi.fn(),
+  getUser: vi.fn(), caller: vi.fn(), openWorkload: vi.fn(), target: vi.fn(),
+  rpc: vi.fn(), getUserById: vi.fn(), updateUserById: vi.fn(), warn: vi.fn(),
   competitors: vi.fn(), teams: vi.fn(),
 }));
 vi.mock('@/lib/logging/safe-logger', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/logging/safe-logger')>(),
   logger: { warn: mocks.warn },
 }));
-vi.mock('@/lib/supabase/auth-admin', () => ({ updateUserById: mocks.updateUserById }));
+vi.mock('@/lib/supabase/auth-admin', () => ({
+  getUserById: mocks.getUserById,
+  updateUserById: mocks.updateUserById,
+}));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     auth: { getUser: mocks.getUser },
@@ -24,11 +27,8 @@ const callerId = '90c0adbb-6540-4d4d-9102-6aab46951d02';
 const coachId = '782abc1a-ddd4-4420-ba5d-cdde3484bc2b';
 const disabledAt = '2026-12-06T00:00:00.000Z';
 const target = { id: coachId, role: 'coach', is_approved: true, disabled_at: null };
-const profileUpdate = {
-  eq: vi.fn(),
-  is: vi.fn(),
-  select: () => ({ maybeSingle: mocks.updated }),
-};
+const disabledTarget = { ...target, is_approved: false, disabled_at: disabledAt };
+const disableConflict = "Archive this coach's students and teams before disabling. Revoke approval to block access now.";
 
 function change(action: string, id = coachId) {
   return POST(new NextRequest('https://coach.example.invalid/api/admin/coach-access', {
@@ -41,12 +41,9 @@ beforeEach(() => {
   mocks.getUser.mockResolvedValue({ data: { user: { id: callerId } }, error: null });
   mocks.caller.mockResolvedValue({ data: { role: 'admin' }, error: null });
   mocks.target.mockResolvedValue({ data: target, error: null });
-  profileUpdate.eq.mockReturnValue(profileUpdate);
-  profileUpdate.is.mockReturnValue(profileUpdate);
-  mocks.update.mockReturnValue(profileUpdate);
-  mocks.updated.mockResolvedValue({ data: target, error: null });
+  mocks.rpc.mockResolvedValue({ data: target, error: null });
+  mocks.getUserById.mockResolvedValue({ data: { user: { id: coachId, banned_until: null } }, error: null });
   mocks.updateUserById.mockResolvedValue({ error: null });
-  mocks.audit.mockResolvedValue({ error: null });
   mocks.competitors.mockResolvedValue({ count: 0, error: null });
   mocks.teams.mockResolvedValue({ count: 0, error: null });
   mocks.openWorkload.mockReturnValue({
@@ -54,14 +51,14 @@ beforeEach(() => {
       if (table === 'profiles') {
         return {
           select: () => ({ eq: () => ({ maybeSingle: mocks.target }) }),
-          update: mocks.update,
         };
       }
       if (table === 'competitors' || table === 'teams') {
         return { select: () => ({ eq: mocks[table] }) };
       }
-      return { insert: mocks.audit };
+      throw new Error('Unexpected table in coach access route');
     },
+    rpc: mocks.rpc,
   });
 });
 
@@ -80,154 +77,230 @@ it('refuses the caller and refuses an admin target', async () => {
   mocks.target.mockResolvedValueOnce({ data: { ...target, role: 'admin' }, error: null });
   expect((await change('disable')).status).toBe(403);
   expect(mocks.updateUserById).not.toHaveBeenCalled();
-  expect(mocks.update).not.toHaveBeenCalled();
+  expect(mocks.rpc).not.toHaveBeenCalled();
 });
 
 it.each([['revoke', false], ['restore', true]] as const)('updates approval without changing Auth for %s', async (action, isApproved) => {
-  mocks.updated.mockResolvedValueOnce({ data: { ...target, is_approved: isApproved }, error: null });
+  mocks.rpc.mockResolvedValueOnce({ data: { ...target, is_approved: isApproved }, error: null });
   const response = await change(action);
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ data: { isApproved, disabled: false }, error: null });
-  expect(mocks.update).toHaveBeenCalledExactlyOnceWith({ is_approved: isApproved });
-  expect(mocks.updateUserById).not.toHaveBeenCalled();
-  expect(mocks.audit).toHaveBeenCalledExactlyOnceWith({
-    user_id: callerId, action: `admin_coach_${action}`, entity_type: 'profiles',
-    entity_id: coachId, metadata: { coach_id: coachId },
+  expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('admin_set_coach_access', {
+    p_actor: callerId, p_coach: coachId, p_action: action,
   });
+  expect(mocks.getUserById).not.toHaveBeenCalled();
+  expect(mocks.updateUserById).not.toHaveBeenCalled();
 });
 
-it('refuses restore with 409 while the coach is disabled', async () => {
-  mocks.target.mockResolvedValueOnce({ data: { ...target, is_approved: false, disabled_at: disabledAt }, error: null });
-
-  expect((await change('restore')).status).toBe(409);
-  expect(mocks.update).not.toHaveBeenCalled();
-  expect(mocks.audit).not.toHaveBeenCalled();
+it('refuses restore while the coach is disabled', async () => {
+  mocks.target.mockResolvedValueOnce({ data: disabledTarget, error: null });
+  const response = await change('restore');
+  expect(response.status).toBe(409);
+  expect((await response.json()).error.message).toBe('Enable the coach before restoring approval.');
+  expect(mocks.rpc).not.toHaveBeenCalled();
 });
 
-it('bans with the stated duration before revoking approval and recording disable', async () => {
-  mocks.updated.mockResolvedValueOnce({ data: { is_approved: false, disabled_at: disabledAt }, error: null });
-
+it('bans before committing the disable and returns the committed access state', async () => {
+  mocks.rpc.mockResolvedValueOnce({ data: disabledTarget, error: null });
   const response = await change('disable');
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ data: { isApproved: false, disabled: true }, error: null });
   expect(mocks.updateUserById).toHaveBeenCalledExactlyOnceWith(coachId, { ban_duration: '876000h' });
-  expect(mocks.updateUserById).toHaveBeenCalledBefore(mocks.update);
-  expect(mocks.update).toHaveBeenCalledExactlyOnceWith({ is_approved: false, disabled_at: expect.any(String) });
-  expect(mocks.audit).toHaveBeenCalledExactlyOnceWith({
-    user_id: callerId, action: 'admin_coach_disable', entity_type: 'profiles',
-    entity_id: coachId, metadata: { coach_id: coachId },
+  expect(mocks.updateUserById).toHaveBeenCalledBefore(mocks.rpc);
+  expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('admin_set_coach_access', {
+    p_actor: callerId, p_coach: coachId, p_action: 'disable',
   });
 });
 
-it('keeps profile and audit unchanged when the Auth ban fails', async () => {
+it.each(['revoke', 'restore', 'disable', 'enable'])('returns the fixed audit error for %s', async (action) => {
+  if (action === 'enable') {
+    mocks.target.mockResolvedValueOnce({ data: disabledTarget, error: null });
+    mocks.getUserById.mockResolvedValueOnce({
+      data: { user: { id: coachId, banned_until: '2026-12-06T02:00:00.000Z' } }, error: null,
+    });
+  }
+  const date = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-06T01:00:00.000Z'));
+  try {
+    mocks.rpc.mockResolvedValueOnce({ data: null, error: { code: 'PCA01', message: 'fixture@example.invalid' } });
+    const response = await change(action);
+    expect(response.status).toBe(500);
+    expect((await response.json()).error.message).toBe('Could not record this change.');
+    if (action === 'disable') {
+      expect(mocks.updateUserById.mock.calls).toEqual([
+        [coachId, { ban_duration: '876000h' }], [coachId, { ban_duration: 'none' }],
+      ]);
+    } else if (action === 'enable') {
+      expect(mocks.updateUserById.mock.calls).toEqual([
+        [coachId, { ban_duration: 'none' }], [coachId, { ban_duration: '3600000ms' }],
+      ]);
+    } else {
+      expect(mocks.updateUserById).not.toHaveBeenCalled();
+    }
+  } finally {
+    date.mockRestore();
+  }
+});
+
+it('keeps the access transaction untouched when the prior Auth state cannot be read', async () => {
+  mocks.getUserById.mockResolvedValueOnce({ data: { user: null }, error: { message: 'fixture@example.invalid' } });
+  const response = await change('disable');
+  expect(response.status).toBe(500);
+  expect((await response.json()).error.message).toBe('Could not update coach sign-in.');
+  expect(mocks.updateUserById).not.toHaveBeenCalled();
+  expect(mocks.rpc).not.toHaveBeenCalled();
+});
+
+it('keeps the access transaction untouched when the Auth ban fails', async () => {
   mocks.updateUserById.mockResolvedValueOnce({ error: { message: 'fixture@example.invalid' } });
+  const response = await change('disable');
+  expect(response.status).toBe(500);
+  expect((await response.json()).error.message).toBe('Could not update coach sign-in.');
+  expect(mocks.rpc).not.toHaveBeenCalled();
+});
+
+it('restores the previous Auth restriction after a thrown transport failure when the profile is still enabled', async () => {
+  mocks.rpc.mockRejectedValueOnce(new Error('fixture@example.invalid'))
+    .mockResolvedValueOnce({ data: disabledTarget, error: null });
+  const failed = await change('disable');
+  expect(failed.status).toBe(500);
+  expect((await failed.json()).error.message).toBe('Could not update coach access.');
+  expect(mocks.target).toHaveBeenCalledTimes(2);
+  expect((await change('disable')).status).toBe(200);
+  expect(mocks.updateUserById.mock.calls).toEqual([
+    [coachId, { ban_duration: '876000h' }], [coachId, { ban_duration: 'none' }],
+    [coachId, { ban_duration: '876000h' }],
+  ]);
+});
+
+it.each([0, 502, 503, 504])('keeps Auth enabled after a lost response (%s) when the profile is enabled', async (status) => {
+  mocks.target.mockResolvedValueOnce({ data: disabledTarget, error: null })
+    .mockResolvedValueOnce({ data: target, error: null });
+  mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: 'fixture@example.invalid' }, status });
+  const date = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-06T01:00:00.000Z'));
+  try {
+    mocks.getUserById.mockResolvedValueOnce({
+      data: { user: { id: coachId, banned_until: '2026-12-06T02:00:00.000Z' } }, error: null,
+    });
+
+    const response = await change('enable');
+    expect(response.status).toBe(500);
+    expect((await response.json()).error.message).toBe('Could not update coach access.');
+    expect(mocks.target).toHaveBeenCalledTimes(2);
+    expect(mocks.updateUserById).toHaveBeenCalledExactlyOnceWith(coachId, { ban_duration: 'none' });
+    expect(mocks.warn).not.toHaveBeenCalled();
+  } finally {
+    date.mockRestore();
+  }
+});
+
+it('keeps the Auth ban after a lost response when the profile is disabled', async () => {
+  mocks.target.mockResolvedValueOnce({ data: target, error: null })
+    .mockResolvedValueOnce({ data: disabledTarget, error: null });
+  mocks.rpc.mockResolvedValueOnce({ data: null, error: { code: '' }, status: 0 });
 
   const response = await change('disable');
   expect(response.status).toBe(500);
-  expect(await response.text()).not.toContain('fixture@example.invalid');
-  expect(mocks.update).not.toHaveBeenCalled();
-  expect(mocks.audit).not.toHaveBeenCalled();
+  expect((await response.json()).error.message).toBe('Could not update coach access.');
+  expect(mocks.target).toHaveBeenCalledTimes(2);
+  expect(mocks.updateUserById).toHaveBeenCalledExactlyOnceWith(coachId, { ban_duration: '876000h' });
 });
 
-it('returns 500 after a failed profile write and allows a repeat to finish the disable', async () => {
-  mocks.updated
-    .mockResolvedValueOnce({ data: null, error: new Error('fixture@example.invalid') })
-    .mockResolvedValueOnce({ data: { is_approved: false, disabled_at: disabledAt }, error: null });
+it.each(['error', 'throw', 'missing coach'] as const)('keeps the current Auth state when the profile cannot be confirmed (%s)', async (readFailure) => {
+  mocks.target.mockResolvedValueOnce({ data: target, error: null });
+  if (readFailure === 'throw') {
+    mocks.target.mockRejectedValueOnce(new Error('fixture@example.invalid'));
+  } else {
+    mocks.target.mockResolvedValueOnce({
+      data: null,
+      error: readFailure === 'error' ? { message: 'fixture@example.invalid' } : null,
+    });
+  }
+  mocks.rpc.mockResolvedValueOnce({ data: null, error: { code: '' }, status: 0 });
 
-  const failed = await change('disable');
-  expect(failed.status).toBe(500);
-  expect(await failed.text()).not.toContain('fixture@example.invalid');
-  expect(mocks.audit).not.toHaveBeenCalled();
-  expect((await change('disable')).status).toBe(200);
-  expect(mocks.updateUserById.mock.calls).toEqual([[coachId, { ban_duration: '876000h' }], [coachId, { ban_duration: '876000h' }]]);
-  expect(mocks.audit).toHaveBeenCalledTimes(1);
+  const response = await change('disable');
+  expect(response.status).toBe(500);
+  expect((await response.json()).error.message).toBe('Could not update coach access.');
+  expect(mocks.target).toHaveBeenCalledTimes(2);
+  expect(mocks.updateUserById).toHaveBeenCalledExactlyOnceWith(coachId, { ban_duration: '876000h' });
+  expect(mocks.warn).toHaveBeenCalledExactlyOnceWith('Could not reconcile coach sign-in after an uncertain access change');
 });
 
-it('lifts the Auth ban before clearing the disabled flag while approval stays revoked', async () => {
-  mocks.target.mockResolvedValueOnce({ data: { ...target, is_approved: false, disabled_at: disabledAt }, error: null });
-  mocks.updated.mockResolvedValueOnce({ data: { is_approved: false, disabled_at: null }, error: null });
-
+it('lifts the Auth ban before enabling and returns false for a legacy null approval flag', async () => {
+  mocks.target.mockResolvedValueOnce({ data: { ...disabledTarget, is_approved: null }, error: null });
+  mocks.rpc.mockResolvedValueOnce({ data: { is_approved: null, disabled_at: null }, error: null });
   const response = await change('enable');
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ data: { isApproved: false, disabled: false }, error: null });
   expect(mocks.updateUserById).toHaveBeenCalledExactlyOnceWith(coachId, { ban_duration: 'none' });
-  expect(mocks.updateUserById).toHaveBeenCalledBefore(mocks.update);
-  expect(mocks.update).toHaveBeenCalledExactlyOnceWith({ disabled_at: null });
-  expect(mocks.audit).toHaveBeenCalledExactlyOnceWith({
-    user_id: callerId, action: 'admin_coach_enable', entity_type: 'profiles',
-    entity_id: coachId, metadata: { coach_id: coachId },
+  expect(mocks.updateUserById).toHaveBeenCalledBefore(mocks.rpc);
+  expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('admin_set_coach_access', {
+    p_actor: callerId, p_coach: coachId, p_action: 'enable',
   });
-});
-
-it('reports a boolean approval state for legacy rows with a null flag', async () => {
-  mocks.target.mockResolvedValueOnce({ data: { ...target, is_approved: null, disabled_at: disabledAt }, error: null });
-  mocks.updated.mockResolvedValueOnce({ data: { is_approved: null, disabled_at: null }, error: null });
-
-  const response = await change('enable');
-  expect(await response.json()).toEqual({ data: { isApproved: false, disabled: false }, error: null });
 });
 
 it('leaves Auth untouched if Assist Coach did not mark the target disabled', async () => {
   const response = await change('enable');
-
   expect(response.status).toBe(409);
+  expect(mocks.getUserById).not.toHaveBeenCalled();
   expect(mocks.updateUserById).not.toHaveBeenCalled();
-  expect(mocks.update).not.toHaveBeenCalled();
-  expect(mocks.audit).not.toHaveBeenCalled();
+  expect(mocks.rpc).not.toHaveBeenCalled();
 });
 
-const disableConflict = "Archive this coach's students and teams before disabling. Revoke approval to block access now.";
+it('refuses a repeat Enable when the profile is enabled and Auth is still banned', async () => {
+  mocks.target.mockResolvedValueOnce({ data: { ...target, disabled_at: null }, error: null });
+  mocks.getUserById.mockResolvedValueOnce({
+    data: { user: { id: coachId, banned_until: '2126-12-07T00:00:00.000Z' } },
+    error: null,
+  });
+
+  const response = await change('enable');
+  expect(response.status).toBe(409);
+  expect((await response.json()).error.message).toBe('This coach is already enabled in Assist Coach.');
+  expect(mocks.getUserById).not.toHaveBeenCalled();
+  expect(mocks.updateUserById).not.toHaveBeenCalled();
+  expect(mocks.rpc).not.toHaveBeenCalled();
+});
 
 it.each(['competitors', 'teams'] as const)('refuses Disable with live %s before changing Auth', async (table) => {
   mocks[table].mockResolvedValueOnce({ count: 1, error: null });
-
   const response = await change('disable');
-
   expect(response.status).toBe(409);
   expect((await response.json()).error.message).toBe(disableConflict);
   expect(mocks.competitors).toHaveBeenCalledExactlyOnceWith('coach_id', coachId);
   expect(mocks.teams).toHaveBeenCalledExactlyOnceWith('coach_id', coachId);
+  expect(mocks.getUserById).not.toHaveBeenCalled();
   expect(mocks.updateUserById).not.toHaveBeenCalled();
-  expect(mocks.update).not.toHaveBeenCalled();
-  expect(mocks.audit).not.toHaveBeenCalled();
+  expect(mocks.rpc).not.toHaveBeenCalled();
 });
 
 it.each(['competitors', 'teams'] as const)('refuses Disable if the %s count fails', async (table) => {
   mocks[table].mockResolvedValueOnce({ count: null, error: { message: 'fixture@example.invalid' } });
-
   const response = await change('disable');
-
   expect(response.status).toBe(500);
   expect((await response.json()).error.message).toBe('Could not load coach access.');
+  expect(mocks.getUserById).not.toHaveBeenCalled();
   expect(mocks.updateUserById).not.toHaveBeenCalled();
-  expect(mocks.update).not.toHaveBeenCalled();
-  expect(mocks.audit).not.toHaveBeenCalled();
+  expect(mocks.rpc).not.toHaveBeenCalled();
 });
 
-it('lifts the Auth ban and returns the roster conflict when the database refuses the Disable', async () => {
-  mocks.updated.mockResolvedValueOnce({ data: null, error: { code: '23514' } });
-
+it('restores the prior Auth state and returns a roster conflict if a roster grows after preflight', async () => {
+  mocks.rpc.mockResolvedValueOnce({ data: null, error: { code: '23514' } });
   const response = await change('disable');
-
   expect(response.status).toBe(409);
   expect((await response.json()).error.message).toBe(disableConflict);
+  expect(mocks.target).toHaveBeenCalledTimes(1);
   expect(mocks.updateUserById.mock.calls).toEqual([
-    [coachId, { ban_duration: '876000h' }],
-    [coachId, { ban_duration: 'none' }],
+    [coachId, { ban_duration: '876000h' }], [coachId, { ban_duration: 'none' }],
   ]);
-  expect(mocks.audit).not.toHaveBeenCalled();
 });
 
-it('reports a generic sign-in error when the Auth ban cannot be lifted', async () => {
-  mocks.updated.mockResolvedValueOnce({ data: null, error: { code: '23514' } });
+it('returns a generic sign-in error if Auth compensation fails', async () => {
+  mocks.rpc.mockResolvedValueOnce({ data: null, error: { code: '23514' } });
   mocks.updateUserById.mockResolvedValueOnce({ error: null })
     .mockResolvedValueOnce({ error: { message: 'fixture@example.invalid' } });
-
   const response = await change('disable');
-
   expect(response.status).toBe(500);
   expect((await response.json()).error.message).toBe('Could not update coach sign-in.');
   expect(mocks.updateUserById).toHaveBeenLastCalledWith(coachId, { ban_duration: 'none' });
-  expect(mocks.warn).toHaveBeenCalledExactlyOnceWith('Could not lift coach ban after roster conflict');
-  expect(mocks.audit).not.toHaveBeenCalled();
+  expect(mocks.warn).toHaveBeenCalledExactlyOnceWith('Could not restore coach sign-in after access change failed');
 });

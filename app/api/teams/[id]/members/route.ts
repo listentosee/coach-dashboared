@@ -1,10 +1,10 @@
+import { resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException, AuthError } from '@/lib/errors';
 import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { isUserAdmin } from '@/lib/utils/admin-check';
 
 export const GET = apiHandler(async (
   request: NextRequest,
@@ -20,7 +20,8 @@ export const GET = apiHandler(async (
     }
 
     // Check if user is admin
-    const isAdmin = await isUserAdmin(supabase, user.id);
+    const roster = await resolveActingRoster(supabase, user.id, null);
+    if (!roster.ok && roster.reason === 'not_a_coach') throw new AuthError('INSUFFICIENT_ROLE');
 
     const { id } = await context.params
 
@@ -30,9 +31,7 @@ export const GET = apiHandler(async (
       .select('id, name')
       .eq('id', id);
 
-    if (!isAdmin) {
-      query = query.eq('coach_id', user.id);
-    }
+    if (roster.ok) query = query.eq('coach_id', roster.ownerId);
 
     const { data: team, error: teamError } = await query.single();
 

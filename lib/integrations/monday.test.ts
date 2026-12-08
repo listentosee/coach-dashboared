@@ -222,6 +222,61 @@ describe('MondayClient.upsertCoach', () => {
     expect(requestAt(0).variables.itemId).toBe('400')
   })
 
+  it('passes assistant registration options into the Monday column payload', async () => {
+    fetchMock.mockResolvedValueOnce(response({ change_multiple_column_values: { id: '400' } }))
+
+    await expect(new MondayClient('fixture-token').upsertCoach({ ...profile, mondayCoachId: '400' }, { assistant: true }))
+      .resolves.toBe('400')
+
+    expect(JSON.parse(requestAt(0).variables.columnValues)).toMatchObject({
+      status5: { label: 'Ast. Coach' },
+      dropdown_mkwhth7p: { labels: ['Submitted'] },
+      text_mktzba06: null,
+    })
+  })
+
+  it('updates only the Status column through the trusted stored item ID', async () => {
+    fetchMock.mockResolvedValueOnce(response({ change_multiple_column_values: { id: '400' } }))
+
+    await expect(new MondayClient('fixture-token').updateCoachStatus({
+      itemId: '400', email: profile.email, status: 'Ast. Coach',
+    })).resolves.toBeUndefined()
+
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(requestAt(0).variables).toEqual({
+      boardId, itemId: '400', columnValues: JSON.stringify({ status5: { label: 'Ast. Coach' } }),
+    })
+  })
+
+  it('uses a normalized verified email when no item ID is stored and writes only Completed', async () => {
+    fetchMock.mockResolvedValueOnce(exactPage([{ id: '401' }]))
+      .mockResolvedValueOnce(response({ change_multiple_column_values: { id: '401' } }))
+
+    await expect(new MondayClient('fixture-token').updateCoachStatus({
+      email: '  FIXTURE@EXAMPLE.INVALID ', status: 'Completed',
+    })).resolves.toBeUndefined()
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(requestAt(0).variables).toEqual({
+      boardId, columns: [{ column_id: MONDAY_COACH_COLUMNS.email, column_values: [profile.email] }],
+    })
+    expect(requestAt(1).variables).toEqual({
+      boardId, itemId: '401', columnValues: JSON.stringify({ status5: { label: 'Completed' } }),
+    })
+  })
+
+  it('reports one fixed failure without creating an item when no verified email lookup matches', async () => {
+    fetchMock.mockResolvedValueOnce(exactPage([]))
+      .mockResolvedValueOnce(textPage([]))
+
+    await expect(new MondayClient('fixture-token').updateCoachStatus({
+      email: profile.email, status: 'Ast. Coach',
+    })).rejects.toMatchObject({ reason: 'no_item_returned', message: 'Monday coach item not found' })
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(requestAt(1).query).not.toContain('mutation')
+  })
+
   it('throws on an HTTP failure without proceeding to a mutation', async () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }))
 

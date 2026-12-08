@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { feeOptions, type RegistrationMetaV2 } from '@/lib/validation/coach-registration';
+import { feeOptions, paymentChoiceOptions, type RegistrationMetaV2 } from '@/lib/validation/coach-registration';
 import { MondayError } from '@/lib/integrations/monday/errors';
 import { CredentialUnavailableError } from '@/lib/secrets/errors';
 import { POST } from './route';
@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   getUser: vi.fn(),
   getServiceRoleSupabaseClient: vi.fn(),
   readProfile: vi.fn(),
+  readAssistantLink: vi.fn(),
+  activateAssistantLink: vi.fn(),
   update: vi.fn(),
   updateById: vi.fn(),
   insertActivity: vi.fn(),
@@ -86,6 +88,14 @@ const profile = {
   registration_meta: meta, live_scan_completed: true, mandated_reporter_completed: false,
 };
 
+const paymentMeta: RegistrationMetaV2 = {
+  ...meta,
+  fee_option: feeOptions[1],
+  payment_choice: paymentChoiceOptions[1],
+};
+const invitedLink = { status: 'invited', assistant_id: null, invited_email: user.email };
+const activeLink = { status: 'active', assistant_id: user.id, invited_email: user.email };
+
 const finalizeRegistration = () => POST(
   new NextRequest('https://dashboard.invalid/api/coaches/register', { method: 'POST' }),
   {},
@@ -110,6 +120,33 @@ describe('POST /api/coaches/register', () => {
     return filters;
   }
 
+  function selectAssistantLink(columns: string) {
+    expect(columns).toBe('status, assistant_id');
+    let email: string;
+    let statuses: string[];
+    const filters = {
+      eq(column: string, value: string) {
+        expect(column).toBe('invited_email');
+        email = value;
+        return filters;
+      },
+      in(column: string, values: string[]) {
+        expect(column).toBe('status');
+        statuses = values;
+        return filters;
+      },
+      async maybeSingle() {
+        const result = await mocks.readAssistantLink({ email, statuses });
+        const link = result.data;
+        return {
+          ...result,
+          data: link && link.invited_email === email && statuses.includes(link.status) ? link : null,
+        };
+      },
+    };
+    return filters;
+  }
+
   beforeEach(() => {
     vi.resetAllMocks();
     receipts.clear();
@@ -118,9 +155,13 @@ describe('POST /api/coaches/register', () => {
     mocks.ensureGameHandle.mockResolvedValue('cg-ab2cd3');
     mocks.getUser.mockResolvedValue({ data: { user }, error: null });
     mocks.readProfile.mockResolvedValue({ data: profile, error: null });
+    mocks.readAssistantLink.mockResolvedValue({ data: null, error: null });
+    mocks.activateAssistantLink.mockResolvedValue({ data: { link_id: 'fixture-link' }, error: null });
     mocks.getServiceRoleSupabaseClient.mockReturnValue({
+      rpc: mocks.activateAssistantLink,
       from: (table: string) => {
         if (table === 'profiles') return { update: mocks.update };
+        if (table === 'coach_assistants') return { select: selectAssistantLink };
         if (table === 'activity_logs') return { insert: mocks.insertActivity, select: selectReceipts };
         throw new Error('Unexpected table');
       },
@@ -325,6 +366,105 @@ describe('POST /api/coaches/register', () => {
     expect(mocks.warn).toHaveBeenCalledWith('Could not finalize coach registration', {
       reason: 'email_receipt_write_failed', kind: 'summary',
     });
+  });
+
+  it('finalizes a matching invitation using normalized verified email, the assistant board values and only fee-waived confirmation', async () => {
+    mocks.getUser.mockResolvedValueOnce({ data: { user: { ...user, email: '  FIXTURE-Coach@EXAMPLE.INVALID  ' } }, error: null });
+    mocks.readProfile.mockResolvedValueOnce({ data: { ...profile, registration_meta: paymentMeta }, error: null });
+    mocks.readAssistantLink.mockResolvedValueOnce({ data: invitedLink, error: null });
+
+    expect((await finalizeRegistration()).status).toBe(200);
+
+    expect(mocks.readAssistantLink).toHaveBeenCalledExactlyOnceWith({
+      email: user.email, statuses: ['invited', 'active'],
+    });
+    expect(mocks.upsertCoach).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ email: user.email, meta: paymentMeta }), { assistant: true },
+    );
+    expect([...receipts]).toEqual(['fee_waived']);
+    expect(mocks.sendEmailAlert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      to: user.email, subject: 'Registration Confirmation',
+    }));
+    expect(mocks.activateAssistantLink).toHaveBeenCalledExactlyOnceWith('activate_assistant_link', {
+      p_profile_id: user.id, p_verified_email: user.email,
+    });
+    expect(mocks.upsertCoach).toHaveBeenCalledBefore(mocks.activateAssistantLink);
+    expect(mocks.sendEmailAlert).toHaveBeenCalledBefore(mocks.activateAssistantLink);
+    expect(mocks.updateUserById).toHaveBeenCalledBefore(mocks.activateAssistantLink);
+    expect(mocks.update).toHaveBeenCalledWith({ coach_registration_pending: false });
+    expect(mocks.activateAssistantLink.mock.invocationCallOrder[0])
+      .toBeLessThan(mocks.update.mock.invocationCallOrder.at(-1)!);
+  });
+
+  it('leaves the invitation and registration pending when Monday fails', async () => {
+    mocks.readAssistantLink.mockResolvedValueOnce({ data: invitedLink, error: null });
+    mocks.upsertCoach.mockRejectedValueOnce(new MondayError(user.email, 'http_503'));
+
+    expect((await finalizeRegistration()).status).toBe(200);
+
+    expect(mocks.upsertCoach).toHaveBeenCalledExactlyOnceWith(expect.anything(), { assistant: true });
+    expect(mocks.sendEmailAlert).not.toHaveBeenCalled();
+    expect(mocks.activateAssistantLink).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalledWith({ coach_registration_pending: false });
+  });
+
+  it('retries an already active assistant registration after the pending-flag write fails', async () => {
+    mocks.readProfile.mockResolvedValue({ data: { ...profile, registration_meta: paymentMeta }, error: null });
+    mocks.readAssistantLink
+      .mockResolvedValueOnce({ data: invitedLink, error: null })
+      .mockResolvedValueOnce({ data: activeLink, error: null });
+    mocks.updateById
+      .mockResolvedValueOnce({ error: null })
+      .mockResolvedValueOnce({ error: null })
+      .mockResolvedValueOnce({ error: { message: user.email } });
+
+    expect((await finalizeRegistration()).status).toBe(200);
+    expect((await finalizeRegistration()).status).toBe(200);
+
+    expect(mocks.upsertCoach.mock.calls).toEqual([
+      [expect.objectContaining({ email: user.email }), { assistant: true }],
+      [expect.objectContaining({ email: user.email }), { assistant: true }],
+    ]);
+    expect([...receipts]).toEqual(['fee_waived']);
+    expect(mocks.sendEmailAlert).toHaveBeenCalledOnce();
+    expect(mocks.activateAssistantLink).toHaveBeenCalledOnce();
+    expect(mocks.update.mock.calls.filter(([update]) => update.coach_registration_pending === false)).toHaveLength(2);
+    expect(mocks.warn).toHaveBeenCalledWith('Could not mark coach registration complete');
+  });
+
+  it.each([
+    { ...activeLink, assistant_id: 'another-fixture-user' },
+    { ...activeLink, invited_email: 'another-coach@example.invalid' },
+    { ...activeLink, status: 'ended' },
+  ])('keeps the standard fee path without a valid current link: %j', async link => {
+    mocks.readProfile.mockResolvedValueOnce({ data: { ...profile, registration_meta: paymentMeta }, error: null });
+    mocks.readAssistantLink.mockResolvedValueOnce({ data: link, error: null });
+
+    expect((await finalizeRegistration()).status).toBe(200);
+
+    expect(mocks.upsertCoach).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ meta: paymentMeta }));
+    expect([...receipts]).toEqual(['summary', 'payment']);
+    expect(mocks.activateAssistantLink).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unconfirmed Auth email before looking up or activating a matching link', async () => {
+    mocks.getUser.mockResolvedValueOnce({ data: { user: { ...user, email_confirmed_at: null } }, error: null });
+    mocks.readAssistantLink.mockResolvedValueOnce({ data: invitedLink, error: null });
+
+    expect((await finalizeRegistration()).status).toBe(403);
+    expect(mocks.readAssistantLink).not.toHaveBeenCalled();
+    expect(mocks.upsertCoach).not.toHaveBeenCalled();
+    expect(mocks.activateAssistantLink).not.toHaveBeenCalled();
+  });
+
+  it('leaves pending when the invitation disappears before activation', async () => {
+    mocks.readAssistantLink.mockResolvedValueOnce({ data: invitedLink, error: null });
+    mocks.activateAssistantLink.mockResolvedValueOnce({ data: null, error: null });
+
+    expect((await finalizeRegistration()).status).toBe(200);
+
+    expect(mocks.activateAssistantLink).toHaveBeenCalledOnce();
+    expect(mocks.update).not.toHaveBeenCalledWith({ coach_registration_pending: false });
   });
 
   it('removes only registration keys from Auth metadata before clearing pending', async () => {

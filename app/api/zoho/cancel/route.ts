@@ -1,3 +1,4 @@
+import { ADMIN_COACH_COOKIE, resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { z } from 'zod';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
@@ -35,19 +36,12 @@ export const POST = apiHandler(async (req: NextRequest) => {
       throw new AuthError('NOT_AUTHENTICATED');
     }
 
-    const { data: profile } = await authed
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single();
-
-    const isAdmin = profile?.role === 'admin';
-    const actingCoachId = isAdmin
-      ? cookieStore.get('admin_coach_id')?.value || null
-      : null;
-
-    if (isAdmin && !actingCoachId) {
-      return apiError("missing_admin_context", "Select a coach context to edit", 403);
+    const roster = await resolveActingRoster(authed, user.id, cookieStore.get(ADMIN_COACH_COOKIE)?.value || null);
+    if (!roster.ok) {
+      if (roster.reason === 'admin_needs_context') {
+        return apiError('missing_admin_context', 'Select a coach context to edit', 403);
+      }
+      return apiError('FORBIDDEN', 'Coach access required', 403);
     }
 
     let rawBody: unknown;
@@ -78,14 +72,6 @@ export const POST = apiHandler(async (req: NextRequest) => {
       return apiError("agreement_not_found", "Agreement not found", 404);
     }
 
-    if (agreement.provider !== 'zoho') {
-      return apiError("unsupported_provider", "Only Zoho agreements can be cancelled via this endpoint", 400);
-    }
-
-    if (TERMINAL_STATUSES.has(agreement.status)) {
-      return apiError("agreement_terminal", "Agreement has already reached a terminal status", 409);
-    }
-
     const { data: competitor, error: competitorError } = await supabase
       .from('competitors')
       .select('coach_id, first_name, last_name')
@@ -96,12 +82,20 @@ export const POST = apiHandler(async (req: NextRequest) => {
       return apiError("competitor_not_found", "Competitor not found for agreement", 404);
     }
 
-    if (!isAdmin && competitor.coach_id !== user.id) {
+    if (roster.actor !== 'admin' && competitor.coach_id !== roster.ownerId) {
       return apiError("coach_mismatch", "Access denied", 403);
     }
 
-    if (isAdmin && actingCoachId && competitor.coach_id !== actingCoachId) {
+    if (roster.actor === 'admin' && competitor.coach_id !== roster.ownerId) {
       return apiError("admin_context_mismatch", "Target not owned by selected coach", 403);
+    }
+
+    if (agreement.provider !== 'zoho') {
+      return apiError("unsupported_provider", "Only Zoho agreements can be cancelled via this endpoint", 400);
+    }
+
+    if (TERMINAL_STATUSES.has(agreement.status)) {
+      return apiError("agreement_terminal", "Agreement has already reached a terminal status", 409);
     }
 
     let recallSuccess = false;
@@ -192,15 +186,16 @@ export const POST = apiHandler(async (req: NextRequest) => {
         template_kind: agreement.template_kind,
         request_id: agreement.request_id,
         prior_status: agreement.status,
-        competitor_name: `${competitor.first_name} ${competitor.last_name}`,
-        reason,
+        ...(user.id !== roster.ownerId && { roster_owner_id: roster.ownerId }),
         zoho_cleanup: {
           recall_success: recallSuccess,
           delete_success: deleteSuccess,
         },
-        agreement_snapshot: {
-          ...agreement,
-        },
+        ...(roster.actor !== 'assistant' && {
+          competitor_name: `${competitor.first_name} ${competitor.last_name}`,
+          reason,
+          agreement_snapshot: { ...agreement },
+        }),
       },
     });
 

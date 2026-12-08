@@ -1,3 +1,4 @@
+import { ADMIN_COACH_COOKIE, resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException, AuthError } from '@/lib/errors';
@@ -5,7 +6,6 @@ import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
-import { isUserAdmin } from '@/lib/utils/admin-check';
 
 export const GET = apiHandler(async (request: NextRequest) => {
   try {
@@ -17,19 +17,16 @@ export const GET = apiHandler(async (request: NextRequest) => {
       throw new AuthError('NOT_AUTHENTICATED');
     }
 
-    const isAdmin = await isUserAdmin(supabase, user.id);
-    const coachContext = isAdmin ? (cookieStore.get('admin_coach_id')?.value || null) : null;
+    const roster = await resolveActingRoster(supabase, user.id, cookieStore.get(ADMIN_COACH_COOKIE)?.value || null);
+    if (!roster.ok && roster.reason === 'not_a_coach') throw new AuthError('INSUFFICIENT_ROLE');
+    const isAdmin = !roster.ok || roster.actor === 'admin';
 
     let query = supabase
       .from('teams')
       .select('id, name, coach_id, image_url, division, status, affiliation')
       .order('name', { ascending: true });
 
-    if (!isAdmin) {
-      query = query.eq('coach_id', user.id);
-    } else if (coachContext) {
-      query = query.eq('coach_id', coachContext);
-    }
+    if (roster.ok) query = query.eq('coach_id', roster.ownerId);
 
     const { data: teams, error: teamsError } = await query;
 

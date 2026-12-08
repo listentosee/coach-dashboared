@@ -32,10 +32,20 @@ An existing item is updated with `change_multiple_column_values`. An unmatched c
 | `text_mktz10ba` | Scholarship amount | string |
 | `text_mktzk7y2` / `text_mktzz749` | Scholarship reason / other funding | string |
 | `text4` | Comments | string |
-| `dropdown_mkwhth7p` | Form State: `Submitted` (fee waived), `Payment`, or `Scholarship` | `{ labels: [...] }` |
-| `status5` | Status: `Form Submision` (fee waived), `Payment Confirmation Needed`, or `Scholarship Approval` | `{ label }` |
+| `dropdown_mkwhth7p` | Form State `Submitted` for assistant and fee-waived registrations, `Payment`, or `Scholarship` | `{ labels: [...] }` |
+| `status5` | Status `Form Submision` for a standard fee waiver, `Payment Confirmation Needed`, `Scholarship Approval`, `Ast. Coach` for an assistant, or `Completed` after promotion | `{ label }` |
 
 Creates omit unset values and unchecked boxes. Updates send `null` for each unset mapped column except Email, which always carries the verified email. This clears prior school fields when the coach switches to Other and prior scholarship fields when the fee path changes. Form State and Status always carry values. The board must already contain those labels. The payload contains coach and organization details and the aggregate Over 18 response. The school relation drives the District mirror when the coach selects a directory result. The entered district is also stored in the profile answers. Manual entry omits the relation on create and clears an existing relation on update. [Monday Connect Boards](https://developer.monday.com/api-reference/reference/connect#clear) [Column mapping code](../../../lib/integrations/monday/coach-columns.ts) · [Registration design](../../superpowers/specs/2026-12-05-coach-registration-rebuild-design.md#4-the-finish-step-post-apicoachesregister)
+
+## Assistant designation and registration
+
+The registration route matches an open invitation to the registrant’s confirmed Supabase Auth email after trimming and lowercasing. It writes Status `Ast. Coach` and Form State `Submitted`. The assistant registration payload omits fee and scholarship values on create and clears those columns on update. The route sends the fee-waived confirmation and activates the link before clearing the pending flag. If the flag write fails, a retry by the same profile with the same confirmed email uses the assistant registration path and its existing email receipt. [Finalization route](../../../app/api/coaches/register/route.ts) · [Column mapping](../../../lib/integrations/monday/coach-columns.ts) · [Email receipts](../features/coach-email-notification-spec.md#registration-emails)
+
+An existing coach who has finished registration can be designated directly once the route confirms the coach’s Auth email and the database accepts the designation. After the link commits, the client updates only Status to `Ast. Coach`. It looks up the item by the stored Monday ID, or by the confirmed Auth email when there is no stored ID. The link stays active if the update fails. The head coach can remove the assistant and designate them again to repeat the update. [Designation route](../../../app/api/coaches/assistant/route.ts) · [Monday client](../../../lib/integrations/monday.ts) · [Assistant coach card](../../../components/dashboard/assistant-coach-card.tsx)
+
+## Promotion after a roster transfer
+
+When an admin transfers the roster to its active assistant, the roster transfer transaction ends that link and approves the new head coach. After the transaction commits, the app sets the promoted coach’s Monday Status to `Completed`. A failed update leaves the transfer in place and shows a retry in Assist Coach. The retry checks the recorded promotion for the same two coaches and the recipient’s current eligibility. It runs the Status update alone. The Monday lookup uses the stored item ID or falls back to the coach’s confirmed Auth email. [Transfer function](../../../supabase/migrations/20261208100100_roster_actions.sql) · [Transfer and retry route](../../../app/api/admin/roster-transfer/route.ts) · [Assist Coach](../../../components/dashboard/coach-assist-tool.tsx)
 
 ## Public school lookup
 
@@ -49,7 +59,7 @@ The public lookup and relation behavior were verified with mocked Monday respons
 
 ## Welcome webhook
 
-When a board operator sets Status to `Completed`, board automation `484471888` can POST to `/api/monday/webhook?key=<MONDAY_WEBHOOK_SECRET>`. The endpoint applies the public IP rate limit at the shared-egress budget (120 requests per minute), so a bulk Status change is not throttled, and checks the URL key against the `coach_ingress` Vault reader using a constant-time comparison before reading JSON. An authorized verification request echoes the Monday challenge.
+When a board operator or a roster promotion sets Status to `Completed`, board automation `484471888` can POST to `/api/monday/webhook?key=<MONDAY_WEBHOOK_SECRET>`. The endpoint applies the public IP rate limit at the shared-egress budget (120 requests per minute), so a bulk Status change is not throttled, and checks the URL key against the `coach_ingress` Vault reader using a constant-time comparison before reading JSON. An authorized verification request echoes the Monday challenge.
 
 The endpoint uses the event's board and item IDs to re-read the item with the `coach_app` Monday credential. It reads the board ID and `status5` text. The board must be Registered Coaches (`9846525471`) and the current Status must be exactly `Completed`. With the central signed-out client, the webhook finds a matching finalized v2 coach profile and sets `is_approved = true` before checking its welcome receipt. It ignores a disabled coach, including one disabled between lookup and update. Approval unlocks coach-issued student links and student game access. A repeat `Completed` can restore approval for an enabled coach whose approval was revoked. [Webhook route](../../../app/api/monday/webhook/route.ts) · [Monday webhooks](https://developer.monday.com/api-reference/reference/webhooks)
 
@@ -57,4 +67,6 @@ A recorded welcome receipt suppresses later sends. The route returns 502 on a fa
 
 After merge, the owner adds the matching Vault secret and points and activates the existing automation or recreates it. The three create-time Status rules and the default-value rule can be disabled because finalization writes those values.
 
-Last verified on 2026-12-06 with mocked Status writes, Monday lookup, approval ordering, disabled-coach behavior, and welcome delivery. The hosted webhook remains a release check. Previously verified on 2026-12-05 against `57f31118` for fixed-column sync and `5b8c3cd2` for update clearing. Verification used local tests and Fable's read-only board metadata report. Hosted registration sync remains a [release check](../operations/coach-self-registration-deploy-runbook.md#10-release-the-v2-registration-form).
+**Last verified:** 2026-12-07 with mocked assistant registration, designation, and promotion requests covering both Status transitions, the assistant Form State, and the promotion retry. [Monday payload tests](../../../lib/integrations/monday.test.ts) · [Column tests](../../../lib/integrations/monday/coach-columns.test.ts) · [Registration tests](../../../app/api/coaches/register/route.test.ts) · [Designation tests](../../../app/api/coaches/assistant/route.test.ts) · [Transfer tests](../../../app/api/admin/roster-transfer/route.test.ts)
+
+On 2026-12-06, mocked Status writes, Monday lookup, approval ordering, disabled-coach behavior, and welcome delivery were verified. The hosted webhook remains a release check. Previously verified on 2026-12-05 against `57f31118` for fixed-column sync and `5b8c3cd2` for update clearing. Verification used local tests and Fable's read-only board metadata report. Hosted registration sync remains a [release check](../operations/coach-self-registration-deploy-runbook.md#10-release-the-v2-registration-form).

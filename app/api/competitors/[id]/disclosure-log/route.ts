@@ -1,3 +1,4 @@
+import { ADMIN_COACH_COOKIE, resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException, AuthError } from '@/lib/errors';
@@ -43,21 +44,9 @@ export const GET = apiHandler(async (
     }
 
     // Check if user is the coach for this competitor (or admin)
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single();
-
-    const isAdmin = profile?.role === 'admin';
-    const actingCoachId = isAdmin ? cookieStore.get('admin_coach_id')?.value : null;
-
-    if (!isAdmin && competitor.coach_id !== user.id) {
-      return apiError('FORBIDDEN', "Access denied", 403);
-    }
-
-    if (isAdmin && actingCoachId && competitor.coach_id !== actingCoachId) {
-      return apiError('FORBIDDEN', "Access denied", 403);
+    const roster = await resolveActingRoster(supabase, user.id, cookieStore.get(ADMIN_COACH_COOKIE)?.value || null);
+    if ((!roster.ok && roster.reason === 'not_a_coach') || (roster.ok && competitor.coach_id !== roster.ownerId)) {
+      return apiError('FORBIDDEN', 'Access denied', 403);
     }
 
     // Retrieve all disclosure logs for this competitor

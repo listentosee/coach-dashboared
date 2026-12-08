@@ -153,6 +153,7 @@ export class AuditLogger {
       userId?: string | null;
       dataFields?: string[];
       requestId?: string;
+      rosterOwnerId?: string;
     }
   ): Promise<void> {
     await this.logAction(supabase, {
@@ -166,6 +167,7 @@ export class AuditLogger {
         data_fields: params.dataFields,
         request_id: params.requestId,
         disclosure_date: new Date().toISOString(),
+        ...(params.rosterOwnerId === undefined ? {} : { roster_owner_id: params.rosterOwnerId }),
       }
     });
   }
@@ -188,6 +190,7 @@ export class AuditLogger {
     params: {
       userId: string;
       coachId: string;
+      rosterOwnerId?: string;
       stats: {
         inserted: number;
         updated: number;
@@ -205,6 +208,7 @@ export class AuditLogger {
       entity_type: 'competitors',
       metadata: {
         coach_id: params.coachId,
+        ...(params.rosterOwnerId === undefined ? {} : { roster_owner_id: params.rosterOwnerId }),
         ...params.stats,
         total_processed: params.stats.inserted + params.stats.updated + params.stats.skipped + params.stats.errors,
         import_meta: params.importMeta,

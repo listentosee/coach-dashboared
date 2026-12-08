@@ -1,3 +1,4 @@
+import { ADMIN_COACH_COOKIE, resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { z } from 'zod';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
@@ -30,17 +31,13 @@ export const PUT = apiHandler(async (
     }
 
     // Check if user is admin and resolve acting context
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single();
-
-    const isAdmin = profile?.role === 'admin';
-    const actingCoachId = isAdmin ? (cookieStore.get('admin_coach_id')?.value || null) : null
+    const roster = await resolveActingRoster(supabase, user.id, cookieStore.get(ADMIN_COACH_COOKIE)?.value || null);
     const { id: teamId } = await context.params;
-    if (isAdmin && !actingCoachId) {
-      return apiError('FORBIDDEN', "Select a coach context to edit", 403)
+    if (!roster.ok) {
+      if (roster.reason === 'admin_needs_context') {
+        return apiError('FORBIDDEN', 'Select a coach context to edit', 403);
+      }
+      return apiError('FORBIDDEN', 'Coach access required', 403);
     }
 
     // Get request body
@@ -56,9 +53,9 @@ export const PUT = apiHandler(async (
     if (status !== undefined) updateData.status = status;
 
     // Verify ownership when admin
-    if (isAdmin) {
+    if (roster.actor === 'admin') {
       const { data: teamOwn } = await supabase.from('teams').select('id,coach_id').eq('id', teamId).single()
-      if (!teamOwn || teamOwn.coach_id !== actingCoachId) {
+      if (!teamOwn || teamOwn.coach_id !== roster.ownerId) {
         return apiError('FORBIDDEN', "Target not owned by selected coach", 403)
       }
     }
@@ -68,6 +65,7 @@ export const PUT = apiHandler(async (
       .from('teams')
       .update(updateData)
       .eq('id', teamId)
+      .eq('coach_id', roster.ownerId)
       .select()
       .single();
 
@@ -76,15 +74,17 @@ export const PUT = apiHandler(async (
       return apiError('INTERNAL_ERROR', "Failed to update team", 500);
     }
 
-    let gamePlatformSync: any = null;
-    try {
-      gamePlatformSync = await syncTeamWithGamePlatform({
-        supabase,
-        teamId,
-      });
-    } catch (syncError: any) {
-      logger.error('Game Platform team sync failed after update');
-      gamePlatformSync = { error: 'Could not sync the team with Game Platform' };
+    let gamePlatformSync: Awaited<ReturnType<typeof syncTeamWithGamePlatform>> | { error: string } | null = null;
+    if (roster.actor !== 'assistant') {
+      try {
+        gamePlatformSync = await syncTeamWithGamePlatform({
+          supabase,
+          teamId,
+        });
+      } catch {
+        logger.error('Game Platform team sync failed after update');
+        gamePlatformSync = { error: 'Could not sync the team with Game Platform' };
+      }
     }
 
     return NextResponse.json(success({ team, gamePlatformSync }));

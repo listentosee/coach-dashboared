@@ -12,6 +12,7 @@ import { Switch } from '@/components/ui/switch';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '@/components/auth/turnstile-widget';
 import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions';
 import { PageToolbar } from '@/components/dashboard/page-toolbar';
+import { AssistantCoachCard } from '@/components/dashboard/assistant-coach-card';
 import { HintTooltip, InfoHint } from '@/components/dashboard/hint-tooltip';
 
 // Tooltip text for the settings page. Generic definitions only.
@@ -362,6 +363,7 @@ export default function CoachToolsPage() {
 
         {/* Right Column — Account & Preferences */}
         <div className="space-y-4">
+          <AssistantCoachCard />
           {/* Password Change */}
           <Card className="bg-meta-card border-meta-border">
             <CardHeader className="p-4 pb-2">

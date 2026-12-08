@@ -9,7 +9,15 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     auth: { getUser: mocks.getUser },
-    from: () => ({ select: () => ({ eq: () => ({ single: mocks.role }) }) }),
+    from: (table: string) => {
+      const scope = {
+        select: () => scope,
+        eq: () => scope,
+        single: mocks.role,
+        maybeSingle: table === 'profiles' ? mocks.role : async () => ({ data: null, error: null }),
+      };
+      return scope;
+    },
   }),
   getServiceRoleSupabaseClient: mocks.serviceClient,
 }));

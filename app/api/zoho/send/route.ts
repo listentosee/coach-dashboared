@@ -1,3 +1,4 @@
+import { ADMIN_COACH_COOKIE, resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { z } from 'zod';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
@@ -21,10 +22,13 @@ export const POST = apiHandler(async (req: NextRequest) => {
   const authed = createServerClient()
   const { data: { user } } = await authed.auth.getUser()
   if (!user) throw new AuthError('NOT_AUTHENTICATED')
-  const { data: profile } = await authed.from('profiles').select('role').eq('id', user.id).single()
-  const isAdmin = profile?.role === 'admin'
-  const actingCoachId = isAdmin ? (cookieStore.get('admin_coach_id')?.value || null) : null
-  if (isAdmin && !actingCoachId) return apiError('FORBIDDEN', "Select a coach context to edit", 403)
+  const roster = await resolveActingRoster(authed, user.id, cookieStore.get(ADMIN_COACH_COOKIE)?.value || null)
+  if (!roster.ok) {
+    if (roster.reason === 'admin_needs_context') {
+      return apiError('FORBIDDEN', 'Select a coach context to edit', 403)
+    }
+    return apiError('FORBIDDEN', 'Coach access required', 403)
+  }
 
   const { competitorId, mode } = sendAgreementSchema.parse(await req.json().catch(() => null));
 
@@ -55,10 +59,10 @@ export const POST = apiHandler(async (req: NextRequest) => {
     return apiError('NOT_FOUND', "Competitor not found", 404);
   }
   // Ownership check
-  if (!isAdmin && c.coach_id !== user.id) {
+  if (roster.actor !== 'admin' && c.coach_id !== roster.ownerId) {
     return apiError('FORBIDDEN', "Access denied", 403)
   }
-  if (isAdmin && actingCoachId && c.coach_id !== actingCoachId) {
+  if (roster.actor === 'admin' && c.coach_id !== roster.ownerId) {
     return apiError('FORBIDDEN', "Target not owned by selected coach", 403)
   }
 
@@ -276,6 +280,7 @@ export const POST = apiHandler(async (req: NextRequest) => {
       disclosedTo: 'Zoho Sign',
       purpose: 'Electronic signature collection for consent forms (print mode)',
       userId: user.id,
+      rosterOwnerId: user.id !== roster.ownerId ? roster.ownerId : undefined,
       dataFields: ['first_name', 'last_name', 'grade', isAdult ? 'email_school' : 'parent_email', isAdult ? null : 'parent_name'].filter(Boolean) as string[],
       requestId: printRequestId
     });
@@ -376,6 +381,7 @@ export const POST = apiHandler(async (req: NextRequest) => {
     disclosedTo: 'Zoho Sign',
     purpose: 'Electronic signature collection for consent forms (email mode)',
     userId: user.id,
+    rosterOwnerId: user.id !== roster.ownerId ? roster.ownerId : undefined,
     dataFields: ['first_name', 'last_name', 'grade', isAdult ? 'email_school' : 'parent_email', isAdult ? null : 'parent_name'].filter(Boolean) as string[],
     requestId
   });

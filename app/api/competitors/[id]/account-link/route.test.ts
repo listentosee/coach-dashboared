@@ -4,7 +4,7 @@ import { StudentActivationDeniedError } from '@/lib/students/account';
 import { POST } from './route';
 
 const mocks = vi.hoisted(() => ({
-  getUser: vi.fn(), profile: vi.fn(), context: vi.fn(), competitor: vi.fn(), filter: vi.fn(),
+  getUser: vi.fn(), profile: vi.fn(), assistant: vi.fn(), context: vi.fn(), competitor: vi.fn(), filter: vi.fn(),
   workloadFactory: vi.fn(), isCoachApproved: vi.fn(), provision: vi.fn(), issue: vi.fn(), audit: vi.fn(),
 }));
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: mocks.context }) }));
@@ -16,7 +16,8 @@ vi.mock('@/lib/supabase/server', () => ({
       const query = {
         select: () => query,
         eq: mocks.filter.mockImplementation(() => query),
-        single: table === 'profiles' ? mocks.profile : mocks.competitor,
+        single: mocks.competitor,
+        maybeSingle: table === 'profiles' ? mocks.profile : mocks.assistant,
       };
       return query;
     },
@@ -49,6 +50,7 @@ function request() {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.getUser.mockResolvedValue({ data: { user: { id: 'fixture-coach' } }, error: null });
+  mocks.assistant.mockResolvedValue({ data: null, error: null });
   mocks.profile.mockResolvedValue({ data: { role: 'coach' }, error: null });
   mocks.competitor.mockResolvedValue({ data: { id, status: 'profile' }, error: null });
   mocks.workloadFactory.mockReturnValue(workload);
@@ -127,4 +129,17 @@ it.each(['coach', 'admin'])('denies an unapproved coach before provisioning for 
   expect(mocks.provision).not.toHaveBeenCalled();
   expect(mocks.issue).not.toHaveBeenCalled();
   expect(mocks.audit).not.toHaveBeenCalled();
+});
+
+it('refuses account provisioning when an assistant’s roster owner is unapproved', async () => {
+  mocks.assistant.mockResolvedValue({ data: { head_coach_id: 'fixture-head' }, error: null });
+  mocks.isCoachApproved.mockResolvedValueOnce(false);
+
+  const response = await request();
+
+  expect(response.status).toBe(403);
+  expect(await response.json()).toEqual(denied);
+  expect(mocks.filter).toHaveBeenCalledWith('coach_id', 'fixture-head');
+  expect(mocks.isCoachApproved).toHaveBeenCalledExactlyOnceWith(workload, id);
+  expect(mocks.provision).not.toHaveBeenCalled();
 });

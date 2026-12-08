@@ -1,10 +1,11 @@
 import { excludeDisabledCoaches } from '@/lib/coaches/disabled'
+import { countRosterCoaches, loadOpenAssistantIds } from '@/lib/coaches/roster-coach-count'
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException, AuthError } from '@/lib/errors';
 import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server'
-import { createServerClient } from '@/lib/supabase/server'
+import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,6 +21,9 @@ export const GET = apiHandler(async (req: NextRequest) => {
     // Ensure admin
     const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
     if (profile?.role !== 'admin') throw new AuthError('INSUFFICIENT_ROLE')
+
+    const workload = getServiceRoleSupabaseClient()
+    const openAssistantIds = await loadOpenAssistantIds(workload)
 
     // Coaches list
     const { data: coaches } = await excludeDisabledCoaches(
@@ -40,8 +44,8 @@ export const GET = apiHandler(async (req: NextRequest) => {
     const coachFilter = coachId ? { coach_id: coachId } : {}
 
     // Totals
-    const [{ count: coachCount }, competitorTotal, { count: teamCount }] = await Promise.all([
-      excludeDisabledCoaches(supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'coach')),
+    const [coachCount, competitorTotal, { count: teamCount }] = await Promise.all([
+      countRosterCoaches(workload, openAssistantIds),
       (async () => countCompetitors(coachFilter))(),
       (async () => {
         let t = supabase.from('teams').select('id', { count: 'exact', head: true })
@@ -85,7 +89,7 @@ export const GET = apiHandler(async (req: NextRequest) => {
     const notStarted = (competitorTotal || 0) - (completeRelease || 0) - (sentCount || 0)
 
     return NextResponse.json(success({
-      coaches: coaches || [],
+      coaches: (coaches || []).filter(coach => !openAssistantIds.has(coach.id)),
       totals: {
         coachCount: (coachCount || 0),
         competitorCount: competitorTotal || 0,

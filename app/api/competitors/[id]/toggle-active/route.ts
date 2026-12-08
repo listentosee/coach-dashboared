@@ -1,3 +1,4 @@
+import { ADMIN_COACH_COOKIE, resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException, AuthError } from '@/lib/errors';
@@ -26,11 +27,12 @@ export const PUT = apiHandler(async (
     }
 
     // Determine admin context
-    const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
-    const isAdmin = profile?.role === 'admin'
-    const actingCoachId = isAdmin ? (cookieStore.get('admin_coach_id')?.value || null) : null
-    if (isAdmin && !actingCoachId) {
-      return apiError('FORBIDDEN', "Select a coach context to edit", 403)
+    const roster = await resolveActingRoster(supabase, user.id, cookieStore.get(ADMIN_COACH_COOKIE)?.value || null)
+    if (!roster.ok) {
+      if (roster.reason === 'admin_needs_context') {
+        return apiError('FORBIDDEN', 'Select a coach context to edit', 403)
+      }
+      return apiError('FORBIDDEN', 'Coach access required', 403)
     }
 
     // Parse and validate request body
@@ -40,12 +42,11 @@ export const PUT = apiHandler(async (
     // Verify the competitor belongs to the correct coach
     const { id } = await context.params
 
-    let verify = supabase
+    const verify = supabase
       .from('competitors')
       .select('id, coach_id')
       .eq('id', id)
-    if (isAdmin) verify = verify.eq('coach_id', actingCoachId as string)
-    else verify = verify.eq('coach_id', user.id)
+      .eq('coach_id', roster.ownerId)
     const { data: existingCompetitor, error: checkError } = await verify.single();
 
     if (checkError || !existingCompetitor) {

@@ -1,3 +1,4 @@
+import { resolveActingRoster } from '@/lib/coaches/acting-roster';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { ApiException, AuthError } from '@/lib/errors';
@@ -102,16 +103,10 @@ export const GET = apiHandler(async (
     }
 
     // Check permissions
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single();
+    const roster = await resolveActingRoster(supabase, user.id, null);
+    const hasAccess = roster.ok ? competitor.coach_id === roster.ownerId : roster.reason === 'admin_needs_context';
 
-    const isAdmin = profile?.role === 'admin';
-    const isOwningCoach = competitor.coach_id === user.id;
-
-    if (!isAdmin && !isOwningCoach) {
+    if (!hasAccess) {
       throw new AuthError('INSUFFICIENT_ROLE');
     }
 

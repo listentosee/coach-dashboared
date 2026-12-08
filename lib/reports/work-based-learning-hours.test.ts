@@ -50,3 +50,24 @@ describe('WBL trusted game activity scope', () => {
     expect(fetchWblRows).toHaveBeenCalledExactlyOnceWith(statsClient, [owned], expect.any(Object), expect.any(Object));
   });
 });
+
+it('uses the admitted delegated coach display while reading roster rows through the session client', async () => {
+  const ownerId = 'fixture-head';
+  const scope = vi.fn(async () => ({ data: [], error: null }));
+  const from = vi.fn((table: string) => {
+    if (table !== 'competitors') throw new Error('Unexpected session table');
+    return { select: () => ({ eq: scope }) };
+  });
+
+  const report = await loadWblReport({
+    userClient: { from } as unknown as SupabaseClient,
+    statsClient: {} as SupabaseClient,
+    coachContextId: ownerId,
+    coachDisplay: { full_name: 'Head Coach', school_name: 'Head School' },
+    periodSlug: null,
+  });
+
+  expect(from).toHaveBeenCalledExactlyOnceWith('competitors');
+  expect(scope).toHaveBeenCalledExactlyOnceWith('coach_id', ownerId);
+  expect(report.coach).toEqual({ id: ownerId, name: 'Head Coach', school: 'Head School' });
+});

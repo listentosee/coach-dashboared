@@ -13,14 +13,23 @@ import { logger } from '@/lib/logging/safe-logger';
 import { MondayClient, type MondayCoachRecord } from '@/lib/integrations/monday';
 import { MondayError, mondayFailureReason } from '@/lib/integrations/monday/errors';
 import { registrationMetaV2Schema } from '@/lib/validation/coach-registration';
-import { assertEmailsUnique, EmailConflictError } from '@/lib/validation/email-uniqueness';
+import { assertEmailsUnique, EmailConflictError, normalizeEmail } from '@/lib/validation/email-uniqueness';
 
 type ServiceClient = ReturnType<typeof getServiceRoleSupabaseClient>;
 
-async function syncMonday(supabase: ServiceClient, userId: string, coach: MondayCoachRecord, apiToken: string) {
+async function syncMonday(
+  supabase: ServiceClient,
+  userId: string,
+  coach: MondayCoachRecord,
+  apiToken: string,
+  assistant: boolean,
+) {
   try {
     // Profile fields are coach-editable. Match provider items by verified Auth email.
-    const mondayCoachId = await new MondayClient(apiToken).upsertCoach(coach);
+    const monday = new MondayClient(apiToken);
+    const mondayCoachId = assistant
+      ? await monday.upsertCoach(coach, { assistant: true })
+      : await monday.upsertCoach(coach);
     const { error } = await supabase
       .from('profiles')
       .update({ monday_coach_id: mondayCoachId })
@@ -36,8 +45,11 @@ async function syncMonday(supabase: ServiceClient, userId: string, coach: Monday
 
 const registrationEmailSent = 'coach_registration_email_sent';
 
-async function sendRegistrationEmails(supabase: ServiceClient, userId: string, coach: MondayCoachRecord) {
-  for (const kind of selectRegistrationEmails(coach.meta)) {
+async function sendRegistrationEmails(
+  supabase: ServiceClient, userId: string, coach: MondayCoachRecord, assistant: boolean,
+) {
+  const kinds = assistant ? ['fee_waived'] as const : selectRegistrationEmails(coach.meta);
+  for (const kind of kinds) {
     const { data: receipts, error: receiptError } = await supabase.from('activity_logs')
       .select('id')
       .eq('user_id', userId)
@@ -115,7 +127,8 @@ export const POST = apiHandler(async () => {
         profile.coach_registration_pending !== true) {
       return NextResponse.json(success({ success: true }));
     }
-    if (!user.email || !user.email_confirmed_at || profile.must_change_password !== false) {
+    const verifiedEmail = normalizeEmail(user.email);
+    if (!user.email || !verifiedEmail || !user.email_confirmed_at || profile.must_change_password !== false) {
       return apiError("FORBIDDEN", "Complete coach verification first", 403);
     }
 
@@ -127,6 +140,19 @@ export const POST = apiHandler(async () => {
 
     const service = getServiceRoleSupabaseClient();
     await assertEmailsUnique({ supabase: service, emails: [user.email], ignoreProfileIds: [user.id] });
+    const { data: assistantLink, error: assistantLookupError } = await service
+      .from('coach_assistants')
+      .select('status, assistant_id')
+      .eq('invited_email', verifiedEmail)
+      .in('status', ['invited', 'active'])
+      .maybeSingle();
+    if (assistantLookupError) throw assistantLookupError;
+    const hasInvitation = assistantLink?.status === 'invited'
+      && (assistantLink.assistant_id === null || assistantLink.assistant_id === user.id);
+    // An activation can commit before the pending flag clears. Retrying the
+    // same verified account uses its existing confirmation receipt.
+    const isAssistant = hasInvitation
+      || (assistantLink?.status === 'active' && assistantLink.assistant_id === user.id);
 
     const firstName = profile.first_name ?? '';
     const lastName = profile.last_name ?? '';
@@ -144,7 +170,7 @@ export const POST = apiHandler(async () => {
     }
 
     const coach: MondayCoachRecord = {
-      email: user.email,
+      email: isAssistant ? verifiedEmail : user.email,
       firstName,
       lastName,
       fullName,
@@ -154,7 +180,7 @@ export const POST = apiHandler(async () => {
       meta: registrationMeta.data,
     };
     // Coaches get their game account at their first SAML launch, not here.
-    const mondaySynced = await syncMonday(service, user.id, coach, mondayToken);
+    const mondaySynced = await syncMonday(service, user.id, coach, mondayToken, isAssistant);
 
     const { error: activityError } = await service.from('activity_logs').insert({
       user_id: user.id,
@@ -165,8 +191,18 @@ export const POST = apiHandler(async () => {
     if (activityError) logger.warn('Could not record coach registration activity');
 
     if (mondaySynced &&
-        await sendRegistrationEmails(service, user.id, coach) &&
+        await sendRegistrationEmails(service, user.id, coach, isAssistant) &&
         await clearRegistrationMetadata(user.id)) {
+      if (hasInvitation) {
+        const { data: activated, error: activationError } = await service.rpc('activate_assistant_link', {
+          p_profile_id: user.id,
+          p_verified_email: verifiedEmail,
+        });
+        if (activationError || !activated) {
+          logger.warn('Could not activate assistant during coach registration');
+          return NextResponse.json(success({ success: true }));
+        }
+      }
       const { error } = await service.from('profiles')
         .update({ coach_registration_pending: false })
         .eq('id', user.id);

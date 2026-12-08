@@ -100,7 +100,7 @@
   },
   {
     "path": "app/api/coach-reports/work-based-learning-hours/export/route.ts",
-    "line": 34,
+    "line": 38,
     "column": 26,
     "issue": "dynamic-dispatch",
     "owner": "Work-based learning reporting maintainer",
@@ -109,7 +109,7 @@
   },
   {
     "path": "app/api/coach-reports/work-based-learning-hours/route.ts",
-    "line": 29,
+    "line": 33,
     "column": 26,
     "issue": "dynamic-dispatch",
     "owner": "Work-based learning reporting maintainer",
@@ -181,7 +181,7 @@
   },
   {
     "path": "app/api/teams/[id]/upload-image/route.ts",
-    "line": 70,
+    "line": 68,
     "column": 18,
     "issue": "origin",
     "owner": "Teams and Storage maintainer",
@@ -190,7 +190,7 @@
   },
   {
     "path": "app/api/teams/[id]/upload-image/route.ts",
-    "line": 87,
+    "line": 89,
     "column": 29,
     "issue": "origin",
     "owner": "Teams and Storage maintainer",
@@ -199,7 +199,7 @@
   },
   {
     "path": "app/api/teams/[id]/upload-image/route.ts",
-    "line": 94,
+    "line": 96,
     "column": 34,
     "issue": "ingress",
     "owner": "Teams and Storage maintainer",
@@ -208,7 +208,7 @@
   },
   {
     "path": "app/api/teams/[id]/upload-image/route.ts",
-    "line": 116,
+    "line": 118,
     "column": 32,
     "issue": "ingress",
     "owner": "Teams and Storage maintainer",
@@ -217,7 +217,7 @@
   },
   {
     "path": "app/api/teams/[id]/upload-image/route.ts",
-    "line": 130,
+    "line": 132,
     "column": 42,
     "issue": "origin",
     "owner": "Teams and Storage maintainer",
@@ -226,7 +226,7 @@
   },
   {
     "path": "app/api/zoho/download/route.ts",
-    "line": 42,
+    "line": 43,
     "column": 62,
     "issue": "embedded-relation",
     "owner": "Release agreements maintainer",
@@ -235,7 +235,7 @@
   },
   {
     "path": "app/api/zoho/send/route.ts",
-    "line": 34,
+    "line": 38,
     "column": 36,
     "issue": "embedded-relation",
     "owner": "Release agreements maintainer",
@@ -289,7 +289,7 @@
   },
   {
     "path": "app/dashboard/admin-tools/analytics/page.tsx",
-    "line": 72,
+    "line": 73,
     "column": 37,
     "issue": "dynamic-object",
     "owner": "Dashboard administration maintainer",
@@ -298,7 +298,7 @@
   },
   {
     "path": "app/dashboard/admin-tools/analytics/page.tsx",
-    "line": 72,
+    "line": 73,
     "column": 37,
     "issue": "dynamic-projection",
     "owner": "Dashboard administration maintainer",
@@ -307,7 +307,7 @@
   },
   {
     "path": "app/dashboard/admin-tools/analytics/page.tsx",
-    "line": 505,
+    "line": 512,
     "column": 36,
     "issue": "embedded-relation",
     "owner": "Dashboard administration maintainer",
@@ -325,7 +325,7 @@
   },
   {
     "path": "lib/analytics/shared-report.ts",
-    "line": 199,
+    "line": 200,
     "column": 37,
     "issue": "dynamic-object",
     "owner": "Supabase access maintainer",
@@ -334,7 +334,7 @@
   },
   {
     "path": "lib/analytics/shared-report.ts",
-    "line": 199,
+    "line": 200,
     "column": 37,
     "issue": "dynamic-projection",
     "owner": "Supabase access maintainer",
@@ -343,7 +343,7 @@
   },
   {
     "path": "lib/analytics/shared-report.ts",
-    "line": 409,
+    "line": 410,
     "column": 46,
     "issue": "embedded-relation",
     "owner": "Supabase access maintainer",
@@ -406,7 +406,7 @@
   },
   {
     "path": "lib/integrations/game-platform/service.ts",
-    "line": 833,
+    "line": 851,
     "column": 45,
     "issue": "embedded-relation",
     "owner": "Game Platform integration maintainer",

@@ -17,8 +17,8 @@ export const DELETE = apiHandler(async (
     const supabase = createServerClient();
 
     // Get authenticated user
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) {
       throw new AuthError('NOT_AUTHENTICATED');
     }
 
@@ -35,7 +35,7 @@ export const DELETE = apiHandler(async (
     // Verify the team exists and user has access
     const query = supabase
       .from('teams')
-      .select('id, name, coach_id')
+      .select('id, name, coach_id, game_platform_id')
       .eq('id', id)
       .eq('coach_id', roster.ownerId);
 
@@ -43,6 +43,25 @@ export const DELETE = apiHandler(async (
 
     if (teamError || !team) {
       return apiError('NOT_FOUND', "Team not found or access denied", 404);
+    }
+
+    if (roster.actor === 'assistant') {
+      let remoteTeamId = team.game_platform_id ?? null;
+      if (remoteTeamId === null) {
+        const { data: mapping, error: mappingError } = await supabase
+          .from('game_platform_teams')
+          .select('synced_team_id')
+          .eq('team_id', id)
+          .maybeSingle();
+
+        if (mappingError) {
+          return apiError('INTERNAL_ERROR', 'Failed to verify Game Platform team status', 500);
+        }
+        remoteTeamId = mapping?.synced_team_id ?? null;
+      }
+      if (remoteTeamId !== null) {
+        return apiError('FORBIDDEN', 'Ask the head coach or an admin to delete this team.', 403);
+      }
     }
 
     // Validate that team has no members
@@ -59,31 +78,34 @@ export const DELETE = apiHandler(async (
       return apiError('INVALID_REQUEST', "Cannot delete team with members. Remove all members first.", 400);
     }
 
-    // Call MetaCTF API to delete team (before local deletion)
-    let gamePlatformSync: any = null;
-    try {
-      gamePlatformSync = await deleteTeamFromGamePlatform({
-        supabase,
-        teamId: id,
-      });
-    } catch (syncError: any) {
-      logger.error('Game Platform team deletion failed');
-      // Don't block local deletion if API fails - log and continue
-      gamePlatformSync = {
-        error: 'Could not complete the Game Platform team deletion',
-        status: 'api_error_continued'
-      };
+    // Head coaches and admins delete the platform team before the local team.
+    let gamePlatformSync = null;
+    if (roster.actor !== 'assistant') {
+      try {
+        gamePlatformSync = await deleteTeamFromGamePlatform({
+          supabase,
+          teamId: id,
+        });
+      } catch {
+        logger.error('Game Platform team deletion failed');
+        gamePlatformSync = {
+          error: 'Could not complete the Game Platform team deletion',
+          status: 'api_error_continued',
+        };
+      }
     }
 
-    // Delete the team
-    const { error: deleteError } = await supabase
-      .from('teams')
-      .delete()
-      .eq('id', id);
+    const deletion = supabase.from('teams').delete().eq('id', id);
+    const result = roster.actor === 'assistant'
+      ? await deletion.eq('coach_id', roster.ownerId).select('id').maybeSingle()
+      : await deletion;
 
-    if (deleteError) {
+    if (result.error) {
       logger.error('Database error:');
       return apiError('INVALID_REQUEST', "Failed to delete team", 400);
+    }
+    if (roster.actor === 'assistant' && !result.data) {
+      return apiError('NOT_FOUND', "Team not found or access denied", 404);
     }
 
     // Log the activity

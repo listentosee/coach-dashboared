@@ -306,4 +306,27 @@ GRANT EXECUTE ON FUNCTION public.end_assistant(uuid, uuid, text) TO coach_app, c
 GRANT EXECUTE ON FUNCTION public.admin_transfer_roster(uuid, uuid, uuid) TO coach_admin;
 GRANT EXECUTE ON FUNCTION public.admin_set_coach_access(uuid, uuid, text) TO coach_admin;
 
+
+-- These lifecycle audit rows are written by the workload functions above.
+DROP POLICY IF EXISTS authenticated_reserve_roster_audit_actions ON public.activity_logs;
+CREATE POLICY authenticated_reserve_roster_audit_actions ON public.activity_logs
+  AS RESTRICTIVE FOR INSERT TO authenticated
+  WITH CHECK (action NOT IN (
+    'coach_assistant_designated', 'coach_assistant_activated',
+    'coach_assistant_ended', 'admin_roster_transferred'
+  ));
+
+
+-- An assistant can delete a local team only before either sync binding exists.
+DROP POLICY IF EXISTS authenticated_restrict_assistant_synced_team_delete ON public.teams;
+CREATE POLICY authenticated_restrict_assistant_synced_team_delete ON public.teams
+  AS RESTRICTIVE FOR DELETE TO authenticated
+  USING (
+    public.roster_owner_id() = auth.uid()
+    OR (game_platform_id IS NULL AND NOT EXISTS (
+      SELECT 1 FROM public.game_platform_teams g
+      WHERE g.team_id = teams.id AND g.synced_team_id IS NOT NULL
+    ))
+  );
+
 COMMIT;

@@ -28,6 +28,8 @@ Success means: the roster is never without exactly one owning coach, no person k
 | D12 | Approved additions: the coach-access actions fail when their audit row cannot be written; the plan keeps team image paths working after a transfer. |
 | D13 | An assistant is approved by designation: the link becomes active when the assistant finishes registration, with no operator step. If the assistant is later promoted in a transfer, the transfer approves them and sets Monday Status to `Completed`. |
 | D14 | Scott, 2026-12-07: “A, skip sync.” Assistant team creation, edits and membership changes save locally. The head coach or an admin runs team sync and sends those changes to Game Platform. An assistant who requests sync is directed to the head coach or an admin. |
+| D15 | Scott, 2026-12-07: “A, block synced.” An assistant can delete an unsynced team locally. A synced team requires deletion by its head coach or an admin. |
+| D16 | Scott, 2026-12-07: “Yes, reserve them.” The authenticated browser role cannot insert the four feature audit actions. The assistant and transfer routines write them through the existing workload roles. |
 | D7 | The game platform (MetaCTF, now SkillBit) is rewriting its API. Scott will ask for a coach-reassignment endpoint. Until it exists the transfer moves our side only. |
 
 ## 3. FERPA basis

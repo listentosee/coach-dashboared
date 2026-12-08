@@ -329,7 +329,7 @@
 
 ### Task 8: Full verification
 
-**Files:** none new.
+**Files:** verification and compatibility fixes, including the approved D15 team deletion guard and D16 audit action reservation. The new deletion route and dashboard regressions cover the existing legacy session permissions and the fixed assistant response.
 
 **Risk:** normal.
 
@@ -341,7 +341,7 @@
 
 **Contract preservation:** N/A.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `Verify coach replacement and assistant access`
 
 - [ ] **Step 1: Run each command; fix what this branch broke; commit fixes separately.**
 

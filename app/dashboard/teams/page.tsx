@@ -708,7 +708,9 @@ function TeamsDashboard({ roster }: { roster: ActingRosterState }) {
           return newMembers;
         });
       } else {
-        alert('Failed to delete team');
+        const syncedTeamMessage = 'Ask the head coach or an admin to delete this team.';
+        const payload = response.status === 403 ? await response.json() : null;
+        alert(payload?.error?.message === syncedTeamMessage ? syncedTeamMessage : 'Failed to delete team');
       }
     } catch (error) {
       console.error('Error deleting team:', error);

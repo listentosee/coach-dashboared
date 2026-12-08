@@ -10311,7 +10311,7 @@
             {
               "path": "app/api/teams/[id]/route.ts",
               "line": 20,
-              "column": 38,
+              "column": 56,
               "check": "session-getUser"
             }
           ]
@@ -10648,7 +10648,7 @@
             {
               "path": "app/api/teams/[id]/route.ts",
               "line": 20,
-              "column": 38,
+              "column": 56,
               "check": "session-getUser"
             }
           ]
@@ -10830,7 +10830,7 @@
             {
               "path": "app/api/teams/[id]/route.ts",
               "line": 20,
-              "column": 38,
+              "column": 56,
               "check": "session-getUser"
             }
           ]
@@ -16812,7 +16812,7 @@
             {
               "path": "app/api/teams/[id]/route.ts",
               "line": 20,
-              "column": 38,
+              "column": 56,
               "check": "session-getUser"
             }
           ]
@@ -19997,7 +19997,7 @@
     "app/api/student/activate/route.ts": "0366867544e334f743559db1ec8bc211a9de54a3247c85872a0e4bec187a97f3",
     "app/api/teams/[id]/members/[competitor_id]/route.ts": "0d99a7dfb5cf74e387550cbb895ac36f661d07a188d8859feba16bacadbaa1ee",
     "app/api/teams/[id]/members/add/route.ts": "5982ba4b141c17187c80eeb6377dd9ef79529db28392ad4f48666e10b8ccc1a7",
-    "app/api/teams/[id]/route.ts": "02b36868ef2805d0efaf16459221c59d65b574bcffc13b2f7241fca86880b9d1",
+    "app/api/teams/[id]/route.ts": "ed09f730049799dbab7e594915a579fc4a8b978438a7627d19e8577d2600ce69",
     "app/api/teams/[id]/update/route.ts": "9eba7cdabdae8debdb5778484446683d0615844b85ce3a65fc8657fe1350e1a7",
     "app/api/teams/[id]/upload-image/route.ts": "b5c5dd983adf0c582387db29d64337a526b759d8d06796542a3a5f6ecbe7c8c4",
     "app/api/teams/create/route.ts": "41ddda86f784b9c3eb259a844a73fb793d9b5399c539d1df9eb19b33f6c321ac",

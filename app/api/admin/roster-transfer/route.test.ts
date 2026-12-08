@@ -89,7 +89,7 @@ class Query {
     return fields.every(([column, check]) => check(row[column]));
   }
 
-  private rows() {
+  private rows(): Row[] {
     const filters = { ...this.filters };
     if (this.session && this.table === 'profiles') {
       return [{ id: admin, role: adminRole, disabled_at: adminDisabledAt }]

@@ -582,4 +582,128 @@ BEGIN
 END;
 $test$;
 
+-- Both browser sessions use the authenticated database role, including admins.
+SET LOCAL ROLE authenticated;
+DO $test$
+DECLARE
+  actor_id uuid;
+  reserved_action text;
+BEGIN
+  FOREACH actor_id IN ARRAY ARRAY[
+    current_setting('roster_actions.spare')::uuid,
+    current_setting('roster_actions.admin')::uuid
+  ] LOOP
+    PERFORM set_config('request.jwt.claims',
+      jsonb_build_object('role', 'authenticated', 'sub', actor_id)::text, true);
+
+    INSERT INTO public.activity_logs (user_id, action, entity_type, entity_id, metadata)
+    VALUES (actor_id, 'team_created', 'teams', gen_random_uuid(), '{}'::jsonb);
+    IF NOT FOUND THEN RAISE EXCEPTION 'An ordinary authenticated audit insert was not recorded'; END IF;
+
+    FOREACH reserved_action IN ARRAY ARRAY[
+      'coach_assistant_designated', 'coach_assistant_activated',
+      'coach_assistant_ended', 'admin_roster_transferred'
+    ] LOOP
+      BEGIN
+        INSERT INTO public.activity_logs (user_id, action, entity_type, entity_id, metadata)
+        VALUES (actor_id, reserved_action, 'profiles', gen_random_uuid(), '{}'::jsonb);
+        RAISE EXCEPTION 'Authenticated session inserted reserved action %', reserved_action;
+      EXCEPTION WHEN insufficient_privilege THEN NULL;
+      END;
+    END LOOP;
+  END LOOP;
+END;
+$test$;
+RESET ROLE;
+
+DO $test$
+BEGIN
+  IF NOT EXISTS (
+    SELECT FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'activity_logs'
+      AND policyname = 'authenticated_reserve_roster_audit_actions'
+      AND permissive = 'RESTRICTIVE' AND cmd = 'INSERT'
+      AND roles = ARRAY['authenticated']::name[]
+  ) THEN
+    RAISE EXCEPTION 'Expected a restrictive INSERT policy for the authenticated role only';
+  END IF;
+  RAISE NOTICE 'Coach and admin sessions cannot insert the four reserved roster audit actions; ordinary and workload audit inserts pass.';
+END;
+$test$;
+
+-- The disposable replay lacks these legacy production grants. Both roll back.
+GRANT DELETE ON public.teams TO authenticated;
+GRANT SELECT ON public.game_platform_teams TO authenticated;
+
+DO $test$
+DECLARE
+  admin_id uuid := current_setting('roster_actions.admin')::uuid;
+  head_id uuid := current_setting('coach_access_test.head')::uuid;
+  assistant_id uuid := gen_random_uuid();
+  link_id uuid;
+  unsynced_team uuid := gen_random_uuid();
+  primary_bound_team uuid := gen_random_uuid();
+  mapping_bound_team uuid := gen_random_uuid();
+  ended_assistant_team uuid := gen_random_uuid();
+BEGIN
+  PERFORM set_config('request.jwt.claims', '{}', true);
+  INSERT INTO auth.users (id, email, invited_at, email_confirmed_at, raw_app_meta_data, raw_user_meta_data)
+  VALUES (assistant_id, assistant_id::text || '@fixture.invalid', now(), now(), '{"provider":"email"}', '{}');
+
+  INSERT INTO public.coach_assistants (head_coach_id, assistant_id, invited_email, status, activated_at)
+  VALUES (head_id, assistant_id, assistant_id::text || '@fixture.invalid', 'active', now())
+  RETURNING id INTO link_id;
+
+  INSERT INTO public.teams (id, coach_id, name, game_platform_id)
+  VALUES (unsynced_team, head_id, 'Unsynced deletion fixture', NULL),
+         (primary_bound_team, head_id, 'Primary binding fixture', 'fixture-primary'),
+         (mapping_bound_team, head_id, 'Mapping binding fixture', NULL),
+         (ended_assistant_team, head_id, 'Former assistant fixture', NULL);
+  INSERT INTO public.game_platform_teams (team_id, synced_team_id)
+  VALUES (unsynced_team, NULL), (mapping_bound_team, 'fixture-mapping');
+
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('role', 'authenticated', 'sub', assistant_id)::text, true);
+
+  DELETE FROM public.teams WHERE id = unsynced_team;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Active assistant could not delete an unsynced team'; END IF;
+
+  DELETE FROM public.teams WHERE id = primary_bound_team;
+  IF FOUND THEN RAISE EXCEPTION 'Active assistant deleted a team with a primary sync binding'; END IF;
+
+  DELETE FROM public.teams WHERE id = mapping_bound_team;
+  IF FOUND THEN RAISE EXCEPTION 'Active assistant deleted a team with a mapping sync binding'; END IF;
+
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('role', 'authenticated', 'sub', head_id)::text, true);
+  DELETE FROM public.teams WHERE id = primary_bound_team;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Head coach lost permission to delete a synced team'; END IF;
+
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('role', 'authenticated', 'sub', admin_id)::text, true);
+  DELETE FROM public.teams WHERE id = mapping_bound_team;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Admin lost permission to delete a synced team'; END IF;
+
+  RESET ROLE;
+  SET LOCAL ROLE coach_admin;
+  PERFORM set_config('request.jwt.claims', '{"role":"coach_admin"}', true);
+  PERFORM public.end_assistant(admin_id, link_id, 'admin');
+
+  RESET ROLE;
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('role', 'authenticated', 'sub', assistant_id)::text, true);
+  DELETE FROM public.teams WHERE id = ended_assistant_team;
+  IF FOUND THEN RAISE EXCEPTION 'Ended assistant deleted a team from the former roster'; END IF;
+
+  RESET ROLE;
+  IF NOT EXISTS (SELECT FROM public.teams WHERE id = ended_assistant_team)
+     OR EXISTS (SELECT FROM public.teams WHERE id IN (unsynced_team, primary_bound_team, mapping_bound_team)) THEN
+    RAISE EXCEPTION 'Team deletion fixture did not end in the expected state';
+  END IF;
+  RAISE NOTICE 'Authenticated DELETE: active assistant unsynced allowed, both sync bindings denied, head coach and admin allowed, ended assistant denied.';
+END;
+$test$;
+
 ROLLBACK;

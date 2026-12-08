@@ -26,8 +26,23 @@ async function readAssistant(signal?: AbortSignal): Promise<AssistantLink | null
 }
 
 export function AssistantCoachCard() {
-  const { actor } = useActingRoster();
-  return actor === 'coach' ? <AssistantDesignation /> : null;
+  const { actor, ownerName, school } = useActingRoster();
+  if (actor === 'coach') return <AssistantDesignation />;
+  if (actor !== 'assistant') return null;
+
+  // An assistant cannot designate anyone. Their card names the head coach instead.
+  return (
+    <Card className="bg-meta-card border-meta-border">
+      <CardHeader className="p-4 pb-2">
+        <CardTitle className="text-lg text-meta-light">Assistant coach</CardTitle>
+      </CardHeader>
+      <CardContent className="p-4 pt-0">
+        <p className="text-sm text-meta-light">
+          You are an assistant coach for {ownerName ?? 'your head coach'}{school ? ` at ${school}` : ''}.
+        </p>
+      </CardContent>
+    </Card>
+  );
 }
 
 function AssistantDesignation() {

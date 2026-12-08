@@ -6,11 +6,13 @@ import { AssistantCoachCard } from './assistant-coach-card';
 
 const fixture = vi.hoisted(() => ({
   actor: 'coach' as 'coach' | 'assistant' | 'admin' | null,
+  ownerName: null as string | null,
+  school: null as string | null,
   fetch: vi.fn(),
 }));
 
 vi.mock('@/lib/coaches/useActingRoster', () => ({
-  useActingRoster: () => ({ actor: fixture.actor }),
+  useActingRoster: () => ({ actor: fixture.actor, ownerName: fixture.ownerName, school: fixture.school }),
 }));
 
 const endpoint = '/api/coaches/assistant';
@@ -25,6 +27,8 @@ function submitDesignation(email = 'assistant@example.invalid') {
 describe('AssistantCoachCard', () => {
   beforeEach(() => {
     fixture.actor = 'coach';
+    fixture.ownerName = null;
+    fixture.school = null;
     fixture.fetch.mockReset();
     vi.stubGlobal('fetch', fixture.fetch);
   });
@@ -34,11 +38,33 @@ describe('AssistantCoachCard', () => {
     vi.unstubAllGlobals();
   });
 
-  it('does not display or load the designation card for an assistant', () => {
+  it('tells an assistant whose assistant they are, with no designation form and no request', () => {
+    fixture.actor = 'assistant';
+    fixture.ownerName = 'Roster Owner';
+    fixture.school = 'Fixture School';
+    render(<AssistantCoachCard />);
+
+    expect(screen.getByText('Assistant coach')).toBeTruthy();
+    expect(screen.getByText('You are an assistant coach for Roster Owner at Fixture School.')).toBeTruthy();
+    expect(screen.queryByLabelText('Assistant email')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(fixture.fetch).not.toHaveBeenCalled();
+  });
+
+  it('falls back to a plain sentence when the head coach name and school are unavailable', () => {
     fixture.actor = 'assistant';
     render(<AssistantCoachCard />);
 
-    expect(screen.queryByText('Assistant coach')).toBeNull();
+    expect(screen.getByText('You are an assistant coach for your head coach.')).toBeTruthy();
+  });
+
+  it('shows no card to an admin or before the roster resolves', () => {
+    for (const actor of ['admin', null] as const) {
+      fixture.actor = actor;
+      render(<AssistantCoachCard />);
+      expect(screen.queryByText('Assistant coach')).toBeNull();
+      cleanup();
+    }
     expect(fixture.fetch).not.toHaveBeenCalled();
   });
 

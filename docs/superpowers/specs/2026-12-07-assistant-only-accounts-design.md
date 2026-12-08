@@ -63,7 +63,7 @@ Because both the Auth row and the profile row move to the retired address, `auth
 | `profiles.released_email` | Nullable text. The address a retired assistant account used. Non-null marks the account as retired. |
 | `retired-<profile id>@cyber-guild.org` | The retired sign-in address. |
 | `lib/coaches/retire-assistant.ts` | Shared helper for the Auth half and its rollback. |
-| `public.retire_assistant_profile(uuid)` | Added with the plan on 2026-12-08, awaiting Scott's approval. One invoker SQL function for the database half, called by the three link-ending functions so the five column changes are written once. |
+| `public.retire_assistant_profile(uuid)` | Added with the plan; approved by Scott 2026-12-08 ("Approve the plan"). One invoker SQL function for the database half, called by the three link-ending functions so the five column changes are written once. |
 
 ### 4.3 Paths that end a link
 

@@ -20084,7 +20084,7 @@
     "lib/integrations/monday/board-mapper.ts": "88738e17415178afc297ce22d986ec44aa096450ca8bcd0566a876a405f67760",
     "lib/integrations/monday/coach-columns.ts": "2d7414af398c73f9d232bf2a051ecd4345a34f7f111748fd6405688cfe190fb6",
     "lib/integrations/monday/errors.ts": "b7be0d270ed21f4b43f0859291e22fe90716e3bdaa7e182bcf0ca17ccf65335e",
-    "lib/integrations/sendgrid/send-email-alert.ts": "18010a76c92ab287f18d75d3b3e535efe4d3db2bde549c7183f32ee7a7bc5b46",
+    "lib/integrations/sendgrid/send-email-alert.ts": "79a8dfb196c39fee5dc5dd6838b71b45f78aaffa090e6671c0ed1a62d5ea033c",
     "lib/integrations/zoho/oauth.ts": "55f3f432d199a87d2a8280952082276d059a507883135fdfb6d6bd23f02b3ecf",
     "lib/jobs/env.ts": "3743d00fb1cbc5b3bf2b9fb30d8be5ac6c88ab81b772c556fa37488ac8e3eb75",
     "lib/jobs/handlers/adminAlertDispatch.ts": "be6b8d197b08cca86889e073bf48419126b5d2345f015e023a7bf7549c76021e",

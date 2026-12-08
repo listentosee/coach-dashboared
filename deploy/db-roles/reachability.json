@@ -139,7 +139,7 @@
     },
     {
       "path": "app/api/certificates/fillout/webhook/route.ts",
-      "line": 479,
+      "line": 480,
       "column": 65,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -2740,7 +2740,7 @@
       "origins": [
         {
           "path": "app/api/certificates/fillout/webhook/route.ts",
-          "line": 479,
+          "line": 480,
           "column": 65,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -2751,7 +2751,7 @@
       "ingresses": [
         {
           "path": "app/api/certificates/fillout/webhook/route.ts",
-          "line": 391,
+          "line": 392,
           "column": 1,
           "entry": "POST",
           "evidence": []
@@ -2783,7 +2783,7 @@
       "origins": [
         {
           "path": "app/api/certificates/fillout/webhook/route.ts",
-          "line": 479,
+          "line": 480,
           "column": 65,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -2794,7 +2794,7 @@
       "ingresses": [
         {
           "path": "app/api/certificates/fillout/webhook/route.ts",
-          "line": 391,
+          "line": 392,
           "column": 1,
           "entry": "POST",
           "evidence": []
@@ -2803,7 +2803,7 @@
     },
     {
       "path": "app/api/certificates/fillout/webhook/route.ts",
-      "line": 334,
+      "line": 335,
       "column": 40,
       "kind": "table",
       "object": "public.survey_results",
@@ -2831,7 +2831,7 @@
       "origins": [
         {
           "path": "app/api/certificates/fillout/webhook/route.ts",
-          "line": 479,
+          "line": 480,
           "column": 65,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -2842,7 +2842,7 @@
       "ingresses": [
         {
           "path": "app/api/certificates/fillout/webhook/route.ts",
-          "line": 391,
+          "line": 392,
           "column": 1,
           "entry": "POST",
           "evidence": []
@@ -8354,7 +8354,7 @@
         },
         {
           "path": "app/api/certificates/fillout/webhook/route.ts",
-          "line": 479,
+          "line": 480,
           "column": 65,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -8480,7 +8480,7 @@
         },
         {
           "path": "app/api/certificates/fillout/webhook/route.ts",
-          "line": 391,
+          "line": 392,
           "column": 1,
           "entry": "POST",
           "evidence": []
@@ -16730,7 +16730,7 @@
         },
         {
           "path": "app/api/certificates/fillout/webhook/route.ts",
-          "line": 391,
+          "line": 392,
           "column": 1,
           "entry": "POST",
           "evidence": []
@@ -20204,7 +20204,7 @@
     "app/api/auth/set-password/route.ts": "697054817f0478bcdcea01e2ea599a67ec650401f3aeb1e6a2dd492f737472cd",
     "app/api/certificates/claim/[token]/status/route.ts": "a0b65c47ec9204449b05117fa383e5b6c662489024f6155c25dd96fdb6e3f8e3",
     "app/api/certificates/download/[token]/route.ts": "9c7a3f0ecc62c7fa5823bad72477b1e1ed0de9a009660dd39a0335d333ac282a",
-    "app/api/certificates/fillout/webhook/route.ts": "16a29cde14dbbb314416f194f566593eec55c26a4e70c88e645de0fe26e2fedf",
+    "app/api/certificates/fillout/webhook/route.ts": "29f09d3ac48aeb2ba8ee10c7071e881c81631ecc919ab398548fc6e0c84ecac1",
     "app/api/coach-reports/work-based-learning-hours/export/route.ts": "61535661ef68495364c1648e23fef8fefd548173026f9147b588fda894a2743f",
     "app/api/coach-reports/work-based-learning-hours/route.ts": "b2af9c9d28ed969c2bd453f0da3582e3f5eafc574742a75b261020d333bd04e1",
     "app/api/coaches/acting-roster/route.ts": "de23b201d17604f9ef8757958ee9f439c314d13c59c2f380ed82d070e2e17847",

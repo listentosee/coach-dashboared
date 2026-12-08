@@ -79,6 +79,19 @@ it('keeps storing an authenticated submission if the Fillout provider fails afte
   expect(providerCall).toHaveBeenCalledOnce();
 });
 
+it('stores the answers without URL parameters or the raw provider payload', async () => {
+  const response = await POST(request(query, { 'x-webhook-secret': token }, {
+    questions: [{ name: 'fixture-question', value: 'fixture-answer' }],
+    urlParameters: [{ name: 'claim_token', value: 'fixture-claim' }],
+  }));
+  expect(response.status).toBe(200);
+  const stored = mocks.upsert.mock.calls[0][0].results_jsonb;
+  expect(Object.keys(stored).sort()).toEqual(['enriched_from_api', 'submission']);
+  expect(stored.submission.questions).toHaveLength(1);
+  expect(stored.submission).not.toHaveProperty('urlParameters');
+  expect(JSON.stringify(stored)).not.toContain('fixture-claim');
+});
+
 it('rejects an oversized declared payload before acquiring the verifier', async () => {
   const response = await POST(request(query, {
     'x-fillout-webhook-secret': token,

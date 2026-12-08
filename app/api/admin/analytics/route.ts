@@ -6,6 +6,8 @@ import { ApiException, AuthError } from '@/lib/errors';
 import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
+import { fetchAllRows } from '@/lib/supabase/fetch-all-rows'
+import { countSentAgreementCompetitors } from '@/lib/analytics/sent-agreements'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,12 +28,14 @@ export const GET = apiHandler(async (req: NextRequest) => {
     const openAssistantIds = await loadOpenAssistantIds(workload)
 
     // Coaches list
-    const { data: coaches } = await excludeDisabledCoaches(
-      supabase
-        .from('profiles')
-        .select('id, full_name, email')
-        .eq('role', 'coach'),
-    ).order('full_name')
+    const coaches = await fetchAllRows<{ id: string; full_name: string | null; email: string | null }>(() =>
+      excludeDisabledCoaches(
+        supabase
+          .from('profiles')
+          .select('id, full_name, email', { count: 'exact' })
+          .eq('role', 'coach'),
+      ).order('full_name').order('id'),
+    )
 
     // Helper to count competitors by optional filters
     const countCompetitors = async (filters: Record<string, any>) => {
@@ -69,27 +73,12 @@ export const GET = apiHandler(async (req: NextRequest) => {
     if (coachId) compQ = compQ.eq('coach_id', coachId)
     const { count: completeRelease } = await compQ
 
-    // Sent: agreements exist but not completed; optionally filter by coach via competitor_ids
-    let competitorIds: string[] | undefined = undefined
-    if (coachId) {
-      const { data: idRows } = await supabase.from('competitors').select('id').eq('coach_id', coachId)
-      competitorIds = (idRows || []).map(r => r.id)
-    }
-    let aQ = supabase.from('agreements').select('competitor_id, manual_completed_at, zoho_completed')
-    if (competitorIds && competitorIds.length > 0) aQ = aQ.in('competitor_id', competitorIds)
-    const { data: aRows } = await aQ
-    const sentIds = new Set((aRows || []).filter(a => !a.manual_completed_at && !(a as any).zoho_completed).map(a => a.competitor_id))
-    let sentCount = 0
-    if (sentIds.size > 0) {
-      let sc = supabase.from('competitors').select('id', { count: 'exact', head: true }).in('id', Array.from(sentIds))
-      if (coachId) sc = sc.eq('coach_id', coachId)
-      const { count } = await sc
-      sentCount = count || 0
-    }
+    // Sent: agreements exist but not completed, limited to the selected coach's competitors
+    const sentCount = await countSentAgreementCompetitors(supabase, coachId)
     const notStarted = (competitorTotal || 0) - (completeRelease || 0) - (sentCount || 0)
 
     return NextResponse.json(success({
-      coaches: (coaches || []).filter(coach => !openAssistantIds.has(coach.id)),
+      coaches: coaches.filter(coach => !openAssistantIds.has(coach.id)),
       totals: {
         coachCount: (coachCount || 0),
         competitorCount: competitorTotal || 0,

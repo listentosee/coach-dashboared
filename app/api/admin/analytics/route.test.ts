@@ -41,6 +41,7 @@ function from(table: string) {
     or: () => query,
     order: () => query,
     limit: async () => data(),
+    range: async () => data(),
     single: fixtures.verifiedRole,
     then: (resolve: (result: unknown) => void) => resolve(data()),
   };

@@ -1,6 +1,7 @@
 import { excludeDisabledCoaches } from '@/lib/coaches/disabled';
 import { countRosterCoaches, loadOpenAssistantIds } from '@/lib/coaches/roster-coach-count';
 import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
+import { fetchAllRows, fetchAllRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import type { DemographicChartConfig } from '@/components/dashboard/admin/demographic-charts';
 
 type ActivityBucket = 'school_day' | 'weekday_before_school' | 'weekday_after_school' | 'weekend' | 'unknown';
@@ -61,16 +62,6 @@ export type SharedAnalyticsReport = {
   flashParticipantCount: number;
   flashEntryCount: number;
 };
-
-interface ServiceSupabaseLike {
-  from: (table: string) => {
-    select: (columns: string) => {
-      in: (column: string, values: string[]) => {
-        range: (from: number, to: number) => Promise<{ data: any[] | null; error: any }>;
-      };
-    };
-  };
-}
 
 const pacificActivityFormatter = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Los_Angeles',
@@ -171,51 +162,6 @@ function buildChartData(
     .sort((a, b) => b.value - a.value);
 }
 
-async function fetchAllRowsByIds<T>({
-  client,
-  table,
-  columns,
-  idColumn,
-  ids,
-  chunkSize = 50,
-  pageSize = 1000,
-}: {
-  client: ServiceSupabaseLike;
-  table: string;
-  columns: string;
-  idColumn: string;
-  ids: string[];
-  chunkSize?: number;
-  pageSize?: number;
-}): Promise<T[]> {
-  if (!ids.length) return [];
-
-  const rows: T[] = [];
-
-  for (let chunkStart = 0; chunkStart < ids.length; chunkStart += chunkSize) {
-    const chunk = ids.slice(chunkStart, chunkStart + chunkSize);
-    let from = 0;
-
-    while (true) {
-      const { data, error } = await client
-        .from(table)
-        .select(columns)
-        .in(idColumn, chunk)
-        .range(from, from + pageSize - 1);
-
-      if (error) throw error;
-
-      const page = (data || []) as T[];
-      rows.push(...page);
-
-      if (page.length < pageSize) break;
-      from += pageSize;
-    }
-  }
-
-  return rows;
-}
-
 export async function buildSharedAnalyticsReport(): Promise<SharedAnalyticsReport> {
   const supabase = getServiceRoleSupabaseClient();
 
@@ -223,28 +169,41 @@ export async function buildSharedAnalyticsReport(): Promise<SharedAnalyticsRepor
     coachCount,
     { count: competitorCount },
     { count: teamCount },
-    { data: schoolRows },
-    { data: demographicData },
-    { data: allCompetitors },
-    { data: agreementsData },
+    schoolRows,
+    demographicData,
+    allCompetitors,
+    agreementsData,
   ] = await Promise.all([
     loadOpenAssistantIds(supabase).then(ids => countRosterCoaches(supabase, ids)),
     supabase.from('competitors').select('id', { count: 'exact', head: true }),
     supabase.from('teams').select('id', { count: 'exact', head: true }),
-    excludeDisabledCoaches(
-      supabase
-        .from('profiles')
-        .select('id, full_name, email, school_name, division, school_geo')
-        .eq('role', 'coach'),
+    fetchAllRows<unknown>(() =>
+      excludeDisabledCoaches(
+        supabase
+          .from('profiles')
+          .select('id, full_name, email, school_name, division, school_geo', { count: 'exact' })
+          .eq('role', 'coach'),
+      ).order('id'),
     ),
-    supabase
-      .from('competitors')
-      .select('gender, race, ethnicity, level_of_technology, years_competing, division, program_track')
-      .in('status', ['profile', 'in_the_game_not_compliant', 'complete', 'compliance']),
-    supabase
-      .from('competitors')
-      .select('id, division, program_track, game_platform_id, status, participation_agreement_date, media_release_date'),
-    supabase.from('agreements').select('competitor_id, manual_completed_at, zoho_completed'),
+    fetchAllRows<unknown>(() =>
+      supabase
+        .from('competitors')
+        .select('gender, race, ethnicity, level_of_technology, years_competing, division, program_track', { count: 'exact' })
+        .in('status', ['profile', 'in_the_game_not_compliant', 'complete', 'compliance'])
+        .order('id'),
+    ),
+    fetchAllRows<unknown>(() =>
+      supabase
+        .from('competitors')
+        .select('id, division, program_track, game_platform_id, status, participation_agreement_date, media_release_date', { count: 'exact' })
+        .order('id'),
+    ),
+    fetchAllRows<unknown>(() =>
+      supabase
+        .from('agreements')
+        .select('competitor_id, manual_completed_at, zoho_completed', { count: 'exact' })
+        .order('id'),
+    ),
   ]);
 
   const schoolMapPoints: SharedSchoolMapPoint[] = ((schoolRows || []) as Array<{
@@ -407,15 +366,18 @@ export async function buildSharedAnalyticsReport(): Promise<SharedAnalyticsRepor
     notStarted: Math.max((competitorCount || 0) - completeRelease - sentIds.size, 0),
   };
 
-  const { data: competitorTeamRows } = await supabase
-    .from('competitors')
-    .select(`
-      id,
-      division,
-      program_track,
-      game_platform_id,
-      team_members(team_id, teams(id, division))
-    `);
+  const competitorTeamRows = await fetchAllRows<unknown>(() =>
+    supabase
+      .from('competitors')
+      .select(`
+        id,
+        division,
+        program_track,
+        game_platform_id,
+        team_members(team_id, teams(id, division))
+      `, { count: 'exact' })
+      .order('id'),
+  );
 
   const platformCompetitors = ((competitorTeamRows || []) as unknown) as Array<{
     id: string;
@@ -434,19 +396,23 @@ export async function buildSharedAnalyticsReport(): Promise<SharedAnalyticsRepor
   let platformStatsRows: Array<{ competitor_id: string; challenges_completed: number | null }> = [];
 
   if (platformCompetitorIds.length) {
-    const [{ data: mappingData }, { data: statsData }] = await Promise.all([
-      supabase
-        .from('game_platform_profiles')
-        .select('competitor_id, synced_user_id')
-        .in('competitor_id', platformCompetitorIds),
-      supabase
-        .from('game_platform_stats')
-        .select('competitor_id, challenges_completed')
-        .in('competitor_id', platformCompetitorIds),
+    // The report covers every competitor, so read both tables whole instead of
+    // sending every competitor id in the request URL.
+    [platformMappings, platformStatsRows] = await Promise.all([
+      fetchAllRows<typeof platformMappings[number]>(() =>
+        supabase
+          .from('game_platform_profiles')
+          .select('competitor_id, synced_user_id', { count: 'exact' })
+          .not('competitor_id', 'is', null)
+          .order('id'),
+      ),
+      fetchAllRows<typeof platformStatsRows[number]>(() =>
+        supabase
+          .from('game_platform_stats')
+          .select('competitor_id, challenges_completed', { count: 'exact' })
+          .order('id'),
+      ),
     ]);
-
-    platformMappings = (mappingData || []) as typeof platformMappings;
-    platformStatsRows = (statsData || []) as typeof platformStatsRows;
   }
 
   const syncedUserIdByCompetitorId = new Map<string, string>();
@@ -496,20 +462,20 @@ export async function buildSharedAnalyticsReport(): Promise<SharedAnalyticsRepor
 
   if (syncedUserIds.length) {
     const [solvesData, flashData] = await Promise.all([
-      fetchAllRowsByIds<typeof platformChallengeSolves[number]>({
-        client: supabase as unknown as ServiceSupabaseLike,
-        table: 'game_platform_challenge_solves',
-        columns: 'synced_user_id, challenge_category, solved_at',
-        idColumn: 'synced_user_id',
-        ids: syncedUserIds,
-      }),
-      fetchAllRowsByIds<typeof platformFlashEvents[number]>({
-        client: supabase as unknown as ServiceSupabaseLike,
-        table: 'game_platform_flash_ctf_events',
-        columns: 'synced_user_id, event_id, started_at',
-        idColumn: 'synced_user_id',
-        ids: syncedUserIds,
-      }),
+      fetchAllRowsByIds<typeof platformChallengeSolves[number]>(syncedUserIds, (chunk) =>
+        supabase
+          .from('game_platform_challenge_solves')
+          .select('synced_user_id, challenge_category, solved_at', { count: 'exact' })
+          .in('synced_user_id', chunk)
+          .order('id'),
+      ),
+      fetchAllRowsByIds<typeof platformFlashEvents[number]>(syncedUserIds, (chunk) =>
+        supabase
+          .from('game_platform_flash_ctf_events')
+          .select('synced_user_id, event_id, started_at', { count: 'exact' })
+          .in('synced_user_id', chunk)
+          .order('id'),
+      ),
     ]);
 
     platformChallengeSolves = solvesData;

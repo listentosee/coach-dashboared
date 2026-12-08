@@ -76,4 +76,6 @@ export default withSentryConfig(nextConfig, {
   // On Vercel the SDK otherwise generates a public /sentry-tunnel route and a
   // rewrite to it. This app adds no public routes for monitoring.
   tunnelRoute: false,
+  // The build plugin otherwise reports its own errors and timings to Sentry.
+  telemetry: false,
 })

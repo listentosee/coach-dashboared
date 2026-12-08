@@ -1,6 +1,6 @@
 # An assistant account is only ever an assistant
 
-**Date:** 2026-12-07 · **Status:** Draft for Scott's review · **Path:** architectural · **Follows:** PR #219 (`2026-12-07-coach-replacement-and-assistant-coach-design.md`), #223, #224
+**Date:** 2026-12-07 · **Status:** Approved by Scott 2026-12-08 (answers in §7) · **Path:** architectural · **Follows:** PR #219 (`2026-12-07-coach-replacement-and-assistant-coach-design.md`), #223, #224
 
 ## 1. Intent
 
@@ -17,7 +17,7 @@ Today an account can move between the two roles: a head coach can turn an existi
 | # | Decision | Source |
 |---|---|---|
 | E1 | An assistant is added only by invitation. The invited address must not belong to an account that has finished registration. Direct designation of an existing coach is removed. | Scott: "An assistant should only always be an assistant." |
-| E2 | Ending an active assistant link, by any path, disables the assistant's account in the same operation. | Scott: "It should disable them so they cannot access the system." The "any path" reading is mine; see §7 Q1. |
+| E2 | Ending an active assistant link, by any path, disables the assistant's account in the same operation. | Scott: "It should disable them so they cannot access the system." Scott confirmed "any path" on 2026-12-08 (§7 Q1). |
 | E3 | A roster transfer no longer promotes the assistant. The recipient is always an approved full coach. This replaces D6 and the second sentence of D13 in the #219 spec. | Scott: "register as a full coach [who] can transition to hold the head coach account." |
 | E4 | A disabled assistant account gives up its email address. The old record keeps its UUID, history and audit rows. The same address can then register a new account, as a full coach or by a new invitation. | Scott: "uniqueness is the UUID." |
 | E5 | A retired assistant account cannot be enabled again. The person registers again. | Mine, follows from E4: the address may already belong to a new account. |
@@ -57,6 +57,7 @@ Because both the Auth row and the profile row move to the retired address, `auth
 | `profiles.released_email` | Nullable text. The address a retired assistant account used. Non-null marks the account as retired. |
 | `retired-<profile id>@cyber-guild.org` | The retired sign-in address. |
 | `lib/coaches/retire-assistant.ts` | Shared helper for the Auth half and its rollback. |
+| `public.retire_assistant_profile(uuid)` | Added with the plan on 2026-12-08, awaiting Scott's approval. One invoker SQL function for the database half, called by the three link-ending functions so the five column changes are written once. |
 
 ### 4.3 Paths that end a link
 
@@ -130,7 +131,7 @@ Not yet proven, and the first task of the plan (local stack, before any other co
 
 ## 6. Scope, data and testing
 
-**Migration.** One new migration: add `profiles.released_email` with column grants for `coach_app` and `coach_admin` only; replace `designate_assistant`, `end_assistant`, `admin_set_coach_access` and `admin_transfer_roster`; drop `designate_assistant(uuid, text, uuid)`. **Merging it applies it to production.** It is replayed locally with `supabase db reset` first.
+**Migration.** One new migration: add `profiles.released_email`; replace `designate_assistant`, `end_assistant`, `admin_set_coach_access` and `admin_transfer_roster`; drop `designate_assistant(uuid, text, uuid)`. **Merging it applies it to production.** It is replayed locally with `supabase db reset` first. The new column needs no grant statement: production (checked 2026-12-08) gives `coach_app` and `coach_admin` table-level `INSERT, SELECT, UPDATE` on `profiles`, and `authenticated` table-level `SELECT` only, with `INSERT` and `UPDATE` on named columns. So the workload roles can write `released_email`, a browser session can read it only on rows its existing row policies allow (the Assist Coach list needs that), and no browser session can write it.
 
 **Existing rows** (production, 2026-12-07): one active link (the `scott+ast2` test); two accounts whose links were ended earlier and are still enabled and approved with no roster; one promoted account that now owns a roster. The migration changes none of them, because the Auth half cannot run in SQL. See §7 Q2.
 
@@ -142,6 +143,6 @@ Not yet proven, and the first task of the plan (local stack, before any other co
 
 ## 7. Questions for Scott
 
-1. **E2 scope.** Should a transfer and a head-coach disable also disable the assistant, as §4.3 has it? Recommended: yes, one rule for every path.
-2. **The two older enabled accounts with ended links.** Leave them, or have an admin disable them by hand after this ships? Recommended: I list them for you after merge and you decide; my guess, unverified, is that both are test accounts.
-3. **Names in §4.2.** Approve or change.
+1. **E2 scope.** Should a transfer and a head-coach disable also disable the assistant, as §4.3 has it? **Answer (2026-12-08): Yes.**
+2. **The two older enabled accounts with ended links.** Leave them, or have an admin disable them by hand after this ships? **Answer (2026-12-08): disable by hand after.** That is the ordinary Disable in Assist Coach: the account keeps its email and can be enabled again.
+3. **Names in §4.2.** **Answer (2026-12-08): approved.**

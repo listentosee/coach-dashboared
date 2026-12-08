@@ -96,10 +96,11 @@ export function JobQueueTable({ jobs, initialStatus = "all" }: JobQueueTableProp
     return jobs.filter((job) => getEffectiveStatus(job, now) === statusFilter);
   }, [jobs, now, statusFilter]);
 
-  const isCancelled = (job: JobQueueRow) => getEffectiveStatus(job, now) === "cancelled";
-  const getMutedClass = (job: JobQueueRow) => (isCancelled(job) ? "opacity-40 saturate-0" : "");
+  const columns = useMemo<ColumnDef<JobQueueRow>[]>(() => {
+    const isCancelled = (job: JobQueueRow) => getEffectiveStatus(job, now) === "cancelled";
+    const getMutedClass = (job: JobQueueRow) => (isCancelled(job) ? "opacity-40 saturate-0" : "");
 
-  const columns = useMemo<ColumnDef<JobQueueRow>[]>(() => [
+    return [
     {
       accessorKey: "id",
       header: "Job ID",
@@ -256,7 +257,8 @@ export function JobQueueTable({ jobs, initialStatus = "all" }: JobQueueTableProp
         </div>
       ),
     },
-  ], [now]);
+  ];
+  }, [now]);
 
   const getRowClassName = (job: JobQueueRow) => {
     const status = getEffectiveStatus(job, now);

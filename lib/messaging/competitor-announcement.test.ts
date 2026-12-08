@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { resolveRecipients } from './competitor-announcement';
 
 // --------------------------------------------------------------------------
@@ -6,9 +6,14 @@ import { resolveRecipients } from './competitor-announcement';
 // --------------------------------------------------------------------------
 
 function createMockClient(rows: Record<string, unknown>[], error: { message: string } | null = null) {
+  // The query is a chain of filters that is awaited at the end, so every filter
+  // returns the chain and the chain itself resolves to the result.
   const chain = {
     select: vi.fn().mockReturnThis(),
-    not: vi.fn().mockResolvedValue({ data: rows, error }),
+    eq: vi.fn().mockReturnThis(),
+    not: vi.fn().mockReturnThis(),
+    then: (resolve: (value: { data: typeof rows; error: typeof error }) => unknown) =>
+      Promise.resolve({ data: rows, error }).then(resolve),
   };
   return { from: vi.fn().mockReturnValue(chain), _chain: chain } as any;
 }
@@ -94,6 +99,24 @@ describe('resolveRecipients', () => {
 
     expect(result.recipients).toHaveLength(0);
     expect(result.skipped).toHaveLength(0);
+  });
+
+  it('limits the default audience to active competitors on the game platform', async () => {
+    const client = createMockClient([]);
+
+    await resolveRecipients(client);
+
+    expect(client._chain.eq).toHaveBeenCalledWith('is_active', true);
+    expect(client._chain.not).toHaveBeenCalledWith('game_platform_id', 'is', null);
+  });
+
+  it('keeps every active competitor for the "all" audience and filters by coach', async () => {
+    const client = createMockClient([]);
+
+    await resolveRecipients(client, { audience: 'all', coachId: 'coach-1' });
+
+    expect(client._chain.not).not.toHaveBeenCalled();
+    expect(client._chain.eq).toHaveBeenCalledWith('coach_id', 'coach-1');
   });
 
   it('throws on Supabase query error', async () => {

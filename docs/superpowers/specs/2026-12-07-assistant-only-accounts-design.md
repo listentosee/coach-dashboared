@@ -126,12 +126,14 @@ Leveraged components: Supabase Auth Admin (through `@supabase/auth-js` 2.69.1), 
 Custom mechanisms approved:
 - none
 
-Not yet proven, and the first task of the plan (local stack, before any other code): that an Admin email update to the retired address is accepted; that the original address can then start a new registration by OTP; that no "email changed" notice is sent to the original address; that the ban and address can be restored. If any fails, stop and return to this design.
+**Proven in production 2026-12-08** (see "Proof" below), except restoring the ban and address, which only mocked tests cover. Original note: not yet proven, and the first task of the plan (local stack, before any other code): that an Admin email update to the retired address is accepted; that the original address can then start a new registration by OTP; that no "email changed" notice is sent to the original address; that the ban and address can be restored. If any fails, stop and return to this design.
 
 
 ### Proof, 2026-12-08
 
 The local Auth observations below are background. Auth proof comes from the production check in Step 1 of [After merge](../plans/2026-12-08-assistant-only-accounts.md#after-merge-controller-and-scott-not-an-implementer-task).
+
+**Production check, 2026-12-08, after PR #227 (steps 1 and 2 of After merge).** Proven in production on 2026-12-08 with synthetic accounts after PR #227: a head coach removed an active assistant; Auth then held the retired address with the confirmation time unchanged, a ban, no pending email change and the identity row on the retired address; the profile held `released_email`, was disabled and unapproved, and had no Monday item ID; the link was ended with one `coach_assistant_ended` audit row marked `assistant_disabled`; sign-in with the original address failed with the generic error; no email-change notice reached the original inbox. The same address was then invited again and registered through the short form: a new Auth account and profile with a different ID took the address, the link became active, and the new profile reused the released Monday item ID. Steps 3 to 5 of After merge are still open.
 
 The Auth proof passed on a bare local stack with Supabase CLI 2.75.0 and GoTrue `v2.186.0`. The stack used default local ports and contained zero repository migrations or seeds. The profile reuse assertion is in Task 2.
 

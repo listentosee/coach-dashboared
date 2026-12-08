@@ -20,13 +20,13 @@ Success means: the roster is never without exactly one owning coach, no person k
 | D3 | Transfer to a coach, and assignment and deactivation of a coach or assistant coach, are all recorded in the audit log. |
 | D4 | Only an admin performs a roster transfer. |
 | D5 | One role only: an account is a head coach or an assistant to exactly one head coach, never both. No roster switcher for coaches. |
-| D6 | At transfer the admin chooses: the current assistant may be the replacement (promotion). Otherwise the assistant link ends and the new head coach designates their own. |
+| D6 | At transfer the admin chooses: the current assistant may be the replacement (promotion). Otherwise the assistant link ends and the new head coach designates their own. Superseded 2026-12-08 by E3 in [the assistant-only accounts design](2026-12-07-assistant-only-accounts-design.md#2-decisions). |
 | D8 | A roster can be transferred only to a coach with an empty roster. Merging rosters is not in this sprint ("No, not yet"). |
 | D9 | Assistants stay in coach messaging and are left out of the coach count. |
 | D10 | The release PDFs do not name the coach. They name only the Mayors Cup program and cover only the media release. A replacement or an assistant needs no new releases. |
 | D11 | An assistant's registration creates the Monday item with Status `Ast. Coach` and sends the fee-waived confirmation. |
 | D12 | Approved additions: the coach-access actions fail when their audit row cannot be written; the plan keeps team image paths working after a transfer. |
-| D13 | An assistant is approved by designation: the link becomes active when the assistant finishes registration, with no operator step. If the assistant is later promoted in a transfer, the transfer approves them and sets Monday Status to `Completed`. |
+| D13 | An assistant is approved by designation: the link becomes active when the assistant finishes registration, with no operator step. If the assistant is later promoted in a transfer, the transfer approves them and sets Monday Status to `Completed`. Superseded 2026-12-08 by E3 in [the assistant-only accounts design](2026-12-07-assistant-only-accounts-design.md#2-decisions). |
 | D14 | Scott, 2026-12-07: “A, skip sync.” Assistant team creation, edits and membership changes save locally. The head coach or an admin runs team sync and sends those changes to Game Platform. An assistant who requests sync is directed to the head coach or an admin. |
 | D15 | Scott, 2026-12-07: “A, block synced.” An assistant can delete an unsynced team locally. A synced team requires deletion by its head coach or an admin. |
 | D16 | Scott, 2026-12-07: “Yes, reserve them.” The authenticated browser role cannot insert the four feature audit actions. The assistant and transfer routines write them through the existing workload roles. |

@@ -252,3 +252,42 @@ describe('coach registration form v2', () => {
     expect(schoolValues.email).toBe('fixture@example.test')
   })
 })
+
+describe('assistant coach registration form', () => {
+  const answers = {
+    assistant: true, firstName: ' Fixture ', lastName: 'Assistant', email: 'ASSISTANT@EXAMPLE.INVALID',
+    mobileNumber: '', allStudentsOver18: false, liveScanCompleted: true, mandatedReporterCompleted: true,
+  }
+
+  it('accepts names, email, phone and the safeguard answers alone', async () => {
+    const { assistantRegistrationSchema } = await import('./coach-registration')
+    expect(assistantRegistrationSchema.parse(answers)).toEqual({
+      ...answers, firstName: 'Fixture', email: 'assistant@example.invalid',
+    })
+  })
+
+  it('requires both safeguards unless all students are over 18, and clears them when they are', async () => {
+    const { assistantRegistrationSchema } = await import('./coach-registration')
+    const missing = assistantRegistrationSchema.safeParse({ ...answers, liveScanCompleted: false, mandatedReporterCompleted: false })
+    expect(missing.success).toBe(false)
+    expect(missing.error?.issues.map(issue => issue.path[0])).toEqual(['liveScanCompleted', 'mandatedReporterCompleted'])
+    expect(assistantRegistrationSchema.parse({ ...answers, allStudentsOver18: true })).toMatchObject({
+      allStudentsOver18: true, liveScanCompleted: false, mandatedReporterCompleted: false,
+    })
+  })
+
+  it('rejects answers that belong to the full coach form', async () => {
+    const { assistantRegistrationSchema } = await import('./coach-registration')
+    expect(assistantRegistrationSchema.safeParse({ ...answers, feeOption: 'any' }).success).toBe(false)
+    expect(assistantRegistrationSchema.safeParse({ ...answers, organizationType: 'Other' }).success).toBe(false)
+  })
+
+  it('stores a short record that the full record schema refuses', async () => {
+    const { isAssistantMeta, registrationMetaV2Schema, storedRegistrationMetaSchema } = await import('./coach-registration')
+    const stored = { version: 2, assistant: true, all_students_over_18: false }
+    const parsed = storedRegistrationMetaSchema.parse(stored)
+    expect(isAssistantMeta(parsed)).toBe(true)
+    expect(registrationMetaV2Schema.safeParse(stored).success).toBe(false)
+    expect(storedRegistrationMetaSchema.safeParse({ ...stored, fee_option: 'any' }).success).toBe(false)
+  })
+})

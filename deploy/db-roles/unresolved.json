@@ -28,12 +28,12 @@
   },
   {
     "path": "app/api/auth/register/route.ts",
-    "line": 44,
+    "line": 70,
     "column": 32,
     "issue": "ingress",
     "owner": "Supabase access maintainer",
     "disposition": "pending",
-    "proof": "The public route performs the existing email conflict lookup to choose a single CAPTCHA verifier. Verify that Auth Admin only looks up the existing pending profile for resend eligibility, that both CAPTCHA rejection paths return the same 403, and that only the publishable-key OTP caller issues links."
+    "proof": "The public route performs the existing email conflict lookup to choose a single CAPTCHA verifier. Verify that Auth Admin only looks up the existing pending profile for resend eligibility, that both CAPTCHA rejection paths return the same 403, and that only the publishable-key OTP caller issues links. For the assistant form, verify that the open invitation lookup by submitted email and the head coach school read return nothing to the caller except the fixed 410, issued after the CAPTCHA check, and that the school reaches only the new account metadata."
   },
   {
     "path": "app/api/certificates/claim/[token]/status/route.ts",

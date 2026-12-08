@@ -123,7 +123,15 @@
     },
     {
       "path": "app/api/auth/register/route.ts",
-      "line": 22,
+      "line": 25,
+      "column": 20,
+      "origin": "scoped",
+      "factory": "getServiceRoleSupabaseClient",
+      "role": "verified-session"
+    },
+    {
+      "path": "app/api/auth/register/route.ts",
+      "line": 50,
       "column": 20,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -179,7 +187,7 @@
     },
     {
       "path": "app/api/coaches/assistant/route.ts",
-      "line": 195,
+      "line": 198,
       "column": 27,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -187,7 +195,7 @@
     },
     {
       "path": "app/api/coaches/register/route.ts",
-      "line": 141,
+      "line": 143,
       "column": 21,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -2502,7 +2510,7 @@
     },
     {
       "path": "app/api/auth/register/route.ts",
-      "line": 36,
+      "line": 39,
       "column": 56,
       "kind": "table",
       "object": "public.profiles",
@@ -2518,7 +2526,7 @@
       "origins": [
         {
           "path": "app/api/auth/register/route.ts",
-          "line": 22,
+          "line": 25,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -2529,7 +2537,79 @@
       "ingresses": [
         {
           "path": "app/api/auth/register/route.ts",
-          "line": 44,
+          "line": 70,
+          "column": 32,
+          "entry": "POST",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "path": "app/api/auth/register/route.ts",
+      "line": 51,
+      "column": 39,
+      "kind": "table",
+      "object": "public.coach_assistants",
+      "verbs": [
+        "select"
+      ],
+      "projections": [
+        "head_coach_id"
+      ],
+      "embeds": [],
+      "argumentKeys": null,
+      "writeColumns": [],
+      "origins": [
+        {
+          "path": "app/api/auth/register/route.ts",
+          "line": 50,
+          "column": 20,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        }
+      ],
+      "unresolvedOrigin": false,
+      "ingresses": [
+        {
+          "path": "app/api/auth/register/route.ts",
+          "line": 70,
+          "column": 32,
+          "entry": "POST",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "path": "app/api/auth/register/route.ts",
+      "line": 58,
+      "column": 50,
+      "kind": "table",
+      "object": "public.profiles",
+      "verbs": [
+        "select"
+      ],
+      "projections": [
+        "school_name, organization_type"
+      ],
+      "embeds": [],
+      "argumentKeys": null,
+      "writeColumns": [],
+      "origins": [
+        {
+          "path": "app/api/auth/register/route.ts",
+          "line": 50,
+          "column": 20,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        }
+      ],
+      "unresolvedOrigin": false,
+      "ingresses": [
+        {
+          "path": "app/api/auth/register/route.ts",
+          "line": 70,
           "column": 32,
           "entry": "POST",
           "evidence": []
@@ -2924,7 +3004,7 @@
     },
     {
       "path": "app/api/coaches/assistant/route.ts",
-      "line": 195,
+      "line": 198,
       "column": 27,
       "kind": "rpc",
       "object": "public.end_assistant",
@@ -2942,7 +3022,7 @@
       "origins": [
         {
           "path": "app/api/coaches/assistant/route.ts",
-          "line": 195,
+          "line": 198,
           "column": 27,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -2953,13 +3033,13 @@
       "ingresses": [
         {
           "path": "app/api/coaches/assistant/route.ts",
-          "line": 187,
+          "line": 190,
           "column": 34,
           "entry": "DELETE",
           "evidence": [
             {
               "path": "app/api/coaches/assistant/route.ts",
-              "line": 189,
+              "line": 192,
               "column": 54,
               "check": "session-getUser"
             }
@@ -2990,7 +3070,7 @@
       "origins": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 141,
+          "line": 143,
           "column": 21,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -3001,13 +3081,13 @@
       "ingresses": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 112,
+          "line": 114,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/coaches/register/route.ts",
-              "line": 115,
+              "line": 117,
               "column": 56,
               "check": "session-getUser"
             }
@@ -3017,7 +3097,7 @@
     },
     {
       "path": "app/api/coaches/register/route.ts",
-      "line": 53,
+      "line": 55,
       "column": 59,
       "kind": "table",
       "object": "public.activity_logs",
@@ -3033,7 +3113,7 @@
       "origins": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 141,
+          "line": 143,
           "column": 21,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -3044,13 +3124,13 @@
       "ingresses": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 112,
+          "line": 114,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/coaches/register/route.ts",
-              "line": 115,
+              "line": 117,
               "column": 56,
               "check": "session-getUser"
             }
@@ -3060,7 +3140,7 @@
     },
     {
       "path": "app/api/coaches/register/route.ts",
-      "line": 78,
+      "line": 80,
       "column": 42,
       "kind": "table",
       "object": "public.activity_logs",
@@ -3085,7 +3165,7 @@
       "origins": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 141,
+          "line": 143,
           "column": 21,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -3096,13 +3176,13 @@
       "ingresses": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 112,
+          "line": 114,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/coaches/register/route.ts",
-              "line": 115,
+              "line": 117,
               "column": 56,
               "check": "session-getUser"
             }
@@ -3112,7 +3192,7 @@
     },
     {
       "path": "app/api/coaches/register/route.ts",
-      "line": 143,
+      "line": 145,
       "column": 72,
       "kind": "table",
       "object": "public.coach_assistants",
@@ -3128,7 +3208,7 @@
       "origins": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 141,
+          "line": 143,
           "column": 21,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -3139,13 +3219,13 @@
       "ingresses": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 112,
+          "line": 114,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/coaches/register/route.ts",
-              "line": 115,
+              "line": 117,
               "column": 56,
               "check": "session-getUser"
             }
@@ -3155,7 +3235,7 @@
     },
     {
       "path": "app/api/coaches/register/route.ts",
-      "line": 162,
+      "line": 169,
       "column": 42,
       "kind": "table",
       "object": "public.profiles",
@@ -3177,7 +3257,7 @@
       "origins": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 141,
+          "line": 143,
           "column": 21,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -3188,13 +3268,13 @@
       "ingresses": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 112,
+          "line": 114,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/coaches/register/route.ts",
-              "line": 115,
+              "line": 117,
               "column": 56,
               "check": "session-getUser"
             }
@@ -3204,7 +3284,7 @@
     },
     {
       "path": "app/api/coaches/register/route.ts",
-      "line": 185,
+      "line": 196,
       "column": 44,
       "kind": "table",
       "object": "public.activity_logs",
@@ -3228,7 +3308,7 @@
       "origins": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 141,
+          "line": 143,
           "column": 21,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -3239,13 +3319,13 @@
       "ingresses": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 112,
+          "line": 114,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/coaches/register/route.ts",
-              "line": 115,
+              "line": 117,
               "column": 56,
               "check": "session-getUser"
             }
@@ -3255,7 +3335,7 @@
     },
     {
       "path": "app/api/coaches/register/route.ts",
-      "line": 197,
+      "line": 208,
       "column": 67,
       "kind": "rpc",
       "object": "public.activate_assistant_link",
@@ -3272,7 +3352,7 @@
       "origins": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 141,
+          "line": 143,
           "column": 21,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -3283,13 +3363,13 @@
       "ingresses": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 112,
+          "line": 114,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/coaches/register/route.ts",
-              "line": 115,
+              "line": 117,
               "column": 56,
               "check": "session-getUser"
             }
@@ -3299,7 +3379,7 @@
     },
     {
       "path": "app/api/coaches/register/route.ts",
-      "line": 206,
+      "line": 217,
       "column": 31,
       "kind": "table",
       "object": "public.profiles",
@@ -3320,7 +3400,7 @@
       "origins": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 141,
+          "line": 143,
           "column": 21,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -3331,13 +3411,13 @@
       "ingresses": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 112,
+          "line": 114,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/coaches/register/route.ts",
-              "line": 115,
+              "line": 117,
               "column": 56,
               "check": "session-getUser"
             }
@@ -9246,7 +9326,7 @@
       "origins": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 141,
+          "line": 143,
           "column": 21,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -9281,13 +9361,13 @@
       "ingresses": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 112,
+          "line": 114,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/coaches/register/route.ts",
-              "line": 115,
+              "line": 117,
               "column": 56,
               "check": "session-getUser"
             }
@@ -9355,7 +9435,7 @@
       "origins": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 141,
+          "line": 143,
           "column": 21,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -9390,13 +9470,13 @@
       "ingresses": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 112,
+          "line": 114,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/coaches/register/route.ts",
-              "line": 115,
+              "line": 117,
               "column": 56,
               "check": "session-getUser"
             }
@@ -9464,7 +9544,7 @@
       "origins": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 141,
+          "line": 143,
           "column": 21,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -9499,13 +9579,13 @@
       "ingresses": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 112,
+          "line": 114,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/coaches/register/route.ts",
-              "line": 115,
+              "line": 117,
               "column": 56,
               "check": "session-getUser"
             }
@@ -9581,7 +9661,7 @@
       "origins": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 141,
+          "line": 143,
           "column": 21,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -9616,13 +9696,13 @@
       "ingresses": [
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 112,
+          "line": 114,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/coaches/register/route.ts",
-              "line": 115,
+              "line": 117,
               "column": 56,
               "check": "session-getUser"
             }
@@ -16554,7 +16634,7 @@
         },
         {
           "path": "app/api/auth/register/route.ts",
-          "line": 44,
+          "line": 70,
           "column": 32,
           "entry": "POST",
           "evidence": []
@@ -16596,13 +16676,13 @@
         },
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 112,
+          "line": 114,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/coaches/register/route.ts",
-              "line": 115,
+              "line": 117,
               "column": 56,
               "check": "session-getUser"
             }
@@ -17996,7 +18076,7 @@
         },
         {
           "path": "app/api/auth/register/route.ts",
-          "line": 44,
+          "line": 70,
           "column": 32,
           "entry": "POST",
           "evidence": []
@@ -18100,13 +18180,13 @@
         },
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 112,
+          "line": 114,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/coaches/register/route.ts",
-              "line": 115,
+              "line": 117,
               "column": 56,
               "check": "session-getUser"
             }
@@ -19470,7 +19550,7 @@
         },
         {
           "path": "app/api/auth/register/route.ts",
-          "line": 22,
+          "line": 25,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -19478,7 +19558,7 @@
         },
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 141,
+          "line": 143,
           "column": 21,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -19540,20 +19620,20 @@
         },
         {
           "path": "app/api/auth/register/route.ts",
-          "line": 44,
+          "line": 70,
           "column": 32,
           "entry": "POST",
           "evidence": []
         },
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 112,
+          "line": 114,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/coaches/register/route.ts",
-              "line": 115,
+              "line": 117,
               "column": 56,
               "check": "session-getUser"
             }
@@ -19669,7 +19749,7 @@
         },
         {
           "path": "app/api/auth/register/route.ts",
-          "line": 22,
+          "line": 25,
           "column": 20,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -19677,7 +19757,7 @@
         },
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 141,
+          "line": 143,
           "column": 21,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -19739,20 +19819,20 @@
         },
         {
           "path": "app/api/auth/register/route.ts",
-          "line": 44,
+          "line": 70,
           "column": 32,
           "entry": "POST",
           "evidence": []
         },
         {
           "path": "app/api/coaches/register/route.ts",
-          "line": 112,
+          "line": 114,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/coaches/register/route.ts",
-              "line": 115,
+              "line": 117,
               "column": 56,
               "check": "session-getUser"
             }
@@ -19957,7 +20037,7 @@
     "app/api/admin/team-images/bulk-generate/route.ts": "69c26ff2e5c222fefd0bc94abfa2441694eb7d05f895907701cb845239187faa",
     "app/api/admin/team-images/generate-for-team/route.ts": "587e0ba728c13a02713018869ffd8f5d92471abeb62cb366c9a1e48fb58c8526",
     "app/api/admin/verify-access/route.ts": "62757573166e789d728b70f8aaa75cc095c7a085ca5b937e58c90561ada210ec",
-    "app/api/auth/register/route.ts": "86536b112155d97710e7f200041e441e9e0849f55d9d77240f10990c9d902c15",
+    "app/api/auth/register/route.ts": "62c9936e4b16cca6160cd7a8e8bb79cc3ae5ad40a0463fbcf3235c8103b8d814",
     "app/api/auth/set-password/route.ts": "697054817f0478bcdcea01e2ea599a67ec650401f3aeb1e6a2dd492f737472cd",
     "app/api/certificates/claim/[token]/status/route.ts": "a0b65c47ec9204449b05117fa383e5b6c662489024f6155c25dd96fdb6e3f8e3",
     "app/api/certificates/download/[token]/route.ts": "9c7a3f0ecc62c7fa5823bad72477b1e1ed0de9a009660dd39a0335d333ac282a",
@@ -19965,8 +20045,8 @@
     "app/api/coach-reports/work-based-learning-hours/export/route.ts": "61535661ef68495364c1648e23fef8fefd548173026f9147b588fda894a2743f",
     "app/api/coach-reports/work-based-learning-hours/route.ts": "b2af9c9d28ed969c2bd453f0da3582e3f5eafc574742a75b261020d333bd04e1",
     "app/api/coaches/acting-roster/route.ts": "de23b201d17604f9ef8757958ee9f439c314d13c59c2f380ed82d070e2e17847",
-    "app/api/coaches/assistant/route.ts": "5a1125d0ae624576e20ea1387a4eb356deb5bc7227b0fa9568bcff607f59b407",
-    "app/api/coaches/register/route.ts": "a5a47a47f8550467e0ac18f87c5b6d258e0d64507e486dda1ce08b40bb45ed0a",
+    "app/api/coaches/assistant/route.ts": "598a0c75623b5c8d1c67a8e8b73cce81e67372db3f99c6da9dc6e6a11be54594",
+    "app/api/coaches/register/route.ts": "17542ca5360668e32e6f9188e94322988710a8f5fb5ef54fb5441a29c87b5b64",
     "app/api/competitors/[id]/account-link/route.ts": "21ccd6180e64231ff599b1be85afded6aa3cf8c4e510e259e6449935a984da87",
     "app/api/competitors/[id]/update/route.ts": "1bee9503e9ea4c5612127c7acdb23ea85d8872836d948dd766f16c5bf29e58f5",
     "app/api/competitors/bulk-import/check-duplicates/route.ts": "07b9b4223106ad18098df4170aa6f1efff177b22b2a4f2e1398f2803d4b54c20",
@@ -20059,7 +20139,7 @@
     "lib/certificates/public.ts": "606d52a3cfffe7c90298f6da640fe99bb6adb81312e86981b99e1210d7d474ca",
     "lib/coach-messaging/log-operation-failure.ts": "906297cc50020cdadaa9a2ca5fbffba4faa6afc08113a852594986c4fedaed46",
     "lib/coach-messaging/mute.ts": "15d5b93cd0ec149975fd72a74cbaee637e8a12e7a865e590818d86b17e53964c",
-    "lib/coach-registration/emails.ts": "75a3b4b9c9c5a15e7d023b0977f25ea2490f5dfe9daa847bdda3e70937b18fe9",
+    "lib/coach-registration/emails.ts": "52b619560be9684b89dd0c46ec18b6bbf8c3ef0c5ab4f7b7a7ad740cd4ab9d46",
     "lib/coaches/acting-roster.ts": "4b9a50dcdd03c1510c2eed01560737c30a713c3742087f2060006b7810ea680e",
     "lib/coaches/disabled.ts": "e032df44f907f68743781c2f4d60eb8218af9a4f03f8551676135a2c639a58de",
     "lib/coaches/roster-coach-count.ts": "ea8bc9a4e0f60e66f13b8d94d47a9d9052373ab3048e71711438368ee7957046",
@@ -20082,7 +20162,7 @@
     "lib/integrations/gemini/image.ts": "57ca29cb83ebcff6050663f13dc9182b22941f75d7469c6f5d9c1985c6b8fab5",
     "lib/integrations/monday.ts": "93b20f9015f329f7836ac771cb3db7e87ab7840f6f149588113cf1c2ddb93e3e",
     "lib/integrations/monday/board-mapper.ts": "88738e17415178afc297ce22d986ec44aa096450ca8bcd0566a876a405f67760",
-    "lib/integrations/monday/coach-columns.ts": "2d7414af398c73f9d232bf2a051ecd4345a34f7f111748fd6405688cfe190fb6",
+    "lib/integrations/monday/coach-columns.ts": "cc528f02e918a6288583c740e651d77979c9e6a59b24323cbcc36b421832de96",
     "lib/integrations/monday/errors.ts": "b7be0d270ed21f4b43f0859291e22fe90716e3bdaa7e182bcf0ca17ccf65335e",
     "lib/integrations/sendgrid/send-email-alert.ts": "79a8dfb196c39fee5dc5dd6838b71b45f78aaffa090e6671c0ed1a62d5ea033c",
     "lib/integrations/zoho/oauth.ts": "55f3f432d199a87d2a8280952082276d059a507883135fdfb6d6bd23f02b3ecf",
@@ -20127,7 +20207,7 @@
     "lib/utils/competitor-division.ts": "cfd06ebd17ff3fe1641b564b520e606668df40858a221fcddcc84fa8588113d4",
     "lib/utils/competitor-status.ts": "eb2b5ed1b6518c26b4b3b5d33bd13083e62a42fd65553e1b53a0c9f1a090f4d4",
     "lib/utils/import-normalize.ts": "84bf36b8f148a3f968b78d4ba6a69f12071e7c70c8cf98e6c258e565a01cfca9",
-    "lib/validation/coach-registration.ts": "51bdbaa835ddb5b0e687ecd6bae6493f18d492d709d34b3276be5bcc64cba92e",
+    "lib/validation/coach-registration.ts": "439730d5453a76ccb0657b585648d7c722d59ca7a7cd93c813432519ed36da1a",
     "lib/validation/email-deliverability.ts": "477505d00fccf560f35ee9e4d924ccd18447d6f0e7e85a544a3280fb70e4a028",
     "lib/validation/email-uniqueness.ts": "12af2ea7c95d0ca14286cb6728aa0ccc34fa8bc3e61ce6e5f71c0a0ff105d115",
     "lib/validation/school-lookup.ts": "740b233c62a0eea8f06c57d4381fef604bb1120af2a82cae610d905dff00e4c1",

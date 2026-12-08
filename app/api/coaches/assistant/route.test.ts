@@ -236,7 +236,7 @@ describe('assistant designation', () => {
     expect(mock.mondayUpdate).not.toHaveBeenCalled();
     expect(mock.sendEmail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       to: email,
-      html: expect.stringContaining('https://coach.cyber-guild.org/auth/register'),
+      html: expect.stringContaining('https://coach.cyber-guild.org/auth/register/assistant#email=assistant%40example.test'),
       text: expect.stringContaining('Roster Owner at Fixture School'),
     }));
     expect(mock.rpc).toHaveBeenCalledBefore(mock.sendEmail);

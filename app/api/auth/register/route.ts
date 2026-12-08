@@ -9,7 +9,10 @@ import { CredentialUnavailableError } from '@/lib/secrets/errors'
 import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions'
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server'
 import { getUserById } from '@/lib/supabase/auth-admin'
-import { buildRegistrationMeta, coachRegistrationSchema, registrationSchoolName } from '@/lib/validation/coach-registration'
+import {
+  assistantRegistrationSchema, buildRegistrationMeta, coachRegistrationSchema, organizationOptions,
+  registrationSchoolName, type RegistrationMetaAssistant,
+} from '@/lib/validation/coach-registration'
 import { findEmailConflicts, normalizeEmail } from '@/lib/validation/email-uniqueness'
 
 const tokenSchema = z.string().trim().min(1).max(2048)
@@ -41,13 +44,39 @@ async function hasRegistrationConflict(email: string) {
   return profile?.coach_registration_pending !== true
 }
 
+// The head coach's school for an open invitation to this address, or null.
+// The signed-out form never receives it: it goes only into the new account.
+async function invitingSchool(email: string) {
+  const supabase = getServiceRoleSupabaseClient()
+  const { data: link, error } = await supabase.from('coach_assistants')
+    .select('head_coach_id')
+    .eq('invited_email', normalizeEmail(email))
+    .eq('status', 'invited')
+    .maybeSingle()
+  if (error) throw error
+  if (!link) return null
+  const { data: head, error: headError } = await supabase.from('profiles')
+    .select('school_name, organization_type')
+    .eq('id', link.head_coach_id)
+    .single()
+  if (headError) throw headError
+  return {
+    school_name: head.school_name ?? '',
+    // Coaches registered before the current form have no stored type.
+    organization_type: head.organization_type ?? organizationOptions[0],
+  }
+}
+
 export const POST = apiHandler(async (request: NextRequest) => {
   const limited = rejectPublicRateLimit(request, 'coach-register');
   if (limited) return limited;
 
   const body = await request.json().catch(() => null)
-  const values = coachRegistrationSchema.parse(body)
-  const token = tokenSchema.parse(body?.captchaToken)
+  const { captchaToken, ...answers } = body && typeof body === 'object' ? body : {} as Record<string, unknown>
+  const assistant = answers.assistant === true ? assistantRegistrationSchema.parse(answers) : null
+  const values = assistant ?? coachRegistrationSchema.parse(answers)
+  const token = tokenSchema.parse(captchaToken)
+  let school: Awaited<ReturnType<typeof invitingSchool>> = null
 
   try {
     if (await hasRegistrationConflict(values.email)) {
@@ -58,6 +87,18 @@ export const POST = apiHandler(async (request: NextRequest) => {
       return verified
         ? apiError("EMAIL_CONFLICT", "Email already in use", 409)
         : verificationFailed()
+    }
+    if (assistant) {
+      school = await invitingSchool(assistant.email)
+      if (!school) {
+        const verified = await verifyTurnstile(token, {
+          hostnames: requestHostnames(request),
+          action: TURNSTILE_ACTIONS.register,
+        })
+        return verified
+          ? apiError("INVITATION_CLOSED", "This invitation is no longer open", 410)
+          : verificationFailed()
+      }
     }
   } catch (error) {
     if (error instanceof ApiException) throw error;
@@ -81,11 +122,20 @@ export const POST = apiHandler(async (request: NextRequest) => {
           first_name: values.firstName,
           last_name: values.lastName,
           mobile_number: values.mobileNumber,
-          school_name: registrationSchoolName(values),
-          organization_type: values.organizationType,
+          ...(assistant && school
+            ? {
+              ...school,
+              registration_meta: {
+                version: 2, assistant: true, all_students_over_18: assistant.allStudentsOver18,
+              } satisfies RegistrationMetaAssistant,
+            }
+            : 'organizationType' in values && {
+              school_name: registrationSchoolName(values),
+              organization_type: values.organizationType,
+              registration_meta: buildRegistrationMeta(values),
+            }),
           live_scan_completed: values.liveScanCompleted,
           mandated_reporter_completed: values.mandatedReporterCompleted,
-          registration_meta: buildRegistrationMeta(values),
         },
       },
     })

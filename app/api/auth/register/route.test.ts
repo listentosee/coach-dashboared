@@ -252,4 +252,118 @@ describe('POST /api/auth/register', () => {
     expect(response.status).toBe(502)
     expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Could not send the verification link. Try again." } })
   })
+
+  describe('assistant form', () => {
+    const headCoachId = 'd3f1b6f4-6b0f-4a55-9f0e-3f6f3f0d2c11'
+    const assistantEmail = 'assistant@example.invalid'
+    const answers = {
+      assistant: true, firstName: 'Fixture', lastName: 'Assistant', email: 'ASSISTANT@EXAMPLE.INVALID',
+      mobileNumber: '555-0100', allStudentsOver18: false, liveScanCompleted: true, mandatedReporterCompleted: true,
+      captchaToken,
+    }
+    const readLink = vi.fn()
+    const readHead = vi.fn()
+    const linkFilters: [string, string][] = []
+    const assistantService = {
+      from: (table: string) => table === 'coach_assistants'
+        ? { select: (columns: string) => {
+          expect(columns).toBe('head_coach_id')
+          const filters = {
+            eq(column: string, value: string) { linkFilters.push([column, value]); return filters },
+            maybeSingle: readLink,
+          }
+          return filters
+        } }
+        : { select: (columns: string) => {
+          expect(columns).toBe('school_name, organization_type')
+          return { eq: (column: string, value: string) => {
+            expect([column, value]).toEqual(['id', headCoachId])
+            return { single: readHead }
+          } }
+        } },
+    }
+    const submit = (overrides: object = {}) => POST(new NextRequest(`${origin}/api/auth/register`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        host: 'coach.example.invalid',
+        'x-vercel-forwarded-for': `192.0.2.${fixtureIpOctet}`,
+      },
+      body: JSON.stringify({ ...answers, ...overrides }),
+    }), {})
+
+    beforeEach(() => {
+      linkFilters.length = 0
+      readLink.mockReset().mockResolvedValue({ data: { head_coach_id: headCoachId }, error: null })
+      readHead.mockReset().mockResolvedValue({
+        data: { school_name: 'Head Coach School', organization_type: registration.organizationType }, error: null,
+      })
+      mocks.getServiceRoleSupabaseClient.mockReturnValue(assistantService)
+      mocks.findEmailConflicts.mockResolvedValue({ normalizedEmails: [assistantEmail], conflicts: [] })
+    })
+
+    it('starts sign-up with the head coach school and the short stored record', async () => {
+      const response = await submit()
+
+      expect(response.status).toBe(200)
+      expect(linkFilters).toEqual([['invited_email', assistantEmail], ['status', 'invited']])
+      expect(mocks.verifyTurnstile).not.toHaveBeenCalled()
+      expect(mocks.signInWithOtp).toHaveBeenCalledExactlyOnceWith({
+        email: assistantEmail,
+        options: {
+          captchaToken,
+          shouldCreateUser: true,
+          emailRedirectTo: `${origin}/auth/callback?next=%2Fauth%2Fset-password%3Fnew%3D1`,
+          data: {
+            first_name: 'Fixture',
+            last_name: 'Assistant',
+            mobile_number: '555-0100',
+            school_name: 'Head Coach School',
+            organization_type: registration.organizationType,
+            live_scan_completed: true,
+            mandated_reporter_completed: true,
+            registration_meta: { version: 2, assistant: true, all_students_over_18: false },
+          },
+        },
+      })
+    })
+
+    it('uses the education type when the head coach has no stored type', async () => {
+      readHead.mockResolvedValue({ data: { school_name: null, organization_type: null }, error: null })
+
+      expect((await submit()).status).toBe(200)
+      expect(mocks.signInWithOtp.mock.calls[0][0].options.data).toMatchObject({
+        school_name: '', organization_type: 'CA Education Institution (In IE Region)',
+      })
+    })
+
+    it('refuses an address without an open invitation after one challenge check and never starts sign-up', async () => {
+      readLink.mockResolvedValue({ data: null, error: null })
+      mocks.verifyTurnstile.mockResolvedValue(true)
+
+      const response = await submit()
+
+      expect(response.status).toBe(410)
+      expect(await response.json()).toEqual({
+        data: null, error: { code: 'INVITATION_CLOSED', message: 'This invitation is no longer open' },
+      })
+      expect(mocks.verifyTurnstile).toHaveBeenCalledOnce()
+      expect(readHead).not.toHaveBeenCalled()
+      expect(mocks.signInWithOtp).not.toHaveBeenCalled()
+    })
+
+    it('gives the challenge failure when the token fails for an address without an invitation', async () => {
+      readLink.mockResolvedValue({ data: null, error: null })
+      mocks.verifyTurnstile.mockResolvedValue(false)
+
+      expect((await submit()).status).toBe(403)
+      expect(mocks.signInWithOtp).not.toHaveBeenCalled()
+    })
+
+    it('rejects full-form answers on the assistant form before any service call', async () => {
+      expect((await submit({ feeOption: registration.feeOption })).status).toBe(422)
+      expect(mocks.findEmailConflicts).not.toHaveBeenCalled()
+      expect(readLink).not.toHaveBeenCalled()
+    })
+  })
 })

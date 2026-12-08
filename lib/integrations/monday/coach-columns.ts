@@ -1,4 +1,6 @@
-import { feeOptions, paymentChoiceOptions, type RegistrationMetaV2 } from '@/lib/validation/coach-registration'
+import {
+  feeOptions, isAssistantMeta, paymentChoiceOptions, type RegistrationMetaV2, type StoredRegistrationMeta,
+} from '@/lib/validation/coach-registration'
 
 export const MONDAY_COACH_COLUMNS = {
   firstName: 'text_mktt5k6q',
@@ -38,7 +40,10 @@ export type MondayCoachRecord = {
   mobileNumber: string;
   liveScanCompleted: boolean;
   mandatedReporterCompleted: boolean;
-  meta: RegistrationMetaV2;
+  meta: StoredRegistrationMeta;
+  /** The head coach's school or organization, for a registration from the assistant form. */
+  organizationName?: string;
+  organizationIsSchool?: boolean;
   mondayCoachId?: string | null;
 };
 
@@ -68,29 +73,31 @@ export function buildCoachColumnValues(
   { assistant = false }: MondayCoachRegistrationOptions = {},
 ): Record<string, unknown> {
   const columns = MONDAY_COACH_COLUMNS;
-  const { meta } = input;
-  const address = meta.school ?? meta.organization;
+  // The assistant form stores only the safeguard answer; the rest stays empty.
+  const meta = isAssistantMeta(input.meta) ? undefined : input.meta;
+  const address = meta?.school ?? meta?.organization;
+  const inherited = meta ? undefined : input.organizationName;
   const text = {
     [columns.firstName]: input.firstName,
     [columns.lastName]: input.lastName,
     [columns.email]: input.email.trim().toLowerCase(),
-    [columns.schoolName]: meta.school?.name,
-    [columns.organization]: meta.organization?.name,
+    [columns.schoolName]: meta?.school?.name ?? (input.organizationIsSchool ? inherited : undefined),
+    [columns.organization]: meta?.organization?.name ?? (input.organizationIsSchool ? undefined : inherited),
     [columns.street]: address?.street,
     [columns.city]: address?.city,
-    [columns.state]: meta.school?.state,
+    [columns.state]: meta?.school?.state,
     [columns.zip]: address?.zip,
-    [columns.region]: meta.school?.region,
-    [columns.alternateAddress]: meta.alternate_address,
-    [columns.participatedBefore]: meta.participated_before ? 'Yes' : 'No',
-    ...(!assistant && {
+    [columns.region]: meta?.school?.region,
+    [columns.alternateAddress]: meta?.alternate_address,
+    ...(meta && { [columns.participatedBefore]: meta.participated_before ? 'Yes' : 'No' }),
+    ...(!assistant && meta && {
       [columns.feeOption]: meta.fee_option,
       [columns.paymentChoice]: meta.payment_choice,
       [columns.scholarshipAmount]: meta.scholarship?.amount,
       [columns.scholarshipReason]: meta.scholarship?.reason,
       [columns.otherFunding]: meta.scholarship?.other_funding,
     }),
-    [columns.comments]: meta.comments,
+    [columns.comments]: meta?.comments,
   };
   const values: Record<string, unknown> = {};
   for (const [column, value] of Object.entries(text)) {
@@ -98,18 +105,18 @@ export function buildCoachColumnValues(
     if (trimmed) values[column] = trimmed;
   }
 
-  if (meta.school?.monday_school_id) {
+  if (meta?.school?.monday_school_id) {
     values[columns.schoolRelation] = { item_ids: [meta.school.monday_school_id] };
   }
 
   const phone = toMondayPhone(input.mobileNumber);
   if (phone) values[columns.phone] = phone;
-  if (meta.participation_years?.length) values[columns.participationYears] = { labels: meta.participation_years };
-  values[columns.experience] = { labels: meta.experience };
-  if (meta.all_students_over_18) values[columns.allStudentsOver18] = { checked: 'true' };
+  if (meta?.participation_years?.length) values[columns.participationYears] = { labels: meta.participation_years };
+  if (meta) values[columns.experience] = { labels: meta.experience };
+  if (input.meta.all_students_over_18) values[columns.allStudentsOver18] = { checked: 'true' };
   if (input.liveScanCompleted) values[columns.liveScanCompleted] = { checked: 'true' };
   if (input.mandatedReporterCompleted) values[columns.mandatedReporterCompleted] = { checked: 'true' };
-  const formState = assistant ? 'Submitted' : coachStatusLabel(meta);
+  const formState = assistant || !meta ? 'Submitted' : coachStatusLabel(meta);
   values[columns.formState] = { labels: [formState] };
   values[columns.status] = { label: assistant ? 'Ast. Coach' : MONDAY_COACH_STATUS_LABELS[formState] };
 

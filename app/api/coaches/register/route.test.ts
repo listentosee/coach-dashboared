@@ -545,4 +545,43 @@ describe('POST /api/coaches/register', () => {
     expect(mocks.update).not.toHaveBeenCalledWith(expect.objectContaining({ game_platform_user_id: expect.anything() }));
     expect(mocks.update).toHaveBeenCalledWith({ coach_registration_pending: false });
   });
+
+  describe('registration from the assistant form', () => {
+    const assistantMeta = { version: 2, assistant: true, all_students_over_18: false };
+    const assistantProfile = {
+      ...profile, registration_meta: assistantMeta, school_name: 'Head Coach School',
+      organization_type: 'CA Education Institution (In IE Region)',
+    };
+
+    it('finishes with the inherited school, the assistant board values and only the fee-waived confirmation', async () => {
+      mocks.readProfile.mockResolvedValueOnce({ data: assistantProfile, error: null });
+      mocks.readAssistantLink.mockResolvedValueOnce({ data: invitedLink, error: null });
+
+      expect((await finalizeRegistration()).status).toBe(200);
+
+      expect(mocks.upsertCoach).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          meta: assistantMeta, organizationName: 'Head Coach School', organizationIsSchool: true,
+        }),
+        { assistant: true },
+      );
+      expect([...receipts]).toEqual(['fee_waived']);
+      expect(mocks.activateAssistantLink).toHaveBeenCalledOnce();
+      expect(mocks.update).toHaveBeenCalledWith({ coach_registration_pending: false });
+    });
+
+    it('stays pending with a fixed code when the invitation is no longer open', async () => {
+      mocks.readProfile.mockResolvedValueOnce({ data: assistantProfile, error: null });
+
+      const response = await finalizeRegistration();
+
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({
+        data: null, error: { code: 'INVITATION_CLOSED', message: 'This invitation is no longer open' },
+      });
+      expect(mocks.upsertCoach).not.toHaveBeenCalled();
+      expect(mocks.sendEmailAlert).not.toHaveBeenCalled();
+      expect(mocks.update).not.toHaveBeenCalled();
+    });
+  });
 });

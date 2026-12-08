@@ -12,7 +12,7 @@ import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase
 import { logger } from '@/lib/logging/safe-logger';
 import { MondayClient, type MondayCoachRecord } from '@/lib/integrations/monday';
 import { MondayError, mondayFailureReason } from '@/lib/integrations/monday/errors';
-import { registrationMetaV2Schema } from '@/lib/validation/coach-registration';
+import { isAssistantMeta, organizationOptions, storedRegistrationMetaSchema } from '@/lib/validation/coach-registration';
 import { assertEmailsUnique, EmailConflictError, normalizeEmail } from '@/lib/validation/email-uniqueness';
 
 type ServiceClient = ReturnType<typeof getServiceRoleSupabaseClient>;
@@ -48,7 +48,9 @@ const registrationEmailSent = 'coach_registration_email_sent';
 async function sendRegistrationEmails(
   supabase: ServiceClient, userId: string, coach: MondayCoachRecord, assistant: boolean,
 ) {
-  const kinds = assistant ? ['fee_waived'] as const : selectRegistrationEmails(coach.meta);
+  const kinds = assistant || isAssistantMeta(coach.meta)
+    ? ['fee_waived'] as const
+    : selectRegistrationEmails(coach.meta);
   for (const kind of kinds) {
     const { data: receipts, error: receiptError } = await supabase.from('activity_logs')
       .select('id')
@@ -119,7 +121,7 @@ export const POST = apiHandler(async () => {
 
     const { data: profile, error: profileError } = await supabase
       .from('profiles')
-      .select('role, full_name, first_name, last_name, mobile_number, coach_registration_pending, must_change_password, registration_meta, live_scan_completed, mandated_reporter_completed')
+      .select('role, full_name, first_name, last_name, mobile_number, coach_registration_pending, must_change_password, registration_meta, live_scan_completed, mandated_reporter_completed, school_name, organization_type')
       .eq('id', user.id)
       .single();
     if (profileError || !profile) throw profileError ?? new Error('Coach profile is missing');
@@ -132,7 +134,7 @@ export const POST = apiHandler(async () => {
       return apiError("FORBIDDEN", "Complete coach verification first", 403);
     }
 
-    const registrationMeta = registrationMetaV2Schema.safeParse(profile.registration_meta);
+    const registrationMeta = storedRegistrationMetaSchema.safeParse(profile.registration_meta);
     if (!registrationMeta.success) {
       logger.warn('Could not finalize coach registration', { reason: 'invalid_registration_meta' });
       return apiError("VALIDATION_ERROR", "Invalid stored registration data", 422);
@@ -153,6 +155,11 @@ export const POST = apiHandler(async () => {
     // same verified account uses its existing confirmation receipt.
     const isAssistant = hasInvitation
       || (assistantLink?.status === 'active' && assistantLink.assistant_id === user.id);
+    // The assistant form collects no school, fee or shipping answers, so this
+    // account can only finish as an assistant. A new invitation reopens it.
+    if (isAssistantMeta(registrationMeta.data) && !isAssistant) {
+      return apiError("INVITATION_CLOSED", "This invitation is no longer open", 409);
+    }
 
     const firstName = profile.first_name ?? '';
     const lastName = profile.last_name ?? '';
@@ -178,6 +185,10 @@ export const POST = apiHandler(async () => {
       liveScanCompleted: profile.live_scan_completed === true,
       mandatedReporterCompleted: profile.mandated_reporter_completed === true,
       meta: registrationMeta.data,
+      ...(isAssistantMeta(registrationMeta.data) && {
+        organizationName: profile.school_name ?? '',
+        organizationIsSchool: (profile.organization_type ?? organizationOptions[0]) === organizationOptions[0],
+      }),
     };
     // Coaches get their game account at their first SAML launch, not here.
     const mondaySynced = await syncMonday(service, user.id, coach, mondayToken, isAssistant);

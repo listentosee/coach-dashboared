@@ -1,6 +1,7 @@
 import { REGISTRATION_SEASON } from '@/lib/constants/registration-season'
 import {
-  feeOptions, paymentChoiceOptions, type RegistrationEmailKind, type RegistrationMetaV2,
+  feeOptions, isAssistantMeta, paymentChoiceOptions, type RegistrationEmailKind, type RegistrationMetaV2,
+  type StoredRegistrationMeta,
 } from '@/lib/validation/coach-registration'
 
 type RegistrationEmailContext = {
@@ -10,7 +11,7 @@ type RegistrationEmailContext = {
   mobileNumber: string
   liveScanCompleted: boolean
   mandatedReporterCompleted: boolean
-  meta: RegistrationMetaV2
+  meta: StoredRegistrationMeta
 }
 
 const escapedCharacters: Record<string, string> = {
@@ -38,6 +39,7 @@ function answerLines(answers: readonly (readonly [label: string, value: string |
 
 function summaryValues(ctx: RegistrationEmailContext): Record<string, string> {
   const { meta } = ctx
+  if (isAssistantMeta(meta)) throw new Error('The assistant form has no registration summary.')
   const { school, organization, scholarship } = meta
   const organizationDetails = school
     ? answerLines([

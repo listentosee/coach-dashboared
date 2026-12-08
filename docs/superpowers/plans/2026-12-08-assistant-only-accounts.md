@@ -33,7 +33,8 @@
   - Disable dialog for a head coach with an active assistant, appended to the existing description: "Their assistant coach, {assistant name}, will also be disabled and lose access."
   - Disable dialog for an active assistant, appended to the existing description: "This is an assistant coach account. It cannot be enabled again. To return, the person must be invited or register again."
 - Existing rows are not changed by the migration (spec §6).
-- Local replay per `docs/source-of-truth/operations/db-migration-runbook.md` §2. Never create a hosted Supabase branch.
+- **No Supabase CLI and no local Supabase stack** (Scott's ruling 2026-12-08; runbook §2 as of PR #225). Replay with `pnpm db:roles:anon:replay`. Never create a hosted Supabase branch.
+- The Auth behavior is proven in production after merge, with a synthetic account ("After merge", step 1). A local Auth result is not proof. The design fails safe if Auth refuses the change: the Auth half runs first, and a refusal returns 500 with nothing changed.
 - A worktree gets its own `pnpm install` (never a symlinked `node_modules`) and a copy of the main checkout's untracked `vitest.config.ts`. New `.tsx` test files need `import React`.
 - Run `vercel build` in that worktree before the PR is marked ready.
 - Commits end with `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`. Commits before Task 8 carry `SOT: none — SOT lands in Task 8`. Never commit `docs/superpowers/codex/codex-status.md`.
@@ -67,7 +68,7 @@
 ## Risk Contract
 
 - High-risk surfaces: Auth account state (email and ban); a production schema migration; four action functions that change authorization state; FERPA audit rows.
-- Required evidence: the Task 1 proof note with observed Auth rows; a clean `supabase db reset`; the assertion script passing on the local replay with its output pasted in the PR; `pnpm db:roles:check` clean; route tests that show the order of Auth and database calls; the production check in the last section.
+- Required evidence: `pnpm db:roles:anon:replay` passing locally and in the CI **verify** job; the assertion script passing on a disposable PostgreSQL container after the replay, with its output pasted in the PR; the production Auth check in "After merge" step 1; `pnpm db:roles:check` clean; route tests that show the order of Auth and database calls; the production check in the last section.
 
 ## Standards Manifest
 
@@ -81,44 +82,9 @@
 
 ---
 
-### Task 1: Prove the Auth behavior on the local stack
+### Task 1: Withdrawn (2026-12-08)
 
-Nothing else starts until this passes. If any expectation fails, stop and return to the spec.
-
-**Files:**
-- Modify: `docs/superpowers/specs/2026-12-07-assistant-only-accounts-design.md` (append a `### Proof, <date>` note under "Not yet proven")
-- Throwaway: one script outside `supabase/` and `app/`; do not commit it.
-
-**Interfaces:**
-- Consumes: local stack keys from `supabase status`; `@supabase/supabase-js` `auth.admin.*` and `auth.signInWithOtp` (the call `app/api/auth/register/route.ts:115` uses).
-- Produces: the exact attribute object the helper sends in Task 3. Default: `{ email, ban_duration }`.
-
-**Risk:** high — the whole design rests on undocumented Auth behavior.
-
-**Prior-art use:** `auth.admin.updateUserById`.
-
-**PAT markers:** none — no registry.
-
-**Verification contract:** the proof note lists, for each numbered step, the observed value. Every expectation below holds.
-
-**Contract preservation:** N/A — no product code.
-
-- [ ] **Task complete:** commit _pending_
-
-- [ ] **Step 1:** `supabase start`, then `supabase db reset`. Expected: every migration applies.
-- [ ] **Step 2:** Create user A with `createUser({ email: 'spike-a@example.test', password, email_confirm: true })`. Call `updateUserById(A, { email: 'retired-<A>@cyber-guild.org', ban_duration: '876000h' })`. Expected: no error; `getUserById(A)` shows the retired email, a `banned_until` about 100 years ahead, and a non-null `email_confirmed_at`. Record the `auth.identities` row for A (its `email` and `identity_data->>'email'`).
-- [ ] **Step 3:** Password sign-in as `spike-a@example.test` and as the retired address. Expected: both fail.
-- [ ] **Step 4:** Read the local mail catcher. Expected: no message to `spike-a@example.test` after Step 2.
-- [ ] **Step 5:** `signInWithOtp({ email: 'spike-a@example.test', options: { shouldCreateUser: true } })`. Expected: a new `auth.users` row with a different ID, a new `public.profiles` row with that email, no unique violation.
-- [ ] **Step 6:** Create user B, apply the Step 2 update, then `updateUserById(B, { email: <B original>, ban_duration: 'none' })`. Expected: no error, non-null `email_confirmed_at`, password sign-in works.
-- [ ] **Step 7:** Try to restore A's original address while the Step 5 account holds it. Expected: an error. Record its status and code (this is the case E5 forbids).
-- [ ] **Step 8 (controller, not the implementer):** In the hosted project's Auth settings, read whether an "email address changed" notice is enabled, and record it in the proof note. Local Step 4 does not prove the hosted setting.
-- [ ] **Step 9:** Append the proof note and commit.
-
-```bash
-git add docs/superpowers/specs/2026-12-07-assistant-only-accounts-design.md
-git commit -m "Record the local Auth proof for assistant retirement" -m "SOT: none — SOT lands in Task 8"
-```
+This task proved the Auth behavior on a local Supabase stack. Scott ruled the Supabase CLI and local Auth out the same day. Commit `d8826cf` recorded the local observations in the spec; they stay as background and are **not proof**. The proof is "After merge", step 1.
 
 ### Task 2: Migration and its assertion script
 
@@ -141,7 +107,7 @@ git commit -m "Record the local Auth proof for assistant retirement" -m "SOT: no
 
 **PAT markers:** none — no registry.
 
-**Verification contract:** `supabase db reset` applies cleanly twice; `psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/__tests__/20261208120000_assistant_only_accounts.assert.sql` against the local database ends in `ROLLBACK` with no error; `psql` runs of the two earlier roster assertion scripts (`20261208100100`, `20261208110000`) are updated or noted where this migration deliberately changes their expectations.
+**Verification contract:** `pnpm db:roles:anon:replay` exits 0 with the new migration in the folder; on a disposable PostgreSQL container prepared the way that script prepares it, the new migration applies twice, and `psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/__tests__/20261208120000_assistant_only_accounts.assert.sql` ends in `ROLLBACK` with no error; `psql` runs of the two earlier roster assertion scripts (`20261208100100`, `20261208110000`) are updated or noted where this migration deliberately changes their expectations.
 
 **Contract preservation:** `activate_assistant_link`, `guard_assistant_link`, `roster_owner_id`, both RLS policies in `20261208100100`, the `end_reason` check (it keeps `'promoted'`), lock order (profile rows by ID), every existing error code and message.
 
@@ -173,7 +139,7 @@ git commit -m "Record the local Auth proof for assistant retirement" -m "SOT: no
 | 20 | `has_function_privilege` for each of the five functions | true only for the roles in Step 3, false for `anon`, `authenticated`, `service_role`, `PUBLIC` — 'An action function has an unauthorized execution boundary' |
 | 21 | `has_column_privilege` on `profiles.released_email` | `UPDATE` and `INSERT` false for `anon` and `authenticated`; `SELECT` false for `anon` — 'released_email is writable or public' |
 
-- [ ] **Step 2: Run it on the unchanged local database.** Expected: FAIL at assertion 2 or 4 (the old function still exists).
+- [ ] **Step 2: Run it on the disposable replay without the new migration.** Expected: FAIL at assertion 2 or 4 (the old function still exists).
 
 - [ ] **Step 3: Write the migration** (`BEGIN; SET LOCAL lock_timeout = '5s'; ... COMMIT;`, idempotent):
   - `ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS released_email text;` No grant statement (spec §6).
@@ -184,7 +150,7 @@ git commit -m "Record the local Auth proof for assistant retirement" -m "SOT: no
   - `admin_transfer_roster`: delete the `promoted` variable and both promotion branches. The recipient must have `is_approved` and no open link as assistant. When the outgoing link was `active`, retire its assistant after ending the link. Return the shape above. EXECUTE to `coach_admin` (unchanged).
   - Repeat the `REVOKE ALL ... FROM PUBLIC, anon, authenticated, service_role` and `GRANT EXECUTE` lines for the new and re-created functions.
 
-- [ ] **Step 4:** `supabase db reset`, then run the assertion script. Expected: no error, final `ROLLBACK`. Run `supabase db reset` a second time. Expected: clean.
+- [ ] **Step 4:** Replay with the new migration, apply it a second time, then run the assertion script. Expected: no error, final `ROLLBACK`. Then `pnpm db:roles:anon:replay`. Expected: exit 0.
 
 - [ ] **Step 5:** Update the expectations in `20261208100100_roster_actions.assert.sql` that this migration reverses (direct designation at line 134, promotion at lines 292–322, the three-argument grant check at line 384). Run all three roster assertion scripts. Expected: each passes.
 
@@ -202,7 +168,7 @@ git commit -m "Retire an assistant's account when its link ends; remove promotio
 - Test: `lib/coaches/retire-assistant.test.ts`
 
 **Interfaces:**
-- Consumes: `getUserById`, `updateUserById` from `@/lib/supabase/auth-admin`; `logger` from `@/lib/logging/safe-logger`; the attribute object proven in Task 1.
+- Consumes: `getUserById`, `updateUserById` from `@/lib/supabase/auth-admin`; `logger` from `@/lib/logging/safe-logger`. The Auth update sends exactly `{ email, ban_duration }`.
 - Produces:
 
 ```ts
@@ -307,7 +273,7 @@ One sequence, used here and in Tasks 5 and 6 ("the retirement sequence"):
 1. If the link the route read is `active` with an `assistant_id`, `prepareAssistantRetirement`. A throw returns 500 "Could not update coach sign-in." with nothing changed.
 2. Call the function.
 3. Success: `settleAssistantRetirement(prepared, result.retired_assistant_id)`. `false` returns 500 "Could not update coach sign-in."
-4. Known failure (an error with a PostgREST status other than 0, 502, 503, 504): `undoAssistantRetirement`. If it returns `false`, return 500 "Could not update coach sign-in." Otherwise use the route's existing mapping for that error code.
+4. Known failure (an error with a PostgREST status other than 0, 502, 503, 504) with a prepared retirement: `assistantIsRetired` first, because another request may have committed the retirement (corrected 2026-12-08, Codex question 3). `false`: `undoAssistantRetirement`; if that returns `false`, return 500 "Could not update coach sign-in."; otherwise use the route's existing mapping for that error code. `true`: leave Auth as it is and use the existing mapping. `null`: leave Auth as it is and return 500 "Could not update coach sign-in." With nothing prepared, use the existing mapping.
 5. No response (thrown, or status 0, 502, 503, 504): `assistantIsRetired`. `true` reports success. `false` undoes and returns 500. `null` returns 500 and leaves Auth as it is.
 
 **Risk:** high — Auth account state and authorization.
@@ -373,7 +339,7 @@ git commit -m "Invite every assistant and retire the account when the head coach
   - `'retires the outgoing assistant before the transfer'` — POST: link read `active` → `updateUserById` before `rpc`; result `retired_assistant_id` matches → 200 `{ competitorsMoved, teamsMoved }`.
   - `'transfers with no Auth call when there is no active assistant'`.
   - `'restores the assistant when the transfer is refused'` — rpc `23514` → undo; 409 with the recipient message.
-  - `'reports the transfer after a lost response when the assistant is retired'` and `'restores after a lost response when it is not'`.
+  - `'keeps the assistant retired after a lost transfer response'` — rpc throws; profile read returns `released_email` set → one Auth update, no restore, and the error is rethrown as today (the handler's generic 500): the counts cannot be known, so the route does not report success (corrected 2026-12-08, Codex question 4). `'restores after a lost response when it is not'`.
   - `'undoes a prepared retirement when the link ended before the transfer'` — rpc result `retired_assistant_id: null` → undo call; 200.
   - `'rejects the removed Monday retry'` — `?retry=monday` → 400.
   - `'retires the assistant when an admin ends an active link'` and `'ends an invitation with no Auth call'` — DELETE; the link select now also reads `assistant_id, status`.
@@ -510,8 +476,8 @@ git commit -m "Document assistant-only accounts in the source of truth"
 
 Merging applies the migration to production. Scott's go-ahead is required first.
 
-1. With `scott+p2p4` (head coach) and `scott+ast2` (assistant): remove the assistant; sign-in as `scott+ast2` fails with the generic error; the catalog shows the profile retired and one `coach_assistant_ended` row with `assistant_disabled`.
-2. Invite the same address again, register through the short form, confirm the "assistant of" card.
+1. **Auth proof.** With `scott+p2p4` (head coach) and `scott+ast2` (assistant): remove the assistant. Expected: 200; sign-in as `scott+ast2` fails with the generic error; the production catalog (MCP, read-only) shows `auth.users.email` on the retired address with `email_confirmed_at` set and `banned_until` about 100 years ahead, the profile retired, and one `coach_assistant_ended` row with `assistant_disabled`. Scott watches the `scott+ast2` inbox: no "email changed" notice arrives. If the removal returns 500, nothing changed: stop, read the runtime log's fixed string, and return to the spec.
+2. Invite the same address again and register through the short form. Expected: a new Auth account and profile with a different ID hold the address; the "assistant of" card shows. This is the proof that a released address can register.
 3. Remove again, register the same address as a full coach, approve it, and confirm the Monday item was reused.
 4. In Assist Coach, the retired rows show "Retired assistant" with Enable unavailable.
 5. List the two older enabled accounts with ended links for Scott; he disables them in Assist Coach (ordinary Disable, email kept).

@@ -15,7 +15,6 @@ type AssistantLink =
 const endpoint = '/api/coaches/assistant';
 const notices = {
   invitation_email_failed: 'The invitation email did not go through. Remove the assistant, then designate them again to send another invitation.',
-  monday_update_failed: 'The Monday status update did not go through. Remove the assistant, then designate them again to retry the update.',
 };
 
 async function readAssistant(signal?: AbortSignal): Promise<AssistantLink | null> {
@@ -76,7 +75,7 @@ function AssistantDesignation() {
         body: JSON.stringify({ email: address }),
       });
       const { data, error } = await response.json() as {
-        data: { status: AssistantLink['status']; notice?: keyof typeof notices } | null;
+        data: { status: 'invited'; notice?: keyof typeof notices } | null;
         error: { message: string } | null;
       };
       if (!response.ok || !data) {
@@ -84,9 +83,7 @@ function AssistantDesignation() {
         return;
       }
       setNotice(data.notice && notices[data.notice]);
-      const committed: AssistantLink = data.status === 'active'
-        ? { status: 'active', name: null }
-        : { status: 'invited', email: address };
+      const committed: AssistantLink = { status: 'invited', email: address };
       setLink(await readAssistant().catch(() => committed));
       setEmail('');
     } catch {
@@ -147,7 +144,11 @@ function AssistantDesignation() {
               <DialogContent>
                 <DialogHeader>
                   <DialogTitle>Remove assistant</DialogTitle>
-                  <DialogDescription>Remove this assistant coach? They will lose access to your students and teams right away.</DialogDescription>
+                  <DialogDescription>
+                    {link.status === 'active'
+                      ? `Remove ${link.name ?? 'this assistant coach'}? Their account will be disabled and they will lose access.`
+                      : 'Remove this assistant coach? They will lose access to your students and teams right away.'}
+                  </DialogDescription>
                 </DialogHeader>
                 {message && <p role="alert" className="text-sm text-red-300">{message}</p>}
                 <DialogFooter>

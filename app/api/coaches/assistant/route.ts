@@ -2,14 +2,18 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
+import {
+  assistantIsRetired,
+  prepareAssistantRetirement,
+  settleAssistantRetirement,
+  undoAssistantRetirement,
+  type PreparedRetirement,
+} from '@/lib/coaches/retire-assistant';
 import { renderAssistantInvitation } from '@/lib/coach-registration/emails';
 import { REGISTRATION_SEASON } from '@/lib/constants/registration-season';
 import { AuthError } from '@/lib/errors';
-import { MondayClient } from '@/lib/integrations/monday';
 import { sendEmailAlert } from '@/lib/integrations/sendgrid/send-email-alert';
 import { logger } from '@/lib/logging/safe-logger';
-import { readCredential } from '@/lib/secrets';
-import { getUserById } from '@/lib/supabase/auth-admin';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { normalizeEmail } from '@/lib/validation/email-uniqueness';
 
@@ -26,7 +30,6 @@ type CoachDisplay = {
 };
 
 type SessionClient = ReturnType<typeof createServerClient>;
-type WorkloadClient = ReturnType<typeof getServiceRoleSupabaseClient>;
 
 function displayName(profile: CoachDisplay | null) {
   return profile?.full_name?.trim()
@@ -65,32 +68,6 @@ async function readOpenAssistant(session: SessionClient, headId: string) {
   return data;
 }
 
-async function findVerifiedRegisteredCandidate(workload: WorkloadClient, email: string) {
-  try {
-    const selectCandidate = () => workload.from('profiles').select('id, coach_registration_pending, monday_coach_id');
-    let lookup = await selectCandidate().eq('email', email).maybeSingle();
-    if (!lookup.error && !lookup.data) {
-      // Older profiles may retain case or surrounding whitespace. Match only this literal address.
-      const literalEmail = email.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
-      const pattern = '^[[:space:]]*' + literalEmail + '[[:space:]]*$';
-      lookup = await selectCandidate().filter('email', 'imatch', pattern).limit(2).maybeSingle();
-    }
-    const { data: candidate, error: profileError } = lookup;
-    if (profileError || !candidate) return null;
-
-    // Profiles provide a candidate ID. Only the confirmed Auth address proves control.
-    const { data, error: authError } = await getUserById(candidate.id);
-    const account = data?.user;
-    if (authError || !account || account.id !== candidate.id || !account.email_confirmed_at || normalizeEmail(account.email) !== email) {
-      return null;
-    }
-
-    return candidate.coach_registration_pending === false ? candidate : null;
-  } catch {
-    return null;
-  }
-}
-
 export const GET = apiHandler(async () => {
   const session = createServerClient();
   const { data: { user }, error: authError } = await session.auth.getUser();
@@ -125,11 +102,9 @@ export const POST = apiHandler(async (request: NextRequest) => {
   }
 
   const workload = getServiceRoleSupabaseClient();
-  const candidate = await findVerifiedRegisteredCandidate(workload, email);
   const { data, error } = await workload.rpc('designate_assistant', {
     p_actor: user.id,
     p_email: email,
-    p_verified_profile_id: candidate?.id ?? null,
   });
   if (error?.code === '42501') throw new AuthError('INSUFFICIENT_ROLE');
   if (error?.code === '23514') {
@@ -138,22 +113,6 @@ export const POST = apiHandler(async (request: NextRequest) => {
   if (error) throw error;
 
   const status = data?.status;
-  if (status === 'active') {
-    try {
-      if (!candidate) throw new Error('Verified assistant profile is missing');
-      const token = await readCredential('mondayApi', 'coach_app');
-      await new MondayClient(token).updateCoachStatus({
-        itemId: candidate.monday_coach_id,
-        email,
-        status: 'Ast. Coach',
-      });
-      return NextResponse.json(success({ status }));
-    } catch {
-      logger.warn('Assistant coach Monday update failed');
-      return NextResponse.json(success({ status, notice: 'monday_update_failed' }));
-    }
-  }
-
   if (status !== 'invited') throw new Error('Invalid assistant designation result');
   // Fixed reason code only: no address, provider body or error message is logged.
   let reason = 'unknown';
@@ -195,14 +154,49 @@ export const DELETE = apiHandler(async () => {
   const link = await readOpenAssistant(session, user.id);
   if (!link) return apiError('CONFLICT', noOpenLink, 409);
 
-  const { error } = await getServiceRoleSupabaseClient().rpc('end_assistant', {
-    p_actor: user.id,
-    p_link_id: link.id,
-    p_reason: 'head_coach',
-  });
-  if (error?.code === '42501') throw new AuthError('INSUFFICIENT_ROLE');
-  if (error?.code === '23514') return apiError('CONFLICT', noOpenLink, 409);
-  if (error) throw error;
+  const workload = getServiceRoleSupabaseClient();
+  let prepared: PreparedRetirement | null = null;
+  try {
+    if (link.status === 'active' && link.assistant_id) {
+      prepared = await prepareAssistantRetirement(link.assistant_id);
+    }
+  } catch {
+    return apiError('INTERNAL_ERROR', 'Could not update coach sign-in.', 500);
+  }
 
+  let outcome;
+  try {
+    outcome = await workload.rpc('end_assistant', {
+      p_actor: user.id,
+      p_link_id: link.id,
+      p_reason: 'head_coach',
+    });
+  } catch {
+    outcome = null;
+  }
+
+  if (!outcome || (outcome.error && [0, 502, 503, 504].includes(outcome.status))) {
+    if (prepared) {
+      const retired = await assistantIsRetired(workload, prepared.assistantId);
+      if (retired === true) return NextResponse.json(success({ ended: true }));
+      if (retired === false) await undoAssistantRetirement(prepared);
+    }
+    return apiError('INTERNAL_ERROR', 'Could not update coach sign-in.', 500);
+  }
+
+  if (outcome.error) {
+    if (prepared) {
+      const retired = await assistantIsRetired(workload, prepared.assistantId);
+      if (retired === null || (retired === false && !(await undoAssistantRetirement(prepared)))) {
+        return apiError('INTERNAL_ERROR', 'Could not update coach sign-in.', 500);
+      }
+    }
+    if (outcome.error.code === '42501') throw new AuthError('INSUFFICIENT_ROLE');
+    if (outcome.error.code === '23514') return apiError('CONFLICT', noOpenLink, 409);
+    throw outcome.error;
+  }
+  if (!(await settleAssistantRetirement(prepared, outcome.data?.retired_assistant_id ?? null, workload))) {
+    return apiError('INTERNAL_ERROR', 'Could not update coach sign-in.', 500);
+  }
   return NextResponse.json(success({ ended: true }));
 });

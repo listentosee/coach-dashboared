@@ -32,18 +32,18 @@ DECLARE
   access_state jsonb;
 BEGIN
   access_state := public.admin_set_coach_access(admin_id, coach_id, 'revoke');
-  IF access_state IS DISTINCT FROM '{"is_approved":false,"disabled_at":null}'::jsonb THEN
+  IF access_state IS DISTINCT FROM '{"is_approved":false,"disabled_at":null,"retired_assistant_id":null}'::jsonb THEN
     RAISE EXCEPTION 'Revoke failed as the first call of a session';
   END IF;
   access_state := public.admin_set_coach_access(admin_id, coach_id, 'restore');
-  IF access_state IS DISTINCT FROM '{"is_approved":true,"disabled_at":null}'::jsonb THEN
+  IF access_state IS DISTINCT FROM '{"is_approved":true,"disabled_at":null,"retired_assistant_id":null}'::jsonb THEN
     RAISE EXCEPTION 'Restore failed';
   END IF;
   -- Disable with no assistant link: the link audit row must be skipped.
   access_state := public.admin_set_coach_access(admin_id, coach_id, 'disable');
   IF access_state ->> 'disabled_at' IS NULL THEN RAISE EXCEPTION 'Disable failed'; END IF;
   access_state := public.admin_set_coach_access(admin_id, coach_id, 'enable');
-  IF access_state IS DISTINCT FROM '{"is_approved":false,"disabled_at":null}'::jsonb THEN
+  IF access_state IS DISTINCT FROM '{"is_approved":false,"disabled_at":null,"retired_assistant_id":null}'::jsonb THEN
     RAISE EXCEPTION 'Enable failed';
   END IF;
   -- Disable an active assistant: the link ends and gets its own audit row.
@@ -73,7 +73,8 @@ BEGIN
   IF (SELECT count(*) FROM public.activity_logs
       WHERE user_id = admin_id AND action = 'coach_assistant_ended' AND entity_id = link_id
         AND metadata = jsonb_build_object('head_coach_id', head_id, 'assistant_id', assistant_id,
-                                          'end_reason', 'admin')) <> 1 THEN
+                                          'end_reason', 'admin', 'assistant_disabled', true,
+                                          'released_monday_coach_id', NULL)) <> 1 THEN
     RAISE EXCEPTION 'The ended link has no matching audit row';
   END IF;
   IF (SELECT count(*) FROM public.activity_logs WHERE action = 'coach_assistant_ended'

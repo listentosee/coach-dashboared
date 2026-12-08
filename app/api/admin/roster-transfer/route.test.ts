@@ -1,18 +1,17 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DELETE, GET, POST } from './route';
+import { retiredEmail } from '@/lib/coaches/retire-assistant';
 
 const mock = vi.hoisted(() => ({
   session: vi.fn(), workload: vi.fn(), user: vi.fn(), rpc: vi.fn(),
-  authProfile: vi.fn(), monday: vi.fn(), credential: vi.fn(), warn: vi.fn(),
+  authProfile: vi.fn(), updateAuth: vi.fn(), warn: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: mock.session, getServiceRoleSupabaseClient: mock.workload,
 }));
-vi.mock('@/lib/supabase/auth-admin', () => ({ getUserById: mock.authProfile }));
-vi.mock('@/lib/integrations/monday', () => ({ MondayClient: class { updateCoachStatus = mock.monday; } }));
-vi.mock('@/lib/secrets', () => ({ readCredential: mock.credential }));
+vi.mock('@/lib/supabase/auth-admin', () => ({ getUserById: mock.authProfile, updateUserById: mock.updateAuth }));
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: vi.fn(), warn: mock.warn } }));
 
 const admin = '00000000-0000-4000-8000-000000000001';
@@ -29,25 +28,21 @@ const link = '00000000-0000-4000-8000-000000000011';
 const otherLink = '00000000-0000-4000-8000-000000000012';
 const rejectedRecipient = 'Choose a coach who has finished registration and has no students or teams.';
 const missingLink = 'Assistant link not found.';
-const noRetry = 'This Monday update is no longer available.';
-const promotedAt = '2026-12-07T19:00:00+00:00';
-const address = 'promoted@example.test';
+const fixtureTime = '2026-12-07T19:00:00+00:00';
+const address = 'assistant@example.test';
 type Row = Record<string, unknown>;
-type AuditMetadata = { from_coach_id: string; to_coach_id: string; assistant_outcome: string };
-type AuditRow = { action: string; entity_type: string; entity_id: string; metadata: AuditMetadata; created_at: string };
 let adminRole: string;
 let adminDisabledAt: string | null;
 let profiles: Row[];
 let assistants: Row[];
 let competitors: Row[];
 let teams: Row[];
-let audit: AuditRow[];
 let rowCap: number;
 
 function row(id: string, name: string, override: Row = {}): Row {
   return {
     id, role: 'coach', full_name: name, disabled_at: null, is_approved: true,
-    coach_registration_pending: false, monday_coach_id: 'fixture-item', ...override,
+    coach_registration_pending: false, released_email: null, ...override,
   };
 }
 
@@ -55,7 +50,6 @@ function fulfilled(data: unknown) { return { data, error: null }; }
 
 class Query {
   private filters: Record<string, (value: unknown) => boolean> = {};
-  private orClause: string | undefined;
   private limitRows = Infinity;
   private orderBy: string | undefined;
 
@@ -81,7 +75,6 @@ class Query {
     this.filters[column] = (actual) => options.includes(actual);
     return this;
   }
-  or(clause: string) { this.orClause = clause; return this; }
   order(column: string) { this.orderBy = column; return this; }
   limit(count: number) { this.limitRows = count; return this; }
 
@@ -98,8 +91,7 @@ class Query {
     if (this.session) throw new Error('Unexpected session relation');
     switch (this.table) {
       case 'profiles':
-        return profiles.filter((profile) => this.matches(profile, Object.entries(filters)))
-          .filter((profile) => !this.orClause || profile.is_approved === true || this.orClause.includes('id.eq.' + profile.id));
+        return profiles.filter((profile) => this.matches(profile, Object.entries(filters)));
       case 'coach_assistants':
         return assistants.filter((item) => this.matches(item, Object.entries(filters)));
       case 'competitors':
@@ -134,17 +126,6 @@ const retry = (from = outgoing, to = assistant) =>
   POST(request('POST', '?retry=monday', { fromCoachId: from, toCoachId: to }), {});
 const remove = (head = outgoing, linkId = link) => DELETE(request('DELETE', '', { headCoachId: head, linkId }), {});
 
-function promotionEvidence() {
-  profiles = profiles.map((profile) => profile.id === assistant ? { ...profile, is_approved: true } : profile);
-  assistants = assistants.map((item) => item.id === link
-    ? { ...item, status: 'ended', end_reason: 'promoted', ended_at: promotedAt }
-    : item);
-  audit.push({
-    action: 'admin_roster_transferred', entity_type: 'profiles', entity_id: outgoing, created_at: promotedAt,
-    metadata: { from_coach_id: outgoing, to_coach_id: assistant, assistant_outcome: 'promoted' },
-  });
-}
-
 beforeEach(() => {
   vi.resetAllMocks();
   adminRole = 'admin';
@@ -155,7 +136,7 @@ beforeEach(() => {
     row(recipient, 'Amy Recipient'),
     row(rostered, 'Coach With Students'),
     row(teamsOnly, 'Coach With Teams'),
-    row(disabled, 'Disabled Coach', { disabled_at: promotedAt }),
+    row(disabled, 'Disabled Coach', { disabled_at: fixtureTime }),
     row(pending, 'Pending Coach', { coach_registration_pending: true }),
     row(unapproved, 'Unapproved Coach', { is_approved: false }),
     row(elsewhere, 'Assistant Of Another Coach'),
@@ -166,26 +147,24 @@ beforeEach(() => {
   ];
   competitors = [{ coach_id: outgoing }, { coach_id: outgoing }, { coach_id: rostered }];
   teams = [{ coach_id: outgoing }, { coach_id: teamsOnly }];
-  audit = [];
   rowCap = Infinity;
   mock.user.mockResolvedValue({ data: { user: { id: admin } }, error: null });
   mock.session.mockReturnValue({ auth: { getUser: mock.user }, from: (table: string) => new Query(table, true) });
   mock.workload.mockReturnValue({ from: (table: string) => new Query(table, false), rpc: mock.rpc });
-  mock.credential.mockResolvedValue('fixture-token');
-  mock.monday.mockResolvedValue(undefined);
   mock.authProfile.mockResolvedValue({
-    data: { user: { id: assistant, email: '  PROMOTED@example.test  ', email_confirmed_at: promotedAt } }, error: null,
+    data: { user: { id: assistant, email: address, email_confirmed_at: fixtureTime } }, error: null,
   });
+  mock.updateAuth.mockResolvedValue({ error: null });
   mock.rpc.mockImplementation(async (procedure, args) => {
     if (procedure === 'end_assistant') {
-      const active = assistants.find((item) => item.id === args.p_link_id);
-      if (active) Object.assign(active, { status: 'ended', end_reason: args.p_reason });
-      return fulfilled({ link_id: args.p_link_id });
+      const found = assistants.find((item) => item.id === args.p_link_id);
+      const retiredAssistantId = found?.status === 'active' ? found.assistant_id : null;
+      if (found) Object.assign(found, { status: 'ended', end_reason: args.p_reason });
+      return fulfilled({ link_id: args.p_link_id, retired_assistant_id: retiredAssistantId });
     }
     if (procedure === 'admin_transfer_roster') {
-      const promoted = args.p_to === assistant;
-      if (promoted) promotionEvidence();
-      return fulfilled({ competitors_moved: 2, teams_moved: 1, promoted });
+      const prior = assistants.find((item) => item.head_coach_id === args.p_from && item.status === 'active');
+      return fulfilled({ competitors_moved: 2, teams_moved: 1, retired_assistant_id: prior?.assistant_id ?? null });
     }
     throw new Error('Unexpected fixture function');
   });
@@ -204,7 +183,7 @@ describe('admin roster transfer admission', () => {
   it('fails for a signed-out caller and for a disabled admin', async () => {
     mock.user.mockResolvedValueOnce({ data: { user: null }, error: null });
     expect((await get()).status).toBe(401);
-    adminDisabledAt = promotedAt;
+    adminDisabledAt = fixtureTime;
     expect((await post()).status).toBe(403);
     expect(mock.workload).not.toHaveBeenCalled();
   });
@@ -218,7 +197,8 @@ describe('admin roster transfer admission', () => {
 });
 
 describe('roster transfer preview', () => {
-  it('returns exact counts and all eligible empty recipients with the outgoing active assistant first', async () => {
+  it('returns exact counts and never offers an open assistant as a recipient', async () => {
+    profiles[1].is_approved = true;
     const response = await get();
 
     expect(response.status).toBe(200);
@@ -228,10 +208,10 @@ describe('roster transfer preview', () => {
         competitorsCount: 2,
         teamsCount: 1,
         recipients: [
-          { id: assistant, name: 'Zed Assistant', isActiveAssistant: true },
-          { id: recipient, name: 'Amy Recipient', isActiveAssistant: false },
+          { id: recipient, name: 'Amy Recipient' },
         ],
         assistant: { id: link, status: 'active', name: 'Zed Assistant' },
+        isAssistant: false,
       },
     });
   });
@@ -251,18 +231,24 @@ describe('roster transfer preview', () => {
     expect((await response.json()).data).toMatchObject({
       competitorsCount: 2,
       teamsCount: 1,
-      recipients: [{ id: eligibleLater, name: 'Eligible From A Later Page', isActiveAssistant: false }],
+      recipients: [{ id: eligibleLater, name: 'Eligible From A Later Page' }],
     });
   });
 
-  it('uses the invited address for display and does not offer an unapproved invitee as the promotion candidate', async () => {
+  it('uses the invited address for display and omits an unapproved invitee', async () => {
     assistants[0].status = 'invited';
 
     const response = await get();
     expect((await response.json()).data).toMatchObject({
-      recipients: [{ id: recipient, name: 'Amy Recipient', isActiveAssistant: false }],
+      recipients: [{ id: recipient, name: 'Amy Recipient' }],
       assistant: { id: link, status: 'invited', name: address },
     });
+  });
+  it.each(['active', 'invited', 'ended'])('reports whether the selected coach is an active assistant (%s)', async (status) => {
+    assistants[0].status = status;
+    const response = await get(assistant);
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.isAssistant).toBe(status === 'active');
   });
 });
 
@@ -280,13 +266,13 @@ describe('admin removal of an exact assistant link', () => {
   });
 
   it('maps an already-ended race to the same fixed 404', async () => {
-    mock.rpc.mockResolvedValueOnce({ data: null, error: { code: '23514', message: 'fixture detail' } });
+    mock.rpc.mockResolvedValueOnce({ data: null, error: { code: '23514', message: 'fixture detail' }, status: 409 });
     const response = await remove();
     expect(response.status).toBe(404);
     expect((await response.json()).error.message).toBe(missingLink);
   });
 
-  it('ends the selected head coach’s specific link through the atomic RPC', async () => {
+  it('retires the assistant when an admin ends the selected link', async () => {
     const response = await remove();
 
     expect(await response.json()).toEqual({ data: { ended: true }, error: null });
@@ -294,107 +280,101 @@ describe('admin removal of an exact assistant link', () => {
       p_actor: admin, p_link_id: link, p_reason: 'admin',
     });
     expect(assistants[0]).toMatchObject({ status: 'ended', end_reason: 'admin' });
+    expect(mock.updateAuth).toHaveBeenCalledExactlyOnceWith(assistant, { email: retiredEmail(assistant), ban_duration: '876000h' });
+    expect(mock.updateAuth).toHaveBeenCalledBefore(mock.rpc);
+  });
+  it('ends an invitation with no Auth call', async () => {
+    assistants[0].status = 'invited';
+    assistants[0].assistant_id = null;
+    expect((await remove()).status).toBe(200);
+    expect(mock.authProfile).not.toHaveBeenCalled();
+    expect(mock.updateAuth).not.toHaveBeenCalled();
+  });
+
+  it('keeps Auth retired and reports success when the removal response is lost', async () => {
+    profiles[1].released_email = address;
+    mock.rpc.mockRejectedValueOnce(new Error('fixture transport failure'));
+    expect(await (await remove()).json()).toEqual({ data: { ended: true }, error: null });
+    expect(mock.updateAuth).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Auth retired after a known removal refusal on an already retired account', async () => {
+    profiles[1].released_email = address;
+    mock.rpc.mockResolvedValueOnce({ data: null, error: { code: '23514' }, status: 409 });
+    expect((await remove()).status).toBe(404);
+    expect(mock.updateAuth).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('transfer and Monday promotion', () => {
-  it('maps a refused recipient to 409 with fixed copy and no provider call', async () => {
-    mock.rpc.mockResolvedValueOnce({ data: null, error: { code: '23514', message: 'fixture detail' } });
+describe('roster transfer', () => {
+  it('restores the assistant when the transfer is refused', async () => {
+    mock.rpc.mockResolvedValueOnce({ data: null, error: { code: '23514', message: 'fixture detail' }, status: 409 });
 
     const response = await post();
     expect(response.status).toBe(409);
     expect((await response.json()).error.message).toBe(rejectedRecipient);
-    expect(mock.monday).not.toHaveBeenCalled();
+    expect(mock.updateAuth).toHaveBeenCalledTimes(2);
+    expect(mock.updateAuth).toHaveBeenLastCalledWith(assistant, { email: address, ban_duration: 'none' });
   });
 
-  it('returns the committed transfer counts and does not call Monday for a regular replacement', async () => {
+  it('retires the outgoing assistant before transferring and returns the committed counts', async () => {
     expect(await (await post()).json()).toEqual({
-      data: { competitorsMoved: 2, teamsMoved: 1, promoted: false, mondayPending: false },
+      data: { competitorsMoved: 2, teamsMoved: 1 },
       error: null,
     });
     expect(mock.rpc).toHaveBeenCalledExactlyOnceWith('admin_transfer_roster', {
       p_actor: admin, p_from: outgoing, p_to: recipient,
     });
-    expect(mock.monday).not.toHaveBeenCalled();
+    expect(mock.updateAuth).toHaveBeenCalledExactlyOnceWith(assistant, { email: retiredEmail(assistant), ban_duration: '876000h' });
+    expect(mock.updateAuth).toHaveBeenCalledBefore(mock.rpc);
   });
 
-  it('uses the stored Monday item after the promoted transfer has committed', async () => {
-    const response = await post({ fromCoachId: outgoing, toCoachId: assistant, confirm: 'TRANSFER' });
-    expect((await response.json()).data).toEqual({
-      competitorsMoved: 2, teamsMoved: 1, promoted: true, mondayPending: false,
-    });
-    expect(mock.monday).toHaveBeenCalledExactlyOnceWith({ itemId: 'fixture-item', status: 'Completed' });
-    expect(mock.rpc).toHaveBeenCalledBefore(mock.monday);
-    expect(mock.credential).toHaveBeenCalledExactlyOnceWith('mondayApi', 'coach_app');
+  it('transfers with no Auth call when there is no active assistant', async () => {
+    assistants[0].status = 'invited';
+    expect((await post()).status).toBe(200);
     expect(mock.authProfile).not.toHaveBeenCalled();
+    expect(mock.updateAuth).not.toHaveBeenCalled();
   });
 
-  it('returns a pending status and a fixed log when Monday fails after commit', async () => {
-    mock.monday.mockRejectedValueOnce(new Error('provider detail ' + address + ' ' + assistant));
-
-    const response = await post({ fromCoachId: outgoing, toCoachId: assistant, confirm: 'TRANSFER' });
-    expect(response.status).toBe(200);
-    expect((await response.json()).data).toEqual({
-      competitorsMoved: 2, teamsMoved: 1, promoted: true, mondayPending: true,
+  it('keeps the assistant retired after a lost transfer response', async () => {
+    profiles[1].released_email = address;
+    mock.rpc.mockRejectedValueOnce(new Error('fixture transport failure'));
+    const response = await post();
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      data: null, error: { code: 'INTERNAL_ERROR', message: 'An unexpected error occurred' },
     });
-    expect(assistants[0]).toMatchObject({ status: 'ended', end_reason: 'promoted' });
-    expect(audit).toHaveLength(1);
-    expect(mock.warn).toHaveBeenCalledOnce();
-    expect(JSON.stringify(mock.warn.mock.calls)).not.toContain(address);
-    expect(JSON.stringify(mock.warn.mock.calls)).not.toContain(assistant);
+    expect(mock.updateAuth).toHaveBeenCalledExactlyOnceWith(assistant, { email: retiredEmail(assistant), ban_duration: '876000h' });
   });
-});
 
-describe('retry promotion Monday status', () => {
-  it('repeats only the Monday update and uses a confirmed Auth email if there is no stored item ID', async () => {
-    promotionEvidence();
-    Object.assign(profiles[1], { monday_coach_id: null, email: 'spoof@example.test' });
+  it('restores after a lost response when the profile is not retired', async () => {
+    mock.rpc.mockResolvedValueOnce({ data: null, error: { code: 'fixture_error' }, status: 504 });
+    expect((await post()).status).toBe(500);
+    expect(mock.updateAuth).toHaveBeenCalledTimes(2);
+    expect(mock.updateAuth).toHaveBeenLastCalledWith(assistant, { email: address, ban_duration: 'none' });
+  });
 
+  it('undoes a prepared retirement when the link ended before the transfer', async () => {
+    mock.rpc.mockResolvedValueOnce(fulfilled({ competitors_moved: 2, teams_moved: 1, retired_assistant_id: null }));
+    expect((await post()).status).toBe(200);
+    expect(mock.updateAuth).toHaveBeenCalledTimes(2);
+    expect(mock.updateAuth).toHaveBeenLastCalledWith(assistant, { email: address, ban_duration: 'none' });
+  });
+
+  it('returns the counts without restoring Auth if the assistant retired before the transfer', async () => {
+    profiles[1].released_email = address;
+    mock.rpc.mockResolvedValueOnce(fulfilled({ competitors_moved: 2, teams_moved: 1, retired_assistant_id: null }));
+    expect(await (await post()).json()).toEqual({ data: { competitorsMoved: 2, teamsMoved: 1 }, error: null });
+    expect(mock.updateAuth).toHaveBeenCalledExactlyOnceWith(
+      assistant, { email: retiredEmail(assistant), ban_duration: '876000h' },
+    );
+  });
+
+  it('rejects the removed Monday retry', async () => {
     const response = await retry();
-
-    expect(await response.json()).toEqual({ data: { mondayPending: false }, error: null });
-    expect(mock.authProfile).toHaveBeenCalledExactlyOnceWith(assistant);
-    expect(mock.monday).toHaveBeenCalledExactlyOnceWith({ itemId: null, email: address, status: 'Completed' });
-    expect(mock.rpc).not.toHaveBeenCalled();
-    expect(audit).toHaveLength(1);
-  });
-
-  it.each(['wrong source', 'wrong outcome', 'no promoted link', 'unapproved', 'disabled', 'open assistant'])(
-    'refuses a retry when the retained link or current eligibility is invalid (%s)', async (scenario) => {
-      promotionEvidence();
-      if (scenario === 'wrong source') assistants[0].head_coach_id = recipient;
-      if (scenario === 'wrong outcome') assistants[0].end_reason = 'transfer';
-      if (scenario === 'no promoted link') assistants = assistants.filter((item) => item.id !== link);
-      if (scenario === 'unapproved') profiles[1].is_approved = false;
-      if (scenario === 'disabled') profiles[1].disabled_at = promotedAt;
-      if (scenario === 'open assistant') assistants.push({ head_coach_id: recipient, assistant_id: assistant, status: 'active' });
-
-      const response = await retry();
-
-      expect(response.status).toBe(409);
-      expect((await response.json()).error.message).toBe(noRetry);
-      expect(mock.rpc).not.toHaveBeenCalled();
-      expect(mock.monday).not.toHaveBeenCalled();
-      expect(mock.authProfile).not.toHaveBeenCalled();
-    },
-  );
-
-  it('does not treat an audit log entry as proof of a promotion', async () => {
-    promotionEvidence();
-    assistants = assistants.filter((item) => item.id !== link);
-
-    expect((await retry()).status).toBe(409);
-    expect(audit).toHaveLength(1);
-    expect(mock.monday).not.toHaveBeenCalled();
-  });
-
-  it('does not send Monday a profile email or unconfirmed Auth email', async () => {
-    promotionEvidence();
-    Object.assign(profiles[1], { monday_coach_id: null, email: 'spoof@example.test' });
-    mock.authProfile.mockResolvedValueOnce({ data: { user: { id: assistant, email: address } }, error: null });
-
-    expect(await (await retry()).json()).toEqual({ data: { mondayPending: true }, error: null });
-    expect(mock.monday).not.toHaveBeenCalled();
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.message).toBe('Invalid retry action.');
+    expect(mock.workload).not.toHaveBeenCalled();
     expect(mock.rpc).not.toHaveBeenCalled();
   });
 });

@@ -20,10 +20,8 @@ vi.mock('@/components/ui/select', () => ({
 
 const rosterRoute = '/api/admin/roster-transfer';
 const listing = {
-  recipients: [
-    { id: 'assistant', name: 'Riley Fixture', isActiveAssistant: true },
-    { id: 'other', name: 'Taylor Fixture', isActiveAssistant: false },
-  ],
+  recipients: [{ id: 'other', name: 'Taylor Fixture' }],
+  isAssistant: false,
   competitorsCount: 12,
   teamsCount: 2,
   assistant: { id: 'link-id', status: 'active', name: 'Riley Fixture' },
@@ -31,7 +29,7 @@ const listing = {
 const reply = (data: unknown) => Response.json({ data, error: null });
 const coach = {
   id: 'head', full_name: 'Jamie Fixture', email: 'head@example.invalid', school_name: 'Fixture School',
-  is_approved: true, disabled_at: null,
+  is_approved: true, disabled_at: null, released_email: null,
 };
 
 async function selectHead() {
@@ -54,10 +52,10 @@ describe('Assist Coach roster controls', () => {
     vi.unstubAllGlobals();
   });
 
-  it('shows the assistant and roster counts, prioritizes the active assistant, and requires exact typed confirmation', async () => {
+  it('names the assistant who will be disabled and requires exact typed confirmation', async () => {
     fixture.fetch.mockImplementation(async (url: string) => {
       if (url === rosterRoute + '?from=head') return reply(listing);
-      if (url === rosterRoute) return reply({ competitorsMoved: 12, teamsMoved: 2, promoted: true, mondayPending: false });
+      if (url === rosterRoute) return reply({ competitorsMoved: 12, teamsMoved: 2 });
       throw Error('Unexpected fixture request');
     });
     await selectHead();
@@ -68,10 +66,10 @@ describe('Assist Coach roster controls', () => {
     const dialog = await screen.findByRole('dialog');
     const recipient = within(dialog).getByRole('combobox', { name: 'Recipient' });
     expect(within(recipient).getAllByRole('option').map(option => option.textContent))
-      .toEqual(['Select a coach', 'Riley Fixture (active assistant)', 'Taylor Fixture']);
+      .toEqual(['Select a coach', 'Taylor Fixture']);
 
-    fireEvent.change(recipient, { target: { value: 'assistant' } });
-    expect(within(dialog).getByText('Move 12 students and 2 teams to Riley Fixture? Jamie Fixture will lose approval and access to this roster. Type TRANSFER to confirm.')).toBeTruthy();
+    fireEvent.change(recipient, { target: { value: 'other' } });
+    expect(within(dialog).getByText('Move 12 students and 2 teams to Taylor Fixture? Jamie Fixture will lose approval and access to this roster. Their assistant coach, Riley Fixture, will be disabled and lose access. Type TRANSFER to confirm.')).toBeTruthy();
     const submit = within(dialog).getByRole('button', { name: 'Transfer roster' }) as HTMLButtonElement;
     const confirmation = within(dialog).getByLabelText('Confirmation');
     fireEvent.change(confirmation, { target: { value: 'transfer' } });
@@ -81,32 +79,67 @@ describe('Assist Coach roster controls', () => {
     fireEvent.click(submit);
 
     await waitFor(() => expect(fixture.fetch).toHaveBeenCalledWith(rosterRoute, expect.objectContaining({
-      method: 'POST', body: JSON.stringify({ fromCoachId: 'head', toCoachId: 'assistant', confirm: 'TRANSFER' }),
+      method: 'POST', body: JSON.stringify({ fromCoachId: 'head', toCoachId: 'other', confirm: 'TRANSFER' }),
     })));
   });
 
-  it('retries only Monday after a successful transfer reports that the status is owed', async () => {
-    fixture.fetch.mockImplementation(async (url: string) => {
-      if (url === rosterRoute + '?from=head') return reply(listing);
-      if (url === rosterRoute) return reply({ competitorsMoved: 12, teamsMoved: 2, promoted: true, mondayPending: true });
-      if (url === rosterRoute + '?retry=monday') return reply({ mondayPending: false });
-      throw Error('Unexpected fixture request');
+  it.each([null, { id: 'link-id', status: 'invited', name: 'assistant@example.invalid' }])(
+    'omits the assistant warning from transfer when no assistant account will be disabled', async (assistant) => {
+      fixture.fetch.mockResolvedValue(reply({ ...listing, assistant }));
+      await selectHead();
+      fireEvent.click(await screen.findByRole('button', { name: 'Transfer roster' }));
+      const dialog = await screen.findByRole('dialog');
+      fireEvent.change(within(dialog).getByLabelText('Recipient'), { target: { value: 'other' } });
+      expect(within(dialog).getByText(
+        'Move 12 students and 2 teams to Taylor Fixture? Jamie Fixture will lose approval and access to this roster. Type TRANSFER to confirm.',
+      )).toBeTruthy();
+      expect(within(dialog).queryByText(/Their assistant coach/)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    },
+  );
+
+  it('lists a retired assistant under the original email and disables Enable', async () => {
+    fixture.from.mockReturnValue({
+      select: () => ({ eq: () => ({ order: async () => ({
+        data: [{ ...coach, email: 'retired-fixture@cyber-guild.org', disabled_at: '2026-12-08T00:00:00Z',
+          is_approved: false, released_email: 'retired-assistant@example.invalid' }],
+        error: null,
+      }) }) }),
     });
+    fixture.fetch.mockResolvedValue(reply({ ...listing, assistant: null }));
     await selectHead();
-    fireEvent.click(await screen.findByRole('button', { name: 'Transfer roster' }));
+    expect(await screen.findByText('Retired assistant')).toBeTruthy();
+    expect(screen.getByText('retired-assistant@example.invalid')).toBeTruthy();
+    expect(screen.queryByText('retired-fixture@cyber-guild.org')).toBeNull();
+    expect((screen.getByRole('button', { name: 'Enable coach' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('names the assistant in the Disable dialog for a head coach', async () => {
+    fixture.fetch.mockResolvedValue(reply(listing));
+    await selectHead();
+    await screen.findByText('Riley Fixture');
+    fireEvent.click(screen.getByRole('button', { name: 'Disable coach' }));
     const dialog = await screen.findByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText('Recipient'), { target: { value: 'assistant' } });
-    fireEvent.change(within(dialog).getByLabelText('Confirmation'), { target: { value: 'TRANSFER' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Transfer roster' }));
+    expect(within(dialog).getByText(/Their assistant coach, Riley Fixture, will also be disabled and lose access[.]/)).toBeTruthy();
+  });
 
-    expect(await screen.findByText('The roster moved. The Monday status update did not go through. Retry.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  it('says an assistant account cannot be enabled again in the Disable dialog', async () => {
+    fixture.fetch.mockResolvedValue(reply({ ...listing, assistant: null, isAssistant: true }));
+    await selectHead();
+    await screen.findByText('No assistant assigned');
+    fireEvent.click(screen.getByRole('button', { name: 'Disable coach' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/This is an assistant coach account[.] It cannot be enabled again[.] To return, the person must be invited or register again[.]/)).toBeTruthy();
+  });
 
-    expect(await screen.findByText('Monday status updated.')).toBeTruthy();
-    expect(fixture.fetch.mock.calls.filter(([url, options]) => url === rosterRoute && options?.method === 'POST')).toHaveLength(1);
-    expect(fixture.fetch).toHaveBeenCalledWith(rosterRoute + '?retry=monday', expect.objectContaining({
-      method: 'POST', body: JSON.stringify({ fromCoachId: 'head', toCoachId: 'assistant' }),
-    }));
+  it('keeps Disable unavailable until the roster summary has loaded', async () => {
+    let deliver: (response: Response) => void = () => {};
+    fixture.fetch.mockReturnValue(new Promise<Response>((resolve) => { deliver = resolve; }));
+    await selectHead();
+    const disable = screen.getByRole('button', { name: 'Disable coach' }) as HTMLButtonElement;
+    expect(disable.disabled).toBe(true);
+    deliver(reply(listing));
+    await waitFor(() => expect(disable.disabled).toBe(false));
   });
 
   it('ends the exact displayed link after confirmation', async () => {
@@ -122,6 +155,7 @@ describe('Assist Coach roster controls', () => {
     await selectHead();
     fireEvent.click(await screen.findByRole('button', { name: 'End assistant' }));
     const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Remove Riley Fixture? Their account will be disabled and they will lose access.')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'End assistant' }));
 
     expect(await screen.findByText('Assistant access ended.')).toBeTruthy();

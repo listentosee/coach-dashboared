@@ -6,6 +6,7 @@ SELECT gen_random_uuid() AS admin, gen_random_uuid() AS old_coach,
        gen_random_uuid() AS promoted, gen_random_uuid() AS recipient,
        gen_random_uuid() AS another_head, gen_random_uuid() AS another_assistant,
        gen_random_uuid() AS ineligible, gen_random_uuid() AS spare,
+       gen_random_uuid() AS next_assistant, gen_random_uuid() AS next_recipient,
        gen_random_uuid() AS student, gen_random_uuid() AS team \gset
 
 SELECT set_config('roster_actions.admin', :'admin', true),
@@ -16,6 +17,8 @@ SELECT set_config('roster_actions.admin', :'admin', true),
        set_config('roster_actions.another_assistant', :'another_assistant', true),
        set_config('roster_actions.ineligible', :'ineligible', true),
        set_config('roster_actions.spare', :'spare', true),
+       set_config('roster_actions.next_assistant', :'next_assistant', true),
+       set_config('roster_actions.next_recipient', :'next_recipient', true),
        set_config('roster_actions.student', :'student', true),
        set_config('roster_actions.team', :'team', true) \g /dev/null
 
@@ -23,7 +26,7 @@ INSERT INTO auth.users (id, email, invited_at, email_confirmed_at, raw_app_meta_
 SELECT id, id::text || '@fixture.invalid', now(), now(), '{"provider":"email"}', '{}'
 FROM unnest(ARRAY[
   :'admin', :'old_coach', :'promoted', :'recipient', :'another_head', :'another_assistant',
-  :'ineligible', :'spare'
+  :'ineligible', :'spare', :'next_assistant', :'next_recipient'
 ]::uuid[]) fixture(id);
 UPDATE public.profiles SET role = 'admin' WHERE id = :'admin';
 UPDATE public.profiles SET is_approved = false WHERE id IN (:'promoted', :'ineligible');
@@ -60,7 +63,8 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
 
-  IF public.end_assistant(coach_id, other_link, 'head_coach') IS DISTINCT FROM jsonb_build_object('link_id', other_link) THEN
+  IF public.end_assistant(coach_id, other_link, 'head_coach') IS DISTINCT FROM jsonb_build_object('link_id', other_link,
+        'retired_assistant_id', current_setting('roster_actions.another_assistant')::uuid) THEN
     RAISE EXCEPTION 'Ending a link returned the wrong ID';
   END IF;
   BEGIN
@@ -101,12 +105,12 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   BEGIN
-    PERFORM public.designate_assistant(head_id, head_id::text || '@fixture.invalid', head_id);
+    PERFORM public.designate_assistant(head_id, head_id::text || '@fixture.invalid');
     RAISE EXCEPTION 'A coach designated themself';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
   BEGIN
-    PERFORM public.designate_assistant(head_id, 'fixture-roster@fixture.invalid', current_setting('roster_actions.old_coach')::uuid);
+    PERFORM public.designate_assistant(head_id, current_setting('roster_actions.old_coach') || '@fixture.invalid');
     RAISE EXCEPTION 'A coach with a live roster was added as an assistant';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
@@ -127,20 +131,14 @@ BEGIN
      OR public.activate_assistant_link(registered_id, 'invited-fixture@fixture.invalid') IS NOT NULL THEN
     RAISE EXCEPTION 'Activation did not use the verified address and resolve exactly once';
   END IF;
-  PERFORM public.end_assistant(head_id, invitation_id, 'head_coach');
-
-  outcome := public.designate_assistant(head_id, upper(registered_id::text) || '@FIXTURE.INVALID', registered_id);
-  IF outcome ->> 'status' IS DISTINCT FROM 'active' THEN
-    RAISE EXCEPTION 'A verified registered candidate was not activated at designation';
-  END IF;
-  PERFORM set_config('roster_actions.direct_link', outcome ->> 'link_id', true);
+  PERFORM set_config('roster_actions.admin_end_link', invitation_id::text, true);
 END;
 $test$;
 RESET ROLE;
 
 SET LOCAL ROLE coach_admin;
 SELECT set_config('request.jwt.claims', '{"role":"coach_admin"}', true) \g /dev/null
-SELECT public.end_assistant(:'admin', current_setting('roster_actions.direct_link')::uuid, 'admin') \g /dev/null
+SELECT public.end_assistant(:'admin', current_setting('roster_actions.admin_end_link')::uuid, 'admin') \g /dev/null
 RESET ROLE;
 
 DO $test$
@@ -148,11 +146,11 @@ DECLARE
   head_id uuid := current_setting('roster_actions.spare')::uuid;
   registered_id uuid := current_setting('roster_actions.ineligible')::uuid;
 BEGIN
-  IF (SELECT count(*) FROM public.activity_logs WHERE user_id = head_id AND action = 'coach_assistant_designated') <> 2
-     OR (SELECT count(*) FROM public.activity_logs WHERE user_id = registered_id AND action = 'coach_assistant_activated') <> 2
+  IF (SELECT count(*) FROM public.activity_logs WHERE user_id = head_id AND action = 'coach_assistant_designated') <> 1
+     OR (SELECT count(*) FROM public.activity_logs WHERE user_id = registered_id AND action = 'coach_assistant_activated') <> 1
      OR NOT EXISTS (SELECT FROM public.activity_logs
         WHERE user_id = current_setting('roster_actions.admin')::uuid AND action = 'coach_assistant_ended'
-          AND entity_id = current_setting('roster_actions.direct_link')::uuid AND metadata ->> 'end_reason' = 'admin') THEN
+          AND entity_id = current_setting('roster_actions.admin_end_link')::uuid AND metadata ->> 'end_reason' = 'admin') THEN
     RAISE EXCEPTION 'Assistant lifecycle events were not audited exactly once per action';
   END IF;
 END;
@@ -218,10 +216,10 @@ DO $test$
 DECLARE
   actor_id uuid := current_setting('roster_actions.admin')::uuid;
   source_id uuid := current_setting('roster_actions.old_coach')::uuid;
-  promoted_id uuid := current_setting('roster_actions.promoted')::uuid;
+  recipient_id uuid := current_setting('roster_actions.recipient')::uuid;
 BEGIN
   BEGIN
-    PERFORM public.admin_transfer_roster(actor_id, source_id, promoted_id);
+    PERFORM public.admin_transfer_roster(actor_id, source_id, recipient_id);
     RAISE EXCEPTION 'The transfer ignored its failed audit';
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM <> 'Fixture audit write refused' THEN RAISE; END IF;
@@ -286,21 +284,26 @@ BEGIN
   EXCEPTION WHEN check_violation THEN NULL;
   END;
   UPDATE public.profiles SET coach_registration_pending = false WHERE id = recipient_id;
-  outcome := public.admin_transfer_roster(actor_id, source_id, promoted_id);
-  IF outcome IS DISTINCT FROM
-     '{"competitors_moved":1,"teams_moved":1,"assistant_outcome":"promoted","promoted":true}'::jsonb THEN
-    RAISE EXCEPTION 'Promotion returned the wrong result';
+  BEGIN
+    PERFORM public.admin_transfer_roster(actor_id, source_id, promoted_id);
+    RAISE EXCEPTION 'The outgoing assistant received the roster';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  outcome := public.admin_transfer_roster(actor_id, source_id, recipient_id);
+  IF outcome IS DISTINCT FROM jsonb_build_object('competitors_moved', 1, 'teams_moved', 1,
+       'assistant_outcome', 'transfer', 'retired_assistant_id', promoted_id) THEN
+    RAISE EXCEPTION 'Transfer with an assistant returned the wrong result';
   END IF;
-  IF NOT EXISTS (SELECT FROM public.profiles WHERE id = promoted_id AND is_approved)
+  IF NOT EXISTS (SELECT FROM public.profiles WHERE id = promoted_id AND disabled_at IS NOT NULL AND released_email IS NOT NULL)
      OR EXISTS (SELECT FROM public.profiles WHERE id = source_id AND (is_approved OR disabled_at IS NOT NULL))
-     OR NOT EXISTS (SELECT FROM public.competitors WHERE id = current_setting('roster_actions.student')::uuid AND coach_id = promoted_id)
-     OR NOT EXISTS (SELECT FROM public.teams WHERE id = current_setting('roster_actions.team')::uuid AND coach_id = promoted_id)
+     OR NOT EXISTS (SELECT FROM public.competitors WHERE id = current_setting('roster_actions.student')::uuid AND coach_id = recipient_id)
+     OR NOT EXISTS (SELECT FROM public.teams WHERE id = current_setting('roster_actions.team')::uuid AND coach_id = recipient_id)
      OR NOT EXISTS (SELECT FROM public.coach_assistants
-                    WHERE id = current_setting('roster_actions.promotion_link')::uuid AND status = 'ended' AND end_reason = 'promoted') THEN
-    RAISE EXCEPTION 'Promotion did not move the roster and end the assistant link atomically';
+                    WHERE id = current_setting('roster_actions.promotion_link')::uuid AND status = 'ended' AND end_reason = 'transfer') THEN
+    RAISE EXCEPTION 'Transfer did not move the roster and retire the assistant atomically';
   END IF;
   BEGIN
-    PERFORM public.admin_transfer_roster(actor_id, source_id, recipient_id);
+    PERFORM public.admin_transfer_roster(actor_id, source_id, current_setting('roster_actions.next_recipient')::uuid);
     RAISE EXCEPTION 'The same roster was transferred twice';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
@@ -312,14 +315,14 @@ DO $test$
 DECLARE
   actor_id uuid := current_setting('roster_actions.admin')::uuid;
   source_id uuid := current_setting('roster_actions.old_coach')::uuid;
-  promoted_id uuid := current_setting('roster_actions.promoted')::uuid;
+  recipient_id uuid := current_setting('roster_actions.recipient')::uuid;
 BEGIN
   IF (SELECT count(*) FROM public.activity_logs WHERE action = 'admin_roster_transferred' AND entity_id = source_id) <> 1
      OR NOT EXISTS (SELECT FROM public.activity_logs
          WHERE action = 'admin_roster_transferred' AND user_id = actor_id AND entity_id = source_id
-           AND metadata = jsonb_build_object('from_coach_id', source_id, 'to_coach_id', promoted_id,
-               'competitors_moved', 1, 'teams_moved', 1, 'assistant_outcome', 'promoted')) THEN
-    RAISE EXCEPTION 'Promotion did not write its single audit row with the documented fields';
+           AND metadata = jsonb_build_object('from_coach_id', source_id, 'to_coach_id', recipient_id,
+               'competitors_moved', 1, 'teams_moved', 1, 'assistant_outcome', 'transfer')) THEN
+    RAISE EXCEPTION 'Transfer did not write its single audit row with the documented fields';
   END IF;
 END;
 $test$;
@@ -328,7 +331,7 @@ $test$;
 INSERT INTO public.competitors (coach_id, first_name, last_name)
 VALUES (:'another_head', 'Other fixture', 'Competitor');
 INSERT INTO public.coach_assistants (head_coach_id, assistant_id, invited_email, status, activated_at)
-VALUES (:'another_head', :'another_assistant', :'another_assistant' || '@fixture.invalid', 'active', now())
+VALUES (:'another_head', :'next_assistant', :'next_assistant' || '@fixture.invalid', 'active', now())
 RETURNING id AS next_link \gset
 SELECT set_config('roster_actions.next_link', :'next_link', true) \g /dev/null
 
@@ -338,8 +341,9 @@ DO $test$
 DECLARE
   actor_id uuid := current_setting('roster_actions.admin')::uuid;
   source_id uuid := current_setting('roster_actions.another_head')::uuid;
-  recipient_id uuid := current_setting('roster_actions.recipient')::uuid;
-  roster_owner uuid := current_setting('roster_actions.promoted')::uuid;
+  recipient_id uuid := current_setting('roster_actions.next_recipient')::uuid;
+  roster_owner uuid := current_setting('roster_actions.recipient')::uuid;
+  active_assistant uuid := current_setting('roster_actions.next_assistant')::uuid;
   outcome jsonb;
 BEGIN
   BEGIN
@@ -348,18 +352,18 @@ BEGIN
   EXCEPTION WHEN check_violation THEN NULL;
   END;
   BEGIN
-    PERFORM public.admin_transfer_roster(actor_id, roster_owner, current_setting('roster_actions.another_assistant')::uuid);
+    PERFORM public.admin_transfer_roster(actor_id, roster_owner, active_assistant);
     RAISE EXCEPTION 'Transferred to another coach assistant';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
   outcome := public.admin_transfer_roster(actor_id, source_id, recipient_id);
-  IF outcome IS DISTINCT FROM
-     '{"competitors_moved":1,"teams_moved":0,"assistant_outcome":"transfer","promoted":false}'::jsonb THEN
-    RAISE EXCEPTION 'A non-promotion transfer returned the wrong result';
+  IF outcome IS DISTINCT FROM jsonb_build_object('competitors_moved', 1, 'teams_moved', 0,
+       'assistant_outcome', 'transfer', 'retired_assistant_id', active_assistant) THEN
+    RAISE EXCEPTION 'A transfer returned the wrong result';
   END IF;
   IF NOT EXISTS (SELECT FROM public.coach_assistants WHERE id = current_setting('roster_actions.next_link')::uuid
        AND status = 'ended' AND end_reason = 'transfer') THEN
-    RAISE EXCEPTION 'A non-promotion transfer did not end the open link';
+    RAISE EXCEPTION 'A transfer did not end the open link';
   END IF;
 END;
 $test$;
@@ -370,7 +374,7 @@ DECLARE
   routine regprocedure;
 BEGIN
   FOREACH routine IN ARRAY ARRAY[
-    'public.designate_assistant(uuid,text,uuid)'::regprocedure,
+    'public.designate_assistant(uuid,text)'::regprocedure,
     'public.activate_assistant_link(uuid,text)'::regprocedure,
     'public.end_assistant(uuid,uuid,text)'::regprocedure,
     'public.admin_transfer_roster(uuid,uuid,uuid)'::regprocedure
@@ -484,7 +488,7 @@ DECLARE
   assistant_id uuid := current_setting('coach_access_test.assistant')::uuid;
   disabled_id uuid := current_setting('coach_access_test.disabled')::uuid;
   inviting_head_id uuid := current_setting('coach_access_test.inviting_head')::uuid;
-  live_roster_id uuid := current_setting('roster_actions.promoted')::uuid;
+  live_roster_id uuid := current_setting('roster_actions.recipient')::uuid;
   access_state jsonb;
 BEGIN
   BEGIN
@@ -500,15 +504,15 @@ BEGIN
   END;
 
   access_state := public.admin_set_coach_access(admin_id, head_id, 'revoke');
-  IF access_state IS DISTINCT FROM '{"is_approved":false,"disabled_at":null}'::jsonb THEN
+  IF access_state IS DISTINCT FROM '{"is_approved":false,"disabled_at":null,"retired_assistant_id":null}'::jsonb THEN
     RAISE EXCEPTION 'Revoke did not clear approval for an enabled coach';
   END IF;
   access_state := public.admin_set_coach_access(admin_id, head_id, 'restore');
-  IF access_state IS DISTINCT FROM '{"is_approved":true,"disabled_at":null}'::jsonb THEN
+  IF access_state IS DISTINCT FROM '{"is_approved":true,"disabled_at":null,"retired_assistant_id":null}'::jsonb THEN
     RAISE EXCEPTION 'Restore did not approve an enabled coach';
   END IF;
   access_state := public.admin_set_coach_access(admin_id, disabled_id, 'enable');
-  IF access_state IS DISTINCT FROM '{"is_approved":false,"disabled_at":null}'::jsonb THEN
+  IF access_state IS DISTINCT FROM '{"is_approved":false,"disabled_at":null,"retired_assistant_id":null}'::jsonb THEN
     RAISE EXCEPTION 'Enable did not remove the disabled flag and preserve revoked approval';
   END IF;
   access_state := public.admin_set_coach_access(admin_id, assistant_id, 'disable');
@@ -563,7 +567,9 @@ BEGIN
         AND action = 'coach_assistant_ended' AND entity_type = 'coach_assistants'
         AND entity_id = fixture.link_id
         AND metadata = jsonb_build_object('head_coach_id', fixture.head_id,
-          'assistant_id', fixture.assistant_id, 'end_reason', fixture.reason)) <> 1 THEN
+          'assistant_id', fixture.assistant_id, 'end_reason', fixture.reason)
+          || CASE WHEN fixture.assistant_id IS NULL THEN '{}'::jsonb
+             ELSE '{"assistant_disabled":true,"released_monday_coach_id":null}'::jsonb END) <> 1 THEN
       RAISE EXCEPTION 'Disable did not end and audit the assistant link with reason %', fixture.reason;
     END IF;
   END LOOP;

@@ -207,7 +207,7 @@ CREATE POLICY "Admins can view all profiles" ON profiles
 
 -- Competitors Policies (FERPA Compliant)
 CREATE POLICY "Coaches can manage own competitors" ON competitors
-    FOR ALL USING (auth.uid() = coach_id);
+    FOR ALL USING (public.roster_owner_id() = coach_id);
 
 CREATE POLICY "Admins can view all competitors" ON competitors
     FOR SELECT USING (
@@ -219,7 +219,7 @@ CREATE POLICY "Admins can view all competitors" ON competitors
 
 -- Teams Policies
 CREATE POLICY "Coaches can manage own teams" ON teams
-    FOR ALL USING (auth.uid() = coach_id);
+    FOR ALL USING (public.roster_owner_id() = coach_id);
 
 CREATE POLICY "Admins can view all teams" ON teams
     FOR SELECT USING (
@@ -235,7 +235,7 @@ CREATE POLICY "Coaches can manage own team members" ON team_members
         EXISTS (
             SELECT 1 FROM teams 
             WHERE teams.id = team_members.team_id 
-            AND teams.coach_id = auth.uid()
+            AND teams.coach_id = public.roster_owner_id()
         )
     );
 
@@ -286,6 +286,14 @@ $$ language 'plpgsql';
 CREATE TRIGGER set_profile_update_token BEFORE INSERT ON competitors
     FOR EACH ROW EXECUTE FUNCTION generate_profile_update_token();
 ```
+
+### Coach roster ownership
+
+Competitors and teams retain the head coach’s ID when an active assistant works on them. The dashboard roster endpoint reports the resolved owner, display name, school and approval. The pages use the resulting scope for roster data, while the banner identifies the supported roster. A transfer changes the owner of existing roster rows. Team images retain their stored paths because access follows the team’s current owner. [Roster policies](../../../supabase/migrations/20261208100000_coach_assistants_and_roster_owner.sql) · [Acting roster endpoint](../../../app/api/coaches/acting-roster/route.ts) · [Dashboard scope](../../../lib/coaches/useActingRoster.tsx)
+
+The admin switcher lists enabled coaches without an open assistant link as the assistant. Admin and shared analytics use the same roster coach count. Messaging continues to include assistants. The admin Assist Coach screen shows link status, verified transfer counts and recipient options. It requires typed confirmation and offers a Monday-only retry after a failed promotion status update. [Admin context](../../../app/api/admin/context/route.ts) · [Roster coach count](../../../lib/coaches/roster-coach-count.ts) · [Assist Coach](../../../components/dashboard/coach-assist-tool.tsx)
+
+
 
 ---
 
@@ -1232,5 +1240,5 @@ For questions or clarifications during implementation, refer to this document as
 
 ---
 
-**Last verified:** 2026-12-07 for disabled-coach selector, count and school geography query changes by source review, with mocked tests for admin context, roster and school geography. 2026-12-06 for the create-route response and the post-create form flow. Approved coaches issue student links from the competitor row actions. 2026-12-05 (Competitors toolbar tooltips for Bulk import, Teams and Enter the game; tooltip palette, Bulk import link, action tooltips that name their action and disabled reason, action wording checked against the Coach Library guides, Game Platform count and Flash CTF tooltips, one-line Competitors rows, and the Releases division badge) for the listing-page toolbar, tooltip scope and density conventions, including the admin tools and Coach Tools pages, and the competitor status table, against the `feat/dashboard-tooltips-density` source. 2026-12-01 for the admin activity, school geography, certificate audit and survey session reads, using route tests and a local replay based on `b465acc9`. The original coach registration and Monday synchronization were verified on 2026-12-01. The v2 completion requirements were verified locally through `5b8c3cd2` on 2026-12-05. The broader component map was verified on 2026-05-03 at `1c60208a`. The Vercel and local application environment names were verified on 2026-12-01 against the cutover source. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
+**Last verified:** 2026-12-07 for assistant dashboard scope and revocation in a synthetic browser session, admin transfer and counts in mocked tests, and roster authorization and audit transactions in disposable PostgreSQL. The disabled-coach selector, count and school geography query changes were reviewed the same day. 2026-12-06 for the create-route response and the post-create form flow. Approved coaches issue student links from the competitor row actions. 2026-12-05 (Competitors toolbar tooltips for Bulk import, Teams and Enter the game; tooltip palette, Bulk import link, action tooltips that name their action and disabled reason, action wording checked against the Coach Library guides, Game Platform count and Flash CTF tooltips, one-line Competitors rows, and the Releases division badge) for the listing-page toolbar, tooltip scope and density conventions, including the admin tools and Coach Tools pages, and the competitor status table, against the `feat/dashboard-tooltips-density` source. 2026-12-01 for the admin activity, school geography, certificate audit and survey session reads, using route tests and a local replay based on `b465acc9`. The original coach registration and Monday synchronization were verified on 2026-12-01. The v2 completion requirements were verified locally through `5b8c3cd2` on 2026-12-05. The broader component map was verified on 2026-05-03 at `1c60208a`. The Vercel and local application environment names were verified on 2026-12-01 against the cutover source. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
 **Notes:** Updated tech-stack versions (Next 14 → 15.5, React 18.2 → 18.3, Sentry 7 → 8). Switched Adobe Sign references to Zoho Sign across External Services, Phase 4, CORS, env vars, and the API routes table — actual integration lives at `app/api/zoho/**`. Patched the AuthService sample to import `createServerClient` from `@/lib/supabase/server` (not `@supabase/supabase-js`) and noted the `useToast` → Sonner toast migration. Verified `getServiceRoleSupabaseClient`, the wrapper layer, and the middleware sample match `middleware.ts`. Several samples (CompetitorForm, MAINTENANCE_TASKS, /api/health route, component-tree route groups) remain illustrative — they describe design intent, not literal current code.

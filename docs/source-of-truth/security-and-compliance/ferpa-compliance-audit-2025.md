@@ -124,7 +124,7 @@ FERPA mandates:
 - **Access Control:** Only authorized school officials with legitimate educational interest may access education records (§99.31)
 - **Consent:** Written consent required for disclosure except in specific circumstances (§99.30)
 - **Security Safeguards:** Reasonable methods to protect personally identifiable information (§99.31(a)(1)(i)(B))
-- **Audit Trail:** Record of all parties accessing education records (§99.32)
+- **Disclosure recording.** Section 99.32(a) requires records of covered requests and disclosures. Section 99.32(d)(2) excepts requests from and disclosures to qualifying school officials. [34 CFR §99.32](https://www.ecfr.gov/current/title-34/subtitle-A/part-99/subpart-D/section-99.32) · [34 CFR §99.31(a)(1)](https://www.ecfr.gov/current/title-34/subtitle-A/part-99/subpart-D/section-99.31)
 - **Encryption:** Not explicitly required by statute but strongly recommended by NIST 800-171 for CUI (PII)
 
 #### Compliance Status: ⚠️ **PARTIALLY COMPLIANT**
@@ -537,7 +537,7 @@ if (normalized === 'completed') {
 - **Parental Consent:** Prior written consent required for disclosure of education records (§99.30)
 - **Exceptions:** Directory information (with opt-out), school officials, emergencies, etc. (§99.31)
 - **Signed and Dated:** Consent must specify records, purpose, and party to whom disclosed (§99.30(b))
-- **Retention:** Copy of consent retained with education record (§99.32)
+- **Written consent.** Section 99.30 describes the information the consent must specify. Section 99.32(d)(3) excepts a party with written consent from the paragraph (a) recording requirement. [34 CFR §99.30](https://www.ecfr.gov/current/title-34/subtitle-A/part-99/subpart-D/section-99.30) · [34 CFR §99.32](https://www.ecfr.gov/current/title-34/subtitle-A/part-99/subpart-D/section-99.32)
 
 #### Compliance Status: ✅ **COMPLIANT**
 
@@ -990,9 +990,9 @@ Searched for `activity_logs` usage across API routes:
 
 #### FERPA Requirements
 
-FERPA §99.32 mandates:
-- **Record of Disclosures:** School must maintain a record with each education record indicating parties who have requested or obtained access
-- **Inspection Rights:** Parents/eligible students may inspect disclosure record
+Section 99.32(a) generally requires the educational agency or institution to record covered requests and disclosures, the parties involved and their legitimate interests. It keeps the record for as long as the student’s education records are maintained. Paragraph (d) lists exceptions, including requests from or disclosures to a school official under §99.31(a)(1). Paragraph (c) permits the parent or eligible student to inspect the disclosure record. [34 CFR §99.32](https://www.ecfr.gov/current/title-34/subtitle-A/part-99/subpart-D/section-99.32)
+
+Section 99.31(a)(1) limits school-official access to legitimate educational interests and sets conditions for certain outside parties to qualify. The project records assistant designation, activation, removal and transfer as product audit controls. [34 CFR §99.31(a)(1)](https://www.ecfr.gov/current/title-34/subtitle-A/part-99/subpart-D/section-99.31) · [Roster audit actions](../../../supabase/migrations/20261208100100_roster_actions.sql)
 
 #### Compliance Status: ❌ **NON-COMPLIANT**
 
@@ -1286,6 +1286,12 @@ However, **critical gaps exist** in three areas:
 
 ## Status Updates Since 2025-10-05
 
+### 2026-12-07 roster delegation and transfer
+
+Roster RLS follows the current head coach. An active assistant works on exactly that roster and ending the link revokes access on the next verified request. Admin transfers change ownership in one transaction. The action functions also require their audit rows in that transaction. Browser sessions cannot insert the four reserved action names. The application records delegated roster actions with the actor and roster owner and omits student or parent details from the assistant’s own audit rows. [Roster RLS](../../../supabase/migrations/20261208100000_coach_assistants_and_roster_owner.sql) · [Audit transactions and role policy](../../../supabase/migrations/20261208100100_roster_actions.sql) · [Application audit logger](../../../lib/audit/audit-logger.ts)
+
+The local disposable replay verified roster membership, revocation, required audit rows and the reserved names for both coach and administrator browser sessions. The retained assistant history constrains the trusted profile deletion path. The October 2025 findings retain their historical assessment dates under their original headings.
+
 This snapshot reflects the codebase verified on 2026-05-03 (commit `c075303a`).
 
 ### Changed since the audit
@@ -1312,5 +1318,5 @@ This snapshot reflects the codebase verified on 2026-05-03 (commit `c075303a`).
 
 ---
 
-**Last verified:** 2026-05-03 against commit `c075303a`. The current competitor write-boundary note was verified on 2026-12-01 with the P9 local migration replay and synthetic tests. Older compliance observations retain their existing dates. The Vercel application environment moved to the `DB_` names on 2026-12-01. See [current authentication configuration](../architecture/authentication-standards.md#environment-keys) for the active names. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
+**Last verified:** 2026-12-07 for assistant roster access, transfer and audit protections in disposable PostgreSQL. The historical audit was last verified on 2026-05-03 against commit `c075303a`. The current competitor write-boundary note was verified on 2026-12-01 with the P9 local migration replay and synthetic tests. Older compliance observations retain their existing dates. The Vercel application environment moved to the `DB_` names on 2026-12-01. See [current authentication configuration](../architecture/authentication-standards.md#environment-keys) for the active names. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
 **Notes:** Stale auth-helpers code snippets replaced with current `@supabase/ssr` wrapper pattern; 30-day token expiry corrected to 7 days; status updates section appended documenting PR #96 auth migration, key rotation, and remaining gaps. Body of October 2025 audit retained as historical record.

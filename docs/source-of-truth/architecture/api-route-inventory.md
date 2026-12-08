@@ -157,4 +157,4 @@ Envelope exemptions retain their client or provider contract and still follow th
 
 ---
 
-**Last verified** on 2026-12-06. The enforcing gate includes the Monday welcome webhook, its public rate limit and URL key, and its provider response contract.
+**Last verified** on 2026-12-07. The enforcing gate includes the assistant roster and designation routes, admin roster transfer and the verified acting-roster rule. It also covers the Monday welcome webhook, public rate limit, URL key and provider response contract.

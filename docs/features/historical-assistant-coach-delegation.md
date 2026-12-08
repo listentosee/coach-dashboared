@@ -1,4 +1,6 @@
-# Feature: Assistant Coach Delegation — Historical Design (Not Built)
+# Historical assistant coach delegation design
+
+> **Superseded on 2026-12-07.** For the current assistant and transfer design, see the [approved coach replacement and assistant coach spec](../superpowers/specs/2026-12-07-coach-replacement-and-assistant-coach-design.md).
 
 > **Status (2026-05-03): HISTORICAL / NOT BUILT.** This document captures a parked design for letting head coaches delegate FERPA-scoped data access to assistant coaches via a `coach_delegation` table, an `is_delegated_coach()` SQL function, RLS policy fan-out, a `delegation_coach_id` cookie, and matching UI. **None of these primitives exist in the codebase as of commit `e5b937b9`** — `git grep` for `coach_delegation`, `is_delegated_coach`, `delegation_coach_id`, or `assistant_coach_id` returns this file only.
 >

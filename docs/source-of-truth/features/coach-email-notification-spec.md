@@ -35,6 +35,7 @@
 - Override is honored: if `email_alert_address` is set, all coach alerts use it; otherwise base `email`.
 - Cooldown/unread gating handled by `fetch_unread_alert_candidates`; `force` bypasses cooldown but still requires unread > 0.
 - Muted conversations do not count toward the digest. A coach whose only unread messages are in muted conversations gets no digest.
+- Assistant coaches remain eligible for coach messaging, announcements and unread digests under the existing role and preference rules. [Coach directory](../../../app/api/users/coaches/route.ts) · [Announcement route](../../../app/api/messaging/announcements/send/route.ts) · [Digest selector](../../../supabase/migrations/20261206004500_mute_skips_alerts_allows_replies.sql)
 
 ## Flow Diagram (Messaging + Job Queue)
 ```
@@ -64,12 +65,12 @@ fetch_unread_alert_candidates
 
 ## Registration emails
 
-The registration finish route sends the summary and exactly one fee email to the verified coach after the Monday upsert succeeds. This flow uses the app SendGrid sender with the name `IE Mayors Cyber Cup Administrator` and the From and Reply-To address `cyber@syned.org`. The registration configuration provides the subjects and copy. Registration runs year-round, so the form and every registration email carry no year, event date, location or deadline (Scott's 2026-12-06 ruling). Each message has plain text and HTML with escaped coach-supplied values. [Season configuration](../../../lib/constants/registration-season.ts) · [Rendering](../../../lib/coach-registration/emails.ts)
+For a standard coach registration, the finish route sends the summary and the message for the coach’s fee path after the Monday upsert succeeds. An invited assistant receives the fee-waived confirmation alone. This flow uses the app SendGrid sender with the name `IE Mayors Cyber Cup Administrator` and the From and Reply-To address `cyber@syned.org`. The registration configuration provides the subjects and copy. Registration runs year-round, so the form and every registration email carry no year, event date, location or deadline (Scott's 2026-12-06 ruling). Each message has plain text and HTML with escaped coach-supplied values. [Finalization route](../../../app/api/coaches/register/route.ts) · [Season configuration](../../../lib/constants/registration-season.ts) · [Rendering](../../../lib/coach-registration/emails.ts)
 
 | Kind | When it sends | Subject |
 | --- | --- | --- |
-| `summary` | Every registration | Thank you for completing "IE California Mayors Cyber Cup Coach's Registration" |
-| `fee_waived` | Inland Empire K-12 public school fee waiver | Registration Confirmation |
+| `summary` | Standard coach registration | Thank you for completing "IE California Mayors Cyber Cup Coach's Registration" |
+| `fee_waived` | Inland Empire K-12 public school fee waiver or invited assistant registration | Registration Confirmation |
 | `payment` | Payment selected | Mayors Cup Registration |
 | `scholarship` | Scholarship selected | Mayors Cup Scholarship Request Received |
 
@@ -77,11 +78,21 @@ Before each send, the route checks `activity_logs` for the verified user's `coac
 
 Registration rendering, provider payloads, and finish retries were verified locally through `55051b8f` on 2026-12-05. Verify the sender and both messages on each fee path during the [hosted release checks](../operations/coach-self-registration-deploy-runbook.md#10-release-the-v2-registration-form).
 
+### Assistant coach invitation and registration
+
+After saving an invited link, the app sends **Invitation to register as an assistant coach** through the application SendGrid sender. It includes an `/auth/register` link, the head coach’s name and school when available, and instructions to register using the address that received the invitation. The HTML escapes the head coach’s name and school. The invitation contains no student information. If delivery fails, the invitation stays open. The Settings card explains how to remove it and designate the assistant again. [Designation route](../../../app/api/coaches/assistant/route.ts) · [Invitation rendering](../../../lib/coach-registration/emails.ts) · [Assistant coach card](../../../components/dashboard/assistant-coach-card.tsx)
+
+The finish route uses the registrant’s confirmed Supabase Auth email to match the invitation. It sends **Registration Confirmation** using the `fee_waived` template after Monday sync succeeds, and then activates the link. If saving the pending flag fails, the same registrant can retry with the same verified email. The existing receipt suppresses a repeat send once it has been recorded. [Registration finalizer](../../../app/api/coaches/register/route.ts) · [Receipt migration](../../../supabase/migrations/20261206034016_coach_registration_email_receipts.sql)
+
 ### Coach welcome
 
 The Monday welcome webhook sends `Ready, Set, Go Coaches!!!` when a registered coach's board item reaches `Completed` and the app confirms that the item still has that status. Eligibility requires an enabled, finalized v2 coach profile. The webhook sets `is_approved = true` before checking the welcome receipt. A failed approval write returns 502 before delivery. An existing receipt suppresses another welcome even when the event restores approval. The webhook sends to `profiles.email` with the registration sender. The message welcomes and orients the coach with no dates: dashboard sign-in, a Getting started list (Bulk Upload, MetaCTF practice labs and monthly Flash CTF, Coach Library training materials) and in-app messaging for questions. Its undated header image is served by the app at `/email/mayors-cup-header.jpg` ([public/email](../../../public/email/mayors-cup-header.jpg)). The HTML and plain-text versions include the dashboard and Coach Library destinations. The webhook uses the same activity action as registration and records `kind: welcome` after SendGrid accepts the message. [Welcome webhook and receipt behavior](../integrations/monday-integration.md#welcome-webhook)
 
-**Last verified:** 2026-12-06 for approval before the receipt check and delivery, including failed writes and disabled coaches, in mocked webhook tests. 2026-12-06 for the undated registration and welcome copy in unit tests. 2026-12-06 for the welcome content, receipt handling, and provider payload in mocked tests. 2026-12-05 for the registration email trigger, which no longer waits on MetaCTF, in route tests. 2026-05-03 against commit `e5b937b9`. The Vercel unread-route environment names were verified against the route source on 2026-12-01. On 2026-12-03 local fixtures verified email delivery tracking with the app sender, and PostgreSQL replay verified the unread selector and schedule-preserving job rename. On 2026-12-03 the scheduler cutover preserved the unread route’s automation credential and header. Hosted delivery remains a release check.
+A roster promotion sets the approved recipient’s Monday Status to `Completed` after the transfer commits. The welcome follows the existing webhook and receipt rules. [Roster-transfer Monday update](../../../app/api/admin/roster-transfer/route.ts) · [Welcome webhook](../../../app/api/monday/webhook/route.ts)
+
+**Last verified:** 2026-12-07 for assistant invitation rendering and mocked delivery, the confirmed-email fee-waived registration path, and receipt reuse after a pending-flag write failure. [Email rendering tests](../../../lib/coach-registration/emails.test.ts) · [Designation tests](../../../app/api/coaches/assistant/route.test.ts) · [Registration tests](../../../app/api/coaches/register/route.test.ts)
+
+Earlier mocked webhook tests on 2026-12-06 covered approval before the receipt check and delivery, including failed writes and disabled coaches. 2026-12-06 for the undated registration and welcome copy in unit tests. 2026-12-06 for the welcome content, receipt handling, and provider payload in mocked tests. 2026-12-05 for the registration email trigger, which no longer waits on MetaCTF, in route tests. 2026-05-03 against commit `e5b937b9`. The Vercel unread-route environment names were verified against the route source on 2026-12-01. On 2026-12-03 local fixtures verified email delivery tracking with the app sender, and PostgreSQL replay verified the unread selector and schedule-preserving job rename. On 2026-12-03 the scheduler cutover preserved the unread route’s automation credential and header. Hosted delivery remains a release check.
 **Notes:** Verified profiles columns, `alert_log` table + RLS, RPC signature for `fetch_unread_alert_candidates` (matches migration `20251119140000_update_fetch_unread_alert_candidates.sql`), `/api/internal/notifications/unread` route, and `coach_alert_digest` handler in `lib/jobs/handlers/coachAlertDigest.ts`. The automation secret and Vercel bypass header preserve the existing internal request admission.
 
 History: delivery design before the 2026-12-03 retirement — [archived specification](../../history/sot/retired-text-message-notifications.md).

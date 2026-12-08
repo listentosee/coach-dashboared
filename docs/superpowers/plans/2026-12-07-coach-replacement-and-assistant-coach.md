@@ -365,7 +365,7 @@
 
 **Contract preservation:** N/A.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `SOT: assistant coach and roster transfer`
 
 - [ ] **Step 1: Edit each document; verify each claim against the final code.**
 - [ ] **Step 2: Commit** `SOT: assistant coach and roster transfer`.

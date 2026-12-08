@@ -2,7 +2,7 @@ import 'server-only'
 
 import manifest from '@/deploy/db-roles/vault-readers.json'
 import { createScopedServerClient } from '@/lib/supabase/scoped-server'
-import type { ScopedDatabaseRole } from '@/lib/supabase/scoped-token'
+import { ScopedIdentityUnavailableError, type ScopedDatabaseRole } from '@/lib/supabase/scoped-token'
 import { CredentialUnavailableError } from './errors'
 
 export { CredentialUnavailableError } from './errors'
@@ -10,13 +10,10 @@ export { CredentialUnavailableError } from './errors'
 export type CredentialOperation = keyof typeof manifest.readers
 
 async function lookupCredential(secretName: string, role: ScopedDatabaseRole, signal: AbortSignal) {
-  const client = await createScopedServerClient(role).catch(() => {
-    throw new CredentialUnavailableError('identity')
-  })
+  const client = await createScopedServerClient(role)
   signal.throwIfAborted()
   const { data, error } = await client.rpc('get_coach_secret', { p_name: secretName }).abortSignal(signal)
-  if (error) throw new CredentialUnavailableError('lookup')
-  if (typeof data !== 'string' || !data.trim()) throw new CredentialUnavailableError('empty')
+  if (error || typeof data !== 'string' || !data.trim()) throw new CredentialUnavailableError(error ? 'lookup' : 'empty')
   return data
 }
 
@@ -34,7 +31,8 @@ async function boundedLookup(secretName: string, role: ScopedDatabaseRole): Prom
       }),
     ])
   } catch (error) {
-    throw error instanceof CredentialUnavailableError ? error : new CredentialUnavailableError()
+    if (error instanceof CredentialUnavailableError) throw error
+    throw new CredentialUnavailableError(error instanceof ScopedIdentityUnavailableError ? 'identity' : 'unknown')
   } finally {
     clearTimeout(timer)
   }

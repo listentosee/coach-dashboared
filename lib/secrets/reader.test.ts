@@ -6,6 +6,7 @@ const setup = vi.hoisted(() => ({
   rpc: vi.fn(),
   abortSignal: vi.fn(),
 }))
+import { ScopedIdentityUnavailableError } from '@/lib/supabase/scoped-token'
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/scoped-server', () => ({ createScopedServerClient: setup.createScopedServerClient }))
 
@@ -60,9 +61,13 @@ describe('fixed Vault reader', () => {
 
   it('reports a fixed failure stage without provider detail', async () => {
     await expect(readCredential('sendgridMail', 'coach_ingress')).rejects.toMatchObject({ stage: 'manifest' })
-    setup.createScopedServerClient.mockRejectedValueOnce(new Error('synthetic signer detail'))
+    setup.createScopedServerClient.mockRejectedValueOnce(new ScopedIdentityUnavailableError())
     await expect(readCredential('sendgridMail', 'coach_app')).rejects.toMatchObject({
       stage: 'identity', message: 'Credential unavailable',
+    })
+    setup.createScopedServerClient.mockRejectedValueOnce(new Error('synthetic signer detail'))
+    await expect(readCredential('sendgridMail', 'coach_app')).rejects.toMatchObject({
+      stage: 'unknown', message: 'Credential unavailable',
     })
     setup.abortSignal.mockResolvedValueOnce({ data: null, error: { message: 'synthetic database detail' } })
     await expect(readCredential('sendgridMail', 'coach_app')).rejects.toMatchObject({ stage: 'lookup' })

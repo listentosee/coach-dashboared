@@ -154,6 +154,7 @@ export const DELETE = apiHandler(async () => {
   const link = await readOpenAssistant(session, user.id);
   if (!link) return apiError('CONFLICT', noOpenLink, 409);
 
+  const workload = getServiceRoleSupabaseClient();
   let prepared: PreparedRetirement | null = null;
   try {
     if (link.status === 'active' && link.assistant_id) {
@@ -163,7 +164,6 @@ export const DELETE = apiHandler(async () => {
     return apiError('INTERNAL_ERROR', 'Could not update coach sign-in.', 500);
   }
 
-  const workload = getServiceRoleSupabaseClient();
   let outcome;
   try {
     outcome = await workload.rpc('end_assistant', {
@@ -195,7 +195,7 @@ export const DELETE = apiHandler(async () => {
     if (outcome.error.code === '23514') return apiError('CONFLICT', noOpenLink, 409);
     throw outcome.error;
   }
-  if (!(await settleAssistantRetirement(prepared, outcome.data?.retired_assistant_id ?? null))) {
+  if (!(await settleAssistantRetirement(prepared, outcome.data?.retired_assistant_id ?? null, workload))) {
     return apiError('INTERNAL_ERROR', 'Could not update coach sign-in.', 500);
   }
   return NextResponse.json(success({ ended: true }));

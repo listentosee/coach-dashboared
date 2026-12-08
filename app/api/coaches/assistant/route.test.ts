@@ -333,6 +333,14 @@ describe('assistant removal', () => {
     expect(mock.rpc).toHaveBeenCalledBefore(mock.updateAuthUser);
   });
 
+  it('does not change Auth when the workload client cannot be constructed', async () => {
+    current = { id: link, status: 'active', assistant_id: target };
+    mock.workload.mockImplementationOnce(() => { throw new Error('fixture workload configuration error'); });
+    expect((await remove()).status).toBe(500);
+    expect(mock.updateAuthUser).not.toHaveBeenCalled();
+    expect(mock.rpc).not.toHaveBeenCalled();
+  });
+
   it('returns a sign-in error and makes no database call when Auth is unavailable', async () => {
     current = { id: link, status: 'active', assistant_id: target };
     mock.getAuthUser.mockResolvedValueOnce({ data: { user: null }, error: {} });

@@ -49,10 +49,17 @@ export async function undoAssistantRetirement(prepared: PreparedRetirement): Pro
 }
 
 export async function settleAssistantRetirement(
-  prepared: PreparedRetirement | null, retiredAssistantId: string | null,
+  prepared: PreparedRetirement | null,
+  retiredAssistantId: string | null,
+  workload: ReturnType<typeof getServiceRoleSupabaseClient>,
 ): Promise<boolean> {
   if ((prepared?.assistantId ?? null) === retiredAssistantId) return true;
-  const restored = prepared ? await undoAssistantRetirement(prepared) : true;
+  let restored = true;
+  if (prepared) {
+    const retired = await assistantIsRetired(workload, prepared.assistantId);
+    if (retired === null) return false;
+    if (retired === false) restored = await undoAssistantRetirement(prepared);
+  }
   if (retiredAssistantId === null) return restored;
   try {
     await prepareAssistantRetirement(retiredAssistantId);

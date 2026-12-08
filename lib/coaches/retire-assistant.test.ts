@@ -24,6 +24,14 @@ function mockAuthAccount(email = originalEmail, bannedUntil: string | null = nul
   getUserById.mockResolvedValue({ data: { user: { id, email, banned_until: bannedUntil } }, error: null });
 }
 
+function retirementRead(result: { data: { released_email: string | null } | null; error: unknown }) {
+  const maybeSingle = vi.fn().mockResolvedValue(result);
+  const eq = vi.fn().mockReturnValue({ maybeSingle });
+  const select = vi.fn().mockReturnValue({ eq });
+  const client = { from: vi.fn().mockReturnValue({ select }) } as unknown as ReturnType<typeof getServiceRoleSupabaseClient>;
+  return { client, eq };
+}
+
 describe('assistant sign-in retirement', () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -67,33 +75,52 @@ describe('assistant sign-in retirement', () => {
   });
 
   it('settles with no call when Auth and the database agree', async () => {
-    expect(await settleAssistantRetirement(prepared, id)).toBe(true);
-    expect(await settleAssistantRetirement(null, null)).toBe(true);
+    const { client } = retirementRead({ data: null, error: null });
+    expect(await settleAssistantRetirement(prepared, id, client)).toBe(true);
+    expect(await settleAssistantRetirement(null, null, client)).toBe(true);
+    expect(client.from).not.toHaveBeenCalled();
     expect(updateUserById).not.toHaveBeenCalled();
   });
 
   it('undoes a prepared retirement the database did not commit', async () => {
-    expect(await settleAssistantRetirement(prepared, null)).toBe(true);
+    const { client, eq } = retirementRead({ data: { released_email: null }, error: null });
+    expect(await settleAssistantRetirement(prepared, null, client)).toBe(true);
+    expect(eq).toHaveBeenCalledWith('id', id);
     expect(updateUserById).toHaveBeenCalledExactlyOnceWith(id, { email: originalEmail, ban_duration: 'none' });
   });
 
   it('retires in Auth an assistant the database retired without preparation', async () => {
     mockAuthAccount();
-    expect(await settleAssistantRetirement(null, id)).toBe(true);
+    const { client } = retirementRead({ data: null, error: null });
+    expect(await settleAssistantRetirement(null, id, client)).toBe(true);
     expect(updateUserById).toHaveBeenCalledExactlyOnceWith(id, { email: retiredEmail(id), ban_duration: '876000h' });
   });
 
   it('settles both accounts when the database retired a different assistant', async () => {
     mockAuthAccount('other@fixture.invalid');
-    expect(await settleAssistantRetirement(prepared, otherId)).toBe(true);
+    const { client } = retirementRead({ data: { released_email: null }, error: null });
+    expect(await settleAssistantRetirement(prepared, otherId, client)).toBe(true);
     expect(updateUserById).toHaveBeenNthCalledWith(1, id, { email: originalEmail, ban_duration: 'none' });
     expect(updateUserById).toHaveBeenNthCalledWith(2, otherId, { email: retiredEmail(otherId), ban_duration: '876000h' });
   });
 
   it('returns false and logs a fixed message if committed retirement cannot sync to Auth', async () => {
     getUserById.mockRejectedValue(new Error(originalEmail));
-    expect(await settleAssistantRetirement(null, id)).toBe(false);
+    const { client } = retirementRead({ data: null, error: null });
+    expect(await settleAssistantRetirement(null, id, client)).toBe(false);
     expect(warn).toHaveBeenCalledExactlyOnceWith('Could not retire assistant sign-in after removal committed');
+  });
+
+  it('keeps a previously prepared retirement if another operation committed it', async () => {
+    const { client } = retirementRead({ data: { released_email: originalEmail }, error: null });
+    expect(await settleAssistantRetirement(prepared, null, client)).toBe(true);
+    expect(updateUserById).not.toHaveBeenCalled();
+  });
+
+  it('keeps an unknown retirement in Auth and reports incomplete settlement', async () => {
+    const { client } = retirementRead({ data: null, error: { code: 'fixture_read_failed' } });
+    expect(await settleAssistantRetirement(prepared, null, client)).toBe(false);
+    expect(updateUserById).not.toHaveBeenCalled();
   });
 
   it('reads retirement from the profile and preserves an unknown outcome', async () => {

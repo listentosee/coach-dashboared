@@ -157,9 +157,21 @@ SQL
     # Check the original no-routine invariant at its historical checkpoint.
     run_sql postgres < supabase/migrations/__tests__/20261202183000_lock_out_anon_in_public.assert.sql
   fi
+  if [[ "${migration##*/}" == 20261208130000_strip_audit_payload_and_survey_url_parameters.sql ]]; then
+    # The clean-up changes stored rows: prove it on synthetic rows, then roll back.
+    {
+      printf '%s\n' 'BEGIN;'
+      cat supabase/migrations/__tests__/fixtures/20261208130000_rows_before_strip.sql "$migration" \
+        supabase/migrations/__tests__/20261208130000_strip_audit_payload_and_survey_url_parameters.assert.sql
+      printf '%s\n' 'ROLLBACK;'
+    } | run_sql postgres
+  fi
   run_sql postgres < "$migration"
 
   case "${migration##*/}" in
+    20261208130100_reserve_server_audit_actions.sql)
+      run_sql supabase_admin < supabase/migrations/__tests__/20261208130100_reserve_server_audit_actions.assert.sql
+      ;;
     20261201201400_*)
       run_sql postgres <<'SQL'
 ALTER TABLE storage.objects ADD COLUMN IF NOT EXISTS owner uuid, ADD COLUMN IF NOT EXISTS owner_id text;

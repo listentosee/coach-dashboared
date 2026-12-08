@@ -82,7 +82,7 @@
   },
   {
     "path": "app/api/certificates/fillout/webhook/route.ts",
-    "line": 334,
+    "line": 335,
     "column": 40,
     "issue": "origin",
     "owner": "Certificates and surveys maintainer",
@@ -91,7 +91,7 @@
   },
   {
     "path": "app/api/certificates/fillout/webhook/route.ts",
-    "line": 391,
+    "line": 392,
     "column": 1,
     "issue": "ingress",
     "owner": "Certificates and surveys maintainer",

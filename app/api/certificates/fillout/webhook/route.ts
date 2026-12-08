@@ -331,6 +331,7 @@ async function handleSubmission(
     notes.push('Missing claim_token for competitor submission — survey stored but certificate not unlocked');
   }
 
+  const { urlParameters: _urlParameters, ...storedSubmission } = effectiveSubmission;
   const { error: upsertError } = await supabase.from('survey_results').upsert(
     {
       type,
@@ -340,10 +341,10 @@ async function handleSubmission(
       fillout_submission_id: submissionId,
       fillout_form_id: formId,
       submitted_at: submittedAt,
+      // Answers only: URL parameters carry the certificate claim token, and
+      // the raw provider payload repeats them.
       results_jsonb: {
-        submission: effectiveSubmission,
-        url_parameters: Object.fromEntries(paramMap.entries()),
-        raw_payload: rootPayload,
+        submission: storedSubmission,
         enriched_from_api: enrichedSubmission != null,
       },
     },

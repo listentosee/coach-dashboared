@@ -27,6 +27,8 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+const noClickTracking = { click_tracking: { enable: false, enable_text: false } };
+
 function sentPayload() {
   expect(mailFetch).toHaveBeenCalledOnce();
   const [url, request] = mailFetch.mock.calls[0];
@@ -44,6 +46,7 @@ describe('SendGrid email alert', () => {
     expect(await res.json()).toEqual({ success: true });
     expect(readCredential).toHaveBeenCalledExactlyOnceWith('sendgridMail', 'coach_app');
     expect(sentPayload()).toEqual({
+      tracking_settings: noClickTracking,
       from: { email: sender, name: 'Coach Dashboard' },
       personalizations: [{ to: [{ email: recipient }], dynamic_template_data: { messages: 2 } }],
       template_id: templateId,
@@ -58,6 +61,7 @@ describe('SendGrid email alert', () => {
       templateId, templateData: { omitted: true }, customArgs,
     });
     expect(sentPayload()).toEqual({
+      tracking_settings: noClickTracking,
       from: { email: 'override@example.invalid', name: 'Fixture name' },
       personalizations: [{ to: [{ email: recipient }], custom_args: customArgs }],
       subject: 'Fixture subject',
@@ -85,6 +89,7 @@ describe('SendGrid email alert', () => {
     const res = await sendEmailAlert({ to: recipient, templateId: 'd-explicit-fixture' });
     expect(res.status).toBe(200);
     expect(sentPayload()).toEqual({
+      tracking_settings: noClickTracking,
       from: { email: sender, name: 'Configured name' },
       personalizations: [{ to: [{ email: recipient }], dynamic_template_data: {} }],
       template_id: 'd-explicit-fixture', mail_settings: { sandbox_mode: { enable: true } },

@@ -36,6 +36,9 @@ export async function sendEmailAlert(input: EmailAlertInput): Promise<Response> 
     const envelope = {
       from: { email: input.fromEmail || defaultFromEmail, name: input.fromName || defaultFromName },
       ...(input.replyTo ? { reply_to: { email: input.replyTo } } : {}),
+      // Links stay as written. The account's click-tracking domain has no valid
+      // HTTPS certificate, so a rewritten link fails in the recipient's browser.
+      tracking_settings: { click_tracking: { enable: false, enable_text: false } },
       ...(process.env.SENDGRID_SANDBOX_MODE === 'true' ? { mail_settings: { sandbox_mode: { enable: true } } } : {}),
     };
 

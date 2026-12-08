@@ -1,215 +1,92 @@
 # GitHub Change Management Workflow Guide
-## Production-Level Development with Preview Environments
 
-> **Current practice (2026-12-06):** the team’s default workflow is feature branch → PR → Vercel preview deploy → squash-merge to `main`. Supabase no longer creates a preview database per PR: automatic branching was turned off on 2026-12-06. Replay migrations on the local Supabase stack (`supabase db reset`) before merge. Migrations in `supabase/migrations/` are applied to production automatically when the PR merges into `main`. Do not apply them by hand. See [`db-migration-runbook.md`](./db-migration-runbook.md) for the canonical migration workflow.
-
----
-
-## PREREQUISITES
-
-### A. Local Development Environment Setup (ONE-TIME)
-
-**1. Install Supabase CLI**
-```bash
-npm install supabase --save-dev
-```
-
-**2. Initialize Supabase locally**
-```bash
-supabase init
-```
-Creates `./supabase` folder with config
-
-**3. Link to your production project** (for pulling schema)
-```bash
-supabase link --project-ref your-project-id
-```
-
-**4. Pull current production schema**
-```bash
-supabase db pull
-```
-This creates migration files from your current production state
-
-**5. Create `.env.local` file** (add to `.gitignore`)
-Use the output from `supabase status -o env` to populate your local-dev env file. The block below shows the SHAPE of the output — actual values are well-known Supabase local-dev defaults and have been redacted to placeholders here so this doc doesn't trip GitHub secret scanning. The real values you'll see locally are the standard Supabase demo issuer JWTs and are safe ONLY against your local Docker stack — never paste them into any remote env.
-
-```bash
-supabase status -o env
-
-Stopped services: [supabase_imgproxy_coach-dashboared supabase_pooler_coach-dashboared]
-ANON_KEY="<local-dev anon JWT (issuer: supabase-demo)>"
-API_URL="http://127.0.0.1:54321"
-DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
-GRAPHQL_URL="http://127.0.0.1:54321/graphql/v1"
-INBUCKET_URL="http://127.0.0.1:54324"
-JWT_SECRET="<local-dev jwt secret>"
-MAILPIT_URL="http://127.0.0.1:54324"
-MCP_URL="http://127.0.0.1:54321/mcp"
-PUBLISHABLE_KEY="<sb_publishable_LOCAL-DEV-PLACEHOLDER>"
-S3_PROTOCOL_ACCESS_KEY_ID="<local-dev S3 access key id>"
-S3_PROTOCOL_ACCESS_KEY_SECRET="<local-dev S3 access key secret>"
-S3_PROTOCOL_REGION="local"
-SECRET_KEY="<sb_secret_LOCAL-DEV-PLACEHOLDER>"
-SERVICE_ROLE_KEY="<local-dev service-role JWT (issuer: supabase-demo)>"
-STORAGE_S3_URL="http://127.0.0.1:54321/storage/v1/s3"
-STUDIO_URL="http://127.0.0.1:54323"
-```
-
-**6. Configure the application’s Supabase environment**
-
-Vercel receives the `DB_` variables from the reconnected Supabase integration. See the [environment targets](./db-migration-runbook.md#2-configure-vercel). For a local run, map the Supabase CLI output to the matching names in an untracked `.env.local`. Keep [the example configuration](../../../.env.example) free of values.
-
-### B. GitHub/Vercel/Supabase Integrations
-- Supabase GitHub integration enabled (for branching)
-- Vercel connected to GitHub repo
-- Vercel-Supabase integration enabled
+> **Current practice (2026-12-08):** feature branch → pull request → Vercel preview deployment and CI checks → squash-merge to `main`. Merging deploys the app and applies the pull request's pending migrations to production. **This project does not use the Supabase CLI or a local Supabase stack** (owner's ruling, 2026-12-08). Database changes are verified by the disposable PostgreSQL replay in [`db-migration-runbook.md`](./db-migration-runbook.md#2-verify-before-merge), which is the authority for everything about migrations.
 
 ---
 
-## FEATURE DEVELOPMENT WORKFLOW
+## What is connected
 
-### 1. Start Local Supabase
+- **GitHub → Vercel.** Every pull request gets a preview deployment. `main` deploys to production (`coach.cyber-guild.org`).
+- **GitHub → Supabase.** Automatic branching is off (2026-12-06): a pull request creates no Supabase database. **Deploy to production** is on: merging into `main` applies pending files in `supabase/migrations/` to the production project.
+- **Vercel ↔ Supabase.** The integration supplies the `DB_` environment variables. See the [environment targets](./db-migration-runbook.md#2-configure-vercel). Never uninstall or disconnect this integration without the owner.
+
+---
+
+## Workflow
+
+### 1. Branch
+
 ```bash
-supabase start
+git checkout -b <type>/<short-name>
 ```
-Spins up local Postgres in Docker. Copy the `anon key` and `API URL` to `.env.local` (first time only. See instructions above.)
 
-### 2. Create Feature Branch
+Never commit to `main`.
+
+### 2. Change the code
+
+- Unit tests mock Supabase, Auth and every provider: `pnpm test:unit`.
+- A schema change is a hand-written SQL file in `supabase/migrations/`, named and ordered as the [runbook](./db-migration-runbook.md#1-author-a-migration) says, with an assertion script in `supabase/migrations/__tests__/` for a risky change. Do not make schema changes in a dashboard or a local Studio and capture them afterwards.
+
+### 3. Check before pushing
+
 ```bash
-git checkout -b feature-branch-name
+pnpm lint
+pnpm test:unit
+pnpm db:roles:check
+pnpm db:roles:anon:replay   # when the branch adds or changes a migration; needs Docker only
+vercel build
 ```
 
-### 3. Develop Locally
-```bash
-npm run dev  # Points to localhost:54321 (local Supabase)
-```
-- Make code changes
-- Make database schema changes via Supabase Studio (http://localhost:54323) or SQL
-- Test everything locally against local DB with local seed data
+The replay applies every migration to a throwaway PostgreSQL container. It has no Supabase Auth, Storage, Realtime or Data API. A claim about any of those is checked against the hosted project, as the [runbook](./db-migration-runbook.md#2-verify-before-merge) describes.
 
-### 4. Capture Database Migrations
-```bash
-supabase db diff -f migration_name
-```
-Creates migration file comparing local DB state to migration history
+### 4. Open the pull request
 
-### 5. Commit and Push to GitHub
-```bash
-git add .
-git commit -m "Description of changes"
-git push origin feature-branch-name
-```
-- **Vercel** auto-deploys preview environment (initially points to production DB)
-
-### 6. Create Pull Request
-**In Cursor:** Source Control panel → "Create Pull Request" button
-
-**What happens automatically:**
 - **Vercel** builds a preview deployment. It reads the production Supabase project with public keys only.
-- **Supabase** creates no preview database (automatic branching is off since 2026-12-06).
+- **CI** runs the **verify** job (role checks and the migration replay) and the pattern lint.
+- **Supabase** creates nothing.
 
-### 7. Test in Preview Environment
-- Click Vercel preview URL from GitHub PR
-- Verify the change works in the preview deployment
-- Verify migrations with a local replay (`supabase db reset`), as the migration runbook describes
-- Additional commits trigger new deployments
-- Repeat steps 3-5 as needed
+Say in the pull request when it contains a migration: merging it is a production schema change.
 
-### 8. Merge Pull Request
-**In GitHub:** Use **"Squash and merge"** (project convention; keeps `main` history linear).
+### 5. Merge
 
-**What happens automatically:**
-- **GitHub** squash-merges the feature branch into `main`.
-- **Vercel** deploys `main` to production (`coach.cyber-guild.org`).
-- **Supabase** applies the PR's pending migrations to production.
+Use **Squash and merge**. The owner's go-ahead is required for a pull request that contains a migration.
 
-**Merging a migration is a production schema change.** Confirm the migrations replay cleanly from an empty database first, and never apply the same SQL to production by hand: a manual apply puts production's migration ledger out of step with `supabase/migrations/` and breaks later deployments (see [`db-migration-runbook.md`](./db-migration-runbook.md)).
+- **Vercel** deploys `main` to production.
+- **Supabase** applies the pending migrations to production.
 
-### 9. Update Local Repository
-```bash
-git checkout main
-git pull origin main
-supabase db reset  # Resets local DB to match new migration state
-```
+Never apply the same SQL to production by hand; see [Never change production by hand](./db-migration-runbook.md#4-never-change-production-by-hand).
 
-### 10. Stop Local Supabase (optional, when done for the day)
-```bash
-supabase stop
-```
+### 6. After the merge
 
-### 11. Clean Up
-```bash
-git branch -d feature-branch-name  # Delete local feature branch
-```
+1. Confirm the new versions are in production's ledger (query in the [runbook](./db-migration-runbook.md#3-release-to-production)).
+2. Run the production check the change calls for, with synthetic accounts.
+3. Put the main checkout back on `main`, pull, and delete the feature branch and its worktree (a squash merge needs `git branch -D`).
 
 ---
 
-## CRITICAL SAFEGUARDS
+## Safeguards
 
-- **Never push directly to main branch** - always use feature branches
-- **Never develop directly against production** - use local Supabase instance
-- **Local DB is disposable** - `supabase db reset` wipes it, that's expected
-- **Always test in preview before merging** - preview environment mirrors production
-- **Monitor GitHub check runs** - watch for Supabase migration failures
-- **Handle migration conflicts** - if multiple PRs open, ensure migration timestamps don't conflict
-- **Environment variable separation:**
-  - `.env.local` = local development (not committed)
-  - `.env` = production (committed to Git, used by Vercel)
+- Never push to `main`.
+- Never use the Supabase CLI or start a local Supabase stack.
+- Never create a hosted Supabase branch without the owner's agreement (billed hourly); delete it the same day.
+- Never apply a repository migration to production by hand.
+- `supabase/seed.sql` and every test fixture hold synthetic data only (FERPA).
+- `.env` and `.env.local` are gitignored. Production and preview secrets live in Vercel's environment settings.
 
 ---
 
-## FERPA COMPLIANCE NOTE
+## Troubleshooting
 
-Preview branches use `./supabase/seed.sql` for test data. **Ensure this file contains only synthetic/anonymized data, never production student records.**
-
----
-
-## KEY CONCEPTS
-
-### What is a Pull Request?
-A proposal and review interface to merge changes from a feature branch into main. Code exists on the feature branch whether or not a PR is created - the PR is the gatekeeper for merging to production.
-
-### The Two Steps of a Pull Request
-1. **Create PR** - Triggers preview environment creation and preview DB migrations
-2. **Merge PR** - Triggers production deployment and production DB migrations
-
-### Why Preview Environments?
-They provide an identical production environment for testing without risking live data or user experience. Changes are validated with the actual production stack configuration before going live.
-
-### Migration Flow
-- **Local:** Changes made against local Docker Postgres
-- **Capture:** `supabase db diff` creates migration files
-- **Preview:** Supabase runs migrations when PR is created
-- **Production:** Supabase runs migrations when PR is merged
+| Symptom | Where to look |
+|---|---|
+| **verify** is red on the pull request | The job log names the migration or assertion that failed. Reproduce with `pnpm db:roles:anon:replay`. |
+| Production deployment fails after a merge | Supabase dashboard → Branches → main, then the [runbook's troubleshooting table](./db-migration-runbook.md#5-troubleshooting). |
+| Two open pull requests both add a migration | The later one to merge needs a version after the first one's. Re-version it before merging. |
 
 ---
 
-## TROUBLESHOOTING
-
-### Local Supabase won't start
-- Check Docker is running
-- Check ports 54321-54323 aren't in use
-- Run `supabase stop` then `supabase start`
-
-### Migration conflicts
-- Ensure migration files have unique timestamps
-- Later migrations must have later timestamps than production
-- Resolve like Git conflicts: merge or rebase from production branch
-
-### Preview deployment using wrong database
-- Verify Vercel-Supabase integration is enabled
-- Check that PR was created (not just pushed to branch)
-- Verify Supabase GitHub check runs completed successfully
-
-### Production deployment fails after merge
-- Check Supabase migration logs in dashboard
-- Verify migrations ran successfully during preview testing
-- Check for migration timestamp conflicts with other merged PRs
-
----
-
-**Last verified:** 2026-12-06: automatic branching off; the Supabase branch list shows only `main`. Before that, 2026-12-01 against commit `2579184a` (migration statements only; the rest stands as verified 2026-05-03 against `84d367e8`). The application environment names were verified on 2026-12-01 against the cutover source.
+**Last verified:** 2026-12-08: rewritten against the repository at `da5d3d5` (`package.json` scripts, `.github/workflows/`, the migration runbook). Before that, 2026-12-06: automatic branching off; the Supabase branch list shows only `main`. Before that, 2026-12-01 against commit `2579184a` (migration statements only; the rest stands as verified 2026-05-03 against `84d367e8`). The application environment names were verified on 2026-12-01 against the cutover source.
+**Notes (2026-12-08):** Rewrote the guide. It still described a Supabase CLI workflow (`supabase init`, `link`, `db pull`, `start`, `db diff`, local Studio) that the team does not use and that the owner ruled out on 2026-12-08. The prerequisites, the local-stack steps, the preview-database concepts and the local-stack troubleshooting were removed.
 **Notes (2026-12-06):** Supabase automatic branching turned off. Removed the per-PR preview database from the PR and merge steps; migrations now replay locally before merge.
 **Notes (2026-12-01):** Corrected the "merge PR" section and the top-of-doc note. Production migrations are applied by the Supabase GitHub integration on merge, not by hand; the earlier statement to the contrary was wrong.
 **Notes (2026-05-03):** Added a top-of-doc clarifier that the local-Supabase-via-Docker workflow is documented but not the team’s default path; updated env-var examples to use the post-2026-05-02 modern Supabase key names (`SUPABASE_SECRET_KEY`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`); corrected the "merge PR" section — production migrations are run manually in the Supabase Dashboard, not auto-applied; called out squash-merge as the project convention.

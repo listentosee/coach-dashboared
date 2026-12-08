@@ -128,6 +128,22 @@ Custom mechanisms approved:
 
 Not yet proven, and the first task of the plan (local stack, before any other code): that an Admin email update to the retired address is accepted; that the original address can then start a new registration by OTP; that no "email changed" notice is sent to the original address; that the ban and address can be restored. If any fails, stop and return to this design.
 
+
+### Proof, 2026-12-08
+
+The Auth proof passed on a bare local stack with Supabase CLI 2.75.0 and GoTrue `v2.186.0`. The stack used default local ports and contained zero repository migrations or seeds. The profile reuse assertion is in Task 2.
+
+| Plan step | Observed |
+|---|---|
+| 2 | Admin rename and ban succeeded. The account read back at its retired address, with `email_confirmed_at` of `2026-12-08T15:59:48.237735Z` and `banned_until` of `2126-11-14T15:59:48.267334Z`. The account's one `auth.identities` row had the retired address in both `email` and `identity_data->>'email'`. |
+| 3 | Password sign-in at the original address returned HTTP 400 `invalid_credentials`. The retired address returned HTTP 400 `user_banned`. |
+| 4 | The local mail catcher showed zero messages for the original address before and after the rename. |
+| 5 | OTP sign-in with account creation returned no error. A different Auth user held the original address while the first user remained at its retired address. Exactly one identity held the original address in both fields. |
+| 6 | The second user was renamed and banned, then restored with its original address and `ban_duration: 'none'`. Its confirmed timestamp stayed `2026-12-08T15:59:48.554513Z`, its ban read back as null, and password sign-in succeeded. |
+| 7 | Restoring the first user's original address after reuse was refused with HTTP 500 `unexpected_failure` by local GoTrue. |
+
+Step 8 is reserved for Fable to verify on the hosted project.
+
 ## Source-of-Truth Impact
 
 - Canonical documents consulted: `docs/source-of-truth/architecture/authentication-standards.md` ("Assistant coach and roster transfer", "Bot protection"); `docs/source-of-truth/operations/db-migration-runbook.md` (via CLAUDE.md summary); #219 spec decisions D1–D16.

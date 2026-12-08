@@ -32,7 +32,7 @@ let role: string;
 let disabledAt: string | null;
 let actingAsAssistant: boolean;
 let current: Row | null;
-let releasedEmail: string | null;
+let releasedEmail: string | null | undefined;
 let auditRows: Row[];
 
 function query(read: (values: Row) => DbResult) {
@@ -95,6 +95,7 @@ beforeEach(() => {
   mock.workload.mockReturnValue({
     from: (table: string) => query((filters) => {
       if (table === 'profiles' && filters.id === target) {
+        if (releasedEmail === undefined) return { data: null, error: { code: 'fixture_read_failed' } };
         return ok({ first_name: 'Verified', last_name: 'Assistant', full_name: 'Verified Assistant', released_email: releasedEmail });
       }
       throw new Error('Unexpected workload fixture query');
@@ -288,6 +289,23 @@ describe('assistant removal', () => {
     expect((await response.json()).error.message).toBe('There is no open assistant link.');
     expect(mock.updateAuthUser).toHaveBeenCalledTimes(2);
     expect(mock.updateAuthUser).toHaveBeenLastCalledWith(target, { email, ban_duration: 'none' });
+  });
+
+  it.each([
+    { state: 'retired', releasedEmail: email, status: 409, message: 'There is no open assistant link.' },
+    { state: 'unknown', releasedEmail: undefined, status: 500, message: 'Could not update coach sign-in.' },
+  ])('keeps Auth retired after a known refusal when the profile is $state', async (fixture) => {
+    current = { id: link, status: 'active', assistant_id: target };
+    releasedEmail = fixture.releasedEmail;
+    mock.rpc.mockResolvedValueOnce({ data: null, error: { code: '23514' }, status: 409 });
+
+    const response = await remove();
+
+    expect(response.status).toBe(fixture.status);
+    expect((await response.json()).error.message).toBe(fixture.message);
+    expect(mock.updateAuthUser).toHaveBeenCalledExactlyOnceWith(
+      target, { email: retiredEmail(target), ban_duration: '876000h' },
+    );
   });
 
   it('ends an invitation with no Auth call', async () => {

@@ -185,8 +185,11 @@ export const DELETE = apiHandler(async () => {
   }
 
   if (outcome.error) {
-    if (prepared && !(await undoAssistantRetirement(prepared))) {
-      return apiError('INTERNAL_ERROR', 'Could not update coach sign-in.', 500);
+    if (prepared) {
+      const retired = await assistantIsRetired(workload, prepared.assistantId);
+      if (retired === null || (retired === false && !(await undoAssistantRetirement(prepared)))) {
+        return apiError('INTERNAL_ERROR', 'Could not update coach sign-in.', 500);
+      }
     }
     if (outcome.error.code === '42501') throw new AuthError('INSUFFICIENT_ROLE');
     if (outcome.error.code === '23514') return apiError('CONFLICT', noOpenLink, 409);

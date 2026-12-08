@@ -273,7 +273,7 @@ One sequence, used here and in Tasks 5 and 6 ("the retirement sequence"):
 1. If the link the route read is `active` with an `assistant_id`, `prepareAssistantRetirement`. A throw returns 500 "Could not update coach sign-in." with nothing changed.
 2. Call the function.
 3. Success: `settleAssistantRetirement(prepared, result.retired_assistant_id)`. `false` returns 500 "Could not update coach sign-in."
-4. Known failure (an error with a PostgREST status other than 0, 502, 503, 504): `undoAssistantRetirement`. If it returns `false`, return 500 "Could not update coach sign-in." Otherwise use the route's existing mapping for that error code.
+4. Known failure (an error with a PostgREST status other than 0, 502, 503, 504) with a prepared retirement: `assistantIsRetired` first, because another request may have committed the retirement (corrected 2026-12-08, Codex question 3). `false`: `undoAssistantRetirement`; if that returns `false`, return 500 "Could not update coach sign-in."; otherwise use the route's existing mapping for that error code. `true`: leave Auth as it is and use the existing mapping. `null`: leave Auth as it is and return 500 "Could not update coach sign-in." With nothing prepared, use the existing mapping.
 5. No response (thrown, or status 0, 502, 503, 504): `assistantIsRetired`. `true` reports success. `false` undoes and returns 500. `null` returns 500 and leaves Auth as it is.
 
 **Risk:** high — Auth account state and authorization.
@@ -339,7 +339,7 @@ git commit -m "Invite every assistant and retire the account when the head coach
   - `'retires the outgoing assistant before the transfer'` — POST: link read `active` → `updateUserById` before `rpc`; result `retired_assistant_id` matches → 200 `{ competitorsMoved, teamsMoved }`.
   - `'transfers with no Auth call when there is no active assistant'`.
   - `'restores the assistant when the transfer is refused'` — rpc `23514` → undo; 409 with the recipient message.
-  - `'reports the transfer after a lost response when the assistant is retired'` and `'restores after a lost response when it is not'`.
+  - `'keeps the assistant retired after a lost transfer response'` — rpc throws; profile read returns `released_email` set → one Auth update, no restore, and the error is rethrown as today (the handler's generic 500): the counts cannot be known, so the route does not report success (corrected 2026-12-08, Codex question 4). `'restores after a lost response when it is not'`.
   - `'undoes a prepared retirement when the link ended before the transfer'` — rpc result `retired_assistant_id: null` → undo call; 200.
   - `'rejects the removed Monday retry'` — `?retry=monday` → 400.
   - `'retires the assistant when an admin ends an active link'` and `'ends an invitation with no Auth call'` — DELETE; the link select now also reads `assistant_id, status`.

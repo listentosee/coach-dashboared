@@ -158,7 +158,10 @@ export const POST = apiHandler(async (request: NextRequest) => {
   // Fixed reason code only: no address, provider body or error message is logged.
   let reason = 'unknown';
   try {
-    const registerUrl = new URL('/auth/register', process.env.NEXT_PUBLIC_APP_URL || 'https://coach.cyber-guild.org').href;
+    // The address rides after "#", which browsers never send to a server.
+    const register = new URL('/auth/register/assistant', process.env.NEXT_PUBLIC_APP_URL || 'https://coach.cyber-guild.org');
+    register.hash = new URLSearchParams({ email }).toString();
+    const registerUrl = register.href;
     const { sender } = REGISTRATION_SEASON;
     const result = await sendEmailAlert({
       to: email,

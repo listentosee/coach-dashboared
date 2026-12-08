@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { feeOptions } from '@/lib/validation/coach-registration'
+import { feeOptions, type RegistrationMetaV2 } from '@/lib/validation/coach-registration'
 import { MondayClient } from './monday'
 import { MONDAY_COACH_COLUMNS, type MondayCoachRecord } from './monday/coach-columns'
 import { MondayError, mondayFailureDetail, mondayFailureReason } from './monday/errors'
@@ -11,7 +11,7 @@ vi.mock('./monday/board-mapper', () => {
 })
 
 const boardId = '9846525471'
-const profile: MondayCoachRecord = {
+const profile: MondayCoachRecord & { meta: RegistrationMetaV2 } = {
   email: 'fixture@example.invalid',
   fullName: 'Fixture Coach',
   firstName: 'Fixture',

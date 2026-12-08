@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { experienceOptions, feeOptions, paymentChoiceOptions, scholarshipAmountOptions } from '@/lib/validation/coach-registration'
-import { buildCoachColumnValues, coachStatusLabel, toMondayPhone, type MondayCoachRecord } from './coach-columns'
+import {
+  experienceOptions, feeOptions, paymentChoiceOptions, scholarshipAmountOptions, type RegistrationMetaV2,
+} from '@/lib/validation/coach-registration'
+import {
+  buildCoachColumnValues, coachStatusLabel, MONDAY_COACH_COLUMNS, toMondayPhone, type MondayCoachRecord,
+} from './coach-columns'
 
-const schoolCoach: MondayCoachRecord = {
+type FullCoachRecord = MondayCoachRecord & { meta: RegistrationMetaV2 }
+
+const schoolCoach: FullCoachRecord = {
   email: ' FIXTURE@example.invalid ',
   firstName: 'Fixture',
   lastName: 'Coach',
@@ -32,7 +38,7 @@ const schoolCoach: MondayCoachRecord = {
   },
 }
 
-const otherCoach: MondayCoachRecord = {
+const otherCoach: FullCoachRecord = {
   ...schoolCoach,
   mobileNumber: '',
   liveScanCompleted: false,
@@ -116,7 +122,7 @@ describe('Monday coach columns', () => {
   })
 
   it.each(['create', 'update'] as const)('links the selected school on %s', operation => {
-    const selected: MondayCoachRecord = {
+    const selected: FullCoachRecord = {
       ...schoolCoach,
       meta: { ...schoolCoach.meta, school: { ...schoolCoach.meta.school!, monday_school_id: '12345' } },
     }
@@ -168,5 +174,28 @@ describe('Monday coach columns', () => {
     expect(coachStatusLabel(schoolCoach.meta)).toBe('Submitted')
     expect(coachStatusLabel(otherCoach.meta)).toBe('Scholarship')
     expect(coachStatusLabel({ ...otherCoach.meta, payment_choice: paymentChoiceOptions[1], scholarship: undefined })).toBe('Payment')
+  })
+
+  it('writes only the answers the assistant form collects, with the inherited school', () => {
+    const assistant = {
+      ...schoolCoach,
+      meta: { version: 2, assistant: true, all_students_over_18: false } as const,
+      organizationName: 'Head Coach School',
+      organizationIsSchool: true,
+    }
+    const created = buildCoachColumnValues(assistant, 'create', { assistant: true })
+    const columns = MONDAY_COACH_COLUMNS
+    expect(created).toMatchObject({
+      [columns.firstName]: assistant.firstName,
+      [columns.lastName]: assistant.lastName,
+      [columns.schoolName]: 'Head Coach School',
+      [columns.formState]: { labels: ['Submitted'] },
+      [columns.status]: { label: 'Ast. Coach' },
+    })
+    for (const id of [columns.organization, columns.street, columns.participatedBefore, columns.experience, columns.feeOption, columns.schoolRelation]) {
+      expect(created).not.toHaveProperty(id)
+    }
+    expect(buildCoachColumnValues({ ...assistant, organizationIsSchool: false }, 'create', { assistant: true }))
+      .toMatchObject({ [columns.organization]: 'Head Coach School' })
   })
 })

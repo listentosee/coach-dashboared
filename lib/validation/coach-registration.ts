@@ -57,6 +57,27 @@ const scholarshipSchema = z.object({
   otherFunding: longAnswer.min(1, 'Enter the other funding sources you sought.'),
 }).strict()
 
+type Safeguards = { allStudentsOver18: boolean; liveScanCompleted: boolean; mandatedReporterCompleted: boolean }
+
+// Coaches of minors must confirm both safeguards; the form cannot be submitted without them.
+function requireSafeguards(value: Safeguards, context: z.RefinementCtx) {
+  if (!value.allStudentsOver18 && !value.liveScanCompleted) {
+    context.addIssue({ code: 'custom', path: ['liveScanCompleted'],
+      message: 'Confirm your Live Scan, or check All Students are Over 18 Years Old.' })
+  }
+  if (!value.allStudentsOver18 && !value.mandatedReporterCompleted) {
+    context.addIssue({ code: 'custom', path: ['mandatedReporterCompleted'],
+      message: 'Confirm your Mandated Reporter training, or check All Students are Over 18 Years Old.' })
+  }
+}
+
+function normalizeSafeguards(value: Safeguards) {
+  return {
+    liveScanCompleted: !value.allStudentsOver18 && value.liveScanCompleted,
+    mandatedReporterCompleted: !value.allStudentsOver18 && value.mandatedReporterCompleted,
+  }
+}
+
 export const coachRegistrationSchema = z.object({
   firstName: shortAnswer.min(1, 'Enter your first name.'),
   lastName: shortAnswer.min(1, 'Enter your last name.'),
@@ -110,21 +131,27 @@ export const coachRegistrationSchema = z.object({
       ? 'Enter the scholarship details.'
       : 'Scholarship details are only accepted for a scholarship request.' })
   }
-  // Coaches of minors must confirm both safeguards; the form cannot be submitted without them.
-  if (!value.allStudentsOver18 && !value.liveScanCompleted) {
-    context.addIssue({ code: 'custom', path: ['liveScanCompleted'],
-      message: 'Confirm your Live Scan, or check All Students are Over 18 Years Old.' })
-  }
-  if (!value.allStudentsOver18 && !value.mandatedReporterCompleted) {
-    context.addIssue({ code: 'custom', path: ['mandatedReporterCompleted'],
-      message: 'Confirm your Mandated Reporter training, or check All Students are Over 18 Years Old.' })
-  }
+  requireSafeguards(value, context)
 }).transform(value => ({
   ...value,
   participationYears: value.participated === 'Yes' ? value.participationYears : [],
-  liveScanCompleted: !value.allStudentsOver18 && value.liveScanCompleted,
-  mandatedReporterCompleted: !value.allStudentsOver18 && value.mandatedReporterCompleted,
+  ...normalizeSafeguards(value),
 }))
+
+// The short form for an invited assistant coach. The server takes the school
+// and organization type from the head coach who sent the invitation.
+export const assistantRegistrationSchema = z.object({
+  assistant: z.literal(true),
+  firstName: shortAnswer.min(1, 'Enter your first name.'),
+  lastName: shortAnswer.min(1, 'Enter your last name.'),
+  email: shortAnswer.email('Enter a valid email address.').toLowerCase(),
+  mobileNumber: shortAnswer.default(''),
+  allStudentsOver18: z.boolean().default(false),
+  liveScanCompleted: z.boolean().default(false),
+  mandatedReporterCompleted: z.boolean().default(false),
+}).strict().superRefine(requireSafeguards).transform(value => ({ ...value, ...normalizeSafeguards(value) }))
+
+export type AssistantRegistration = z.infer<typeof assistantRegistrationSchema>
 
 export type CoachRegistration = z.infer<typeof coachRegistrationSchema>
 export type RegistrationEmailKind = 'summary' | 'fee_waived' | 'payment' | 'scholarship' | 'welcome'
@@ -164,6 +191,23 @@ export const registrationMetaV2Schema = z.object({
 })
 
 export type RegistrationMetaV2 = z.infer<typeof registrationMetaV2Schema>
+
+// Stored for a registration from the assistant form. It keeps version 2 so an
+// assistant is handled like any other current registration after it finishes.
+export const registrationMetaAssistantSchema = z.object({
+  version: z.literal(2),
+  assistant: z.literal(true),
+  all_students_over_18: z.boolean(),
+}).strict()
+
+export type RegistrationMetaAssistant = z.infer<typeof registrationMetaAssistantSchema>
+export type StoredRegistrationMeta = RegistrationMetaV2 | RegistrationMetaAssistant
+
+export const storedRegistrationMetaSchema = z.union([registrationMetaV2Schema, registrationMetaAssistantSchema])
+
+export function isAssistantMeta(meta: StoredRegistrationMeta): meta is RegistrationMetaAssistant {
+  return 'assistant' in meta
+}
 
 export function buildRegistrationMeta(values: CoachRegistration): RegistrationMetaV2 {
   const { school, organization, shipping, participated, experience, feeOption, paymentChoice, scholarship } = values

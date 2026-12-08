@@ -128,7 +128,7 @@ export function useCoachComposer({ currentUserId: _currentUserId, onSend, drafts
       setError('Failed to save draft')
       return false
     }
-  }, [body, dmRecipientId, draftId, groupRecipients, mode, subject, context])
+  }, [body, dmRecipientId, draftId, groupRecipients, highPriority, mode, subject, context])
 
   const discardDraft = useCallback(async () => {
     if (!draftId) return true

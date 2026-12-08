@@ -81,7 +81,7 @@ export default function ChallengesTable({ challenges }: Props) {
     }
 
     fetchWorkRoles();
-  }, [allNistRoleIds, supabase]);
+  }, [allNistRoleIds]);
 
   // Get unique categories and sources
   const categories = useMemo(() => {

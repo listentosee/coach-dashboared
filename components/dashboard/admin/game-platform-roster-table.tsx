@@ -100,7 +100,8 @@ const downloadCsv = (rows: GamePlatformRosterRow[], coachLabel: string | null) =
   URL.revokeObjectURL(url);
 };
 
-const sortHeader = (label: string) => ({ column }: { column: any }) => (
+const sortHeader = (label: string) => {
+  const SortHeader = ({ column }: { column: any }) => (
   <Button
     variant="ghost"
     onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
@@ -115,7 +116,10 @@ const sortHeader = (label: string) => ({ column }: { column: any }) => (
       <ChevronsUpDown className="ml-2 h-4 w-4" />
     )}
   </Button>
-);
+  );
+  SortHeader.displayName = `SortHeader(${label})`;
+  return SortHeader;
+};
 
 export function GamePlatformRosterTable({ rows, coachLabel }: { rows: GamePlatformRosterRow[]; coachLabel?: string | null }) {
   const columns = useMemo<ColumnDef<GamePlatformRosterRow>[]>(() => [

@@ -58,6 +58,18 @@ describe('fixed Vault reader', () => {
     expect(setup.rpc).toHaveBeenCalledTimes(4)
   })
 
+  it('reports a fixed failure stage without provider detail', async () => {
+    await expect(readCredential('sendgridMail', 'coach_ingress')).rejects.toMatchObject({ stage: 'manifest' })
+    setup.createScopedServerClient.mockRejectedValueOnce(new Error('synthetic signer detail'))
+    await expect(readCredential('sendgridMail', 'coach_app')).rejects.toMatchObject({
+      stage: 'identity', message: 'Credential unavailable',
+    })
+    setup.abortSignal.mockResolvedValueOnce({ data: null, error: { message: 'synthetic database detail' } })
+    await expect(readCredential('sendgridMail', 'coach_app')).rejects.toMatchObject({ stage: 'lookup' })
+    setup.abortSignal.mockResolvedValueOnce({ data: ' ', error: null })
+    await expect(readCredential('sendgridMail', 'coach_app')).rejects.toMatchObject({ stage: 'empty' })
+  })
+
   it('clears failures so a retry reads again', async () => {
     setup.abortSignal
       .mockResolvedValueOnce({ data: null, error: { message: 'synthetic unavailable' } })

@@ -311,7 +311,27 @@ describe('assistant designation', () => {
     expect(auditRows).toEqual([{ action: 'coach_assistant_designated', user_id: head }]);
     expect(mock.rpc).toHaveBeenCalledOnce();
     expect(mock.sendEmail).toHaveBeenCalledOnce();
-    expect(mock.warning).toHaveBeenCalledOnce();
+    expect(mock.warning).toHaveBeenCalledExactlyOnceWith(
+      'Assistant coach invitation email failed', { reason: 'thrown_Error' },
+    );
+    expect(JSON.stringify(mock.warning.mock.calls)).not.toContain(email);
+  });
+
+  it.each([
+    { header: 'credential_identity', status: 500, reason: 'credential_identity' },
+    { header: 'sendgrid_403', status: 403, reason: 'sendgrid_403' },
+    { header: null, status: 400, reason: 'status_400' },
+    { header: `leak ${email}`, status: 500, reason: 'unknown' },
+  ])('logs only the fixed reason code $reason when the invitation is not sent', async ({ header, status, reason }) => {
+    mock.sendEmail.mockResolvedValueOnce(Response.json({ error: `detail ${email}` }, {
+      status, headers: header ? { 'x-email-failure-reason': header } : undefined,
+    }));
+    const response = await designate();
+
+    expect(await response.json()).toEqual({
+      data: { status: 'invited', notice: 'invitation_email_failed' }, error: null,
+    });
+    expect(mock.warning).toHaveBeenCalledExactlyOnceWith('Assistant coach invitation email failed', { reason });
     expect(JSON.stringify(mock.warning.mock.calls)).not.toContain(email);
   });
 

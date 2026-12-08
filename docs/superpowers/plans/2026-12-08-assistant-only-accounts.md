@@ -29,6 +29,9 @@
   - Remove an invitation (no account exists): the existing sentence, unchanged.
   - Enable refused: "This assistant account was retired. Send a new invitation or have them register again."
   - Status label in Assist Coach: "Retired assistant".
+  - Transfer dialog, when the outgoing coach has an active assistant, inserted before "Type TRANSFER to confirm.": "Their assistant coach, {assistant name}, will be disabled and lose access."
+  - Disable dialog for a head coach with an active assistant, appended to the existing description: "Their assistant coach, {assistant name}, will also be disabled and lose access."
+  - Disable dialog for an active assistant, appended to the existing description: "This is an assistant coach account. It cannot be enabled again. To return, the person must be invited or register again."
 - Existing rows are not changed by the migration (spec §6).
 - Local replay per `docs/source-of-truth/operations/db-migration-runbook.md` §2. Never create a hosted Supabase branch.
 - A worktree gets its own `pnpm install` (never a symlinked `node_modules`) and a copy of the main checkout's untracked `vitest.config.ts`. New `.tsx` test files need `import React`.
@@ -348,7 +351,7 @@ git commit -m "Invite every assistant and retire the account when the head coach
 **Interfaces:**
 - Consumes: Task 2 `admin_transfer_roster` and `end_assistant` results; Task 3 helper; the retirement sequence from Task 4.
 - Produces:
-  - `GET` → `{ recipients: { id, name }[], competitorsCount, teamsCount, assistant }`. No `isActiveAssistant`. A coach with any open link as assistant is never a recipient.
+  - `GET` → `{ recipients: { id, name }[], competitorsCount, teamsCount, assistant, isAssistant }`. No `isActiveAssistant` on a recipient. A coach with any open link as assistant is never a recipient. `isAssistant` is true when the coach named by `from` is the assistant in an `active` link; the Disable dialog in Task 7 needs it.
   - `POST` → `{ competitorsMoved, teamsMoved }`. No `promoted`, no `mondayPending`. `?retry=monday` is removed: any `retry` query value returns 400 "Invalid retry action."
   - `DELETE` → `{ ended: true }`.
 
@@ -366,6 +369,7 @@ git commit -m "Invite every assistant and retire the account when the head coach
 
 - [ ] **Step 1: Write the failing tests.** Delete the promotion and Monday retry tests. Add:
   - `'never offers an open assistant as a recipient'` — the outgoing coach's active assistant is absent from `recipients`.
+  - `'reports whether the selected coach is an active assistant'` — `isAssistant` is `true` with an `active` link as assistant, `false` with an `invited` link or none.
   - `'retires the outgoing assistant before the transfer'` — POST: link read `active` → `updateUserById` before `rpc`; result `retired_assistant_id` matches → 200 `{ competitorsMoved, teamsMoved }`.
   - `'transfers with no Auth call when there is no active assistant'`.
   - `'restores the assistant when the transfer is refused'` — rpc `23514` → undo; 409 with the recipient message.
@@ -455,9 +459,9 @@ git commit -m "Disable retires an assistant's account; a retired account cannot 
 
 - [ ] **Step 1: Write the failing tests.**
   - Card: `'warns that removing an active assistant disables their account'` — dialog text is "Remove Ada Fixture? Their account will be disabled and they will lose access."; `'keeps the existing sentence for an invitation'`; `'shows no Monday notice'`.
-  - Assist Coach: `'lists a retired assistant under the original email with the Retired assistant label'` — a row with `released_email` shows that address and "Retired assistant", never the `retired-…` address; `'disables Enable for a retired assistant'`; `'offers no assistant as a transfer recipient and no Retry button'`; `'uses the account-disabled sentence when ending an active assistant'`.
+  - Assist Coach: `'lists a retired assistant under the original email with the Retired assistant label'` — a row with `released_email` shows that address and "Retired assistant", never the `retired-…` address; `'disables Enable for a retired assistant'`; `'offers no assistant as a transfer recipient and no Retry button'`; `'uses the account-disabled sentence when ending an active assistant'`; `'names the assistant who will be disabled in the transfer dialog'` — with an active assistant "Ada Fixture" the description contains "Their assistant coach, Ada Fixture, will be disabled and lose access. Type TRANSFER to confirm.", and with an invitation or no assistant it does not contain "assistant coach"; `'names the assistant in the Disable dialog for a head coach'`; `'says an assistant account cannot be enabled again in the Disable dialog'`; `'keeps Disable unavailable until the roster summary has loaded'`.
 - [ ] **Step 2:** Run. Expected: FAIL.
-- [ ] **Step 3:** Implement. In the tool: select `released_email`; show `released_email ?? email`; status label order is Retired assistant, Disabled, Approved, Approval required; `onTransferred(toCoachId)` loses its `promoted` argument; delete the retry state and button. In the card: delete the `monday_update_failed` notice.
+- [ ] **Step 3:** Implement. In the tool: select `released_email`; show `released_email ?? email`; status label order is Retired assistant, Disabled, Approved, Approval required; `onTransferred(toCoachId)` loses its `promoted` argument; delete the retry state and button. `RosterControls` gains `onSummary(summary: { assistantName: string | null; isAssistant: boolean } | null)`, called with `null` while loading and with the loaded values after (`assistantName` only for an `active` assistant); the parent keeps it in state, builds the Disable description from it, and keeps the Disable button disabled while it is `null`. In the card: delete the `monday_update_failed` notice.
 - [ ] **Step 4:** Run. Expected: PASS.
 - [ ] **Step 5:** Commit.
 
@@ -515,5 +519,4 @@ Merging applies the migration to production. Scott's go-ahead is required first.
 
 ## Not in this plan
 
-- Telling the admin, in the transfer and Disable dialogs, that the head coach's assistant will also be disabled. The spec gives no copy for it.
 - Game Platform records of a retired account; merging old and new records (spec §6, out of scope).

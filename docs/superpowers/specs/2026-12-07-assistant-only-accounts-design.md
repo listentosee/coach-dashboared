@@ -32,6 +32,12 @@ Today an account can move between the two roles: a head coach can turn an existi
 
 **Admin.** Assist Coach loses the "promote assistant" choice. A transfer ends the outgoing coach's assistant link and disables that assistant. Disabling a head coach also disables their assistant. A retired assistant appears in the disabled list under their original email with the label "Retired assistant" and has no Enable button.
 
+Assist Coach tells the admin before either action (Scott, 2026-12-08: "create the copy for it and include it"):
+
+- Transfer, when the outgoing coach has an active assistant, before "Type TRANSFER to confirm.": "Their assistant coach, {assistant name}, will be disabled and lose access."
+- Disable a head coach who has an active assistant, after the existing description: "Their assistant coach, {assistant name}, will also be disabled and lose access."
+- Disable an active assistant, after the existing description: "This is an assistant coach account. It cannot be enabled again. To return, the person must be invited or register again."
+
 ## 4. Design
 
 ### 4.1 Retiring an assistant account

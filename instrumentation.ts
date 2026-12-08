@@ -1,8 +1,17 @@
-/**
- * Next.js Instrumentation Hook
- * Runs when the server starts - perfect for background services
- */
+import * as Sentry from '@sentry/nextjs';
 
+/**
+ * Next.js instrumentation hook. Loads the Sentry SDK for the runtime that is
+ * starting; the options live in lib/monitoring/sentry-options.ts.
+ */
 export async function register() {
-  // No-op instrumentation hook; reserved for future background services
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    await import('./sentry.server.config');
+  }
+  if (process.env.NEXT_RUNTIME === 'edge') {
+    await import('./sentry.edge.config');
+  }
 }
+
+// Reports errors from Server Components, route handlers and middleware.
+export const onRequestError = Sentry.captureRequestError;

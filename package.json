@@ -42,7 +42,7 @@
     "@radix-ui/react-tabs": "^1.0.4",
     "@radix-ui/react-toast": "^1.1.5",
     "@radix-ui/react-tooltip": "^1.4.2",
-    "@sentry/nextjs": "^8.26.0",
+    "@sentry/nextjs": "^11.24.0",
     "@sparticuz/chromium": "^141.0.0",
     "@supabase/ssr": "^0.10.2",
     "@supabase/supabase-js": "^2.39.0",

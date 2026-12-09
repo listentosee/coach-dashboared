@@ -370,7 +370,7 @@
   },
   {
     "path": "lib/integrations/game-platform/service.ts",
-    "line": 851,
+    "line": 852,
     "column": 45,
     "issue": "embedded-relation",
     "owner": "Game Platform integration maintainer",

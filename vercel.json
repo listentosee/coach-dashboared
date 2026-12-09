@@ -1,4 +1,40 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    {
+      "source": "/((?!api/).*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "coach-dashboared\\.vercel\\.app"
+        }
+      ],
+      "destination": "https://coach.cyber-guild.org/$1",
+      "permanent": true
+    },
+    {
+      "source": "/((?!api/).*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "coach-dashboared-listentosees-projects\\.vercel\\.app"
+        }
+      ],
+      "destination": "https://coach.cyber-guild.org/$1",
+      "permanent": true
+    },
+    {
+      "source": "/((?!api/).*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "coach-dashboared-git-main-listentosees-projects\\.vercel\\.app"
+        }
+      ],
+      "destination": "https://coach.cyber-guild.org/$1",
+      "permanent": true
+    }
+  ],
   "functions": {
     "app/api/jobs/run/route.ts": {
       "experimentalTriggers": [

@@ -14,6 +14,7 @@ import {
 } from './repository';
 import type { GamePlatformProfileRecord, GamePlatformSyncStatus } from './repository';
 import { dedupeSolveRowsByChallengeSolveId } from './dedupe';
+import { settleSyncRunOnFailure } from './sync-run';
 
 export type AnySupabaseClient = SupabaseClient<any, any, any>;
 
@@ -1741,226 +1742,229 @@ export async function syncAllCompetitorGameStats({
 
   const syncRunId = syncRun.id;
 
-  // Get the last successful sync timestamp to use as after_time_unix for all competitors
-  let globalAfterTime: number | null | undefined = undefined;
+  // Any throw below marks the run row 'failed' before it propagates.
+  return settleSyncRunOnFailure(statsClient, syncRunId, async () => {
+    // Get the last successful sync timestamp to use as after_time_unix for all competitors
+    let globalAfterTime: number | null | undefined = undefined;
 
-  if (forceFullSync) {
-    globalAfterTime = null;
-    logger?.info?.('forceFullSync enabled - performing full sync for all competitors (ignoring last sync timestamp)');
-  } else if (!useWave) {
-    const { data: lastSync } = await statsClient
-      .from('game_platform_sync_runs')
-      .select('completed_at')
-      .eq('status', 'completed')
-      .neq('sync_type', 'wave')
-      .order('completed_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    globalAfterTime = lastSync?.completed_at
-      ? Math.floor(new Date(lastSync.completed_at).getTime() / 1000)
-      : null;
-
-    if (globalAfterTime) {
-      logger?.info?.(`Using global sync timestamp: ${new Date(globalAfterTime * 1000).toISOString()}`);
-    } else {
-      logger?.info?.('No previous sync found - performing full sync for all competitors');
-    }
-  } else {
-    logger?.info?.('Wave sync enabled - using per-competitor sync timestamps');
-  }
-
-  let competitors: Array<any> = [];
-  let nextCursor: SyncWaveCursor | null = null;
-  let wrapped = false;
-
-  if (useWave && resolvedBatchSize) {
-    const batch = await fetchCompetitorBatch({
-      supabase,
-      coachId,
-      cursor: parsedCursor,
-      batchSize: resolvedBatchSize,
-    });
-    competitors = batch.rows;
-    nextCursor = batch.nextCursor;
-    wrapped = batch.wrapped;
-  } else {
-    let competitorQuery = supabase
-      .from('competitors')
-      .select('id, coach_id, game_platform_id')
-      .not('game_platform_id', 'is', null);
-
-    if (coachId) {
-      competitorQuery = competitorQuery.eq('coach_id', coachId);
-    }
-
-    const { data, error } = await competitorQuery;
-
-    if (error) {
-      // Mark sync run as failed
-      await statsClient
+    if (forceFullSync) {
+      globalAfterTime = null;
+      logger?.info?.('forceFullSync enabled - performing full sync for all competitors (ignoring last sync timestamp)');
+    } else if (!useWave) {
+      const { data: lastSync } = await statsClient
         .from('game_platform_sync_runs')
-        .update({ status: 'failed', error_message: error.message })
-        .eq('id', syncRunId);
-      throw new Error(`Failed to list competitors for stats sync: ${error.message}`);
+        .select('completed_at')
+        .eq('status', 'completed')
+        .neq('sync_type', 'wave')
+        .order('completed_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      globalAfterTime = lastSync?.completed_at
+        ? Math.floor(new Date(lastSync.completed_at).getTime() / 1000)
+        : null;
+
+      if (globalAfterTime) {
+        logger?.info?.(`Using global sync timestamp: ${new Date(globalAfterTime * 1000).toISOString()}`);
+      } else {
+        logger?.info?.('No previous sync found - performing full sync for all competitors');
+      }
+    } else {
+      logger?.info?.('Wave sync enabled - using per-competitor sync timestamps');
     }
 
-    competitors = data ?? [];
-  }
+    let competitors: Array<any> = [];
+    let nextCursor: SyncWaveCursor | null = null;
+    let wrapped = false;
 
-  // Sentinel user detection for Flash CTF events
-  // Flash CTF events are monthly and global - if one user has a new event, all users can participate
-  // We check a "sentinel" user to detect new events, and also identify competitors who
-  // are missing data for known events so they get synced too.
-  let hasNewFlashCtfEvent = false;
-  const competitorsNeedingFlashSync = new Set<string>(); // competitor IDs that need Flash CTF sync
-  const resolvedClient = await resolveClient(client, logger);
-
-  if (!forceFlashCtfSync && competitors && competitors.length > 0) {
-    const sentinelUser = competitors[0]; // Use first competitor as sentinel
-
-    try {
-      logger?.info?.(`Checking sentinel user ${sentinelUser.game_platform_id} for new Flash CTF events`);
-
-      const sentinelFlash = await resolvedClient.getFlashCtfProgress({
-        syned_user_id: sentinelUser.game_platform_id!,
+    if (useWave && resolvedBatchSize) {
+      const batch = await fetchCompetitorBatch({
+        supabase,
+        coachId,
+        cursor: parsedCursor,
+        batchSize: resolvedBatchSize,
       });
+      competitors = batch.rows;
+      nextCursor = batch.nextCursor;
+      wrapped = batch.wrapped;
+    } else {
+      let competitorQuery = supabase
+        .from('competitors')
+        .select('id, coach_id, game_platform_id')
+        .not('game_platform_id', 'is', null);
 
-      // Per MetaCTF API spec, event_id doesn't exist - use flash_ctf_name for identification
-      const sentinelEventNames = (sentinelFlash?.flash_ctfs || [])
-        .map((e: any) => e.flash_ctf_name)
-        .filter(Boolean);
+      if (coachId) {
+        competitorQuery = competitorQuery.eq('coach_id', coachId);
+      }
 
-      if (sentinelEventNames.length > 0) {
-        // Check which events we already know about by name
-        const { data: knownEvents } = await statsClient
-          .from('game_platform_flash_ctf_events')
-          .select('flash_ctf_name')
-          .in('flash_ctf_name', sentinelEventNames);
+      const { data, error } = await competitorQuery;
 
-        const knownEventNames = new Set((knownEvents || []).map((e: any) => e.flash_ctf_name));
-        const newEventNames = sentinelEventNames.filter((name: string) => !knownEventNames.has(name));
+      if (error) {
+        // Mark sync run as failed
+        await statsClient
+          .from('game_platform_sync_runs')
+          .update({ status: 'failed', error_message: error.message })
+          .eq('id', syncRunId);
+        throw new Error(`Failed to list competitors for stats sync: ${error.message}`);
+      }
 
-        if (newEventNames.length > 0) {
-          hasNewFlashCtfEvent = true;
-          logger?.info?.(`New Flash CTF event(s) detected: ${newEventNames.join(', ')}`);
-        } else {
-          logger?.info?.(`No new Flash CTF events (checked ${sentinelEventNames.length} known events)`);
-        }
+      competitors = data ?? [];
+    }
 
-        // Even if no new events globally, check which competitors are missing
-        // data for existing events (e.g. newly enrolled students, or students
-        // whose prior sync was skipped). Compare each competitor's synced event
-        // count against the total known events.
-        if (!hasNewFlashCtfEvent) {
-          const competitorGameIds = (competitors || [])
-            .filter(c => c.game_platform_id)
-            .map(c => ({ id: c.id, gpId: c.game_platform_id! }));
+    // Sentinel user detection for Flash CTF events
+    // Flash CTF events are monthly and global - if one user has a new event, all users can participate
+    // We check a "sentinel" user to detect new events, and also identify competitors who
+    // are missing data for known events so they get synced too.
+    let hasNewFlashCtfEvent = false;
+    const competitorsNeedingFlashSync = new Set<string>(); // competitor IDs that need Flash CTF sync
+    const resolvedClient = await resolveClient(client, logger);
 
-          if (competitorGameIds.length > 0) {
-            const { data: eventCounts } = await statsClient
-              .from('game_platform_flash_ctf_events')
-              .select('synced_user_id')
-              .in('synced_user_id', competitorGameIds.map(c => c.gpId));
+    if (!forceFlashCtfSync && competitors && competitors.length > 0) {
+      const sentinelUser = competitors[0]; // Use first competitor as sentinel
 
-            // Count events per synced user
-            const countBySyncedId = new Map<string, number>();
-            for (const row of eventCounts || []) {
-              countBySyncedId.set(row.synced_user_id, (countBySyncedId.get(row.synced_user_id) || 0) + 1);
-            }
+      try {
+        logger?.info?.(`Checking sentinel user ${sentinelUser.game_platform_id} for new Flash CTF events`);
 
-            const totalKnownEvents = sentinelEventNames.length;
-            for (const { id, gpId } of competitorGameIds) {
-              const userEventCount = countBySyncedId.get(gpId) || 0;
-              if (userEventCount < totalKnownEvents) {
-                competitorsNeedingFlashSync.add(id);
+        const sentinelFlash = await resolvedClient.getFlashCtfProgress({
+          syned_user_id: sentinelUser.game_platform_id!,
+        });
+
+        // Per MetaCTF API spec, event_id doesn't exist - use flash_ctf_name for identification
+        const sentinelEventNames = (sentinelFlash?.flash_ctfs || [])
+          .map((e: any) => e.flash_ctf_name)
+          .filter(Boolean);
+
+        if (sentinelEventNames.length > 0) {
+          // Check which events we already know about by name
+          const { data: knownEvents } = await statsClient
+            .from('game_platform_flash_ctf_events')
+            .select('flash_ctf_name')
+            .in('flash_ctf_name', sentinelEventNames);
+
+          const knownEventNames = new Set((knownEvents || []).map((e: any) => e.flash_ctf_name));
+          const newEventNames = sentinelEventNames.filter((name: string) => !knownEventNames.has(name));
+
+          if (newEventNames.length > 0) {
+            hasNewFlashCtfEvent = true;
+            logger?.info?.(`New Flash CTF event(s) detected: ${newEventNames.join(', ')}`);
+          } else {
+            logger?.info?.(`No new Flash CTF events (checked ${sentinelEventNames.length} known events)`);
+          }
+
+          // Even if no new events globally, check which competitors are missing
+          // data for existing events (e.g. newly enrolled students, or students
+          // whose prior sync was skipped). Compare each competitor's synced event
+          // count against the total known events.
+          if (!hasNewFlashCtfEvent) {
+            const competitorGameIds = (competitors || [])
+              .filter(c => c.game_platform_id)
+              .map(c => ({ id: c.id, gpId: c.game_platform_id! }));
+
+            if (competitorGameIds.length > 0) {
+              const { data: eventCounts } = await statsClient
+                .from('game_platform_flash_ctf_events')
+                .select('synced_user_id')
+                .in('synced_user_id', competitorGameIds.map(c => c.gpId));
+
+              // Count events per synced user
+              const countBySyncedId = new Map<string, number>();
+              for (const row of eventCounts || []) {
+                countBySyncedId.set(row.synced_user_id, (countBySyncedId.get(row.synced_user_id) || 0) + 1);
+              }
+
+              const totalKnownEvents = sentinelEventNames.length;
+              for (const { id, gpId } of competitorGameIds) {
+                const userEventCount = countBySyncedId.get(gpId) || 0;
+                if (userEventCount < totalKnownEvents) {
+                  competitorsNeedingFlashSync.add(id);
+                }
+              }
+
+              if (competitorsNeedingFlashSync.size > 0) {
+                logger?.info?.(`${competitorsNeedingFlashSync.size} competitor(s) missing Flash CTF events - will sync their Flash CTF data`);
               }
             }
-
-            if (competitorsNeedingFlashSync.size > 0) {
-              logger?.info?.(`${competitorsNeedingFlashSync.size} competitor(s) missing Flash CTF events - will sync their Flash CTF data`);
-            }
           }
+        } else {
+          logger?.info?.('Sentinel user has no Flash CTF events');
         }
-      } else {
-        logger?.info?.('Sentinel user has no Flash CTF events');
+      } catch (err: any) {
+        // Don't fail the entire sync if sentinel check fails - just log and continue
+        logger?.warn?.(`Failed to check sentinel user for Flash CTF events: ${err.message}`);
       }
-    } catch (err: any) {
-      // Don't fail the entire sync if sentinel check fails - just log and continue
-      logger?.warn?.(`Failed to check sentinel user for Flash CTF events: ${err.message}`);
     }
-  }
 
-  const ctfOnly = Boolean(forceFlashCtfSync && !forceFullSync);
+    const ctfOnly = Boolean(forceFlashCtfSync && !forceFullSync);
 
-  if (forceFlashCtfSync) {
-    hasNewFlashCtfEvent = true;
-    logger?.info?.('forceFlashCtfSync enabled - syncing Flash CTF for all competitors');
-  }
-
-  const results: SyncCompetitorStatsResult[] = [];
-
-  if (useWave && resolvedBatchSize) {
-    logger?.info?.(`Starting wave sync for ${competitors?.length ?? 0} competitors (batch size ${resolvedBatchSize})`);
-  } else {
-    logger?.info?.(`Starting incremental sync for ${competitors?.length ?? 0} competitors`);
-  }
-
-  for (const competitor of competitors || []) {
-    // Sync Flash CTF if: new event detected globally, or this specific competitor is missing events
-    const shouldSyncFlash = hasNewFlashCtfEvent || competitorsNeedingFlashSync.has(competitor.id);
-    // Isolate per-competitor failures: a single competitor throwing must not
-    // abort the whole wave, or the run never completes and the wave cursor
-    // never advances — wedging every future run on the same poisoned batch.
-    try {
-      const result = await syncCompetitorGameStats({
-        supabase,
-        client,
-        competitorId: competitor.id,
-        dryRun,
-        logger,
-        globalAfterTimeUnix: globalAfterTime,
-        ctfOnly,
-        forceFlashCtfSync,
-        skipFlashCtfSync: !shouldSyncFlash,
-      });
-      results.push(result);
-    } catch (err: any) {
-      const message = err instanceof Error ? err.message : String(err);
-      logger?.error?.(`Stats sync failed for competitor ${competitor.id}`, { error: message });
-      results.push({ competitorId: competitor.id, status: 'error', message });
+    if (forceFlashCtfSync) {
+      hasNewFlashCtfEvent = true;
+      logger?.info?.('forceFlashCtfSync enabled - syncing Flash CTF for all competitors');
     }
-  }
 
-  const synced = results.filter((r) => r.status === 'synced').length;
-  const failed = results.filter((r) => r.status === 'error').length;
-  const skipped = results.filter((r) =>
-    r.status === 'skipped_no_new_data' ||
-    r.status === 'skipped_no_platform_id' ||
-    r.status === 'skipped_remote_missing' ||
-    r.status === 'dry-run'
-  ).length;
+    const results: SyncCompetitorStatsResult[] = [];
 
-  // Mark sync run as completed
-  await statsClient
-    .from('game_platform_sync_runs')
-    .update({
-      status: 'completed',
-      completed_at: new Date().toISOString(),
-      competitors_synced: synced,
-      competitors_failed: failed,
-    })
-    .eq('id', syncRunId);
+    if (useWave && resolvedBatchSize) {
+      logger?.info?.(`Starting wave sync for ${competitors?.length ?? 0} competitors (batch size ${resolvedBatchSize})`);
+    } else {
+      logger?.info?.(`Starting incremental sync for ${competitors?.length ?? 0} competitors`);
+    }
 
-  return {
-    total: competitors?.length ?? 0,
-    synced,
-    skipped,
-    results,
-    nextCursor: useWave ? nextCursor : undefined,
-    wrapped: useWave ? wrapped : undefined,
-    batchSize: useWave ? resolvedBatchSize : undefined,
-  };
+    for (const competitor of competitors || []) {
+      // Sync Flash CTF if: new event detected globally, or this specific competitor is missing events
+      const shouldSyncFlash = hasNewFlashCtfEvent || competitorsNeedingFlashSync.has(competitor.id);
+      // Isolate per-competitor failures: a single competitor throwing must not
+      // abort the whole wave, or the run never completes and the wave cursor
+      // never advances — wedging every future run on the same poisoned batch.
+      try {
+        const result = await syncCompetitorGameStats({
+          supabase,
+          client,
+          competitorId: competitor.id,
+          dryRun,
+          logger,
+          globalAfterTimeUnix: globalAfterTime,
+          ctfOnly,
+          forceFlashCtfSync,
+          skipFlashCtfSync: !shouldSyncFlash,
+        });
+        results.push(result);
+      } catch (err: any) {
+        const message = err instanceof Error ? err.message : String(err);
+        logger?.error?.(`Stats sync failed for competitor ${competitor.id}`, { error: message });
+        results.push({ competitorId: competitor.id, status: 'error', message });
+      }
+    }
+
+    const synced = results.filter((r) => r.status === 'synced').length;
+    const failed = results.filter((r) => r.status === 'error').length;
+    const skipped = results.filter((r) =>
+      r.status === 'skipped_no_new_data' ||
+      r.status === 'skipped_no_platform_id' ||
+      r.status === 'skipped_remote_missing' ||
+      r.status === 'dry-run'
+    ).length;
+
+    // Mark sync run as completed
+    await statsClient
+      .from('game_platform_sync_runs')
+      .update({
+        status: 'completed',
+        completed_at: new Date().toISOString(),
+        competitors_synced: synced,
+        competitors_failed: failed,
+      })
+      .eq('id', syncRunId);
+
+    return {
+      total: competitors?.length ?? 0,
+      synced,
+      skipped,
+      results,
+      nextCursor: useWave ? nextCursor : undefined,
+      wrapped: useWave ? wrapped : undefined,
+      batchSize: useWave ? resolvedBatchSize : undefined,
+    };
+  }, logger);
 }
 
 type SyncAllTeamsParams = {

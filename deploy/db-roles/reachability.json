@@ -20457,7 +20457,7 @@
     "app/api/game-platform/report-card/[competitorId]/pdf/route.ts": "5ba68ea83f58efcc64cdbb7efeca881750afc74fa9a20cf3a0733fdeec5a60bd",
     "app/api/game-platform/report-card/[competitorId]/route.ts": "60a4f14c87657ef5858c8412ffad9dd5ea660c596db49b74be6bcc51eb5bafe0",
     "app/api/game-platform/saml/launch/route.ts": "8dafe55f2dbb621065217cd49d396ba015005c1744ae7e283044a99d5fd36f7b",
-    "app/api/game-platform/saml/metadata/route.ts": "6f1ac257c8483d0e11ef0cd56c34cfe964c167ed14e4275515bd273bbcfc2e8a",
+    "app/api/game-platform/saml/metadata/route.ts": "239667626dc07c79ed37ef7aeb8f42b744ec940709fea5ee4bd7312800564e21",
     "app/api/game-platform/teams/[id]/sync/route.ts": "9aa2d2d59538f835b4787af2ddfb65ab9c8f42b7abd8db1ab8fafb87c6902d4b",
     "app/api/internal/notifications/unread/route.ts": "4705bd06346f2b4cc20637bf149963bbdd06d1a108592c3ff73b5d6d345990cc",
     "app/api/jobs/run/route.ts": "b14ddc6ede6ac55e1960c3e39b8b82167e7e153d79c5f22a04291573bace0627",

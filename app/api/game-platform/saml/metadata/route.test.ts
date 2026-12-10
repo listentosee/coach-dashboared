@@ -29,7 +29,7 @@ it('returns 403 for signed-out users and non-admin sessions before Vault access'
   expect(mocks.readCredential).not.toHaveBeenCalled();
 });
 
-it('returns only the public certificate with the canonical IdP entity and both launch bindings', async () => {
+it('returns only the public certificate with the canonical IdP entity and only the HTTP-Redirect launch binding', async () => {
   const response = await GET(request, {});
   expect(response.status).toBe(200);
   expect(response.headers.get('content-type')).toContain('application/samlmetadata+xml');
@@ -39,7 +39,7 @@ it('returns only the public certificate with the canonical IdP entity and both l
   expect(xml).toContain(`<ds:X509Certificate>${new X509Certificate(certificatePem).raw.toString('base64')}</ds:X509Certificate>`);
   const location = 'Location="https://coach.cyber-guild.org/api/game-platform/saml/launch"';
   expect(xml).toContain(`Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" ${location}`);
-  expect(xml).toContain(`Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" ${location}`);
+  expect(xml).not.toContain('HTTP-POST');
   expect(xml).not.toContain('untrusted.test');
   expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('gamePlatformSamlCertificate', 'coach_admin');
 });

@@ -78,6 +78,8 @@ it('renders the verified student’s name and handle from their own narrow proje
   expect(document.querySelector('a')?.textContent).toBe('Enter the game');
   expect(Array.from(document.querySelectorAll('a'), (link) => link.getAttribute('href')))
     .toEqual(['/api/game-platform/saml/launch']);
+  expect(document.querySelector('a')?.getAttribute('target')).toBe('_blank');
+  expect(document.querySelector('a')?.getAttribute('rel')).toBe('noopener noreferrer');
   for (const privateValue of [
     'FixtureLast', 'fixture@example.invalid', 'fixture-personal@example.invalid',
     'fixture-private-profile-link', '/update-profile', '/api/competitors', 'fixture-coach-id',

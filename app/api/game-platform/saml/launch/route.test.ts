@@ -186,12 +186,25 @@ it('signs the verified student subject and confines the form to SkillBit', async
   expect(mocks.readCredential.mock.calls).toEqual([
     ['gamePlatformSamlKey', 'coach_student'], ['gamePlatformSamlCertificate', 'coach_student'],
   ]);
-  expect(mocks.insert).toHaveBeenCalledExactlyOnceWith({
-    action: 'game_platform_saml_launch',
-    entity_type: 'competitor',
-    entity_id: competitorId,
-    metadata: { role: 'coach_student' },
-  });
+  expect(mocks.insert.mock.calls).toEqual([
+    [{
+      action: 'game_platform_saml_launch',
+      entity_type: 'competitor',
+      entity_id: competitorId,
+      metadata: { role: 'coach_student' },
+    }],
+    [expect.objectContaining({
+      user_id: null,
+      action: 'data_disclosed_game_platform',
+      entity_type: 'competitor',
+      entity_id: competitorId,
+      metadata: expect.objectContaining({
+        disclosed_to: 'SkillBit game platform (MetaCTF)',
+        purpose: 'Single sign-on to the SkillBit game platform',
+        data_fields: ['first_name', 'game_handle', 'game_handle_email', 'competitor_id'],
+      }),
+    })],
+  ]);
   expect(captureMessage).not.toHaveBeenCalled();
 });
 

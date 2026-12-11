@@ -243,7 +243,7 @@
     },
     {
       "path": "app/api/game-platform/saml/launch/route.ts",
-      "line": 127,
+      "line": 137,
       "column": 22,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -3564,7 +3564,7 @@
     },
     {
       "path": "app/api/competitors/profile/[token]/send-participation/route.ts",
-      "line": 140,
+      "line": 150,
       "column": 45,
       "kind": "table",
       "object": "public.agreements",
@@ -4130,7 +4130,7 @@
     },
     {
       "path": "app/api/game-platform/saml/launch/route.ts",
-      "line": 81,
+      "line": 82,
       "column": 29,
       "kind": "table",
       "object": "public.activity_logs",
@@ -4149,7 +4149,7 @@
       "origins": [
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 127,
+          "line": 137,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -4160,13 +4160,13 @@
       "ingresses": [
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 113,
+          "line": 123,
           "column": 31,
           "entry": "GET",
           "evidence": [
             {
               "path": "app/api/game-platform/saml/launch/route.ts",
-              "line": 115,
+              "line": 125,
               "column": 57,
               "check": "session-getUser"
             }
@@ -4176,7 +4176,7 @@
     },
     {
       "path": "app/api/game-platform/saml/launch/route.ts",
-      "line": 129,
+      "line": 139,
       "column": 49,
       "kind": "table",
       "object": "public.competitors",
@@ -4192,7 +4192,7 @@
       "origins": [
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 127,
+          "line": 137,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -4203,13 +4203,13 @@
       "ingresses": [
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 113,
+          "line": 123,
           "column": 31,
           "entry": "GET",
           "evidence": [
             {
               "path": "app/api/game-platform/saml/launch/route.ts",
-              "line": 115,
+              "line": 125,
               "column": 57,
               "check": "session-getUser"
             }
@@ -4219,7 +4219,7 @@
     },
     {
       "path": "app/api/game-platform/saml/launch/route.ts",
-      "line": 150,
+      "line": 160,
       "column": 44,
       "kind": "table",
       "object": "public.profiles",
@@ -4235,7 +4235,7 @@
       "origins": [
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 127,
+          "line": 137,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -4246,13 +4246,13 @@
       "ingresses": [
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 113,
+          "line": 123,
           "column": 31,
           "entry": "GET",
           "evidence": [
             {
               "path": "app/api/game-platform/saml/launch/route.ts",
-              "line": 115,
+              "line": 125,
               "column": 57,
               "check": "session-getUser"
             }
@@ -8535,6 +8535,22 @@
           "factory": "createServerClient"
         },
         {
+          "path": "app/api/competitors/profile/[token]/send-participation/route.ts",
+          "line": 34,
+          "column": 28,
+          "origin": "scoped",
+          "factory": "createScopedServerClient",
+          "role": "coach_app"
+        },
+        {
+          "path": "app/api/game-platform/saml/launch/route.ts",
+          "line": 137,
+          "column": 22,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        },
+        {
           "path": "app/api/game-platform/teams/[id]/sync/route.ts",
           "line": 25,
           "column": 22,
@@ -8662,6 +8678,27 @@
               "path": "app/api/competitors/bulk-import/route.ts",
               "line": 71,
               "column": 38,
+              "check": "session-getUser"
+            }
+          ]
+        },
+        {
+          "path": "app/api/competitors/profile/[token]/send-participation/route.ts",
+          "line": 20,
+          "column": 32,
+          "entry": "POST",
+          "evidence": []
+        },
+        {
+          "path": "app/api/game-platform/saml/launch/route.ts",
+          "line": 123,
+          "column": 31,
+          "entry": "GET",
+          "evidence": [
+            {
+              "path": "app/api/game-platform/saml/launch/route.ts",
+              "line": 125,
+              "column": 57,
               "check": "session-getUser"
             }
           ]
@@ -9572,7 +9609,7 @@
         },
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 127,
+          "line": 137,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -9625,13 +9662,13 @@
         },
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 113,
+          "line": 123,
           "column": 31,
           "entry": "GET",
           "evidence": [
             {
               "path": "app/api/game-platform/saml/launch/route.ts",
-              "line": 115,
+              "line": 125,
               "column": 57,
               "check": "session-getUser"
             }
@@ -9681,7 +9718,7 @@
         },
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 127,
+          "line": 137,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -9734,13 +9771,13 @@
         },
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 113,
+          "line": 123,
           "column": 31,
           "entry": "GET",
           "evidence": [
             {
               "path": "app/api/game-platform/saml/launch/route.ts",
-              "line": 115,
+              "line": 125,
               "column": 57,
               "check": "session-getUser"
             }
@@ -9790,7 +9827,7 @@
         },
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 127,
+          "line": 137,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -9843,13 +9880,13 @@
         },
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 113,
+          "line": 123,
           "column": 31,
           "entry": "GET",
           "evidence": [
             {
               "path": "app/api/game-platform/saml/launch/route.ts",
-              "line": 115,
+              "line": 125,
               "column": 57,
               "check": "session-getUser"
             }
@@ -9907,7 +9944,7 @@
         },
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 127,
+          "line": 137,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -9960,13 +9997,13 @@
         },
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 113,
+          "line": 123,
           "column": 31,
           "entry": "GET",
           "evidence": [
             {
               "path": "app/api/game-platform/saml/launch/route.ts",
-              "line": 115,
+              "line": 125,
               "column": 57,
               "check": "session-getUser"
             }
@@ -17059,13 +17096,13 @@
         },
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 113,
+          "line": 123,
           "column": 31,
           "entry": "GET",
           "evidence": [
             {
               "path": "app/api/game-platform/saml/launch/route.ts",
-              "line": 115,
+              "line": 125,
               "column": 57,
               "check": "session-getUser"
             }
@@ -17657,7 +17694,7 @@
         },
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 127,
+          "line": 137,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -17741,13 +17778,13 @@
         },
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 113,
+          "line": 123,
           "column": 31,
           "entry": "GET",
           "evidence": [
             {
               "path": "app/api/game-platform/saml/launch/route.ts",
-              "line": 115,
+              "line": 125,
               "column": 57,
               "check": "session-getUser"
             }
@@ -17847,7 +17884,7 @@
         },
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 127,
+          "line": 137,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -17931,13 +17968,13 @@
         },
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 113,
+          "line": 123,
           "column": 31,
           "entry": "GET",
           "evidence": [
             {
               "path": "app/api/game-platform/saml/launch/route.ts",
-              "line": 115,
+              "line": 125,
               "column": 57,
               "check": "session-getUser"
             }
@@ -18037,7 +18074,7 @@
         },
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 127,
+          "line": 137,
           "column": 22,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -18107,13 +18144,13 @@
         },
         {
           "path": "app/api/game-platform/saml/launch/route.ts",
-          "line": 113,
+          "line": 123,
           "column": 31,
           "entry": "GET",
           "evidence": [
             {
               "path": "app/api/game-platform/saml/launch/route.ts",
-              "line": 115,
+              "line": 125,
               "column": 57,
               "check": "session-getUser"
             }
@@ -20447,14 +20484,14 @@
     "app/api/competitors/bulk-import/route.ts": "e545d004274559a4d763e6c83238d0af545c51ac5360629ad09f85ae2e2b3c6f",
     "app/api/competitors/create/route.ts": "f73eed31a3607aff0328bdfc3f55bdfd2c7c3e362e66c5c44755651219d5b276",
     "app/api/competitors/profile/[token]/route.ts": "eaa22ed6ef8ff61d63b4e98c2692b3044ad8a446d276047b1c3218437d297849",
-    "app/api/competitors/profile/[token]/send-participation/route.ts": "6febfe645109b60a4a4d7a5dbcea2404023150554f4d2f7ad825f72607032b72",
+    "app/api/competitors/profile/[token]/send-participation/route.ts": "def1d0656abd35db7cf8ab2a93d0ac4032075df186e2bf298528eb096d69d663",
     "app/api/competitors/profile/[token]/update/route.ts": "3e7e2a9d8be635fff839bbbe4c7a43047f1c36e454826bb67cd14353d9650ef0",
     "app/api/cybernuggets/sso/route.ts": "3db72e8f5d7ad3e8bcf13b363c8cc60ccd78d31000c265437af6cc3da08cc630",
     "app/api/game-platform/competitors/[id]/route.ts": "36d33f1e0ba40edd1d98c86d8a617d242539507076224c952317eaeccfab4bef",
     "app/api/game-platform/dashboard/route.ts": "2e9654cd6d68e5d9216b054d984de40655e11839dd5051a3d6ef231a72574139",
     "app/api/game-platform/report-card/[competitorId]/pdf/route.ts": "5ba68ea83f58efcc64cdbb7efeca881750afc74fa9a20cf3a0733fdeec5a60bd",
     "app/api/game-platform/report-card/[competitorId]/route.ts": "60a4f14c87657ef5858c8412ffad9dd5ea660c596db49b74be6bcc51eb5bafe0",
-    "app/api/game-platform/saml/launch/route.ts": "3071928f9eda3f70252a28445d88eb73e78db8de38a6b74816578692eaa9e9be",
+    "app/api/game-platform/saml/launch/route.ts": "5e1668c8a0d1bc11f4e07c89ee77994ebfc663467d34cf2d45b8cfeb00c57a0a",
     "app/api/game-platform/saml/metadata/route.ts": "239667626dc07c79ed37ef7aeb8f42b744ec940709fea5ee4bd7312800564e21",
     "app/api/game-platform/teams/[id]/sync/route.ts": "9aa2d2d59538f835b4787af2ddfb65ab9c8f42b7abd8db1ab8fafb87c6902d4b",
     "app/api/internal/notifications/unread/route.ts": "4705bd06346f2b4cc20637bf149963bbdd06d1a108592c3ff73b5d6d345990cc",

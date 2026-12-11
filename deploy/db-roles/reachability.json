@@ -20506,7 +20506,7 @@
     "components/dashboard/hint-tooltip.tsx": "5aa022217e5cf03903cfe68a08f280c9f6567ef53c98e4b3d3b99873cbb5185e",
     "components/dashboard/page-toolbar.tsx": "9fd0dccb6d48c51d249d273a851508c32d87300315dc07746b563b18898ef54e",
     "components/student/announcements-panel.tsx": "5081baac7372dacbaa3fb4632b4aa3cb82eed0929c354453ef710cde00f5fb7d",
-    "components/student/enter-game-button.tsx": "a185901118d5e57ce9f435ef7613157ba100257e105859e8daed7fb14d178516",
+    "components/student/enter-game-button.tsx": "056b1f6a7aa7ffd452a4ab6fc720e617cfcae91389edc0c22a975dc6c6c4107e",
     "components/student/scores-card.tsx": "d8114019a8353b0421f6feeb47d8391882c03e9752e6d93539f451ad0042dd9b",
     "components/ui/button.tsx": "64054fc68f28859bcdb81ac282012c27797c340d84fc9d92ccd22f1cbf029536",
     "components/ui/card.tsx": "fed1e7f29b60b5da02ae3feb8966288421dbcb0d5d8bbbd693ba215ce4ef69f6",

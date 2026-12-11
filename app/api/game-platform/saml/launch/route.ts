@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import * as Sentry from '@sentry/nextjs';
 import { NextResponse } from 'next/server';
 import { apiHandler } from '@/lib/api/handler';
-import { error as apiError } from '@/lib/api/response';
 import { ApiException } from '@/lib/errors';
 import { ensureGameHandle } from '@/lib/identity/game-handle';
 import { GAME_HANDLE_PATTERN } from '@/lib/identity/game-handle-format';
@@ -16,23 +16,73 @@ import { resolveWorkloadRole } from '@/lib/supabase/workload-role';
 
 type WorkloadRole = Awaited<ReturnType<typeof resolveWorkloadRole>>;
 type WorkloadClient = ReturnType<typeof getServiceRoleSupabaseClient>;
+type LaunchAudit = { user_id?: string; entity_type: 'competitor' | 'coach_profile'; entity_id: string };
+type RefusalReason =
+  | 'role_mismatch' | 'profile_pending' | 'inactive' | 'account_not_ready'
+  | 'credential_unavailable' | 'internal_error';
 
-function accountNotReady() {
-  return apiError('CONFLICT', 'Your game account is not ready yet.', 409);
+const SIGN_IN_PATH = '/auth/login';
+
+function homePath(role: WorkloadRole | null) {
+  return role === 'coach_student' ? '/student' : '/dashboard';
 }
 
-async function launch(subject: SamlSubject, role: WorkloadRole, supabase: WorkloadClient) {
-  if (!GAME_HANDLE_PATTERN.test(subject.handle)) return accountNotReady();
+/** The launch control is a page link, so refusals render a page rather than JSON. */
+function launchErrorPage(status: number, message: string, href: string, linkText: string) {
+  return new NextResponse(`<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Could not open the game</title></head>
+<body>
+  <main>
+    <h1>Could not open the game</h1>
+    <p>${escapeXml(message)}</p>
+    <p><a href="${escapeXml(href)}">${escapeXml(linkText)}</a></p>
+  </main>
+</body>
+</html>`, {
+    status,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Content-Security-Policy': "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      'Referrer-Policy': 'no-referrer',
+    },
+  });
+}
+
+function refuse(status: number, message: string, reason: RefusalReason, role: WorkloadRole) {
+  Sentry.captureMessage('SkillBit launch refused', {
+    level: status >= 500 ? 'error' : 'warning',
+    tags: { reason, role },
+  });
+  return launchErrorPage(status, message, homePath(role), 'Back to your dashboard');
+}
+
+function accountNotReady(role: WorkloadRole) {
+  return refuse(409, 'Your game account is not ready yet.', 'account_not_ready', role);
+}
+
+async function launch(
+  subject: SamlSubject,
+  audit: LaunchAudit,
+  role: WorkloadRole,
+  supabase: WorkloadClient,
+) {
+  if (!GAME_HANDLE_PATTERN.test(subject.handle)) return accountNotReady(role);
 
   const [privateKeyPem, certificatePem] = await Promise.all([
     readCredential('gamePlatformSamlKey', role),
     readCredential('gamePlatformSamlCertificate', role),
   ]);
-  const { xml } = buildSamlResponse(subject, new Date());
+  const { xml } = buildSamlResponse({ ...subject, firstName: subject.firstName.trim() || subject.handle }, new Date());
   const samlResponse = Buffer.from(signSamlResponse(xml, { privateKeyPem, certificatePem }), 'utf8').toString('base64');
 
   try {
-    const { error } = await supabase.from('activity_logs').insert({ action: 'game_platform_saml_launch' });
+    const { error } = await supabase.from('activity_logs').insert({
+      action: 'game_platform_saml_launch',
+      ...audit,
+      metadata: { role },
+    });
     if (error) logger.error('SkillBit launch activity write failed');
   } catch {
     logger.error('SkillBit launch activity write failed');
@@ -61,29 +111,40 @@ async function launch(subject: SamlSubject, role: WorkloadRole, supabase: Worklo
 }
 
 export const GET = apiHandler(async () => {
-  try {
-    const session = createServerClient();
-    const { data: { user }, error: sessionError } = await session.auth.getUser();
-    if (sessionError || !user) return apiError('NOT_AUTHENTICATED', 'Sign in to enter the game.', 401);
+  const session = createServerClient();
+  const { data: { user }, error: sessionError } = await session.auth.getUser();
+  if (sessionError || !user) {
+    return launchErrorPage(401, 'Sign in to enter the game.', SIGN_IN_PATH, 'Sign in');
+  }
 
-    const role = await resolveWorkloadRole(process.env.NEXT_PUBLIC_DB_SUPABASE_URL!, () => session);
+  let role: WorkloadRole = user.app_metadata?.account_type === 'student' ? 'coach_student' : 'coach_app';
+  try {
+    role = await resolveWorkloadRole(process.env.NEXT_PUBLIC_DB_SUPABASE_URL!, () => session);
     if ((user.app_metadata?.account_type === 'student') !== (role === 'coach_student')) {
-      return apiError('FORBIDDEN', 'Could not verify your game account.', 403);
+      return refuse(403, 'Could not verify your game account.', 'role_mismatch', role);
     }
 
     const supabase = getServiceRoleSupabaseClient();
     if (role === 'coach_student') {
       const { data: competitor, error } = await supabase.from('competitors')
-        .select('id, game_handle, first_name, status')
+        .select('id, game_handle, first_name, status, is_active')
         .eq('auth_user_id', user.id)
         .maybeSingle();
       if (error) throw error;
       if (competitor) await assertStudentCoachApproved(supabase, 'saml_launch', competitor.id);
-      if (competitor?.status === 'pending') return apiError('FORBIDDEN', 'Finish your profile first.', 403);
-      if (!competitor?.game_handle) return accountNotReady();
-      return await launch({
-        handle: competitor.game_handle, firstName: competitor.first_name ?? '', synedUserId: competitor.id,
-      }, role, supabase);
+      if (competitor?.status === 'pending') {
+        return refuse(403, 'Finish your profile first.', 'profile_pending', role);
+      }
+      if (competitor?.is_active === false) {
+        return refuse(403, 'Game access is turned off for your account. Ask your coach.', 'inactive', role);
+      }
+      if (!competitor?.game_handle) return accountNotReady(role);
+      return await launch(
+        { handle: competitor.game_handle, firstName: competitor.first_name ?? '', synedUserId: competitor.id },
+        { entity_type: 'competitor', entity_id: competitor.id },
+        role,
+        supabase,
+      );
     }
 
     const { data: profile, error } = await supabase.from('profiles')
@@ -93,19 +154,27 @@ export const GET = apiHandler(async () => {
     if (error) throw error;
     const expectedProfileRole = role === 'coach_admin' ? 'admin' : 'coach';
     if (profile?.role !== expectedProfileRole) {
-      return apiError('FORBIDDEN', 'Could not verify your game account.', 403);
+      return refuse(403, 'Could not verify your game account.', 'role_mismatch', role);
     }
 
     const handle = profile.game_handle
       ?? await ensureGameHandle(supabase, { kind: 'coach', id: profile.id }).catch(() => null);
-    if (!handle) return accountNotReady();
-    return await launch({ handle, firstName: profile.first_name ?? '', synedUserId: profile.id }, role, supabase);
+    if (!handle) return accountNotReady(role);
+    return await launch(
+      { handle, firstName: profile.first_name ?? '', synedUserId: profile.id },
+      { user_id: profile.id, entity_type: 'coach_profile', entity_id: profile.id },
+      role,
+      supabase,
+    );
   } catch (error) {
-    if (error instanceof ApiException) throw error;
+    if (error instanceof ApiException) {
+      // The coach-approval gate has already audited and reported the refusal.
+      return launchErrorPage(error.status, 'Game access is not available for your account.', homePath(role), 'Back to your dashboard');
+    }
     if (error instanceof CredentialUnavailableError || error instanceof ScopedIdentityUnavailableError) {
-      return apiError('CREDENTIAL_UNAVAILABLE', 'Game sign-in is temporarily unavailable.', 503);
+      return refuse(503, 'Game sign-in is temporarily unavailable.', 'credential_unavailable', role);
     }
     logger.error('SkillBit launch failed', { errorName: error instanceof Error ? error.name : 'Error' });
-    return apiError('INTERNAL_ERROR', 'Could not start game sign-in.', 500);
+    return refuse(500, 'Could not start game sign-in.', 'internal_error', role);
   }
 });

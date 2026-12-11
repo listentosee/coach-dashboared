@@ -629,7 +629,13 @@ function CompetitorsDashboard({ roster }: { roster: ActingRosterState }) {
           : 'Could not create a password reset link.');
         return;
       }
-      await handleCopy(data.accountUrl, 'Password reset link copied to clipboard.');
+      try {
+        await navigator.clipboard.writeText(data.accountUrl);
+      } catch {
+        window.prompt('Copy the password reset link, then email it to the student:', data.accountUrl);
+        return;
+      }
+      window.alert('The link was copied to your clipboard. Please email the link to the student so they can access their Personal Mayors Cup Dashboard.');
     } catch {
       toast.error('Could not create a password reset link.');
     }

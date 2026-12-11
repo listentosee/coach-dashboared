@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DashboardLayout from './layout';
 import DashboardPage from './page';
@@ -170,6 +170,8 @@ beforeEach(() => {
         } });
       case '/api/competitors/paged?offset=0&limit=40':
         return Response.json({ data: { rows: [competitor], total: 1 }, error: null });
+      case `/api/competitors/${competitor.id}/account-link`:
+        return Response.json({ data: { accountUrl: 'https://dashboard.fixture.test/auth/activate#t=fixture', expiresAt: '2026-12-18' }, error: null });
       case '/api/users/coaches':
         return Response.json({ data: { coaches: [{ id: head, name: 'Head Coach' }] }, error: null });
       case '/api/admin/analytics':
@@ -198,6 +200,21 @@ describe('assistant dashboard roster', () => {
     expect(accountLink().disabled).toBe(false);
     expect(profileLink().disabled).toBe(false);
     expect(mock.roster).toHaveBeenCalledOnce();
+  });
+
+  it('copies the password reset link and alerts the coach to email it to the student', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const alert = vi.fn();
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    vi.stubGlobal('alert', alert);
+    render(<DashboardLayout><DashboardPage /></DashboardLayout>);
+
+    await screen.findByRole('button', { name: 'Student personal Game Dashboard password reset link' });
+    fireEvent.click(accountLink());
+
+    await waitFor(() => expect(alert).toHaveBeenCalledOnce());
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('https://dashboard.fixture.test/auth/activate#t=fixture');
+    expect(alert).toHaveBeenCalledWith('The link was copied to your clipboard. Please email the link to the student so they can access their Personal Mayors Cup Dashboard.');
   });
 
   it('disables both student links and shows review status for an unapproved head coach', async () => {

@@ -33,7 +33,7 @@ function renderActions(isApproved: boolean, row = competitor) {
 it('disables both link actions with the approval reason while leaving editing available', () => {
   const { onAccountLink, onRegenerateLink } = renderActions(false);
   const profile = screen.getByRole<HTMLButtonElement>('button', { name: 'Make a new profile link and email it' });
-  const account = screen.getByRole<HTMLButtonElement>('button', { name: 'Account link' });
+  const account = screen.getByRole<HTMLButtonElement>('button', { name: 'Student personal Game Dashboard password reset link' });
   const edit = screen.getByRole<HTMLButtonElement>('button', { name: 'Edit competitor' });
 
   expect(edit.disabled).toBe(false);
@@ -47,14 +47,14 @@ it('disables both link actions with the approval reason while leaving editing av
   expect(onRegenerateLink).not.toHaveBeenCalled();
 });
 
-it('omits the account link action for a pending profile', () => {
+it('omits the password reset link action for a pending profile', () => {
   renderActions(true, { ...competitor, status: 'pending' });
-  expect(screen.queryByRole('button', { name: 'Account link' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Student personal Game Dashboard password reset link' })).toBeNull();
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Make a new profile link and email it' }).disabled).toBe(false);
 });
 
-it('creates an account link for the selected student when approved', () => {
+it('creates a password reset link for the selected student when approved', () => {
   const { onAccountLink } = renderActions(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Account link' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Student personal Game Dashboard password reset link' }));
   expect(onAccountLink).toHaveBeenCalledExactlyOnceWith(competitor.id);
 });

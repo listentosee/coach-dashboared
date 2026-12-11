@@ -626,12 +626,18 @@ function CompetitorsDashboard({ roster }: { roster: ActingRosterState }) {
       if (!response.ok || typeof data?.accountUrl !== 'string') {
         toast.error(error?.code === 'COACH_NOT_APPROVED'
           ? 'Available after your registration is approved.'
-          : 'Could not create an account link.');
+          : 'Could not create a password reset link.');
         return;
       }
-      await handleCopy(data.accountUrl, 'Account link copied to clipboard.');
+      try {
+        await navigator.clipboard.writeText(data.accountUrl);
+      } catch {
+        window.prompt('Copy the password reset link, then email it to the student:', data.accountUrl);
+        return;
+      }
+      window.alert('The link was copied to your clipboard. Please email the link to the student so they can access their Personal Mayors Cup Dashboard.');
     } catch {
-      toast.error('Could not create an account link.');
+      toast.error('Could not create a password reset link.');
     }
   };
 

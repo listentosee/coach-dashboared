@@ -243,6 +243,20 @@ it('refuses an administrator whose resolved session role falls back to the coach
   expect(mocks.readCredential).not.toHaveBeenCalled();
 });
 
+it.each([['pending', { status: 'pending' }], ['deactivated', { is_active: false }]])(
+  'checks coach approval before refusing a %s competitor',
+  async (_label, overrides) => {
+    mocks.maybeSingle.mockResolvedValueOnce({ data: { ...competitor, ...overrides }, error: null });
+    mocks.readApproval.mockResolvedValueOnce({ data: { is_approved: false } });
+    const response = await GET(request, {});
+    expect(response.status).toBe(401);
+    expect(mocks.insert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: 'student_access_blocked' }));
+    expect(captureMessage).toHaveBeenCalledExactlyOnceWith('Student access blocked', {
+      level: 'warning', tags: { surface: 'saml_launch' },
+    });
+  },
+);
+
 it('returns 401 and audits before reading signing keys for a student of an unapproved coach', async () => {
   mocks.readApproval.mockResolvedValueOnce({ data: { is_approved: false, email: 'coach@example.invalid' } });
 

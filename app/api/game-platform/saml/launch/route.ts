@@ -117,7 +117,7 @@ export const GET = apiHandler(async () => {
     return launchErrorPage(401, 'Sign in to enter the game.', SIGN_IN_PATH, 'Sign in');
   }
 
-  let role: WorkloadRole = 'coach_app';
+  let role: WorkloadRole = user.app_metadata?.account_type === 'student' ? 'coach_student' : 'coach_app';
   try {
     role = await resolveWorkloadRole(process.env.NEXT_PUBLIC_DB_SUPABASE_URL!, () => session);
     if ((user.app_metadata?.account_type === 'student') !== (role === 'coach_student')) {

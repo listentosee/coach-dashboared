@@ -54,6 +54,7 @@ interface CompetitorProfile {
   years_competing?: number | null;
   level_of_technology?: string;
   is_18_or_over?: boolean;
+  participation_agreement_date?: string | null;
   email_personal?: string;
   parent_name?: string;
   parent_email?: string;
@@ -70,11 +71,10 @@ export default function UpdateProfilePage() {
   const [sending, setSending] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveCaptchaReady, setSaveCaptchaReady] = useState(false);
-  const [participationCaptchaReady, setParticipationCaptchaReady] = useState(false);
+  const [participationChallengeOpen, setParticipationChallengeOpen] = useState(false);
   const saveCaptchaToken = useRef<string | null>(null);
   const participationCaptchaToken = useRef<string | null>(null);
   const saveWidget = useRef<TurnstileWidgetHandle>(null);
-  const participationWidget = useRef<TurnstileWidgetHandle>(null);
   const actionPending = useRef(false);
 
   function setSaveCaptchaToken(token: string | null) {
@@ -84,7 +84,6 @@ export default function UpdateProfilePage() {
 
   function setParticipationCaptchaToken(token: string | null) {
     participationCaptchaToken.current = token;
-    setParticipationCaptchaReady(Boolean(token));
   }
 
   const [schema, setSchema] = useState<z.ZodSchema | null>(null);
@@ -281,10 +280,24 @@ export default function UpdateProfilePage() {
     }
   };
 
+  // Adults sign their own agreement; once one is on file there is nothing to send.
+  const canSendAgreement = Boolean(profile?.is_18_or_over && !profile?.participation_agreement_date);
+
+  // The agreement challenge loads only after Send is clicked; passing it sends the agreement.
+  const requestParticipation = () => {
+    const personal = (form.getValues('email_personal') || '').trim();
+    if (!canSendAgreement || actionPending.current || !/.+@.+\..+/.test(personal)) return;
+    setParticipationCaptchaToken(null);
+    setParticipationChallengeOpen(true);
+  };
+
   const sendParticipation = async () => {
     const token = participationCaptchaToken.current;
     const personal = (form.getValues('email_personal') || '').trim();
-    if (!profile?.is_18_or_over || !token || actionPending.current || !/.+@.+\..+/.test(personal)) return;
+    if (!canSendAgreement || !token || actionPending.current || !/.+@.+\..+/.test(personal)) {
+      setParticipationChallengeOpen(false);
+      return;
+    }
 
     actionPending.current = true;
     setParticipationCaptchaToken(null);
@@ -304,7 +317,7 @@ export default function UpdateProfilePage() {
       alert(e?.message || 'Failed to send participation agreement');
     } finally {
       setParticipationCaptchaToken(null);
-      participationWidget.current?.reset();
+      setParticipationChallengeOpen(false);
       actionPending.current = false;
       setSending(false);
     }
@@ -512,30 +525,34 @@ export default function UpdateProfilePage() {
                                 placeholder="Enter your personal email"
                                 className="flex-1 bg-meta-dark border-meta-border text-meta-light placeholder:text-meta-muted"
                               />
-                              {profile?.is_18_or_over && (
+                              {canSendAgreement && (
                                 <Button
                                   type="button"
-                                  onClick={sendParticipation}
-                                  disabled={sending || saving || !participationCaptchaReady || !(personalWatch && /.+@.+\..+/.test(String(personalWatch).trim()))}
+                                  onClick={requestParticipation}
+                                  disabled={sending || saving || participationChallengeOpen || !(personalWatch && /.+@.+\..+/.test(String(personalWatch).trim()))}
                                   className="bg-meta-accent hover:bg-blue-600 whitespace-nowrap"
                                 >
-                                  {sending ? 'Sending…' : 'Send for Signature'}
+                                  {sending ? 'Sending…' : participationChallengeOpen ? 'Verifying…' : 'Send for Signature'}
                                 </Button>
                               )}
                             </div>
                           </FormControl>
-                          {profile?.is_18_or_over && (
+                          {canSendAgreement && (
                             <>
                               <p className="text-xs text-meta-muted mt-1">We will send the participation agreement to your personal email shown here.</p>
-                              <TurnstileWidget
-                                ref={participationWidget}
-                                siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ''}
-                                action={TURNSTILE_ACTIONS.sendParticipation}
-                                size="compact"
-                                onSuccess={setParticipationCaptchaToken}
-                                onExpire={() => setParticipationCaptchaToken(null)}
-                                onError={() => setParticipationCaptchaToken(null)}
-                              />
+                              {participationChallengeOpen && (
+                                <TurnstileWidget
+                                  siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ''}
+                                  action={TURNSTILE_ACTIONS.sendParticipation}
+                                  size="compact"
+                                  onSuccess={(token) => {
+                                    setParticipationCaptchaToken(token);
+                                    void sendParticipation();
+                                  }}
+                                  onExpire={() => setParticipationCaptchaToken(null)}
+                                  onError={() => setParticipationCaptchaToken(null)}
+                                />
+                              )}
                             </>
                           )}
                           <FormMessage />

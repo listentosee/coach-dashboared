@@ -3464,7 +3464,7 @@
         "select"
       ],
       "projections": [
-        "id, coach_id, first_name, last_name, grade, email_school, email_personal, is_18_or_over, profile_update_token_expires"
+        "id, coach_id, first_name, last_name, grade, email_school, email_personal, is_18_or_over, participation_agreement_date, profile_update_token_expires"
       ],
       "embeds": [],
       "argumentKeys": null,
@@ -3492,7 +3492,7 @@
     },
     {
       "path": "app/api/competitors/profile/[token]/send-participation/route.ts",
-      "line": 67,
+      "line": 71,
       "column": 35,
       "kind": "table",
       "object": "public.profiles",
@@ -3528,7 +3528,7 @@
     },
     {
       "path": "app/api/competitors/profile/[token]/send-participation/route.ts",
-      "line": 72,
+      "line": 76,
       "column": 48,
       "kind": "table",
       "object": "public.agreements",
@@ -3564,7 +3564,7 @@
     },
     {
       "path": "app/api/competitors/profile/[token]/send-participation/route.ts",
-      "line": 136,
+      "line": 140,
       "column": 45,
       "kind": "table",
       "object": "public.agreements",
@@ -20447,7 +20447,7 @@
     "app/api/competitors/bulk-import/route.ts": "e545d004274559a4d763e6c83238d0af545c51ac5360629ad09f85ae2e2b3c6f",
     "app/api/competitors/create/route.ts": "f73eed31a3607aff0328bdfc3f55bdfd2c7c3e362e66c5c44755651219d5b276",
     "app/api/competitors/profile/[token]/route.ts": "eaa22ed6ef8ff61d63b4e98c2692b3044ad8a446d276047b1c3218437d297849",
-    "app/api/competitors/profile/[token]/send-participation/route.ts": "9aea0173c6721bffd8df72a6b8ec92ba9c0396c6b0be0f74c62a968d42857ff6",
+    "app/api/competitors/profile/[token]/send-participation/route.ts": "6febfe645109b60a4a4d7a5dbcea2404023150554f4d2f7ad825f72607032b72",
     "app/api/competitors/profile/[token]/update/route.ts": "3e7e2a9d8be635fff839bbbe4c7a43047f1c36e454826bb67cd14353d9650ef0",
     "app/api/cybernuggets/sso/route.ts": "3db72e8f5d7ad3e8bcf13b363c8cc60ccd78d31000c265437af6cc3da08cc630",
     "app/api/game-platform/competitors/[id]/route.ts": "36d33f1e0ba40edd1d98c86d8a617d242539507076224c952317eaeccfab4bef",

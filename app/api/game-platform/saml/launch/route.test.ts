@@ -32,7 +32,7 @@ const userId = '00000000-0000-4000-8000-000000000001';
 const competitorId = '00000000-0000-4000-8000-000000000002';
 const handle = 'cg-ab2cd3';
 const firstName = 'Fixture & Student';
-const competitor = { id: competitorId, game_handle: handle, first_name: firstName, status: 'profile' };
+const competitor = { id: competitorId, game_handle: handle, first_name: firstName, status: 'profile', is_active: true };
 const user = { id: userId, app_metadata: { account_type: 'student' } };
 const request = new NextRequest('https://coach.test/api/game-platform/saml/launch?RelayState=https%3A%2F%2Fexample.invalid');
 let keys: ReturnType<typeof makeSamlFixtureKeys>;
@@ -66,7 +66,13 @@ beforeEach(() => {
 
 it('returns 401 before opening a database or Vault client if signed out', async () => {
   mocks.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
-  expect((await GET(request, {})).status).toBe(401);
+  const response = await GET(request, {});
+  expect(response.status).toBe(401);
+  expect(response.headers.get('content-type')).toContain('text/html');
+  const html = await response.text();
+  expect(html).toContain('Sign in to enter the game.');
+  expect(html).toContain('href="/auth/login"');
+  expect(captureMessage).not.toHaveBeenCalled();
   expect(mocks.createScopedServerClient).not.toHaveBeenCalled();
   expect(mocks.getWorkload).not.toHaveBeenCalled();
   expect(mocks.readCredential).not.toHaveBeenCalled();
@@ -76,15 +82,42 @@ it('returns 403 for a pending profile and 409 for a completed profile without a 
   mocks.maybeSingle.mockResolvedValueOnce({ data: { ...competitor, status: 'pending' }, error: null });
   const pending = await GET(request, {});
   expect(pending.status).toBe(403);
-  expect(await pending.json()).toMatchObject({ error: { message: 'Finish your profile first.' } });
+  expect(pending.headers.get('content-type')).toContain('text/html');
+  const pendingHtml = await pending.text();
+  expect(pendingHtml).toContain('Finish your profile first.');
+  expect(pendingHtml).toContain('href="/student"');
   mocks.maybeSingle.mockResolvedValueOnce({ data: { ...competitor, game_handle: null }, error: null });
-  expect((await GET(request, {})).status).toBe(409);
+  const notReady = await GET(request, {});
+  expect(notReady.status).toBe(409);
+  expect(await notReady.text()).toContain('Your game account is not ready yet.');
   expect(mocks.readCredential).not.toHaveBeenCalled();
+  expect(vi.mocked(captureMessage).mock.calls).toEqual([
+    ['SkillBit launch refused', { level: 'warning', tags: { reason: 'profile_pending', role: 'coach_student' } }],
+    ['SkillBit launch refused', { level: 'warning', tags: { reason: 'account_not_ready', role: 'coach_student' } }],
+  ]);
+});
+
+it('refuses a deactivated competitor before reading signing keys', async () => {
+  mocks.maybeSingle.mockResolvedValueOnce({ data: { ...competitor, is_active: false }, error: null });
+  const response = await GET(request, {});
+  expect(response.status).toBe(403);
+  expect(await response.text()).toContain('Game access is turned off for your account. Ask your coach.');
+  expect(mocks.select).toHaveBeenCalledExactlyOnceWith('id, game_handle, first_name, status, is_active');
+  expect(mocks.readCredential).not.toHaveBeenCalled();
+  expect(mocks.insert).not.toHaveBeenCalled();
+  expect(captureMessage).toHaveBeenCalledExactlyOnceWith('SkillBit launch refused', {
+    level: 'warning', tags: { reason: 'inactive', role: 'coach_student' },
+  });
 });
 
 it('fails closed when the resolved workload role disagrees with verified student identity', async () => {
   mocks.resolveWorkloadRole.mockResolvedValueOnce('coach_app');
-  expect((await GET(request, {})).status).toBe(403);
+  const response = await GET(request, {});
+  expect(response.status).toBe(403);
+  expect(await response.text()).toContain('Could not verify your game account.');
+  expect(captureMessage).toHaveBeenCalledExactlyOnceWith('SkillBit launch refused', {
+    level: 'warning', tags: { reason: 'role_mismatch', role: 'coach_app' },
+  });
   expect(mocks.getWorkload).not.toHaveBeenCalled();
   expect(mocks.createScopedServerClient).not.toHaveBeenCalled();
 });
@@ -93,8 +126,13 @@ it('returns a generic 503 when Vault cannot provide a credential', async () => {
   mocks.readCredential.mockRejectedValueOnce(new CredentialUnavailableError());
   const result = await GET(request, {});
   expect(result.status).toBe(503);
-  expect(await result.text()).not.toContain(handle);
+  const html = await result.text();
+  expect(html).toContain('Game sign-in is temporarily unavailable.');
+  expect(html).not.toContain(handle);
   expect(mocks.insert).not.toHaveBeenCalled();
+  expect(captureMessage).toHaveBeenCalledExactlyOnceWith('SkillBit launch refused', {
+    level: 'error', tags: { reason: 'credential_unavailable', role: 'coach_student' },
+  });
 });
 
 it('keeps signing errors and credential contents out of the response and audit', async () => {
@@ -102,9 +140,14 @@ it('keeps signing errors and credential contents out of the response and audit',
   const response = await GET(request, {});
 
   expect(response.status).toBe(500);
-  expect(await response.json()).toMatchObject({ error: { message: 'Could not start game sign-in.' } });
+  const html = await response.text();
+  expect(html).toContain('Could not start game sign-in.');
+  expect(html).not.toContain('unusable');
   expect(mocks.logError).toHaveBeenCalledExactlyOnceWith('SkillBit launch failed', { errorName: 'Error' });
   expect(mocks.insert).not.toHaveBeenCalled();
+  expect(captureMessage).toHaveBeenCalledExactlyOnceWith('SkillBit launch refused', {
+    level: 'error', tags: { reason: 'internal_error', role: 'coach_student' },
+  });
 });
 
 it('signs the verified student subject and confines the form to SkillBit', async () => {
@@ -143,7 +186,13 @@ it('signs the verified student subject and confines the form to SkillBit', async
   expect(mocks.readCredential.mock.calls).toEqual([
     ['gamePlatformSamlKey', 'coach_student'], ['gamePlatformSamlCertificate', 'coach_student'],
   ]);
-  expect(mocks.insert).toHaveBeenCalledExactlyOnceWith({ action: 'game_platform_saml_launch' });
+  expect(mocks.insert).toHaveBeenCalledExactlyOnceWith({
+    action: 'game_platform_saml_launch',
+    entity_type: 'competitor',
+    entity_id: competitorId,
+    metadata: { role: 'coach_student' },
+  });
+  expect(captureMessage).not.toHaveBeenCalled();
 });
 
 it.each([['coach', 'coach_app'], ['admin', 'coach_admin']])(
@@ -162,8 +211,25 @@ it.each([['coach', 'coach_app'], ['admin', 'coach_admin']])(
     expect(mocks.readCredential.mock.calls).toEqual([
       ['gamePlatformSamlKey', workload], ['gamePlatformSamlCertificate', workload],
     ]);
+    expect(mocks.insert).toHaveBeenCalledExactlyOnceWith({
+      action: 'game_platform_saml_launch',
+      user_id: userId,
+      entity_type: 'coach_profile',
+      entity_id: userId,
+      metadata: { role: workload },
+    });
   },
 );
+
+it('sends the handle as first name when a coach profile has none', async () => {
+  mocks.getUser.mockResolvedValueOnce({ data: { user: { id: userId, app_metadata: {} } }, error: null });
+  mocks.resolveWorkloadRole.mockResolvedValueOnce('coach_app');
+  mocks.maybeSingle.mockResolvedValueOnce({ data: { id: userId, first_name: '  ', game_handle: handle, role: 'coach' }, error: null });
+  const html = await (await GET(request, {})).text();
+  const encoded = html.match(/name="SAMLResponse" value="([A-Za-z0-9+/=]+)"/)?.[1];
+  const xml = Buffer.from(encoded!, 'base64').toString('utf8');
+  expect(xml).toContain(`<saml:Attribute Name="firstName"><saml:AttributeValue>${handle}</saml:AttributeValue>`);
+});
 
 it('refuses an administrator whose resolved session role falls back to the coach role', async () => {
   mocks.getUser.mockResolvedValueOnce({ data: { user: { id: userId, app_metadata: {} } }, error: null });
@@ -182,7 +248,8 @@ it('returns 401 and audits before reading signing keys for a student of an unapp
 
   const response = await GET(request, {});
   expect(response.status).toBe(401);
-  expect(await response.json()).toEqual({ data: null, error: { code: 'UNAUTHORIZED', message: 'Unauthorized' } });
+  expect(response.headers.get('content-type')).toContain('text/html');
+  expect(await response.text()).toContain('Game access is not available for your account.');
   expect(mocks.readCredential).not.toHaveBeenCalled();
   expect(mocks.insert).toHaveBeenCalledExactlyOnceWith({
     action: 'student_access_blocked',

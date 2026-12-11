@@ -35,7 +35,7 @@ export const POST = apiHandler(async (request: NextRequest, context: { params: P
     // Lookup competitor by profile token
     const { data: competitor, error } = await supabase
       .from('competitors')
-      .select('id, coach_id, first_name, last_name, grade, email_school, email_personal, is_18_or_over, profile_update_token_expires')
+      .select('id, coach_id, first_name, last_name, grade, email_school, email_personal, is_18_or_over, participation_agreement_date, profile_update_token_expires')
       .eq('profile_update_token', token)
       .single()
     if (error || !competitor) return apiError("NOT_FOUND", "Profile not found or token expired", 404)
@@ -50,6 +50,10 @@ export const POST = apiHandler(async (request: NextRequest, context: { params: P
     // 18+ only
     if (!competitor.is_18_or_over) {
       return apiError("INVALID_REQUEST", "Participation agreement is only available for 18+ participants.", 400)
+    }
+    // A signed agreement is already on file (the Zoho webhook stamps this date on completion)
+    if (competitor.participation_agreement_date) {
+      return apiError("CONFLICT", "A participation agreement is already on file.", 409)
     }
     // Required fields
     if (!competitor.grade) {

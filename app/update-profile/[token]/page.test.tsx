@@ -43,38 +43,39 @@ describe('/update-profile Turnstile', () => {
     vi.unstubAllGlobals()
   })
 
-  it('sends participation before save and requires a fresh token when a save validation error leaves the link active', async () => {
+  it('loads the agreement challenge only after Send, sends once it passes, and requires a fresh save token after a save validation error', async () => {
     render(<ProfilePage />)
     const save = await screen.findByRole('button', { name: 'Update Profile' }) as HTMLButtonElement
     const send = screen.getByRole('button', { name: 'Send for Signature' }) as HTMLButtonElement
     expect(save.disabled).toBe(true)
-    expect(send.disabled).toBe(true)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Complete send-participation' }))
     expect(send.disabled).toBe(false)
-    expect(save.disabled).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: 'Fail send-participation' }))
-    expect(send.disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Complete send-participation' })).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Complete send-participation' }))
+    fireEvent.click(send)
+    expect(send.textContent).toBe('Verifying…')
+    expect(send.disabled).toBe(true)
+    expect(mocks.fetch).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Fail send-participation' }))
+    expect(mocks.fetch).toHaveBeenCalledTimes(1)
+
     let finishRequest!: (response: Response) => void
     mocks.fetch.mockReturnValueOnce(new Promise<Response>(resolve => { finishRequest = resolve }))
     act(() => {
-      fireEvent.click(send)
-      fireEvent.click(send)
+      fireEvent.click(screen.getByRole('button', { name: 'Complete send-participation' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Complete send-participation' }))
     })
     expect(mocks.fetch).toHaveBeenCalledTimes(2)
     expect(mocks.fetch.mock.calls[1][0]).toBe('/api/competitors/profile/fixture-link/send-participation')
-    expect(JSON.parse(mocks.fetch.mock.calls[1][1].body)).toMatchObject({ captchaToken: 'fixture-send-participation-2' })
+    expect(JSON.parse(mocks.fetch.mock.calls[1][1].body)).toMatchObject({ captchaToken: 'fixture-send-participation-1' })
     await act(async () => finishRequest(Response.json({ data: { ok: true }, error: null })))
     expect(mocks.alert).toHaveBeenCalledOnce()
-    expect(mocks.reset).toHaveBeenCalledExactlyOnceWith('send-participation')
-    expect(send.disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Complete send-participation' })).toBeNull()
+    expect(send.textContent).toBe('Send for Signature')
+    expect(send.disabled).toBe(false)
     expect(save.disabled).toBe(true)
 
     fireEvent.click(screen.getByRole('button', { name: 'Complete profile-update' }))
     expect(save.disabled).toBe(false)
-    expect(send.disabled).toBe(true)
     mocks.fetch.mockResolvedValueOnce(Response.json({ data: null, error: { code: 'EMAIL_CONFLICT', message: 'Email already in use', details: { field: 'email_personal' } } }, { status: 409 }))
     fireEvent.submit(save.form!)
     await waitFor(() => expect(mocks.reset).toHaveBeenLastCalledWith('profile-update'))
@@ -100,6 +101,26 @@ describe('/update-profile Turnstile', () => {
       captchaToken: 'fixture-profile-update-2',
       email_personal: 'new-participant@example.invalid',
     })
-    expect(mocks.reset.mock.calls).toEqual([['send-participation'], ['profile-update'], ['profile-update']])
+    expect(mocks.reset.mock.calls).toEqual([['profile-update'], ['profile-update']])
+  })
+
+  it.each([
+    ['a signed agreement is on file', { is_18_or_over: true, participation_agreement_date: '2026-12-01T00:00:00Z' }],
+    ['the participant is under 18', { is_18_or_over: false, parent_name: 'Fixture Parent', parent_email: 'parent@example.invalid' }],
+  ])('offers no agreement send or challenge when %s', async (_label, overrides) => {
+    mocks.fetch.mockReset()
+    mocks.fetch.mockResolvedValueOnce(Response.json({
+      data: { profile: {
+        id: 'fixture', first_name: 'Fixture', last_name: 'Competitor', grade: '12',
+        gender: 'prefer_not_to_say', race: 'other', ethnicity: 'not_hispanic', years_competing: 1,
+        level_of_technology: 'pc', email_personal: 'participant@example.invalid', ...overrides,
+      } },
+      error: null,
+    }))
+    render(<ProfilePage />)
+    await screen.findByRole('button', { name: 'Update Profile' })
+    expect(screen.queryByRole('button', { name: 'Send for Signature' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Complete send-participation' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Complete profile-update' })).toBeTruthy()
   })
 })

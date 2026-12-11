@@ -121,6 +121,29 @@ describe('POST send-participation', () => {
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
+  it('refuses a participant whose signed agreement is already on file before any provider call', async () => {
+    mocks.verifyTurnstile.mockResolvedValue(true)
+    mocks.scopedClient.mockResolvedValue({
+      from: (table: string) => ({
+        insert: insertAudit,
+        select: () => ({ eq: () => ({
+          single: async () => ({ data: {
+            id: 'fixture', coach_id: 'fixture-coach', grade: '12', is_18_or_over: true,
+            participation_agreement_date: '2026-12-01T00:00:00Z',
+          }, error: null }),
+          maybeSingle: table === 'profiles' ? readApproval : async () => ({ data: { coach_id: 'fixture-coach' } }),
+        }) }),
+      }),
+    })
+
+    const response = await sendParticipation('fixture-participation-captcha')
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({ data: null, error: { code: 'CONFLICT', message: 'A participation agreement is already on file.' } })
+    expect(mocks.getZohoAccessToken).not.toHaveBeenCalled()
+    expect(mocks.fetch).not.toHaveBeenCalled()
+  })
+
   it('does not expose private provider details after a valid challenge', async () => {
     mocks.verifyTurnstile.mockResolvedValue(true)
     mocks.getZohoAccessToken.mockResolvedValue('fixture-provider-token')

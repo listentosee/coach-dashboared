@@ -11,10 +11,10 @@ import { getZohoAccessToken } from '@/app/api/zoho/_lib/token'
 import { requestHostnames, verifyTurnstile } from '@/lib/auth/turnstile'
 import { TURNSTILE_ACTIONS } from '@/lib/auth/turnstile-actions'
 import { logger } from '@/lib/logging/safe-logger'
+import { AuditLogger } from '@/lib/audit/audit-logger'
 
 const participationSchema = z.object({
-  captchaToken: z.string().optional(),
-  email_personal: z.string().nullish(),
+  captchaToken: z.string().optional(), email_personal: z.string().nullish(),
 })
 
 export const POST = apiHandler(async (request: NextRequest, context: { params: Promise<{ token: string }> }) => {
@@ -135,6 +135,16 @@ export const POST = apiHandler(async (request: NextRequest, context: { params: P
       return apiError("DELIVERY_FAILED", "Zoho Sign create failed", 502)
     }
     const requestId = createJson.requests?.request_id as string
+
+    // FERPA 34 CFR 99.32: Zoho Sign now holds the participant's data.
+    await AuditLogger.logDisclosure(supabase, {
+      competitorId: competitor.id,
+      disclosedTo: 'Zoho Sign',
+      purpose: 'Electronic signature of the participation agreement (profile link)',
+      dataFields: ['first_name', 'last_name', 'grade', 'school_name',
+        emailOverride || (competitor as any).email_personal ? 'email_personal' : 'email_school'],
+      requestId,
+    })
 
     // Insert agreement
     const { error: agreementError } = await supabase.from('agreements').insert({

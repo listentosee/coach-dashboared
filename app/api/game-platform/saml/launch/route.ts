@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import * as Sentry from '@sentry/nextjs';
 import { NextResponse } from 'next/server';
 import { apiHandler } from '@/lib/api/handler';
+import { AuditLogger } from '@/lib/audit/audit-logger';
 import { ApiException } from '@/lib/errors';
 import { ensureGameHandle } from '@/lib/identity/game-handle';
 import { GAME_HANDLE_PATTERN } from '@/lib/identity/game-handle-format';
@@ -86,6 +87,15 @@ async function launch(
     if (error) logger.error('SkillBit launch activity write failed');
   } catch {
     logger.error('SkillBit launch activity write failed');
+  }
+  if (audit.entity_type === 'competitor') {
+    // FERPA 34 CFR 99.32: the signed assertion carries student data to SkillBit.
+    await AuditLogger.logDisclosure(supabase, {
+      competitorId: audit.entity_id,
+      disclosedTo: 'SkillBit game platform (MetaCTF)',
+      purpose: 'Single sign-on to the SkillBit game platform',
+      dataFields: ['first_name', 'game_handle', 'game_handle_email', 'competitor_id'],
+    });
   }
 
   const nonce = randomBytes(18).toString('base64url');

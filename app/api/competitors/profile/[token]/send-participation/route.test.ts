@@ -144,6 +144,51 @@ describe('POST send-participation', () => {
     expect(mocks.fetch).not.toHaveBeenCalled()
   })
 
+  it('records a Zoho Sign disclosure for the participant once the agreement is created', async () => {
+    mocks.verifyTurnstile.mockResolvedValue(true)
+    mocks.getZohoAccessToken.mockResolvedValue('fixture-provider-token')
+    vi.stubEnv('ZOHO_SIGN_BASE_URL', 'https://zoho.example.invalid')
+    vi.stubEnv('ZOHO_SIGN_TEMPLATE_ID_ADULT', 'fixture-template')
+    const inserts: Array<[string, unknown]> = []
+    mocks.scopedClient.mockResolvedValue({
+      from: (table: string) => ({
+        insert: async (row: unknown) => { inserts.push([table, row]); return { error: null } },
+        select: () => ({
+          eq: () => ({
+            single: async () => ({
+              data: table === 'competitors'
+                ? { id: 'fixture', coach_id: 'fixture-coach', first_name: 'Fixture', last_name: 'Participant', grade: '12', is_18_or_over: true }
+                : { school_name: 'Fixture School' },
+              error: null,
+            }),
+            maybeSingle: table === 'profiles' ? readApproval : async () => ({ data: { coach_id: 'fixture-coach' } }),
+            order: () => ({ limit: async () => ({ data: [] }) }),
+          }),
+        }),
+      }),
+    })
+    mocks.fetch
+      .mockResolvedValueOnce(Response.json({ templates: { actions: [{ action_id: 'fixture-action' }] } }))
+      .mockResolvedValueOnce(Response.json({ status: 'success', requests: { request_id: 'fixture-request' } }))
+
+    const response = await sendParticipation('fixture-participation-captcha')
+
+    expect(response.status).toBe(200)
+    expect(inserts.map(([table]) => table)).toEqual(['activity_logs', 'agreements'])
+    expect(inserts[0][1]).toMatchObject({
+      user_id: null,
+      action: 'data_disclosed_zoho',
+      entity_type: 'competitor',
+      entity_id: 'fixture',
+      metadata: {
+        disclosed_to: 'Zoho Sign',
+        purpose: 'Electronic signature of the participation agreement (profile link)',
+        data_fields: ['first_name', 'last_name', 'grade', 'school_name', 'email_personal'],
+        request_id: 'fixture-request',
+      },
+    })
+  })
+
   it('does not expose private provider details after a valid challenge', async () => {
     mocks.verifyTurnstile.mockResolvedValue(true)
     mocks.getZohoAccessToken.mockResolvedValue('fixture-provider-token')

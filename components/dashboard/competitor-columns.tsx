@@ -438,12 +438,12 @@ export const createCompetitorColumns = (
             </Button>
           </HintTooltip>
           {competitor.status !== 'pending' && (
-            <HintTooltip content={withDisabledReason('Account link', linkReason)} childFocusable={!linksDisabled}>
+            <HintTooltip content={withDisabledReason('Student personal Game Dashboard password reset link', linkReason)} childFocusable={!linksDisabled}>
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => onAccountLink(competitor.id)}
-                aria-label="Account link"
+                aria-label="Student personal Game Dashboard password reset link"
                 className={`p-1 ${linksDisabled ? 'text-meta-muted cursor-not-allowed' : 'text-meta-light hover:text-meta-accent'}`}
                 disabled={linksDisabled}
               >

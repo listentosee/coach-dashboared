@@ -95,7 +95,7 @@ const delegatedRoster = {
   ownerApproved: true,
 };
 
-const accountLink = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Account link' });
+const accountLink = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Student personal Game Dashboard password reset link' });
 const profileLink = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Make a new profile link and email it' });
 const reviewMessage = /Your registration is being reviewed/;
 
@@ -192,7 +192,7 @@ describe('assistant dashboard roster', () => {
   it('enables both student links and shows the assistant banner when the head coach is approved', async () => {
     render(<DashboardLayout><DashboardPage /></DashboardLayout>);
 
-    await screen.findByRole('button', { name: 'Account link' });
+    await screen.findByRole('button', { name: 'Student personal Game Dashboard password reset link' });
     expect(screen.getByText('Assisting Head Coach, Fixture School')).toBeTruthy();
     expect(screen.queryByText(reviewMessage)).toBeNull();
     expect(accountLink().disabled).toBe(false);
@@ -206,7 +206,7 @@ describe('assistant dashboard roster', () => {
 
     render(<DashboardLayout><DashboardPage /></DashboardLayout>);
 
-    await screen.findByRole('button', { name: 'Account link' });
+    await screen.findByRole('button', { name: 'Student personal Game Dashboard password reset link' });
     expect(screen.getByText('Assisting Head Coach, Fixture School')).toBeTruthy();
     expect(screen.getByText(reviewMessage)).toBeTruthy();
     expect(accountLink().disabled).toBe(true);
@@ -215,7 +215,7 @@ describe('assistant dashboard roster', () => {
 
   it('refreshes the competitor list for realtime changes on the delegated roster', async () => {
     render(<DashboardLayout><DashboardPage /></DashboardLayout>);
-    await screen.findByRole('button', { name: 'Account link' });
+    await screen.findByRole('button', { name: 'Student personal Game Dashboard password reset link' });
     const competitorReads = () => mock.resource.mock.calls.filter(([resource]) => resource === '/api/competitors').length;
     const before = competitorReads();
 
@@ -263,7 +263,7 @@ describe('assistant dashboard roster', () => {
 
     expect(await screen.findByText('Unable to load the coach roster.')).toBeTruthy();
     expect(screen.queryByRole('heading', { name })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Account link' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Student personal Game Dashboard password reset link' })).toBeNull();
     for (const [url] of mock.resource.mock.calls) {
       expect(String(url)).not.toMatch(/\/api\/(competitors|teams|game-platform\/dashboard)/);
     }
@@ -274,7 +274,7 @@ describe('assistant dashboard roster', () => {
     mock.roster.mockReturnValue({ ownerId: null, actor: 'admin', ownerName: null, school: null, ownerApproved: false });
     render(<DashboardLayout><DashboardPage /></DashboardLayout>);
 
-    await screen.findByRole('button', { name: 'Account link' });
+    await screen.findByRole('button', { name: 'Student personal Game Dashboard password reset link' });
     expect(accountLink().disabled).toBe(true);
     expect(profileLink().disabled).toBe(true);
     expect(mock.resource.mock.calls.map(([resource]) => resource)).toContain('/api/competitors/paged?offset=0&limit=40');
@@ -285,7 +285,7 @@ describe('assistant dashboard roster', () => {
     mock.roster.mockReturnValue({ ...delegatedRoster, actor: 'admin' });
     render(<DashboardLayout><DashboardPage /></DashboardLayout>);
 
-    await screen.findByRole('button', { name: 'Account link' });
+    await screen.findByRole('button', { name: 'Student personal Game Dashboard password reset link' });
     expect(accountLink().disabled).toBe(false);
     expect(profileLink().disabled).toBe(false);
     expect(screen.queryByText(/Assisting Head Coach/)).toBeNull();

@@ -626,12 +626,12 @@ function CompetitorsDashboard({ roster }: { roster: ActingRosterState }) {
       if (!response.ok || typeof data?.accountUrl !== 'string') {
         toast.error(error?.code === 'COACH_NOT_APPROVED'
           ? 'Available after your registration is approved.'
-          : 'Could not create an account link.');
+          : 'Could not create a password reset link.');
         return;
       }
-      await handleCopy(data.accountUrl, 'Account link copied to clipboard.');
+      await handleCopy(data.accountUrl, 'Password reset link copied to clipboard.');
     } catch {
-      toast.error('Could not create an account link.');
+      toast.error('Could not create a password reset link.');
     }
   };
 

@@ -56,7 +56,7 @@ UNION ALL SELECT 'game_platform_stats_raw_data_backup', count(*) FROM public.gam
 
 ## Rollback and audit
 
-The sweep is a single database transaction. A count mismatch aborts the transaction and rolls back the snapshot and any live data changes. Leave the queue paused until the outcome is verified. The sweep retains signed-agreement and certificate PDFs in Storage.
+The sweep is a single database transaction. A count mismatch aborts the transaction and rolls back the snapshot and any live data changes. Leave the queue paused until the outcome is verified. The sweep retains signed-agreement and certificate PDFs in Storage. Student login activations and dashboard announcement views are deleted with the student and are not in the snapshot.
 
 The account bans and audit write follow the database transaction. A failed Auth request leaves the database snapshot complete. [Archive route](../../../app/api/admin/archive/run-season/route.ts) If the response says the archive request completed but the audit record could not be written, or if a request times out, use the reporting RPCs to establish the snapshot status before retrying. Resolve any missing audit record before resuming processing.
 
@@ -64,4 +64,4 @@ Archived student PII is stored in the private `student_archive` schema. App user
 
 The P9 migration and archive assertion passed on an isolated local replay on 2026-12-01. The per-route conversion was rolled back on 2026-12-02. [Central workload migration](../../../supabase/migrations/20261202213000_central_workload_access.sql)
 
-**Last verified:** 2026-12-05 against Phase 1 implementation commit `1e27069d`. The snapshot, queue pause and counts passed on disposable PostgreSQL 17.6. Route tests used mocked Auth Admin responses. [Archive SQL assertion](../../../supabase/migrations/__tests__/20261205120600_archive_student_identity.assert.sql) · [Archive route tests](../../../app/api/admin/archive/run-season/route.test.ts)
+**Last verified:** 2026-12-11 for the announcement views cascade on a local migration replay. 2026-12-05 against Phase 1 implementation commit `1e27069d`. The snapshot, queue pause and counts passed on disposable PostgreSQL 17.6. Route tests used mocked Auth Admin responses. [Archive SQL assertion](../../../supabase/migrations/__tests__/20261205120600_archive_student_identity.assert.sql) · [Archive route tests](../../../app/api/admin/archive/run-season/route.test.ts)

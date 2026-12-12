@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { marked } from "marked";
 import { DataTable } from "@/components/ui/data-table";
@@ -30,6 +30,8 @@ export interface CampaignRow {
   status: string;
   created_at: string;
   completed_at: string | null;
+  /** Student dashboard totals; null when the campaign was not posted there. */
+  dashboard: { students: number; seen: number } | "unavailable" | null;
   total_recipients: number;
   total_unconfirmed: number;
   total_delivered: number;
@@ -151,6 +153,21 @@ export function CampaignStatusTable({ campaigns, onUseAsTemplate }: CampaignStat
         ) : (
           <span>0</span>
         ),
+    },
+    {
+      id: "dashboard",
+      accessorFn: ({ dashboard }) => (dashboard && dashboard !== "unavailable" ? dashboard.seen : -1),
+      header: "Dashboard",
+      cell: ({ row }) => {
+        const { dashboard } = row.original;
+        if (!dashboard) return <span className="text-slate-400" title="Not posted to student dashboards">—</span>;
+        if (dashboard === "unavailable") return <span className="text-slate-400">Unavailable</span>;
+        return (
+          <span className="whitespace-nowrap text-cyan-300" title="Students who scrolled to the post, of the active students who can open it">
+            {dashboard.seen} of {dashboard.students} seen
+          </span>
+        );
+      },
     },
     {
       accessorKey: "created_at",

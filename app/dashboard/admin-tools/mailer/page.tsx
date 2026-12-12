@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
 import { type CampaignRow } from '@/components/dashboard/admin/campaign-status-table';
 import { MailerDashboardClient } from './mailer-dashboard-client';
+import { logger } from '@/lib/logging/safe-logger';
 import { PageToolbar } from '@/components/dashboard/page-toolbar';
 
 export const dynamic = 'force-dynamic';
@@ -51,10 +52,20 @@ export default async function MailerDashboardPage() {
   // Fetch campaign history with stats (exclude drafts)
   const { data: rawCampaigns } = await serviceSupabase
     .from('competitor_announcement_campaigns')
-    .select('id, subject, body_markdown, status, created_at, completed_at')
+    .select('id, subject, body_markdown, status, created_at, completed_at, post_to_dashboard')
     .neq('status', 'draft')
     .order('created_at', { ascending: false })
     .limit(50);
+
+  const dashboardIds = (rawCampaigns ?? []).filter((c) => c.post_to_dashboard).map((c) => c.id);
+  const { data: dashboardStats, error: dashboardStatsError } = dashboardIds.length > 0
+    ? await serviceSupabase.rpc('get_dashboard_announcement_stats', { p_campaign_ids: dashboardIds })
+    : { data: [], error: null };
+  if (dashboardStatsError) logger.error('Dashboard announcement counts could not be loaded');
+  const dashboardById = new Map<string, { students: number; seen: number }>(
+    ((dashboardStats ?? []) as { campaign_id: string; total_students: number; total_seen: number }[])
+      .map((row) => [row.campaign_id, { students: Number(row.total_students), seen: Number(row.total_seen) }]),
+  );
 
   const campaigns: CampaignRow[] = [];
   for (const c of rawCampaigns ?? []) {
@@ -69,6 +80,7 @@ export default async function MailerDashboardPage() {
       status: c.status,
       created_at: c.created_at,
       completed_at: c.completed_at,
+      dashboard: c.post_to_dashboard ? dashboardById.get(c.id) ?? 'unavailable' : null,
       total_recipients: Number(s?.total_recipients ?? 0),
       total_unconfirmed: Number(s?.total_unconfirmed ?? 0),
       total_delivered: Number(s?.total_delivered ?? 0),

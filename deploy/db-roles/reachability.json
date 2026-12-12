@@ -7893,50 +7893,7 @@
     },
     {
       "path": "app/dashboard/admin-tools/mailer/page.tsx",
-      "line": 62,
-      "column": 13,
-      "kind": "rpc",
-      "object": "public.get_dashboard_announcement_stats",
-      "verbs": [
-        "rpc"
-      ],
-      "projections": [],
-      "embeds": [],
-      "argumentKeys": [
-        "p_campaign_ids"
-      ],
-      "writeColumns": [],
-      "origins": [
-        {
-          "path": "app/dashboard/admin-tools/mailer/page.tsx",
-          "line": 41,
-          "column": 27,
-          "origin": "scoped",
-          "factory": "getServiceRoleSupabaseClient",
-          "role": "verified-session"
-        }
-      ],
-      "unresolvedOrigin": false,
-      "ingresses": [
-        {
-          "path": "app/dashboard/admin-tools/mailer/page.tsx",
-          "line": 13,
-          "column": 1,
-          "entry": "MailerDashboardPage",
-          "evidence": [
-            {
-              "path": "app/dashboard/admin-tools/mailer/page.tsx",
-              "line": 16,
-              "column": 36,
-              "check": "session-getUser"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "path": "app/dashboard/admin-tools/mailer/page.tsx",
-      "line": 72,
+      "line": 65,
       "column": 35,
       "kind": "rpc",
       "object": "public.get_campaign_stats",
@@ -16874,6 +16831,49 @@
       ]
     },
     {
+      "path": "lib/messaging/dashboard-announcement-stats.ts",
+      "line": 12,
+      "column": 33,
+      "kind": "rpc",
+      "object": "public.get_dashboard_announcement_stats",
+      "verbs": [
+        "rpc"
+      ],
+      "projections": [],
+      "embeds": [],
+      "argumentKeys": [
+        "p_campaign_ids"
+      ],
+      "writeColumns": [],
+      "origins": [
+        {
+          "path": "app/dashboard/admin-tools/mailer/page.tsx",
+          "line": 41,
+          "column": 27,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        }
+      ],
+      "unresolvedOrigin": false,
+      "ingresses": [
+        {
+          "path": "app/dashboard/admin-tools/mailer/page.tsx",
+          "line": 13,
+          "column": 1,
+          "entry": "MailerDashboardPage",
+          "evidence": [
+            {
+              "path": "app/dashboard/admin-tools/mailer/page.tsx",
+              "line": 16,
+              "column": 36,
+              "check": "session-getUser"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "path": "lib/secrets/index.ts",
       "line": 15,
       "column": 33,
@@ -20737,12 +20737,12 @@
     "app/coach-survey/[id]/page.tsx": "1f61792b6d5111660db1e51d08586fe8129cad1d5297c466ceed79dda9060eba",
     "app/coach-survey/[id]/survey-frame.tsx": "e920f4fecd11b4e4988fc9e8c10190ddc432d1f2f84648c7440e20b499ae46d6",
     "app/dashboard/admin-tools/analytics/page.tsx": "ff3589a0b0912825adc5e8f395cb49164bf362f4a7ddbe10a5ed12e34a222c39",
-    "app/dashboard/admin-tools/mailer/mailer-dashboard-client.tsx": "312ce0a63094c7eee4ac53a826fc08ababcd2beab0ff85d9bd4266e79a760a9e",
-    "app/dashboard/admin-tools/mailer/page.tsx": "6a4a7a122b17c2066df02268422dbf66a3c380898add67455cf1213f38e18a82",
+    "app/dashboard/admin-tools/mailer/mailer-dashboard-client.tsx": "be1ec23352b3b83dc32cec36cc2aa5706e18f4f3e3fc20d0520926577f1a3cc7",
+    "app/dashboard/admin-tools/mailer/page.tsx": "8cd83e662e1f2ab9318bb0c328073fa6e85624dafc47ffe2aa48df19c0aa4691",
     "app/shared/analytics/[token]/page.tsx": "5a0741ec621dad9df27018e1062236e918a41e10ff7f62b0641b912013a753c6",
     "app/student/page.tsx": "4a285dfed4a817e43b3cfdcf74373853cc935ec5dbc93302586cb3180b0d43db",
     "components/dashboard/admin/analytics-share-panel.tsx": "02cc1840a14ee1310ef015aafc009b8d380e2df9750298b63e7152601192ad00",
-    "components/dashboard/admin/campaign-status-table.tsx": "cce0e5b481b4e948af32bc9f5d5f7ca185fb858ace9a2f28782e189003dcb96a",
+    "components/dashboard/admin/campaign-status-table.tsx": "80513b7a7f6b0aa9080d366c56879788dfda2a9294478f181ab6ec8d4fb7b475",
     "components/dashboard/admin/challenge-activity-chart.tsx": "7dc81c68c16bb81d3a72b76314082f8e05a4dbdb4ac87c5c4029c2b04814074c",
     "components/dashboard/admin/coach-summary-table.tsx": "a6f0bae613f2f045eb5219d56520aab1061b7a28ededdc1a17d82b4f235fd658",
     "components/dashboard/admin/demographic-charts.tsx": "53b94037d55934b7752ec6a6a451ebf48262d4daaf076aa88aaf147c374b870a",
@@ -20755,7 +20755,7 @@
     "components/student/announcements-panel.tsx": "d6d84d75fd4f59b145eb8cd61541887990001a7b81bfe93ac40093ec53bf56c0",
     "components/student/enter-game-button.tsx": "056b1f6a7aa7ffd452a4ab6fc720e617cfcae91389edc0c22a975dc6c6c4107e",
     "components/student/scores-card.tsx": "d8114019a8353b0421f6feeb47d8391882c03e9752e6d93539f451ad0042dd9b",
-    "components/student/seen-marker.tsx": "c8e8990e0cf79b7e1bc70b9f8a8c21b2f609142d1d6ca04ffeea7b11001ea1fd",
+    "components/student/seen-marker.tsx": "4661d9ed451f8eff4afd338ab03782f4840fa643faceb26c95f8d68b635994a8",
     "components/ui/button.tsx": "64054fc68f28859bcdb81ac282012c27797c340d84fc9d92ccd22f1cbf029536",
     "components/ui/card.tsx": "fed1e7f29b60b5da02ae3feb8966288421dbcb0d5d8bbbd693ba215ce4ef69f6",
     "components/ui/data-table.tsx": "9ef22d1e10091d7c444531546fcc66718a894ddf6d20062d4899292f8a60f1d6",
@@ -20833,6 +20833,7 @@
     "lib/jobs/types.ts": "01249b97d39d2f4f30a7ce5e0b3c0d3f7fb760bd6f017bb89a9c68e778a49d92",
     "lib/logging/safe-logger.ts": "75b842da68c2d536d5a784db80f16f93b65c089f07882b27ff445222bfc8893f",
     "lib/messaging/competitor-announcement.ts": "37a282cc1bb70393a0d1a70ecc8dee09bb2513c8048fb2b1b628b21842d3fc33",
+    "lib/messaging/dashboard-announcement-stats.ts": "559c1e68b5d9a571a8743048058cbc2a90b379bce2ba65c0db3357d6c1d866aa",
     "lib/rate-limit.ts": "45ef7b78c994b939d66d31f550673b01f3e99fb375d595a8a930249ad046bbb6",
     "lib/secrets/errors.ts": "550d3aeda122e09cd41624af415b07ad89d58928851c98a1091ac1817fcb8c84",
     "lib/secrets/index.ts": "02f283e7cb199bddcb17ee23420877464b671811d65011f805ef83d06c7031f1",

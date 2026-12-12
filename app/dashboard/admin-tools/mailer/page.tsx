@@ -5,7 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
 import { type CampaignRow } from '@/components/dashboard/admin/campaign-status-table';
 import { MailerDashboardClient } from './mailer-dashboard-client';
-import { logger } from '@/lib/logging/safe-logger';
+import { loadDashboardCounts } from '@/lib/messaging/dashboard-announcement-stats';
 import { PageToolbar } from '@/components/dashboard/page-toolbar';
 
 export const dynamic = 'force-dynamic';
@@ -58,14 +58,7 @@ export default async function MailerDashboardPage() {
     .limit(50);
 
   const dashboardIds = (rawCampaigns ?? []).filter((c) => c.post_to_dashboard).map((c) => c.id);
-  const { data: dashboardStats, error: dashboardStatsError } = dashboardIds.length > 0
-    ? await serviceSupabase.rpc('get_dashboard_announcement_stats', { p_campaign_ids: dashboardIds })
-    : { data: [], error: null };
-  if (dashboardStatsError) logger.error('Dashboard announcement counts could not be loaded');
-  const dashboardById = new Map<string, { students: number; seen: number }>(
-    ((dashboardStats ?? []) as { campaign_id: string; total_students: number; total_seen: number }[])
-      .map((row) => [row.campaign_id, { students: Number(row.total_students), seen: Number(row.total_seen) }]),
-  );
+  const dashboardById = await loadDashboardCounts(serviceSupabase, dashboardIds);
 
   const campaigns: CampaignRow[] = [];
   for (const c of rawCampaigns ?? []) {

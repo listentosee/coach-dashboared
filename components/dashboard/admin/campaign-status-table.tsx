@@ -163,7 +163,7 @@ export function CampaignStatusTable({ campaigns, onUseAsTemplate }: CampaignStat
         if (!dashboard) return <span className="text-slate-400" title="Not posted to student dashboards">—</span>;
         if (dashboard === "unavailable") return <span className="text-slate-400">Unavailable</span>;
         return (
-          <span className="whitespace-nowrap text-cyan-300" title="Students who scrolled to the post, of the active students who can open it">
+          <span className="whitespace-nowrap text-cyan-300" title="Students who had the post on screen, out of active students who can open it or already saw it">
             {dashboard.seen} of {dashboard.students} seen
           </span>
         );

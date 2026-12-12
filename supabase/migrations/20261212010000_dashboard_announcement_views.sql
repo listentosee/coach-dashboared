@@ -2,8 +2,8 @@ BEGIN;
 
 SET LOCAL lock_timeout = '5s';
 
--- One row per student per dashboard post, written when the post scrolls into
--- view. Rows hold internal IDs only, and the app reads them back as totals.
+-- One row per student per dashboard post, written when the post's heading
+-- is on screen. Rows hold internal IDs only, and the app reads them back as totals.
 -- Like student_activations, rows leave with the student (season archive).
 CREATE TABLE public.competitor_announcement_views (
   campaign_id uuid NOT NULL REFERENCES public.competitor_announcement_campaigns(id) ON DELETE CASCADE,

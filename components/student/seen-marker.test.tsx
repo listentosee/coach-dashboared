@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AnnouncementsPanel } from './announcements-panel';
 
 type Callback = (entries: { isIntersecting: boolean }[]) => void;
-const observers: { callback: Callback; target?: Element; disconnect: () => void }[] = [];
+const observers: { callback: Callback; options?: IntersectionObserverInit; target?: Element; disconnect: () => void }[] = [];
 const request = vi.fn();
 
 beforeEach(() => {
@@ -14,8 +14,8 @@ beforeEach(() => {
   vi.stubGlobal('fetch', request);
   vi.stubGlobal('IntersectionObserver', class {
     record: (typeof observers)[number];
-    constructor(callback: Callback) {
-      this.record = { callback, disconnect: vi.fn() };
+    constructor(callback: Callback, options?: IntersectionObserverInit) {
+      this.record = { callback, options, disconnect: vi.fn() };
       observers.push(this.record);
     }
     observe(target: Element) { this.record.target = target; }
@@ -31,9 +31,10 @@ const items = ['one', 'two'].map((id) => ({
   id, subject: `Post ${id}`, body_markdown: 'Body', published_at: '2026-12-11T23:34:58Z',
 }));
 
-it('reports only the post that scrolls into view, once', () => {
+it('reports only the post that comes on screen, once', () => {
   render(<AnnouncementsPanel items={items} />);
   expect(observers).toHaveLength(2);
+  expect(observers[0].options).toEqual({ threshold: 0.9 });
   expect(observers[1].target?.contains(screen.getByText('Post two'))).toBe(true);
 
   observers.forEach(({ callback }) => callback([{ isIntersecting: false }]));

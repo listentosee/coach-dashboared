@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef } from 'react';
 
-/** Reports an announcement once its heading scrolls into view inside the panel. */
+/** Reports an announcement once its heading is on screen, at page load or after scrolling. */
 export function SeenMarker({ announcementId, children }: {
   announcementId: string;
   children: React.ReactNode;

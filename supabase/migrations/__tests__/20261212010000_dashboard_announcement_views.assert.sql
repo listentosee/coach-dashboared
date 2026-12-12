@@ -105,6 +105,15 @@ BEGIN
   SELECT total_seen || '/' || total_students INTO totals
   FROM public.get_dashboard_announcement_stats(ARRAY['c0000000-0000-4000-8000-000000000001']::uuid[]);
   IF totals IS DISTINCT FROM '1/2' THEN RAISE EXCEPTION 'Deactivation changed the totals: %', totals; END IF;
+
+  -- Students of an unapproved coach cannot open posts: only the earlier viewer remains.
+  SET LOCAL session_replication_role = replica;
+  UPDATE public.profiles SET is_approved = false WHERE id = 'a0000000-0000-4000-8000-000000000001';
+  SET LOCAL session_replication_role = origin;
+  SELECT total_seen || '/' || total_students INTO totals
+  FROM public.get_dashboard_announcement_stats(ARRAY['c0000000-0000-4000-8000-000000000001']::uuid[]);
+  IF totals IS DISTINCT FROM '1/1' THEN RAISE EXCEPTION 'Unapproved coach students were counted: %', totals; END IF;
+
   DELETE FROM public.competitors WHERE id = 'b0000000-0000-4000-8000-000000000001';
   IF EXISTS (SELECT FROM public.competitor_announcement_views) THEN
     RAISE EXCEPTION 'A view outlived its student';

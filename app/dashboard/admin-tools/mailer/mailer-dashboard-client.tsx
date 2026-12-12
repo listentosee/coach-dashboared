@@ -52,7 +52,7 @@ export function MailerDashboardClient({ coaches, drafts, campaigns }: MailerDash
         <CardHeader>
           <CardTitle className="text-meta-light">Campaign History</CardTitle>
           <CardDescription className="text-meta-muted">
-            Email campaigns sent to game-platform competitors. Delivery stats update via SendGrid webhooks.
+            Email campaigns and student dashboard posts. Total through Unconfirmed count email only, updated via SendGrid webhooks. Dashboard counts students who had the post on screen.
           </CardDescription>
         </CardHeader>
         <CardContent>

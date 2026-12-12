@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { listStudentAnnouncements } from './announcements';
+import { listStudentAnnouncements, recordAnnouncementSeen } from './announcements';
 
 const coachId = '00000000-0000-4000-8000-000000000001';
 const otherCoach = '00000000-0000-4000-8000-000000000002';
@@ -67,4 +67,21 @@ it('rejects an invalid audience identifier before building the query', async () 
   const { client } = fixture();
   await expect(listStudentAnnouncements(client as unknown as Parameters<typeof listStudentAnnouncements>[0], 'bad-coach')).rejects.toThrow('Could not load announcements');
   expect(client.from).not.toHaveBeenCalled();
+});
+
+it.each([
+  [null, 'recorded'],
+  [{ code: '42501' }, 'not_addressed'],
+  [{ code: '42P01' }, 'failed'],
+])('keeps only the first view and classifies a write error of %o', async (error, outcome) => {
+  const upsert = vi.fn(async () => ({ error }));
+  const from = vi.fn(() => ({ upsert }));
+
+  await expect(recordAnnouncementSeen({ from } as never, 'fixture-announcement', 'fixture-competitor')).resolves.toBe(outcome);
+
+  expect(from).toHaveBeenCalledExactlyOnceWith('competitor_announcement_views');
+  expect(upsert).toHaveBeenCalledExactlyOnceWith(
+    { campaign_id: 'fixture-announcement', competitor_id: 'fixture-competitor' },
+    { onConflict: 'campaign_id,competitor_id', ignoreDuplicates: true },
+  );
 });

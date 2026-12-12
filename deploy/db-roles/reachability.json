@@ -338,6 +338,14 @@
       "role": "coach_app"
     },
     {
+      "path": "app/api/student/announcements/seen/route.ts",
+      "line": 20,
+      "column": 20,
+      "origin": "scoped",
+      "factory": "getServiceRoleSupabaseClient",
+      "role": "verified-session"
+    },
+    {
       "path": "app/api/validate-parent-email/route.ts",
       "line": 28,
       "column": 30,
@@ -403,7 +411,7 @@
     },
     {
       "path": "app/dashboard/admin-tools/mailer/page.tsx",
-      "line": 40,
+      "line": 41,
       "column": 27,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -5722,6 +5730,49 @@
       ]
     },
     {
+      "path": "app/api/student/announcements/seen/route.ts",
+      "line": 21,
+      "column": 42,
+      "kind": "table",
+      "object": "public.competitors",
+      "verbs": [
+        "select"
+      ],
+      "projections": [
+        "id, status"
+      ],
+      "embeds": [],
+      "argumentKeys": null,
+      "writeColumns": [],
+      "origins": [
+        {
+          "path": "app/api/student/announcements/seen/route.ts",
+          "line": 20,
+          "column": 20,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        }
+      ],
+      "unresolvedOrigin": false,
+      "ingresses": [
+        {
+          "path": "app/api/student/announcements/seen/route.ts",
+          "line": 13,
+          "column": 32,
+          "entry": "POST",
+          "evidence": [
+            {
+              "path": "app/api/student/announcements/seen/route.ts",
+              "line": 14,
+              "column": 57,
+              "check": "session-getUser"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "path": "app/api/teams/[id]/upload-image/route.ts",
       "line": 68,
       "column": 18,
@@ -7756,7 +7807,7 @@
     },
     {
       "path": "app/dashboard/admin-tools/mailer/page.tsx",
-      "line": 43,
+      "line": 44,
       "column": 37,
       "kind": "table",
       "object": "public.competitor_announcement_campaigns",
@@ -7772,7 +7823,7 @@
       "origins": [
         {
           "path": "app/dashboard/admin-tools/mailer/page.tsx",
-          "line": 40,
+          "line": 41,
           "column": 27,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -7783,13 +7834,13 @@
       "ingresses": [
         {
           "path": "app/dashboard/admin-tools/mailer/page.tsx",
-          "line": 12,
+          "line": 13,
           "column": 1,
           "entry": "MailerDashboardPage",
           "evidence": [
             {
               "path": "app/dashboard/admin-tools/mailer/page.tsx",
-              "line": 15,
+              "line": 16,
               "column": 36,
               "check": "session-getUser"
             }
@@ -7799,7 +7850,7 @@
     },
     {
       "path": "app/dashboard/admin-tools/mailer/page.tsx",
-      "line": 52,
+      "line": 53,
       "column": 40,
       "kind": "table",
       "object": "public.competitor_announcement_campaigns",
@@ -7807,7 +7858,7 @@
         "select"
       ],
       "projections": [
-        "id, subject, body_markdown, status, created_at, completed_at"
+        "id, subject, body_markdown, status, created_at, completed_at, post_to_dashboard"
       ],
       "embeds": [],
       "argumentKeys": null,
@@ -7815,7 +7866,7 @@
       "origins": [
         {
           "path": "app/dashboard/admin-tools/mailer/page.tsx",
-          "line": 40,
+          "line": 41,
           "column": 27,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -7826,13 +7877,13 @@
       "ingresses": [
         {
           "path": "app/dashboard/admin-tools/mailer/page.tsx",
-          "line": 12,
+          "line": 13,
           "column": 1,
           "entry": "MailerDashboardPage",
           "evidence": [
             {
               "path": "app/dashboard/admin-tools/mailer/page.tsx",
-              "line": 15,
+              "line": 16,
               "column": 36,
               "check": "session-getUser"
             }
@@ -7842,7 +7893,7 @@
     },
     {
       "path": "app/dashboard/admin-tools/mailer/page.tsx",
-      "line": 61,
+      "line": 65,
       "column": 35,
       "kind": "rpc",
       "object": "public.get_campaign_stats",
@@ -7858,7 +7909,7 @@
       "origins": [
         {
           "path": "app/dashboard/admin-tools/mailer/page.tsx",
-          "line": 40,
+          "line": 41,
           "column": 27,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -7869,13 +7920,13 @@
       "ingresses": [
         {
           "path": "app/dashboard/admin-tools/mailer/page.tsx",
-          "line": 12,
+          "line": 13,
           "column": 1,
           "entry": "MailerDashboardPage",
           "evidence": [
             {
               "path": "app/dashboard/admin-tools/mailer/page.tsx",
-              "line": 15,
+              "line": 16,
               "column": 36,
               "check": "session-getUser"
             }
@@ -16780,6 +16831,49 @@
       ]
     },
     {
+      "path": "lib/messaging/dashboard-announcement-stats.ts",
+      "line": 12,
+      "column": 33,
+      "kind": "rpc",
+      "object": "public.get_dashboard_announcement_stats",
+      "verbs": [
+        "rpc"
+      ],
+      "projections": [],
+      "embeds": [],
+      "argumentKeys": [
+        "p_campaign_ids"
+      ],
+      "writeColumns": [],
+      "origins": [
+        {
+          "path": "app/dashboard/admin-tools/mailer/page.tsx",
+          "line": 41,
+          "column": 27,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        }
+      ],
+      "unresolvedOrigin": false,
+      "ingresses": [
+        {
+          "path": "app/dashboard/admin-tools/mailer/page.tsx",
+          "line": 13,
+          "column": 1,
+          "entry": "MailerDashboardPage",
+          "evidence": [
+            {
+              "path": "app/dashboard/admin-tools/mailer/page.tsx",
+              "line": 16,
+              "column": 36,
+              "check": "session-getUser"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "path": "lib/secrets/index.ts",
       "line": 15,
       "column": 33,
@@ -17645,6 +17739,55 @@
       ]
     },
     {
+      "path": "lib/students/announcements.ts",
+      "line": 37,
+      "column": 27,
+      "kind": "table",
+      "object": "public.competitor_announcement_views",
+      "verbs": [
+        "upsert"
+      ],
+      "projections": [],
+      "embeds": [],
+      "argumentKeys": null,
+      "writeColumns": [
+        {
+          "verb": "upsert",
+          "columns": [
+            "campaign_id",
+            "competitor_id"
+          ]
+        }
+      ],
+      "origins": [
+        {
+          "path": "app/api/student/announcements/seen/route.ts",
+          "line": 20,
+          "column": 20,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        }
+      ],
+      "unresolvedOrigin": false,
+      "ingresses": [
+        {
+          "path": "app/api/student/announcements/seen/route.ts",
+          "line": 13,
+          "column": 32,
+          "entry": "POST",
+          "evidence": [
+            {
+              "path": "app/api/student/announcements/seen/route.ts",
+              "line": 14,
+              "column": 57,
+              "check": "session-getUser"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "path": "lib/students/coach-approval.ts",
       "line": 20,
       "column": 30,
@@ -17707,6 +17850,14 @@
           "origin": "scoped",
           "factory": "createScopedServerClient",
           "role": "coach_app"
+        },
+        {
+          "path": "app/api/student/announcements/seen/route.ts",
+          "line": 20,
+          "column": 20,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
         },
         {
           "path": "app/api/validate-parent-email/route.ts",
@@ -17801,6 +17952,20 @@
               "line": 49,
               "column": 30,
               "check": "credential-check"
+            }
+          ]
+        },
+        {
+          "path": "app/api/student/announcements/seen/route.ts",
+          "line": 13,
+          "column": 32,
+          "entry": "POST",
+          "evidence": [
+            {
+              "path": "app/api/student/announcements/seen/route.ts",
+              "line": 14,
+              "column": 57,
+              "check": "session-getUser"
             }
           ]
         },
@@ -17899,6 +18064,14 @@
           "role": "coach_app"
         },
         {
+          "path": "app/api/student/announcements/seen/route.ts",
+          "line": 20,
+          "column": 20,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        },
+        {
           "path": "app/api/validate-parent-email/route.ts",
           "line": 28,
           "column": 30,
@@ -17991,6 +18164,20 @@
               "line": 49,
               "column": 30,
               "check": "credential-check"
+            }
+          ]
+        },
+        {
+          "path": "app/api/student/announcements/seen/route.ts",
+          "line": 13,
+          "column": 32,
+          "entry": "POST",
+          "evidence": [
+            {
+              "path": "app/api/student/announcements/seen/route.ts",
+              "line": 14,
+              "column": 57,
+              "check": "session-getUser"
             }
           ]
         },
@@ -18089,6 +18276,14 @@
           "role": "coach_app"
         },
         {
+          "path": "app/api/student/announcements/seen/route.ts",
+          "line": 20,
+          "column": 20,
+          "origin": "scoped",
+          "factory": "getServiceRoleSupabaseClient",
+          "role": "verified-session"
+        },
+        {
           "path": "app/api/validate-parent-email/route.ts",
           "line": 28,
           "column": 30,
@@ -18167,6 +18362,20 @@
               "line": 49,
               "column": 30,
               "check": "credential-check"
+            }
+          ]
+        },
+        {
+          "path": "app/api/student/announcements/seen/route.ts",
+          "line": 13,
+          "column": 32,
+          "entry": "POST",
+          "evidence": [
+            {
+              "path": "app/api/student/announcements/seen/route.ts",
+              "line": 14,
+              "column": 57,
+              "check": "session-getUser"
             }
           ]
         },
@@ -20506,6 +20715,7 @@
     "app/api/public/schools/route.ts": "05bceac9a25b17d318e84a70d90e1bb2dac0a8375b943fffe3ea83beb3eaa8e7",
     "app/api/sendgrid/events/route.ts": "3fbafd96eea33f4678cb8187078cee9e0191daf82f95211ab08d2232375a77cf",
     "app/api/student/activate/route.ts": "0366867544e334f743559db1ec8bc211a9de54a3247c85872a0e4bec187a97f3",
+    "app/api/student/announcements/seen/route.ts": "4a7822aa477421a60418668bcca67b221cd991e9a3d97df50c3f6883a1ab709a",
     "app/api/teams/[id]/members/[competitor_id]/route.ts": "0d99a7dfb5cf74e387550cbb895ac36f661d07a188d8859feba16bacadbaa1ee",
     "app/api/teams/[id]/members/add/route.ts": "5982ba4b141c17187c80eeb6377dd9ef79529db28392ad4f48666e10b8ccc1a7",
     "app/api/teams/[id]/route.ts": "ed09f730049799dbab7e594915a579fc4a8b978438a7627d19e8577d2600ce69",
@@ -20527,12 +20737,12 @@
     "app/coach-survey/[id]/page.tsx": "1f61792b6d5111660db1e51d08586fe8129cad1d5297c466ceed79dda9060eba",
     "app/coach-survey/[id]/survey-frame.tsx": "e920f4fecd11b4e4988fc9e8c10190ddc432d1f2f84648c7440e20b499ae46d6",
     "app/dashboard/admin-tools/analytics/page.tsx": "ff3589a0b0912825adc5e8f395cb49164bf362f4a7ddbe10a5ed12e34a222c39",
-    "app/dashboard/admin-tools/mailer/mailer-dashboard-client.tsx": "72c11e5236991b554da87ed67cc2ed5b3d4867104bd0099005489d6ca4f14f97",
-    "app/dashboard/admin-tools/mailer/page.tsx": "df03e2c9863303984925ae245fe5b732510491891d11d4acb73673357b9b9d9f",
+    "app/dashboard/admin-tools/mailer/mailer-dashboard-client.tsx": "be1ec23352b3b83dc32cec36cc2aa5706e18f4f3e3fc20d0520926577f1a3cc7",
+    "app/dashboard/admin-tools/mailer/page.tsx": "8cd83e662e1f2ab9318bb0c328073fa6e85624dafc47ffe2aa48df19c0aa4691",
     "app/shared/analytics/[token]/page.tsx": "5a0741ec621dad9df27018e1062236e918a41e10ff7f62b0641b912013a753c6",
     "app/student/page.tsx": "4a285dfed4a817e43b3cfdcf74373853cc935ec5dbc93302586cb3180b0d43db",
     "components/dashboard/admin/analytics-share-panel.tsx": "02cc1840a14ee1310ef015aafc009b8d380e2df9750298b63e7152601192ad00",
-    "components/dashboard/admin/campaign-status-table.tsx": "2ef5507afd168b40313c2670ed92e432f4861471d5c81e53d4cfabb6aa60d1db",
+    "components/dashboard/admin/campaign-status-table.tsx": "80513b7a7f6b0aa9080d366c56879788dfda2a9294478f181ab6ec8d4fb7b475",
     "components/dashboard/admin/challenge-activity-chart.tsx": "7dc81c68c16bb81d3a72b76314082f8e05a4dbdb4ac87c5c4029c2b04814074c",
     "components/dashboard/admin/coach-summary-table.tsx": "a6f0bae613f2f045eb5219d56520aab1061b7a28ededdc1a17d82b4f235fd658",
     "components/dashboard/admin/demographic-charts.tsx": "53b94037d55934b7752ec6a6a451ebf48262d4daaf076aa88aaf147c374b870a",
@@ -20542,9 +20752,10 @@
     "components/dashboard/admin/team-summary-table.tsx": "1423f47768dfac7023b267b0e8e53952d034cd39c193c9dc5bd2c38334a70eba",
     "components/dashboard/hint-tooltip.tsx": "5aa022217e5cf03903cfe68a08f280c9f6567ef53c98e4b3d3b99873cbb5185e",
     "components/dashboard/page-toolbar.tsx": "9fd0dccb6d48c51d249d273a851508c32d87300315dc07746b563b18898ef54e",
-    "components/student/announcements-panel.tsx": "5081baac7372dacbaa3fb4632b4aa3cb82eed0929c354453ef710cde00f5fb7d",
+    "components/student/announcements-panel.tsx": "d6d84d75fd4f59b145eb8cd61541887990001a7b81bfe93ac40093ec53bf56c0",
     "components/student/enter-game-button.tsx": "056b1f6a7aa7ffd452a4ab6fc720e617cfcae91389edc0c22a975dc6c6c4107e",
     "components/student/scores-card.tsx": "d8114019a8353b0421f6feeb47d8391882c03e9752e6d93539f451ad0042dd9b",
+    "components/student/seen-marker.tsx": "4661d9ed451f8eff4afd338ab03782f4840fa643faceb26c95f8d68b635994a8",
     "components/ui/button.tsx": "64054fc68f28859bcdb81ac282012c27797c340d84fc9d92ccd22f1cbf029536",
     "components/ui/card.tsx": "fed1e7f29b60b5da02ae3feb8966288421dbcb0d5d8bbbd693ba215ce4ef69f6",
     "components/ui/data-table.tsx": "9ef22d1e10091d7c444531546fcc66718a894ddf6d20062d4899292f8a60f1d6",
@@ -20622,11 +20833,12 @@
     "lib/jobs/types.ts": "01249b97d39d2f4f30a7ce5e0b3c0d3f7fb760bd6f017bb89a9c68e778a49d92",
     "lib/logging/safe-logger.ts": "75b842da68c2d536d5a784db80f16f93b65c089f07882b27ff445222bfc8893f",
     "lib/messaging/competitor-announcement.ts": "37a282cc1bb70393a0d1a70ecc8dee09bb2513c8048fb2b1b628b21842d3fc33",
+    "lib/messaging/dashboard-announcement-stats.ts": "559c1e68b5d9a571a8743048058cbc2a90b379bce2ba65c0db3357d6c1d866aa",
     "lib/rate-limit.ts": "45ef7b78c994b939d66d31f550673b01f3e99fb375d595a8a930249ad046bbb6",
     "lib/secrets/errors.ts": "550d3aeda122e09cd41624af415b07ad89d58928851c98a1091ac1817fcb8c84",
     "lib/secrets/index.ts": "02f283e7cb199bddcb17ee23420877464b671811d65011f805ef83d06c7031f1",
     "lib/students/account.ts": "70520483bd21b7e99352d7dd7bda53a0f0aefd6fed14fc5aa323e249c638acc0",
-    "lib/students/announcements.ts": "233238b99e1fb23d511100428dd76dfd2c9d8b199d0f049cc820404433866b7f",
+    "lib/students/announcements.ts": "372bab374cfcfd87210f1990a9b9c4ab0c237ff5ddb2052f28b93a333d1e73e5",
     "lib/students/coach-approval.ts": "a08c1c75849aa5e9c606e8839f4b568747fa3964e486db054a3989c95e941ee9",
     "lib/supabase/auth-admin.ts": "882cd1c27e9a601cc45f21a929875204024d935a709e238c7b0289cb9c4e29d8",
     "lib/supabase/fetch-all-rows.ts": "68f06e0b29aaf25129d8fc5868f4555498f69305eb18a659b5940494c11d7b76",

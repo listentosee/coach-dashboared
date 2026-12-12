@@ -27,3 +27,17 @@ export async function listStudentAnnouncements(
   if (error) throw new Error('Could not load announcements');
   return data ?? [];
 }
+
+/** Keeps the first view only. The database refuses posts not addressed to this student. */
+export async function recordAnnouncementSeen(
+  supabase: Pick<SupabaseClient, 'from'>,
+  announcementId: string,
+  competitorId: string,
+): Promise<'recorded' | 'not_addressed' | 'failed'> {
+  const { error } = await supabase.from('competitor_announcement_views').upsert(
+    { campaign_id: announcementId, competitor_id: competitorId },
+    { onConflict: 'campaign_id,competitor_id', ignoreDuplicates: true },
+  );
+  if (!error) return 'recorded';
+  return error.code === '42501' ? 'not_addressed' : 'failed';
+}

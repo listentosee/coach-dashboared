@@ -121,7 +121,7 @@ After the Labs read, the same sync calls the Flash CTF API once per linked stude
 
 ### 5.4 Totals
 
-`refreshCompetitorTotals` adds up rows in JavaScript from a query capped at 1000 rows. A database function replaces it: `get_game_platform_totals(p_synced_user_ids text[])`, `SECURITY INVOKER`, execute granted to `coach_app` only. The totals job still writes `game_platform_stats`. The meaning of each total does not change: `total_score` and `challenges_completed` cover Labs and Flash CTF solve rows, as now.
+`refreshCompetitorTotals` adds up rows in JavaScript from a query capped at 1000 rows. A database function replaces it: `get_game_platform_totals(p_synced_user_ids text[])`, `SECURITY INVOKER`, execute granted to the two roles that run jobs: `coach_app` (schedule) and `coach_admin` (the admin worker button; added during the build, because that button would otherwise fail every totals run). The totals job still writes `game_platform_stats`. The meaning of each total does not change: `total_score` and `challenges_completed` cover Labs and Flash CTF solve rows, as now.
 
 The sync may only set `needs_totals_refresh`; only the totals job clears it. Today the next sync can clear the flag before the totals job runs, which would leave a newly linked student at zero.
 

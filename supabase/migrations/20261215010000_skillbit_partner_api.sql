@@ -47,7 +47,9 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.get_game_platform_totals(text[])
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.get_game_platform_totals(text[]) TO coach_app;
+-- The schedule runs jobs as coach_app; the admin worker button runs them as coach_admin,
+-- which already reads both tables.
+GRANT EXECUTE ON FUNCTION public.get_game_platform_totals(text[]) TO coach_app, coach_admin;
 
 -- 3. The student page reads four totals columns. The app binds the row to the verified session.
 GRANT SELECT (competitor_id, challenges_completed, total_score, last_activity)

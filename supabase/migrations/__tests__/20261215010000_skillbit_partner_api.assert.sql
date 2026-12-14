@@ -6,10 +6,12 @@ DECLARE
   other_role text;
   totals constant text := 'public.get_game_platform_totals(text[])';
 BEGIN
-  IF NOT has_function_privilege('coach_app', totals, 'EXECUTE') THEN
-    RAISE EXCEPTION 'Unexpected totals grant: coach_app';
+  -- Scheduled jobs run as coach_app; the admin worker button runs the same jobs as coach_admin.
+  IF NOT has_function_privilege('coach_app', totals, 'EXECUTE')
+    OR NOT has_function_privilege('coach_admin', totals, 'EXECUTE') THEN
+    RAISE EXCEPTION 'Unexpected totals grant: a job role cannot run it';
   END IF;
-  FOREACH other_role IN ARRAY ARRAY['anon', 'authenticated', 'service_role', 'coach_admin', 'coach_student', 'coach_ingress', 'coach_auth'] LOOP
+  FOREACH other_role IN ARRAY ARRAY['anon', 'authenticated', 'service_role', 'coach_student', 'coach_ingress', 'coach_auth'] LOOP
     IF has_function_privilege(other_role, totals, 'EXECUTE') THEN
       RAISE EXCEPTION 'Unexpected totals grant: %', other_role;
     END IF;

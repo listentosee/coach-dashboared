@@ -41,6 +41,7 @@ type JobRow = {
   created_at: string;
   updated_at: string;
   completed_at: string | null;
+  is_recurring?: boolean | null;
 };
 
 function toJobRecord(row: JobRow): JobRecord {
@@ -57,6 +58,7 @@ function toJobRecord(row: JobRow): JobRecord {
     createdAt: new Date(row.created_at),
     updatedAt: new Date(row.updated_at),
     completedAt: row.completed_at ? new Date(row.completed_at) : null,
+    isRecurring: row.is_recurring === true,
   };
 }
 

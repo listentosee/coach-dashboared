@@ -5,14 +5,15 @@ import { CredentialUnavailableError } from '@/lib/secrets/errors';
 const mocks = vi.hoisted(() => ({
   getClient: vi.fn(), from: vi.fn(), select: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn(),
   claimJobs: vi.fn(), loggerError: vi.fn(), handler: vi.fn(), markJobFailed: vi.fn(),
+  getJobHandler: vi.fn(), markJobSucceeded: vi.fn(), captureException: vi.fn(),
 }));
 
-vi.mock('@sentry/nextjs', () => ({ captureMessage: vi.fn(), captureException: vi.fn() }));
-vi.mock('@/lib/jobs/handlers', () => ({ getJobHandler: () => mocks.handler }));
+vi.mock('@sentry/nextjs', () => ({ captureMessage: vi.fn(), captureException: mocks.captureException }));
+vi.mock('@/lib/jobs/handlers', () => ({ getJobHandler: mocks.getJobHandler }));
 vi.mock('@/lib/jobs/queue', () => ({
   claimJobs: mocks.claimJobs,
   markJobFailed: mocks.markJobFailed,
-  markJobSucceeded: vi.fn(),
+  markJobSucceeded: mocks.markJobSucceeded,
 }));
 vi.mock('@/lib/jobs/supabase', () => ({ getServiceRoleSupabaseClient: mocks.getClient }));
 vi.mock('@/lib/logging/safe-logger', () => ({ logger: { error: mocks.loggerError } }));
@@ -33,6 +34,7 @@ describe('queue pause state', () => {
     mocks.eq.mockReturnValue({ maybeSingle: mocks.maybeSingle });
     mocks.maybeSingle.mockResolvedValue({ data: { processing_enabled: true, paused_reason: null }, error: null });
     mocks.claimJobs.mockResolvedValue([]);
+    mocks.getJobHandler.mockReturnValue(mocks.handler);
   });
 
   it.each([
@@ -122,5 +124,30 @@ describe('queue pause state', () => {
     expect(mocks.markJobFailed).toHaveBeenCalledExactlyOnceWith({
       jobId: job.id, error: 'Credential unavailable', retryInMs: 60_000, client: workerClient,
     });
+  });
+
+  it('marks a job of an unknown type failed and still runs the next job', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const record = { attempts: 1, maxAttempts: 5, isRecurring: false };
+    mocks.claimJobs.mockResolvedValue([
+      { ...record, id: 'old', taskType: 'game_platform_onboard_coaches' },
+      { ...record, id: 'next', taskType: 'coach_alert_digest', isRecurring: true },
+    ]);
+    mocks.getJobHandler.mockImplementation((type: string) => {
+      if (type === 'game_platform_onboard_coaches') throw new Error('No job handler registered');
+      return mocks.handler;
+    });
+    mocks.markJobFailed.mockResolvedValue({ id: 'old', status: 'failed', attempts: 1, lastError: 'fixture' });
+    mocks.markJobSucceeded.mockResolvedValue({ id: 'next', status: 'pending', attempts: 1, lastError: null });
+
+    const result = await runJobs();
+
+    expect(result.processed).toBe(2);
+    expect(mocks.markJobFailed).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ jobId: 'old', retryInMs: undefined }),
+    );
+    expect(mocks.handler).toHaveBeenCalledOnce();
+    expect(mocks.markJobSucceeded).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ jobId: 'next' }));
+    error.mockRestore();
   });
 });

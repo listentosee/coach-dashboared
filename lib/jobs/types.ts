@@ -137,6 +137,7 @@ export interface JobRecord<T extends JobTaskType = JobTaskType> {
   createdAt: Date;
   updatedAt: Date;
   completedAt: Date | null;
+  isRecurring: boolean;
 }
 
 export interface JobContext {

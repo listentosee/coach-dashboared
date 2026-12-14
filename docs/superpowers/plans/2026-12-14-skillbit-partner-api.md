@@ -491,7 +491,7 @@ export function dedupeSolveRows<T extends { source: string; event_key: string; c
 
 **Contract preservation:** roster scoping in both competitor routes; "Last accessed" on the admin roster; every tooltip not named here.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `41816ce`
 
 Copy, verbatim:
 

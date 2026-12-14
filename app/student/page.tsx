@@ -6,6 +6,7 @@ import { ScoresCard } from '@/components/student/scores-card';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { listStudentAnnouncements } from '@/lib/students/announcements';
 import { isCoachApproved, recordStudentAccessBlocked } from '@/lib/students/coach-approval';
+import { readStudentScores } from '@/lib/students/scores';
 import { logger } from '@/lib/logging/safe-logger';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 
@@ -28,10 +29,13 @@ export default async function StudentPage() {
     return <h1 className="text-xl font-semibold">Ask your coach for your profile link.</h1>;
   }
 
-  const announcements = await listStudentAnnouncements(supabase, profile.coach_id).catch(() => {
-    logger.error('Student dashboard announcement lookup failed');
-    return null;
-  });
+  const [announcements, scores] = await Promise.all([
+    listStudentAnnouncements(supabase, profile.coach_id).catch(() => {
+      logger.error('Student dashboard announcement lookup failed');
+      return null;
+    }),
+    readStudentScores(supabase, profile.id),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -44,7 +48,7 @@ export default async function StudentPage() {
       </div>
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-4">
-          <ScoresCard />
+          <ScoresCard scores={scores} />
           <Card className="border-slate-700 bg-slate-900 text-slate-100">
             <CardHeader className="p-5">
               <h2 className="text-base font-semibold">Report card</h2>

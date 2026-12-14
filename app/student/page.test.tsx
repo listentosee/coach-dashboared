@@ -9,7 +9,7 @@ vi.mock('@sentry/nextjs', () => ({ captureMessage: vi.fn() }));
 
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(), from: vi.fn(), select: vi.fn(), eq: vi.fn(), single: vi.fn(),
-  readApproval: vi.fn(), insertAudit: vi.fn(),
+  readApproval: vi.fn(), insertAudit: vi.fn(), readStats: vi.fn(), statsFor: vi.fn(),
   unauthorized: vi.fn(() => { throw new Error('student unauthorized'); }),
   workload: vi.fn(), listStudentAnnouncements: vi.fn(), redirect: vi.fn((target: string) => { throw new Error(target); }),
 }));
@@ -44,8 +44,15 @@ beforeEach(() => {
   }]);
   mocks.readApproval.mockResolvedValue({ data: { is_approved: true }, error: null });
   mocks.insertAudit.mockResolvedValue({ error: null });
+  mocks.readStats.mockResolvedValue({ data: null, error: null });
   mocks.from.mockImplementation((table: string) => {
     if (table === 'activity_logs') return { insert: mocks.insertAudit };
+    if (table === 'game_platform_stats') return {
+      select: () => ({ eq: (column: string, value: string) => {
+        mocks.statsFor(column, value);
+        return { order: () => ({ limit: () => ({ maybeSingle: mocks.readStats }) }) };
+      } }),
+    };
     if (table === 'profiles') return { select: () => ({ eq: () => ({ maybeSingle: mocks.readApproval }) }) };
     return {
       select: (projection: string) => projection === 'coach_id'
@@ -68,7 +75,7 @@ it('renders the verified student’s name and handle from their own narrow proje
   const { html, document } = await view();
   expect(document.querySelector('h1')?.textContent).toContain('FixtureFirst');
   expect(document.body.textContent).toContain('cg-ab2cd3');
-  expect(document.body.textContent).toContain('Scores coming soon');
+  expect(document.body.textContent).toContain('Your scores appear here after you enter the game.');
   expect(document.body.textContent).toContain('Report card coming soon');
   expect(document.querySelector('h3')?.textContent).toBe('Fixture announcement');
   expect(mocks.workload).toHaveBeenCalledTimes(1);
@@ -84,9 +91,12 @@ it('renders the verified student’s name and handle from their own narrow proje
     'FixtureLast', 'fixture@example.invalid', 'fixture-personal@example.invalid',
     'fixture-private-profile-link', '/update-profile', '/api/competitors', 'fixture-coach-id',
   ]) expect(html).not.toContain(privateValue);
-  expect(mocks.from.mock.calls).toEqual([['competitors'], ['competitors'], ['profiles']]);
+  expect(mocks.from.mock.calls).toEqual([
+    ['competitors'], ['competitors'], ['profiles'], ['game_platform_stats'],
+  ]);
   expect(mocks.select).toHaveBeenCalledExactlyOnceWith('id, first_name, game_handle, coach_id, status');
   expect(mocks.eq).toHaveBeenCalledExactlyOnceWith('auth_user_id', studentId);
+  expect(mocks.statsFor).toHaveBeenCalledExactlyOnceWith('competitor_id', competitor.id);
   expect(mocks.getUser).toHaveBeenCalledBefore(mocks.workload);
 });
 
@@ -94,7 +104,7 @@ it('hides the game link when a completed profile has no handle', async () => {
   mocks.single.mockResolvedValueOnce({ data: { ...competitor, game_handle: null }, error: null });
   const { document } = await view();
   expect(document.querySelector('a')).toBeNull();
-  expect(document.body.textContent).toContain('Scores coming soon');
+  expect(document.body.textContent).toContain('Your scores appear here after you enter the game.');
 });
 
 it('shows the coach-link instruction by itself while the profile is pending', async () => {
@@ -102,6 +112,7 @@ it('shows the coach-link instruction by itself while the profile is pending', as
   const { document } = await view();
   expect(document.body.textContent).toBe('Ask your coach for your profile link.');
   expect(mocks.listStudentAnnouncements).not.toHaveBeenCalled();
+  expect(mocks.from).not.toHaveBeenCalledWith('game_platform_stats');
   expect(document.querySelector('a')).toBeNull();
 });
 
@@ -127,6 +138,7 @@ it('calls unauthorized and audits before reading announcements for an unapproved
   await expect(StudentPage()).rejects.toThrow('student unauthorized');
   expect(mocks.unauthorized).toHaveBeenCalledOnce();
   expect(mocks.listStudentAnnouncements).not.toHaveBeenCalled();
+  expect(mocks.from).not.toHaveBeenCalledWith('game_platform_stats');
   expect(mocks.insertAudit).toHaveBeenCalledExactlyOnceWith({
     action: 'student_access_blocked',
     entity_type: 'competitor',
@@ -136,4 +148,31 @@ it('calls unauthorized and audits before reading announcements for an unapproved
   expect(captureMessage).toHaveBeenCalledExactlyOnceWith('Student access blocked', {
     level: 'warning', tags: { surface: 'student_dashboard' },
   });
+});
+
+const scoresCard = (document: Document) =>
+  Array.from(document.querySelectorAll('h2')).find((heading) => heading.textContent === 'Scores')!.parentElement!.parentElement!.textContent;
+
+it('shows zeros for a student who entered the game and solved nothing', async () => {
+  mocks.readStats.mockResolvedValueOnce({ data: { total_score: 0, challenges_completed: 0, last_activity: null }, error: null });
+  const card = scoresCard((await view()).document);
+  expect(card).toContain('0 points');
+  expect(card).toContain('0 challenges solved');
+  expect(card).not.toMatch(/Last activity|Flash CTF/);
+});
+
+it('shows the points, challenges solved and last activity date', async () => {
+  mocks.readStats.mockResolvedValueOnce({
+    data: { total_score: 1250, challenges_completed: 14, last_activity: '2026-12-01T23:30:00Z' }, error: null,
+  });
+  const card = scoresCard((await view()).document);
+  for (const text of ['1,250 points', '14 challenges solved', 'Last activity Dec 1, 2026', 'Includes Flash CTF.']) expect(card).toContain(text);
+});
+
+it('keeps the rest of the page when the scores cannot be read', async () => {
+  mocks.readStats.mockResolvedValueOnce({ data: null, error: { message: 'fixture-sensitive database error' } });
+  const { html, document } = await view();
+  expect(scoresCard(document)).toContain('Scores are temporarily unavailable.');
+  expect(document.querySelector('h3')?.textContent).toBe('Fixture announcement');
+  expect(html).not.toContain('fixture-sensitive database error');
 });

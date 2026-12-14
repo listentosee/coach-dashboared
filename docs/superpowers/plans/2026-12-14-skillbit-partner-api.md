@@ -530,7 +530,7 @@ Copy, verbatim:
 
 **Contract preservation:** the approval gate and the pending state run before the read; the report card stays "coming soon"; announcements load when scores fail.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `bdc384a`
 
 - [ ] **Step 1: Write the failing tests.**
   - The query selects exactly `challenges_completed, total_score, last_activity`, filters `competitor_id` by the ID of the session's own profile, and orders by `last_activity` descending, nulls last, limit 1 (`competitor_id` has no unique rule on this table).

@@ -273,7 +273,7 @@ export function createFlashCtfClient(token: string, deps?: HttpDeps): FlashCtfCl
 
 **Contract preservation:** `client.ts` stays until Task 6.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `e2375b7`
 
 - [ ] **Step 1: Write the failing tests** with an injected `fetchImpl` and `sleep`.
 

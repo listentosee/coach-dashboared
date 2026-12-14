@@ -340,7 +340,7 @@ export function setStudentSyncError(supabase: AnySupabaseClient, competitorId: s
 
 **Contract preservation:** `verifiedSyncedUserId` unchanged; no link is ever removed; coach mapping rows untouched; `game_handle` never written.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `2c8d153`
 
 - [ ] **Step 1: Write the failing tests** against an in-memory Supabase double that records the order of writes.
   - `'links an exact address match'` — handle `cg-ab2cd3`, member `cg-ab2cd3@cyber-guild.org`, number 501: writes in order `game_platform_profiles` (`synced_user_id` = student ID, role `user`, 501, username, `approved`), `game_platform_stats` (zeros), `competitors` (`game_platform_id` = student ID, `status` from `calculateCompetitorStatus`).

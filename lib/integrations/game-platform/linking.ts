@@ -13,6 +13,7 @@ import type { SkillbitClient, SkillbitMember } from './skillbit-client';
 import type { SyncCode } from './sync-codes';
 
 const PAGE_SIZE = 1_000;
+
 type StudentMapping = Pick<GamePlatformProfileRecord,
   'competitor_id' | 'synced_user_id' | 'metactf_role' | 'metactf_user_id' | 'sync_error'>;
 interface Student {

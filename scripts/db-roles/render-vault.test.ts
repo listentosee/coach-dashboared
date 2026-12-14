@@ -32,24 +32,30 @@ describe('Vault allowlist retirement renderer', () => {
     expect(() => vaultReaderSource(invalid)).toThrow(/differs from the shipped reader/)
   })
 
-  it('admits two SAML names to their approved roles and the Monday verifier to ingress only', () => {
+  it('admits the SAML, Monday and Flash CTF names to their approved roles only', () => {
     const pairs = vaultAllowlistPairs(liveManifest);
-    expect(pairs).toHaveLength(29);
+    expect(pairs).toHaveLength(30);
     expect(pairs.filter(([, name]) => name === 'MONDAY_WEBHOOK_SECRET')).toEqual([
       ['coach_ingress', 'MONDAY_WEBHOOK_SECRET'],
+    ]);
+    expect(pairs.filter(([, name]) => name === 'GAME_PLATFORM_CTF_API_TOKEN')).toEqual([
+      ['coach_app', 'GAME_PLATFORM_CTF_API_TOKEN'],
     ]);
     expect(pairs.filter(([role]) => role === 'coach_student')).toEqual([
       ['coach_student', 'GAME_PLATFORM_SAML_CERTIFICATE'], ['coach_student', 'GAME_PLATFORM_SAML_PRIVATE_KEY'],
     ]);
     const expandedStudent = structuredClone(liveManifest);
     expandedStudent.readers.gamePlatformSso.roles.push('coach_student');
-    expect(() => vaultReaderSource(expandedStudent)).toThrow(/approved SAML and Monday readers/);
+    expect(() => vaultReaderSource(expandedStudent)).toThrow(/approved SAML, Monday and Flash CTF readers/);
     const expandedIngress = structuredClone(liveManifest);
     expandedIngress.readers.gamePlatformSamlKey.roles.push('coach_ingress');
-    expect(() => vaultReaderSource(expandedIngress)).toThrow(/approved SAML and Monday readers/);
+    expect(() => vaultReaderSource(expandedIngress)).toThrow(/approved SAML, Monday and Flash CTF readers/);
     const expandedMonday = structuredClone(liveManifest);
     expandedMonday.readers.mondayWebhookVerify.roles.push('coach_app');
-    expect(() => vaultReaderSource(expandedMonday)).toThrow(/approved SAML and Monday readers/);
+    expect(() => vaultReaderSource(expandedMonday)).toThrow(/approved SAML, Monday and Flash CTF readers/);
+    const expandedFlash = structuredClone(liveManifest);
+    expandedFlash.readers.gamePlatformCtfApi.roles.push('coach_student');
+    expect(() => vaultReaderSource(expandedFlash)).toThrow(/approved SAML, Monday and Flash CTF readers/);
   });
 
   it('rejects unrelated substitutions with the same number of roles and names', () => {

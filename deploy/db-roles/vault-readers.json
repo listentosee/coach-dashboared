@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "migrationVersion": "20261206180000",
+  "migrationVersion": "20261215010100",
   "gatewayRole": "authenticator",
   "definerOwner": "postgres",
   "audience": "authenticated",
@@ -78,6 +78,13 @@
     "gamePlatformApi": {
       "secretName": "GAME_PLATFORM_API_TOKEN",
       "environmentVariable": "GAME_PLATFORM_API_TOKEN",
+      "roles": [
+        "coach_app"
+      ]
+    },
+    "gamePlatformCtfApi": {
+      "secretName": "GAME_PLATFORM_CTF_API_TOKEN",
+      "environmentVariable": "GAME_PLATFORM_CTF_API_TOKEN",
       "roles": [
         "coach_app"
       ]

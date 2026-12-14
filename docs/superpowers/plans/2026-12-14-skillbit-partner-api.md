@@ -560,7 +560,7 @@ Copy, verbatim:
 
 **Contract preservation:** every statement this change does not touch.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `c6c96a9`
 
 - [ ] **Step 1:** Rewrite `integrations/game-platform-integration.md` for the two APIs, linking, scores, jobs, codes and failures. Move the sentinel, team push, onboarding and §17 to §22 to the history file, with one pointer line each in the form `History: <fact>, retired 2026-12-14 — docs/history/sot/game-platform-integration.md#<anchor>`. Keep the sections on verified access and Work Based Learning hours. Update the other listed documents, their `Last verified` footers and the bucket README rows. State production checks as pending.
 - [ ] **Step 2:** Write the four points at the top of this plan into the spec: §8's `403`, `404` and code rows, and one line each for the coach sentences and `dryRun`. In the student identity spec, mark §4.6, §4.7, §7.2 and D20 as amended by this spec.

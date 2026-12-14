@@ -209,7 +209,7 @@ grep -rnE "syncTeamWithGamePlatform|deleteTeamFromGamePlatform|syncAllTeamsWithG
 | 4 | Repeat the `odl` row with `ON CONFLICT (synced_user_id, source, event_key, challenge_solve_id) DO UPDATE` | Still three rows — 'A repeated solve was duplicated' |
 | 5 | 1,001 Labs solves of 2 points for a second student, one Flash CTF event with `challenges_solved` 3 | `1001`, `2002`, `3`, and the later of the newest solve and event start — 'Totals are wrong' |
 | 6 | An ID with no rows | Zeros and a null date — 'A student without solves has no totals row' |
-| 7 | `has_function_privilege` | Execute true for `coach_app`; false for `anon`, `authenticated`, `service_role`, `coach_admin`, `coach_student`, `coach_ingress`, `coach_auth` — 'Unexpected totals grant' |
+| 7 | `has_function_privilege` | Execute true for `coach_app` and `coach_admin` (both run jobs); false for `anon`, `authenticated`, `service_role`, `coach_student`, `coach_ingress`, `coach_auth` — 'Unexpected totals grant' |
 | 8 | `coach_student` on `game_platform_stats` | The four columns are readable; `id`, `monthly_ctf_challenges`, `synced_at` are not; no write of any kind; a select returns the fixture row — 'Unexpected student score grant' |
 | 9 | `anon` | No privilege on any column of either table — 'anon gained access' |
 

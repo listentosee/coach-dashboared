@@ -1,74 +1,54 @@
+import 'server-only';
+
+import { gameHandleEmail } from '@/lib/identity/game-handle-format';
+import { logger as safeLogger } from '@/lib/logging/safe-logger';
 import { readCredential } from '@/lib/secrets';
-import type { SupabaseClient } from '@supabase/supabase-js';
-import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
-import { GamePlatformClient } from './client';
-import {
-  getGamePlatformProfile,
-  upsertGamePlatformProfile,
-  updateGamePlatformProfile,
-} from './repository';
-import type { GamePlatformSyncStatus } from './repository';
-import { dedupeSolveRowsByChallengeSolveId } from './dedupe';
+import { CredentialUnavailableError } from '@/lib/secrets/errors';
+import { dedupeSolveRows } from './dedupe';
+import { createFlashCtfClient, type FlashCtfClient, type FlashCtfProgress } from './flash-ctf-client';
+import { GamePlatformError } from './http';
+import { linkStudents, setStudentSyncError, type LinkSummary } from './linking';
+import { verifiedSyncedUserId, type AnySupabaseClient, type GamePlatformProfileRecord } from './repository';
+import { createSkillbitClient, type SkillbitActivity, type SkillbitClient } from './skillbit-client';
+import type { SyncCode } from './sync-codes';
 import { settleSyncRunOnFailure } from './sync-run';
 
-export type AnySupabaseClient = SupabaseClient<any, any, any>;
+const LABS_OVERLAP_MS = 24 * 60 * 60 * 1_000;
+const DEFAULT_BATCH_SIZE = 50;
+const MAX_BATCH_SIZE = 200;
+const RUN_LIMIT_MS = 120_000;
+const MAX_FLASH_FAILURES_IN_A_ROW = 3;
 
-export interface ServiceOptions {
+interface ServiceOptions {
   supabase: AnySupabaseClient;
-  client?: GamePlatformClient;
   dryRun?: boolean;
   logger?: Pick<Console, 'error' | 'warn' | 'info' | 'debug'>;
 }
 
-export interface SyncCompetitorStatsParams extends ServiceOptions {
+export interface SyncCursor {
+  createdAt: string;
+  id: string;
+}
+
+export interface SyncStudent {
+  id: string;
+  createdAt: string;
+  gameHandle: string | null;
+  skillbitUserId: number;
+  syncError: string | null;
+}
+
+export interface StudentSyncResult {
   competitorId: string;
-  globalAfterTimeUnix?: number | null;
-  skipFlashCtfSync?: boolean; // Skip Flash CTF API call if no new events detected
+  status: 'synced' | 'skipped_no_new_data' | 'skipped_not_linked' | 'skipped_remote_missing' | 'dry-run' | 'error';
+  code: SyncCode | null;
+  flash: 'read' | 'failed' | 'rate_limited' | 'off';
+  unreadable: number;
 }
 
-export interface SyncAllCompetitorStatsParams extends ServiceOptions {
-  coachId?: string | null;
-  forceFullSync?: boolean;
-  batchSize?: number;
-  cursor?: { createdAt: string; id: string } | null;
-  wave?: boolean;
-}
-
-export interface SyncCompetitorStatsResult {
-  competitorId: string;
-  status: 'synced' | 'skipped_no_platform_id' | 'skipped_remote_missing' | 'skipped_no_new_data' | 'dry-run' | 'error';
-  message?: string;
-}
-
-export interface SyncAllCompetitorStatsSummary {
-  total: number;
-  synced: number;
-  skipped: number;
-  results: SyncCompetitorStatsResult[];
-  nextCursor?: { createdAt: string; id: string } | null;
-  wrapped?: boolean;
-  batchSize?: number;
-}
-
-const FEATURE_ENABLED = process.env.GAME_PLATFORM_INTEGRATION_ENABLED === 'true';
-const DB_SUPABASE_URL = process.env.NEXT_PUBLIC_DB_SUPABASE_URL;
-const DB_SUPABASE_PUBLISHABLE_KEY = process.env.NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY;
-const ALLOWED_SYNC_STATUSES: GamePlatformSyncStatus[] = ['pending', 'user_created', 'approved', 'denied', 'error'];
-
-function normalizeSyncStatus(
-  value: any,
-  fallback: GamePlatformSyncStatus = 'pending',
-): GamePlatformSyncStatus {
-  if (typeof value === 'string' && ALLOWED_SYNC_STATUSES.includes(value as GamePlatformSyncStatus)) {
-    return value as GamePlatformSyncStatus;
-  }
-  return fallback;
-}
-
-async function resolveClient(client?: GamePlatformClient, logger?: Pick<Console, 'error' | 'warn' | 'info'>) {
-  if (client) return client;
-  const token = await readCredential('gamePlatformApi', 'coach_app');
-  return new GamePlatformClient({ token, logger });
+/** The integration switch wins: while it is off, every run is a dry run. */
+function isDryRun(dryRun?: boolean): boolean {
+  return dryRun === true || process.env.GAME_PLATFORM_INTEGRATION_ENABLED !== 'true';
 }
 
 function normalizeChallengeCategoryLabel(raw?: string | null): string | null {
@@ -106,43 +86,166 @@ function normalizeChallengeCategoryLabel(raw?: string | null): string | null {
   }
 }
 
-function isDryRunOverride(dryRun?: boolean): boolean {
-  // Respect feature flag: when integration is disabled, always treat as dry run
-  return !FEATURE_ENABLED;
+const OTHER_CATEGORY = 'Other';
+
+function unixToIso(seconds: number | undefined): string | null {
+  const date = new Date((seconds || NaN) * 1_000);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-async function updateCompetitorSyncError(supabase: AnySupabaseClient, competitorId: string, message: string | null) {
-  const timestamp = message ? null : new Date().toISOString();
+function labsSolveRows(student: SyncStudent, activity: SkillbitActivity, writeAfter: number) {
+  return dedupeSolveRows(activity.solves.filter((solve) => Date.parse(solve.timestamp) > writeAfter).map((solve) => ({
+    synced_user_id: student.id,
+    metactf_user_id: student.skillbitUserId,
+    challenge_solve_id: solve.id,
+    challenge_id: solve.challengeId,
+    challenge_title: solve.challengeName,
+    challenge_category: normalizeChallengeCategoryLabel(solve.category) ?? OTHER_CATEGORY,
+    challenge_points: solve.points,
+    solved_at: solve.timestamp,
+    source: 'odl',
+    event_key: '',
+    raw_payload: solve.raw,
+  })));
+}
 
-  await supabase
-    .from('competitors')
-    .update({
-      game_platform_sync_error: message,
-      ...(timestamp ? { game_platform_synced_at: timestamp } : {}),
-    })
-    .eq('id', competitorId);
+/** metactf_user_id stays empty: the linked number is SkillBit's, and MetaCTF has its own. */
+function flashRows(student: SyncStudent, progress: FlashCtfProgress | null) {
+  const entries = (progress?.flash_ctfs ?? [])
+    .map((entry) => ({ entry, eventId: `${entry.flash_ctf_name}:${entry.flash_ctf_time_start_unix}` }));
+  const events = entries.map(({ entry, eventId }) => ({
+    synced_user_id: student.id,
+    metactf_user_id: null,
+    event_id: eventId,
+    flash_ctf_name: entry.flash_ctf_name,
+    challenges_solved: entry.challenges_solved,
+    points_earned: entry.points_earned,
+    rank: entry.rank,
+    max_points_possible: entry.max_points_possible ?? null,
+    started_at: unixToIso(entry.flash_ctf_time_start_unix),
+    ended_at: unixToIso(entry.flash_ctf_time_end_unix),
+    raw_payload: entry,
+  }));
+  const solves = entries.flatMap(({ entry, eventId }) => entry.challenge_solves.map((solve) => ({
+    synced_user_id: student.id,
+    metactf_user_id: null,
+    challenge_solve_id: solve.challenge_solve_id,
+    challenge_id: solve.challenge_id,
+    challenge_title: solve.challenge_title,
+    challenge_category: normalizeChallengeCategoryLabel(solve.challenge_category) ?? OTHER_CATEGORY,
+    challenge_points: solve.challenge_points,
+    solved_at: unixToIso(solve.timestamp_unix),
+    source: 'flash_ctf',
+    event_key: eventId,
+    raw_payload: solve,
+  })));
+  return { events: [...new Map(events.map((event) => [event.event_id, event])).values()], solves: dedupeSolveRows(solves) };
+}
 
-  const status: GamePlatformSyncStatus = message ? 'error' : 'approved';
-  const profile = await updateGamePlatformProfile(
-    supabase,
-    { competitorId },
-    {
-      status,
-      syncError: message,
-      lastSyncedAt: timestamp,
-    },
-  );
+async function upsertRows(supabase: AnySupabaseClient, table: string, rows: object[], onConflict: string): Promise<boolean> {
+  if (!rows.length) return true;
+  const { error } = await supabase.from(table).upsert(rows, { onConflict });
+  return !error;
+}
 
-  if (!profile) {
-    await upsertGamePlatformProfile(supabase, {
-      competitorId,
-      metactfRole: 'user',
-      syncedUserId: null,
-      status,
-      syncError: message,
-      lastSyncedAt: timestamp,
-    });
+const SOLVE_KEY = 'synced_user_id,source,event_key,challenge_solve_id';
+
+/** A refused key or a long rate limit fails every later call too, so it stops the whole run. */
+function stopsTheRun(error: unknown): boolean {
+  return error instanceof GamePlatformError && ['unauthorized', 'forbidden', 'rate_limited'].includes(error.kind);
+}
+
+/**
+ * Reads one linked student from both systems. Each system keeps its own result: a failure in one
+ * leaves the other's rows and timestamp alone.
+ */
+export async function syncStudentScores({ supabase, skillbit, flash, student, forceFullSync }: {
+  supabase: AnySupabaseClient;
+  skillbit: SkillbitClient;
+  flash: FlashCtfClient | null;
+  student: SyncStudent;
+  forceFullSync: boolean;
+}): Promise<StudentSyncResult> {
+  const startedAt = new Date().toISOString();
+  const { data: previous, error: stateError } = await supabase.from('game_platform_sync_state')
+    .select('last_odl_synced_at').eq('synced_user_id', student.id).maybeSingle();
+  if (stateError) throw new Error('Could not read the sync state');
+
+  let activity: SkillbitActivity | null = null;
+  let labsCode: 'skillbit_user_missing' | 'skillbit_unavailable' | null = null;
+  try {
+    activity = await skillbit.listActivity(student.skillbitUserId);
+  } catch (error) {
+    if (!(error instanceof GamePlatformError)) throw error;
+    if (error.kind === 'not_found' || (error.kind === 'forbidden' && error.code === 'OUT_OF_SCOPE')) {
+      labsCode = 'skillbit_user_missing';
+    } else if (stopsTheRun(error)) {
+      throw error;
+    } else {
+      labsCode = 'skillbit_unavailable';
+    }
   }
+
+  let progress: FlashCtfProgress | null = null;
+  let flashResult: StudentSyncResult['flash'] = 'off';
+  if (flash && student.gameHandle) {
+    try {
+      progress = await flash.getProgressByEmail(gameHandleEmail(student.gameHandle));
+      flashResult = 'read';
+    } catch (error) {
+      if (!(error instanceof GamePlatformError)) throw error;
+      flashResult = error.kind === 'rate_limited' ? 'rate_limited' : 'failed';
+    }
+  }
+
+  const lastLabsSync = previous?.last_odl_synced_at ? Date.parse(previous.last_odl_synced_at) : null;
+  const writeAfter = forceFullSync || lastLabsSync === null ? -Infinity : lastLabsSync - LABS_OVERLAP_MS;
+  const labsRows = activity ? labsSolveRows(student, activity, writeAfter) : [];
+  const flashCtf = flashRows(student, progress);
+
+  const labsWritten = await upsertRows(supabase, 'game_platform_challenge_solves', labsRows, SOLVE_KEY);
+  const flashWritten = await upsertRows(supabase, 'game_platform_challenge_solves', flashCtf.solves, SOLVE_KEY)
+    && await upsertRows(supabase, 'game_platform_flash_ctf_events', flashCtf.events, 'synced_user_id,event_id');
+
+  // A mismatch stays until linking sees the numbers agree again.
+  const hasMismatch = student.syncError === ('skillbit_identity_mismatch' satisfies SyncCode);
+  let studentWritten = true;
+  if (labsCode === 'skillbit_user_missing' && !hasMismatch && student.syncError !== labsCode) {
+    studentWritten = await setStudentSyncError(supabase, student.id, labsCode).then(() => true, () => false);
+  } else if (activity && labsWritten) {
+    const clearError = student.syncError !== null && !hasMismatch;
+    const competitor = await supabase.from('competitors')
+      .update({ game_platform_synced_at: startedAt, ...(clearError ? { game_platform_sync_error: null } : {}) }).eq('id', student.id);
+    const mapping = await supabase.from('game_platform_profiles')
+      .update({ last_synced_at: startedAt, updated_at: startedAt, ...(clearError ? { sync_error: null } : {}) }).eq('competitor_id', student.id);
+    studentWritten = !competitor.error && !mapping.error;
+  }
+
+  const flashCode = flashResult === 'failed' || flashResult === 'rate_limited' ? 'flash_ctf_failed' as const : null;
+  const unreadable = activity?.unreadable ?? 0;
+  const wroteRows = (labsWritten && labsRows.length > 0)
+    || (flashWritten && flashCtf.solves.length + flashCtf.events.length > 0);
+  let writeFailed = !labsWritten || !flashWritten || !studentWritten;
+
+  // Only the columns this run knows. It may set the totals flag; only the totals job clears it.
+  const { error: saveError } = await supabase.from('game_platform_sync_state').upsert({
+    synced_user_id: student.id,
+    last_attempt_at: startedAt,
+    last_result: writeFailed || labsCode ? 'failure' : 'success',
+    error_message: writeFailed ? 'sync_write_failed' satisfies SyncCode : labsCode ?? flashCode,
+    updated_at: startedAt,
+    ...(activity && labsWritten && studentWritten && unreadable === 0 ? { last_odl_synced_at: startedAt } : {}),
+    ...(activity?.latestActivityAt ? { last_remote_accessed_at: activity.latestActivityAt } : {}),
+    ...(flashResult === 'read' && flashWritten ? { last_flash_ctf_synced_at: startedAt } : {}),
+    ...(wroteRows ? { needs_totals_refresh: true } : {}),
+  });
+  writeFailed ||= Boolean(saveError);
+
+  const result = { competitorId: student.id, flash: flashResult, unreadable };
+  if (writeFailed) return { ...result, status: 'error', code: 'sync_write_failed' };
+  if (labsCode === 'skillbit_user_missing') return { ...result, status: 'skipped_remote_missing', code: labsCode };
+  if (labsCode) return { ...result, status: 'error', code: labsCode };
+  return { ...result, status: wroteRows ? 'synced' : 'skipped_no_new_data', code: flashCode };
 }
 
 async function getOrCreateStatsRow(
@@ -162,468 +265,6 @@ async function getOrCreateStatsRow(
   return data;
 }
 
-export async function syncCompetitorGameStats({
-  supabase,
-  client,
-  competitorId,
-  dryRun,
-  logger,
-  globalAfterTimeUnix,
-  skipFlashCtfSync,
-}: SyncCompetitorStatsParams): Promise<SyncCompetitorStatsResult> {
-  const { data: competitor, error } = await supabase
-    .from('competitors')
-    .select('id, first_name, last_name, coach_id, game_platform_id, game_platform_sync_error, team_members:team_members(team_id, teams!inner(game_platform_id))')
-    .eq('id', competitorId)
-    .maybeSingle();
-
-  if (error || !competitor) {
-    throw new Error(`Competitor ${competitorId} not found: ${error?.message ?? 'unknown error'}`);
-  }
-
-  if (!competitor.game_platform_id) {
-    return {
-      competitorId,
-      status: 'skipped_no_platform_id',
-      message: 'Competitor missing game_platform_id',
-    };
-  }
-
-  const syncedUserId = competitor.game_platform_id;
-  const effectiveDryRun = isDryRunOverride(dryRun);
-  const shouldClearSyncErrors = Boolean(competitor.game_platform_sync_error);
-
-  if (effectiveDryRun) {
-    return {
-      competitorId,
-      status: 'dry-run',
-    };
-  }
-
-  const resolvedClient = await resolveClient(client, logger);
-
-  const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_PUBLISHABLE_KEY)
-    ? getServiceRoleSupabaseClient()
-    : supabase;
-
-  // Use global sync timestamp if provided, otherwise fall back to per-user timestamp
-  let afterTimeUnix: number | null = null;
-  let existingSyncState: {
-    last_odl_synced_at: string | null;
-    last_remote_accessed_at: string | null;
-    last_login_at?: string | null;
-  } | null = null;
-
-  if (globalAfterTimeUnix !== undefined) {
-    // Global timestamp provided by batch sync
-    afterTimeUnix = globalAfterTimeUnix;
-  } else {
-    // Fall back to per-user timestamp (for standalone competitor syncs)
-    const { data: syncState } = await supabase
-      .from('game_platform_sync_state')
-      .select('last_odl_synced_at, last_remote_accessed_at, last_login_at')
-      .eq('synced_user_id', syncedUserId)
-      .maybeSingle();
-
-    existingSyncState = syncState ?? null;
-    const lastOdlSyncedAt = syncState?.last_odl_synced_at;
-    afterTimeUnix = lastOdlSyncedAt ? Math.floor(new Date(lastOdlSyncedAt).getTime() / 1000) : null;
-  }
-
-  const profileMapping = await getGamePlatformProfile(supabase, { competitorId }).catch(() => null);
-  let lastLoginAt: string | null = existingSyncState?.last_login_at ?? null;
-  let userSnapshot: any = null;
-  const shouldFetchLastLogin = !lastLoginAt || profileMapping?.status === 'user_created';
-
-  if (shouldFetchLastLogin) {
-    try {
-      userSnapshot = await resolvedClient.getUser({ syned_user_id: syncedUserId });
-      const lastLoginUnix = (userSnapshot as any)?.last_login_unix_timestamp;
-      if (typeof lastLoginUnix === 'number') {
-        lastLoginAt = new Date(lastLoginUnix * 1000).toISOString();
-      }
-    } catch (err: any) {
-      logger?.warn?.('Failed to fetch MetaCTF user for last_login', { error: err });
-    }
-  }
-
-  if (lastLoginAt && profileMapping?.status === 'user_created') {
-    try {
-      await updateGamePlatformProfile(
-        supabase,
-        { competitorId },
-        { status: 'approved', syncError: null },
-      );
-    } catch (err: any) {
-      logger?.warn?.('Failed to promote MetaCTF status after login', { error: err });
-    }
-  }
-
-  logger?.info?.(
-    afterTimeUnix
-      ? `Incremental ODL sync for ${syncedUserId} after ${new Date(afterTimeUnix * 1000).toISOString()}`
-      : `Full ODL sync for ${syncedUserId} (first sync)`
-  );
-
-  let scores: any = null;
-  let scoresError: unknown = null;
-  let blockedStatus: 'missing_user' | 'not_approved' | null = null;
-  let blockedMessage: string | null = null;
-
-  try {
-    scores = await resolvedClient.getScores({
-      syned_user_id: syncedUserId,
-      after_time_unix: afterTimeUnix,
-    });
-  } catch (err: any) {
-    if (err?.status === 404) {
-      blockedStatus = 'missing_user';
-      blockedMessage = typeof err?.message === 'string'
-        ? err.message
-        : `ODL scores unavailable for ${syncedUserId}`;
-      logger?.info?.(`ODL scores missing for ${syncedUserId}`);
-    } else if (err?.status === 403) {
-      blockedStatus = 'not_approved';
-      blockedMessage = typeof err?.message === 'string'
-        ? err.message
-        : `ODL scores forbidden for ${syncedUserId}`;
-      logger?.info?.(`ODL scores forbidden for ${syncedUserId}`);
-    } else {
-      scoresError = err;
-      logger?.warn?.(`Failed to fetch ODL scores for ${syncedUserId}`, { error: err });
-    }
-  }
-
-  if (blockedStatus) {
-    let message = blockedMessage ?? `ODL scores unavailable for ${syncedUserId}`;
-
-  if (blockedStatus === 'not_approved') {
-    try {
-      const user = userSnapshot ?? await resolvedClient.getUser({ syned_user_id: syncedUserId });
-      const rawStatus = (user as any)?.metactf_user_status;
-      if (typeof rawStatus === 'string' && rawStatus.length) {
-        message = `${message} (metactf_user_status: ${rawStatus})`;
-        await updateGamePlatformProfile(
-            supabase,
-            { competitorId },
-            {
-              status: normalizeSyncStatus(rawStatus),
-              syncError: message,
-              lastSyncedAt: new Date().toISOString(),
-              syncedUserId,
-            },
-          );
-        }
-      } catch (lookupError: any) {
-        logger?.warn?.(`Failed to fetch MetaCTF user status for ${syncedUserId}`, { error: lookupError });
-      }
-    }
-
-    await updateCompetitorSyncError(supabase, competitorId, message);
-
-  const { error: syncStateMissingError } = await statsClient
-    .from('game_platform_sync_state')
-    .upsert({
-      synced_user_id: syncedUserId,
-      last_attempt_at: new Date().toISOString(),
-      last_result: 'failure',
-      error_message: message.slice(0, 500),
-      last_login_at: lastLoginAt ?? existingSyncState?.last_login_at ?? null,
-    });
-
-    if (syncStateMissingError) {
-      throw new Error(`Failed to persist sync failure state: ${syncStateMissingError.message}`);
-    }
-
-    return {
-      competitorId,
-      status: blockedStatus === 'missing_user' ? 'skipped_remote_missing' : 'error',
-      message,
-    };
-  }
-
-  if (scoresError) {
-    const message = scoresError instanceof Error
-      ? scoresError.message
-      : 'Failed to fetch ODL scores';
-
-  const syncStateFailurePayload = {
-    synced_user_id: syncedUserId,
-    last_attempt_at: new Date().toISOString(),
-    last_result: 'failure' as const,
-    error_message: message.slice(0, 500),
-    last_login_at: lastLoginAt ?? existingSyncState?.last_login_at ?? null,
-  };
-
-    const { error: syncStateFailureError } = await statsClient
-      .from('game_platform_sync_state')
-      .upsert(syncStateFailurePayload);
-
-    if (syncStateFailureError) {
-      throw new Error(`Failed to persist sync failure state: ${syncStateFailureError.message}`);
-    }
-
-    const status = (scoresError as any)?.status;
-    if (typeof status === 'number' && status < 500) {
-      await updateCompetitorSyncError(supabase, competitorId, message);
-    }
-
-    return {
-      competitorId,
-      status: 'error',
-      message,
-    };
-  }
-
-  let flash: any = null;
-
-  // Only fetch Flash CTF data if sentinel detected new events (or if we're forcing a full sync)
-  if (!skipFlashCtfSync) {
-    try {
-      flash = await resolvedClient.getFlashCtfProgress({ syned_user_id: syncedUserId });
-    } catch (err: any) {
-      if (err?.status === 404) {
-        logger?.info?.(`No Flash CTF progress for ${syncedUserId}`);
-      } else {
-        logger?.warn?.(`Failed to fetch Flash CTF progress for ${syncedUserId}`, { error: err });
-      }
-    }
-  }
-
-  const normalizedScores = Array.isArray(scores) ? scores[0] : scores;
-  const odlSolves = Array.isArray(normalizedScores?.challenge_solves)
-    ? normalizedScores.challenge_solves
-    : [];
-
-  const hasNewOdlSolves = odlSolves.length > 0;
-
-  // Skip calculating totals here - handled by separate sweep job
-  const lastActivityUnix = normalizedScores?.last_accessed_unix_timestamp ?? null;
-  const lastActivity = lastActivityUnix ? new Date(lastActivityUnix * 1000).toISOString() : null;
-  const flashEntries: any[] = flash?.flash_ctfs ?? [];
-
-  const syncedTeamId = Array.isArray((competitor as any).team_members) && (competitor as any).team_members[0]?.teams?.game_platform_id
-    ? (competitor as any).team_members[0].teams.game_platform_id
-    : null;
-  const metactfUserId = normalizedScores?.metactf_user_id
-    ?? profileMapping?.metactf_user_id
-    ?? null;
-
-  const flashSolveRows: any[] = [];
-  const flashEventRows: any[] = [];
-
-  let latestFlashStart: string | null = null;
-
-  for (const entry of flashEntries) {
-    const start = entry?.flash_ctf_time_start_unix ? new Date(entry.flash_ctf_time_start_unix * 1000).toISOString() : null;
-    const end = entry?.flash_ctf_time_end_unix ? new Date(entry.flash_ctf_time_end_unix * 1000).toISOString() : null;
-    const eventId = entry?.event_id ?? `${entry?.flash_ctf_name ?? 'flash_ctf'}:${entry?.flash_ctf_time_start_unix ?? Date.now()}`;
-
-    flashEventRows.push({
-      synced_user_id: syncedUserId,
-      metactf_user_id: metactfUserId,
-      event_id: eventId,
-      flash_ctf_name: entry?.flash_ctf_name ?? null,
-      challenges_solved: entry?.challenges_solved ?? 0,
-      points_earned: entry?.points_earned ?? null,
-      rank: entry?.rank ?? null,
-      max_points_possible: entry?.max_points_possible ?? null,
-      started_at: start,
-      ended_at: end,
-      raw_payload: entry,
-    });
-
-    if (start && (!latestFlashStart || start > latestFlashStart)) {
-      latestFlashStart = start;
-    }
-
-    if (Array.isArray(entry?.challenge_solves)) {
-      for (const solve of entry.challenge_solves) {
-        const solveId = solve?.challenge_solve_id;
-        if (!solveId) continue;
-        flashSolveRows.push({
-          synced_user_id: syncedUserId,
-          metactf_user_id: metactfUserId,
-          synced_team_id: syncedTeamId,
-          challenge_solve_id: solveId,
-          challenge_id: solve?.challenge_id ?? null,
-          challenge_title: solve?.challenge_title ?? null,
-          challenge_category: normalizeChallengeCategoryLabel(solve?.challenge_category) ?? null,
-          challenge_points: solve?.challenge_points ?? null,
-          solved_at: solve?.timestamp_unix ? new Date(solve.timestamp_unix * 1000).toISOString() : null,
-          source: 'flash_ctf',
-          raw_payload: solve,
-        });
-      }
-    }
-  }
-
-  const odlSolveRows = odlSolves
-    .map((solve: any) => {
-      const solveId = solve?.challenge_solve_id;
-      if (!solveId) return null;
-      return {
-        synced_user_id: syncedUserId,
-        metactf_user_id: metactfUserId,
-        synced_team_id: syncedTeamId,
-        challenge_solve_id: solveId,
-        challenge_id: solve?.challenge_id ?? null,
-        challenge_title: solve?.challenge_title ?? null,
-        challenge_category: normalizeChallengeCategoryLabel(solve?.challenge_category) ?? null,
-        challenge_points: solve?.challenge_points ?? null,
-        solved_at: solve?.timestamp_unix ? new Date(solve.timestamp_unix * 1000).toISOString() : null,
-        source: 'odl',
-        raw_payload: solve,
-      };
-    })
-    .filter(Boolean) as any[];
-
-  // MetaCTF challenge_solve_id collides across events, so a single payload can
-  // contain the same (synced_user_id, challenge_solve_id) twice. De-dupe before
-  // upserting or Postgres rejects the batch ("ON CONFLICT DO UPDATE command
-  // cannot affect row a second time"). See ./dedupe.
-  const dedupedOdlSolveRows = dedupeSolveRowsByChallengeSolveId(odlSolveRows);
-  const dedupedFlashSolveRows = dedupeSolveRowsByChallengeSolveId(flashSolveRows);
-
-  if (dedupedOdlSolveRows.length) {
-    const { error: upsertOdlError } = await statsClient
-      .from('game_platform_challenge_solves')
-      .upsert(dedupedOdlSolveRows, { onConflict: 'synced_user_id,challenge_solve_id' });
-    if (upsertOdlError) {
-      throw new Error(`Failed to upsert ODL challenge solves: ${upsertOdlError.message}`);
-    }
-  }
-
-  if (dedupedFlashSolveRows.length) {
-    const { error: upsertFlashSolveError } = await statsClient
-      .from('game_platform_challenge_solves')
-      .upsert(dedupedFlashSolveRows, { onConflict: 'synced_user_id,challenge_solve_id' });
-    if (upsertFlashSolveError) {
-      throw new Error(`Failed to upsert Flash CTF challenge solves: ${upsertFlashSolveError.message}`);
-    }
-  }
-
-  if (flashEventRows.length) {
-    const { error: upsertFlashEventError } = await statsClient
-      .from('game_platform_flash_ctf_events')
-      .upsert(flashEventRows, { onConflict: 'synced_user_id,event_id' });
-    if (upsertFlashEventError) {
-      throw new Error(`Failed to upsert Flash CTF events: ${upsertFlashEventError.message}`);
-    }
-  }
-
-  // Determine if competitor needs totals refresh
-  const needsRefresh = hasNewOdlSolves || flashEntries.length > 0;
-
-  // Check if stats row exists - if not, we need to create it even if there's no activity
-  const { data: existingStats } = await statsClient
-    .from('game_platform_stats')
-    .select('id, last_activity')
-    .eq('competitor_id', competitorId)
-    .maybeSingle();
-
-  const needsStatsRowCreation = !existingStats;
-
-  // Even if there's no new data, update last_activity if it has changed
-  if (existingStats && lastActivity) {
-    const currentLastActivity = existingStats.last_activity;
-    const hasActivityChanged = !currentLastActivity || currentLastActivity !== lastActivity;
-
-    if (hasActivityChanged) {
-      await statsClient
-        .from('game_platform_stats')
-        .update({ last_activity: lastActivity, updated_at: new Date().toISOString() })
-        .eq('id', existingStats.id);
-    }
-  }
-
-  const syncStatePayload = {
-    synced_user_id: syncedUserId,
-    last_odl_synced_at: new Date().toISOString(),
-    last_flash_ctf_synced_at: latestFlashStart,
-    last_remote_accessed_at: lastActivity,
-    last_attempt_at: new Date().toISOString(),
-    last_result: 'success' as const,
-    error_message: null as string | null,
-    last_login_at: lastLoginAt ?? existingSyncState?.last_login_at ?? null,
-    // Set refresh flag to true if new activity detected OR if stats row doesn't exist, otherwise false
-    needs_totals_refresh: needsRefresh || needsStatsRowCreation,
-  };
-
-  const { error: upsertSyncStateError } = await statsClient
-    .from('game_platform_sync_state')
-    .upsert(syncStatePayload);
-  if (upsertSyncStateError) {
-    throw new Error(`Failed to update sync state: ${upsertSyncStateError.message}`);
-  }
-
-  if (shouldClearSyncErrors) {
-    await updateCompetitorSyncError(supabase, competitorId, null);
-  }
-
-  if (needsRefresh) {
-    logger?.info?.(`Marked ${syncedUserId} for totals refresh (${odlSolves.length} new ODL, ${flashEntries.length} flash events)`);
-  } else if (needsStatsRowCreation) {
-    logger?.info?.(`Marked ${syncedUserId} for totals refresh (stats row doesn't exist)`);
-  }
-
-  const syncTimestamp = new Date().toISOString();
-
-  const { error: competitorSyncMetaError } = await supabase
-    .from('competitors')
-    .update({
-      game_platform_synced_at: syncTimestamp,
-      game_platform_sync_error: null,
-    })
-    .eq('id', competitorId);
-
-  if (competitorSyncMetaError) {
-    logger?.warn?.('Failed to update competitor sync timestamp', {
-      competitorId,
-      error: competitorSyncMetaError.message,
-    });
-  }
-
-  try {
-    const updatedProfile = await updateGamePlatformProfile(
-      supabase,
-      { competitorId },
-      {
-        status: 'approved',
-        syncError: null,
-        lastSyncedAt: syncTimestamp,
-        syncedUserId,
-      },
-    );
-
-    if (!updatedProfile) {
-      await upsertGamePlatformProfile(supabase, {
-        competitorId,
-        metactfRole: 'user',
-        syncedUserId,
-        status: 'approved',
-        syncError: null,
-        lastSyncedAt: syncTimestamp,
-      });
-    }
-  } catch (profileError) {
-    logger?.warn?.('Failed to update competitor game platform profile after stats sync', {
-      competitorId,
-      error: profileError instanceof Error ? profileError.message : String(profileError),
-    });
-  }
-
-  // Return 'synced' only if we actually found new data, otherwise 'skipped_no_new_data'
-  // Note: We only check ODL solves here because the API filters by after_time_unix.
-  // Flash CTF data is not filtered by the API, so we sync it opportunistically when processing ODL updates.
-  const hasNewData = hasNewOdlSolves;
-
-  return {
-    competitorId,
-    status: hasNewData ? 'synced' : 'skipped_no_new_data',
-  };
-}
-
 export interface RefreshCompetitorTotalsParams extends ServiceOptions {
   competitorId: string;
   syncedUserId: string;
@@ -631,22 +272,19 @@ export interface RefreshCompetitorTotalsParams extends ServiceOptions {
 
 export async function refreshCompetitorTotals({
   supabase,
-  client,
   competitorId,
   syncedUserId,
   dryRun,
   logger,
 }: RefreshCompetitorTotalsParams): Promise<void> {
-  const effectiveDryRun = isDryRunOverride(dryRun);
+  const effectiveDryRun = isDryRun(dryRun);
 
   if (effectiveDryRun) {
     logger?.info?.(`[DRY RUN] Would refresh totals for ${syncedUserId}`);
     return;
   }
 
-  const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_PUBLISHABLE_KEY)
-    ? getServiceRoleSupabaseClient()
-    : supabase;
+  const statsClient = supabase;
 
   const { data: solveRows, error: solveError } = await statsClient
     .from('game_platform_challenge_solves')
@@ -741,7 +379,6 @@ export interface SweepPendingTotalsRefreshParams extends ServiceOptions {
 
 export async function sweepPendingTotalsRefresh({
   supabase,
-  client,
   dryRun,
   logger,
   coachId,
@@ -749,10 +386,8 @@ export async function sweepPendingTotalsRefresh({
   forceAll = false,
   cursor = null,
 }: SweepPendingTotalsRefreshParams) {
-  const effectiveDryRun = isDryRunOverride(dryRun);
-  const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_PUBLISHABLE_KEY)
-    ? getServiceRoleSupabaseClient()
-    : supabase;
+  const effectiveDryRun = isDryRun(dryRun);
+  const statsClient = supabase;
 
   if (forceAll) {
     let competitorQuery = supabase
@@ -795,8 +430,7 @@ export async function sweepPendingTotalsRefresh({
       try {
         await refreshCompetitorTotals({
           supabase,
-          client,
-          competitorId: competitor.id,
+                  competitorId: competitor.id,
           syncedUserId: competitor.game_platform_id,
           dryRun: effectiveDryRun,
           logger,
@@ -880,8 +514,7 @@ export async function sweepPendingTotalsRefresh({
     try {
       await refreshCompetitorTotals({
         supabase,
-        client,
-        competitorId: competitor.id,
+              competitorId: competitor.id,
         syncedUserId: competitor.game_platform_id,
         dryRun: effectiveDryRun,
         logger,
@@ -909,335 +542,189 @@ export async function sweepPendingTotalsRefresh({
   };
 }
 
-type SyncWaveCursor = { createdAt: string; id: string };
-
-const DEFAULT_SYNC_WAVE_BATCH_SIZE = 50;
-const MAX_SYNC_WAVE_BATCH_SIZE = 200;
-
-function clampSyncWaveBatchSize(value?: number) {
-  if (!value || Number.isNaN(value)) return DEFAULT_SYNC_WAVE_BATCH_SIZE;
-  return Math.max(1, Math.min(MAX_SYNC_WAVE_BATCH_SIZE, Math.floor(value)));
+function parseCursor(raw: unknown): SyncCursor | null {
+  const { createdAt, id } = (raw ?? {}) as Partial<SyncCursor>;
+  return typeof createdAt === 'string' && createdAt && typeof id === 'string' && id ? { createdAt, id } : null;
 }
 
-function parseSyncWaveCursor(raw: unknown): SyncWaveCursor | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const createdAt = (raw as any).createdAt;
-  const id = (raw as any).id;
-  if (typeof createdAt !== 'string' || typeof id !== 'string') return null;
-  if (!createdAt || !id) return null;
-  return { createdAt, id };
+interface BatchRow {
+  id: string;
+  created_at: string;
+  game_handle: string | null;
+  game_platform_id: string | null;
+  game_platform_sync_error: string | null;
 }
 
-async function fetchCompetitorBatch(params: {
-  supabase: AnySupabaseClient;
-  coachId?: string | null;
-  cursor: SyncWaveCursor | null;
-  batchSize: number;
-}) {
-  const { supabase, coachId, cursor, batchSize } = params;
-
-  let query = supabase
-    .from('competitors')
-    .select('id, coach_id, game_platform_id, created_at')
+async function fetchBatch(
+  supabase: AnySupabaseClient, coachId: string | null, cursor: SyncCursor | null, batchSize: number,
+): Promise<BatchRow[]> {
+  let query = supabase.from('competitors')
+    .select('id, created_at, game_handle, game_platform_id, game_platform_sync_error')
     .not('game_platform_id', 'is', null)
     .order('created_at', { ascending: true })
     .order('id', { ascending: true })
     .limit(batchSize);
-
-  if (coachId) {
-    query = query.eq('coach_id', coachId);
-  }
-
+  if (coachId) query = query.eq('coach_id', coachId);
   if (cursor) {
-    query = query.or(
-      `created_at.gt.${cursor.createdAt},and(created_at.eq.${cursor.createdAt},id.gt.${cursor.id})`,
-    );
+    query = query.or(`created_at.gt.${cursor.createdAt},and(created_at.eq.${cursor.createdAt},id.gt.${cursor.id})`);
   }
-
   const { data, error } = await query;
-  if (error) {
-    throw new Error(`Failed to list competitors for stats sync batch: ${error.message}`);
-  }
-
-  let rows = (data ?? []) as Array<any>;
-  let wrapped = false;
-
-  if (rows.length === 0 && cursor) {
-    wrapped = true;
-    let resetQuery = supabase
-      .from('competitors')
-      .select('id, coach_id, game_platform_id, created_at')
-      .not('game_platform_id', 'is', null)
-      .order('created_at', { ascending: true })
-      .order('id', { ascending: true })
-      .limit(batchSize);
-
-    if (coachId) {
-      resetQuery = resetQuery.eq('coach_id', coachId);
-    }
-
-    const { data: resetData, error: resetError } = await resetQuery;
-    if (resetError) {
-      throw new Error(`Failed to list competitors for stats sync batch (reset): ${resetError.message}`);
-    }
-    rows = (resetData ?? []) as Array<any>;
-  }
-
-  const last = rows.length > 0 ? rows[rows.length - 1] : null;
-  const nextCursor = last
-    ? { createdAt: String(last.created_at), id: String(last.id) }
-    : (wrapped ? null : cursor);
-
-  return { rows, nextCursor, wrapped };
+  if (error) throw new Error('Could not load students for the score sync');
+  return (data ?? []) as BatchRow[];
 }
 
-export async function syncAllCompetitorGameStats({
-  supabase,
-  client,
-  dryRun,
-  logger,
-  coachId,
-  forceFullSync,
-  batchSize,
-  cursor,
-  wave,
-}: SyncAllCompetitorStatsParams): Promise<SyncAllCompetitorStatsSummary> {
-  const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_PUBLISHABLE_KEY)
-    ? getServiceRoleSupabaseClient()
-    : supabase;
+type StudentMapping = Pick<GamePlatformProfileRecord,
+  'competitor_id' | 'synced_user_id' | 'metactf_role' | 'metactf_user_id' | 'sync_error'>;
 
-  const useWave = wave === true || typeof batchSize === 'number';
-  const resolvedBatchSize = useWave ? clampSyncWaveBatchSize(batchSize) : null;
-  const parsedCursor = useWave ? parseSyncWaveCursor(cursor ?? null) : null;
+async function fetchMappings(supabase: AnySupabaseClient, rows: BatchRow[]): Promise<Map<string | null, StudentMapping>> {
+  if (!rows.length) return new Map();
+  const { data, error } = await supabase.from('game_platform_profiles')
+    .select('competitor_id, synced_user_id, metactf_role, metactf_user_id, sync_error')
+    .in('competitor_id', rows.map((row) => row.id));
+  if (error) throw new Error('Could not load game platform links for the score sync');
+  return new Map(((data ?? []) as StudentMapping[]).map((mapping) => [mapping.competitor_id, mapping]));
+}
 
-  // Create a sync run record to track this batch
-  const { data: syncRun, error: syncRunError } = await statsClient
-    .from('game_platform_sync_runs')
-    .insert({
-      status: 'running',
-      sync_type: useWave ? 'wave' : 'incremental',
-    })
-    .select()
-    .single();
+interface SyncClients {
+  skillbit: SkillbitClient;
+  flash: FlashCtfClient | null;
+}
 
-  if (syncRunError || !syncRun) {
-    throw new Error(`Failed to create sync run: ${syncRunError?.message}`);
+async function createClients(): Promise<SyncClients> {
+  const skillbit = createSkillbitClient(await readCredential('gamePlatformApi', 'coach_app'));
+  try {
+    return { skillbit, flash: createFlashCtfClient(await readCredential('gamePlatformCtfApi', 'coach_app')) };
+  } catch (error) {
+    if (!(error instanceof CredentialUnavailableError)) throw error;
+    return { skillbit, flash: null };
   }
+}
 
-  const syncRunId = syncRun.id;
+/**
+ * One batch: link students, then read scores for the next students after the cursor.
+ * A recurring job passes allowWrap and starts again from the first student at the end of the list.
+ */
+export async function syncAllCompetitorGameStats({
+  supabase, coachId = null, forceFullSync = false, dryRun, batchSize, cursor, allowWrap, clients, now = Date.now,
+}: {
+  supabase: AnySupabaseClient;
+  coachId?: string | null;
+  forceFullSync?: boolean;
+  dryRun?: boolean;
+  batchSize?: number;
+  cursor?: SyncCursor | null;
+  allowWrap: boolean;
+  clients?: SyncClients;
+  now?: () => number;
+}): Promise<{
+  total: number;
+  synced: number;
+  skipped: number;
+  failed: number;
+  unreadable: number;
+  links: LinkSummary | null;
+  codes: SyncCode[];
+  results: StudentSyncResult[];
+  nextCursor: SyncCursor | null;
+  remaining: boolean;
+  wrapped: boolean;
+}> {
+  const startedAt = now();
+  const size = Math.max(1, Math.min(MAX_BATCH_SIZE, Math.floor(batchSize || DEFAULT_BATCH_SIZE)));
+  const start = parseCursor(cursor);
+  const dry = isDryRun(dryRun);
+
+  const { data: run, error: runError } = await supabase.from('game_platform_sync_runs')
+    .insert({ status: 'running', sync_type: 'wave' }).select('id').single();
+  if (runError || !run) throw new Error('Could not record the sync run');
 
   // Any throw below marks the run row 'failed' before it propagates.
-  return settleSyncRunOnFailure(statsClient, syncRunId, async () => {
-    // Get the last successful sync timestamp to use as after_time_unix for all competitors
-    let globalAfterTime: number | null | undefined = undefined;
+  return settleSyncRunOnFailure(supabase, run.id, async () => {
+    const codes = new Set<SyncCode>();
+    let links: LinkSummary | null = null;
+    let active: SyncClients | null = null;
 
-    if (forceFullSync) {
-      globalAfterTime = null;
-      logger?.info?.('forceFullSync enabled - performing full sync for all competitors (ignoring last sync timestamp)');
-    } else if (!useWave) {
-      const { data: lastSync } = await statsClient
-        .from('game_platform_sync_runs')
-        .select('completed_at')
-        .eq('status', 'completed')
-        .neq('sync_type', 'wave')
-        .order('completed_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      globalAfterTime = lastSync?.completed_at
-        ? Math.floor(new Date(lastSync.completed_at).getTime() / 1000)
-        : null;
-
-      if (globalAfterTime) {
-        logger?.info?.(`Using global sync timestamp: ${new Date(globalAfterTime * 1000).toISOString()}`);
-      } else {
-        logger?.info?.('No previous sync found - performing full sync for all competitors');
-      }
-    } else {
-      logger?.info?.('Wave sync enabled - using per-competitor sync timestamps');
+    if (!dry) {
+      active = clients ?? await createClients();
+      if (!active.flash) codes.add('flash_ctf_credential');
+      const linking = await linkStudents({ supabase, client: active.skillbit });
+      links = linking.summary;
+      if (linking.code) codes.add(linking.code);
+      if (links.mismatched) codes.add('skillbit_identity_mismatch');
+      if (links.failed) codes.add('sync_write_failed');
     }
 
-    let competitors: Array<any> = [];
-    let nextCursor: SyncWaveCursor | null = null;
-    let wrapped = false;
+    let rows = await fetchBatch(supabase, coachId, start, size);
+    const wrapped = rows.length === 0 && start !== null && allowWrap;
+    if (wrapped) rows = await fetchBatch(supabase, coachId, null, size);
+    const mappings = await fetchMappings(supabase, rows);
 
-    if (useWave && resolvedBatchSize) {
-      const batch = await fetchCompetitorBatch({
-        supabase,
-        coachId,
-        cursor: parsedCursor,
-        batchSize: resolvedBatchSize,
-      });
-      competitors = batch.rows;
-      nextCursor = batch.nextCursor;
-      wrapped = batch.wrapped;
-    } else {
-      let competitorQuery = supabase
-        .from('competitors')
-        .select('id, coach_id, game_platform_id')
-        .not('game_platform_id', 'is', null);
+    const results: StudentSyncResult[] = [];
+    let flash = active?.flash ?? null;
+    let flashFailures = 0;
 
-      if (coachId) {
-        competitorQuery = competitorQuery.eq('coach_id', coachId);
+    for (const row of rows) {
+      // The first student always runs, so a slow start can never hold the cursor in place.
+      if (results.length > 0 && now() - startedAt >= RUN_LIMIT_MS) break;
+
+      const mapping = mappings.get(row.id);
+      const skipped = { competitorId: row.id, code: null, flash: 'off', unreadable: 0 } as const;
+      if (!active) {
+        results.push({ ...skipped, status: 'dry-run' });
+        continue;
+      }
+      if (!mapping?.metactf_user_id || !verifiedSyncedUserId(row, mapping)) {
+        results.push({ ...skipped, status: 'skipped_not_linked' });
+        continue;
       }
 
-      const { data, error } = await competitorQuery;
-
-      if (error) {
-        // Mark sync run as failed
-        await statsClient
-          .from('game_platform_sync_runs')
-          .update({ status: 'failed', error_message: error.message })
-          .eq('id', syncRunId);
-        throw new Error(`Failed to list competitors for stats sync: ${error.message}`);
-      }
-
-      competitors = data ?? [];
-    }
-
-    // Sentinel user detection for Flash CTF events
-    // Flash CTF events are monthly and global - if one user has a new event, all users can participate
-    // We check a "sentinel" user to detect new events, and also identify competitors who
-    // are missing data for known events so they get synced too.
-    let hasNewFlashCtfEvent = false;
-    const competitorsNeedingFlashSync = new Set<string>(); // competitor IDs that need Flash CTF sync
-    const resolvedClient = await resolveClient(client, logger);
-
-    if (competitors && competitors.length > 0) {
-      const sentinelUser = competitors[0]; // Use first competitor as sentinel
-
+      let result: StudentSyncResult;
       try {
-        logger?.info?.(`Checking sentinel user ${sentinelUser.game_platform_id} for new Flash CTF events`);
-
-        const sentinelFlash = await resolvedClient.getFlashCtfProgress({
-          syned_user_id: sentinelUser.game_platform_id!,
+        result = await syncStudentScores({
+          supabase, skillbit: active.skillbit, flash, forceFullSync,
+          student: {
+            id: row.id, createdAt: row.created_at, gameHandle: row.game_handle, skillbitUserId: mapping.metactf_user_id,
+            syncError: row.game_platform_sync_error ?? mapping.sync_error,
+          },
         });
-
-        // Per MetaCTF API spec, event_id doesn't exist - use flash_ctf_name for identification
-        const sentinelEventNames = (sentinelFlash?.flash_ctfs || [])
-          .map((e: any) => e.flash_ctf_name)
-          .filter(Boolean);
-
-        if (sentinelEventNames.length > 0) {
-          // Check which events we already know about by name
-          const { data: knownEvents } = await statsClient
-            .from('game_platform_flash_ctf_events')
-            .select('flash_ctf_name')
-            .in('flash_ctf_name', sentinelEventNames);
-
-          const knownEventNames = new Set((knownEvents || []).map((e: any) => e.flash_ctf_name));
-          const newEventNames = sentinelEventNames.filter((name: string) => !knownEventNames.has(name));
-
-          if (newEventNames.length > 0) {
-            hasNewFlashCtfEvent = true;
-            logger?.info?.(`New Flash CTF event(s) detected: ${newEventNames.join(', ')}`);
-          } else {
-            logger?.info?.(`No new Flash CTF events (checked ${sentinelEventNames.length} known events)`);
-          }
-
-          // Even if no new events globally, check which competitors are missing
-          // data for existing events (e.g. newly enrolled students, or students
-          // whose prior sync was skipped). Compare each competitor's synced event
-          // count against the total known events.
-          if (!hasNewFlashCtfEvent) {
-            const competitorGameIds = (competitors || [])
-              .filter(c => c.game_platform_id)
-              .map(c => ({ id: c.id, gpId: c.game_platform_id! }));
-
-            if (competitorGameIds.length > 0) {
-              const { data: eventCounts } = await statsClient
-                .from('game_platform_flash_ctf_events')
-                .select('synced_user_id')
-                .in('synced_user_id', competitorGameIds.map(c => c.gpId));
-
-              // Count events per synced user
-              const countBySyncedId = new Map<string, number>();
-              for (const row of eventCounts || []) {
-                countBySyncedId.set(row.synced_user_id, (countBySyncedId.get(row.synced_user_id) || 0) + 1);
-              }
-
-              const totalKnownEvents = sentinelEventNames.length;
-              for (const { id, gpId } of competitorGameIds) {
-                const userEventCount = countBySyncedId.get(gpId) || 0;
-                if (userEventCount < totalKnownEvents) {
-                  competitorsNeedingFlashSync.add(id);
-                }
-              }
-
-              if (competitorsNeedingFlashSync.size > 0) {
-                logger?.info?.(`${competitorsNeedingFlashSync.size} competitor(s) missing Flash CTF events - will sync their Flash CTF data`);
-              }
-            }
-          }
-        } else {
-          logger?.info?.('Sentinel user has no Flash CTF events');
-        }
-      } catch (err: any) {
-        // Don't fail the entire sync if sentinel check fails - just log and continue
-        logger?.warn?.(`Failed to check sentinel user for Flash CTF events: ${err.message}`);
+      } catch (error) {
+        if (stopsTheRun(error)) throw error;
+        safeLogger.error('Game platform score sync failed for a student', { competitorId: row.id });
+        result = { ...skipped, status: 'error', code: 'sync_write_failed' };
       }
+      results.push(result);
+      if (result.code) codes.add(result.code);
+
+      if (result.flash === 'read') flashFailures = 0;
+      if (result.flash === 'failed') flashFailures += 1;
+      if (result.flash === 'rate_limited' || flashFailures >= MAX_FLASH_FAILURES_IN_A_ROW) flash = null;
     }
 
-    const results: SyncCompetitorStatsResult[] = [];
+    const synced = results.filter((result) => result.status === 'synced').length;
+    const failed = results.filter((result) => result.status === 'error').length;
+    const last = rows[results.length - 1];
 
-    if (useWave && resolvedBatchSize) {
-      logger?.info?.(`Starting wave sync for ${competitors?.length ?? 0} competitors (batch size ${resolvedBatchSize})`);
-    } else {
-      logger?.info?.(`Starting incremental sync for ${competitors?.length ?? 0} competitors`);
-    }
-
-    for (const competitor of competitors || []) {
-      // Sync Flash CTF if: new event detected globally, or this specific competitor is missing events
-      const shouldSyncFlash = hasNewFlashCtfEvent || competitorsNeedingFlashSync.has(competitor.id);
-      // Isolate per-competitor failures: a single competitor throwing must not
-      // abort the whole wave, or the run never completes and the wave cursor
-      // never advances — wedging every future run on the same poisoned batch.
-      try {
-        const result = await syncCompetitorGameStats({
-          supabase,
-          client,
-          competitorId: competitor.id,
-          dryRun,
-          logger,
-          globalAfterTimeUnix: globalAfterTime,
-          skipFlashCtfSync: !shouldSyncFlash,
-        });
-        results.push(result);
-      } catch (err: any) {
-        const message = err instanceof Error ? err.message : String(err);
-        logger?.error?.(`Stats sync failed for competitor ${competitor.id}`, { error: message });
-        results.push({ competitorId: competitor.id, status: 'error', message });
-      }
-    }
-
-    const synced = results.filter((r) => r.status === 'synced').length;
-    const failed = results.filter((r) => r.status === 'error').length;
-    const skipped = results.filter((r) =>
-      r.status === 'skipped_no_new_data' ||
-      r.status === 'skipped_no_platform_id' ||
-      r.status === 'skipped_remote_missing' ||
-      r.status === 'dry-run'
-    ).length;
-
-    // Mark sync run as completed
-    await statsClient
-      .from('game_platform_sync_runs')
-      .update({
-        status: 'completed',
-        completed_at: new Date().toISOString(),
-        competitors_synced: synced,
-        competitors_failed: failed,
-      })
-      .eq('id', syncRunId);
+    const { error: completeError } = await supabase.from('game_platform_sync_runs').update({
+      status: 'completed',
+      completed_at: new Date().toISOString(),
+      competitors_synced: synced,
+      competitors_failed: failed,
+      error_message: codes.size ? [...codes].join(', ') : null,
+    }).eq('id', run.id);
+    if (completeError) throw new Error('Could not complete the sync run');
 
     return {
-      total: competitors?.length ?? 0,
+      total: results.length,
       synced,
-      skipped,
+      skipped: results.length - synced - failed,
+      failed,
+      unreadable: results.reduce((sum, result) => sum + result.unreadable, 0),
+      links,
+      codes: [...codes],
       results,
-      nextCursor: useWave ? nextCursor : undefined,
-      wrapped: useWave ? wrapped : undefined,
-      batchSize: useWave ? resolvedBatchSize : undefined,
+      nextCursor: dry || !last ? start : { createdAt: last.created_at, id: last.id },
+      remaining: !dry && (results.length < rows.length || rows.length === size),
+      wrapped,
     };
-  }, logger);
+  }, safeLogger);
 }

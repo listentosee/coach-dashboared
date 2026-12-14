@@ -3,6 +3,7 @@ import 'server-only';
 import * as Sentry from '@sentry/nextjs';
 
 import { gameHandleEmail } from '@/lib/identity/game-handle-format';
+import { logger } from '@/lib/logging/safe-logger';
 import { calculateCompetitorStatus } from '@/lib/utils/competitor-status';
 import { GamePlatformError } from './http';
 import {
@@ -163,7 +164,7 @@ export async function linkStudents({ supabase, client }: { supabase: AnySupabase
       }
     } catch {
       summary.failed += 1;
-      console.error('Game platform link write failed', { competitorId: student.id });
+      logger.error('Game platform link write failed', { competitorId: student.id });
     }
   }
 

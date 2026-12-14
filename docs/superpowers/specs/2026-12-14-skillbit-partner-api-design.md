@@ -1,7 +1,7 @@
 # SkillBit API rewrite: linking, scores and Flash CTF
 
 **Date:** 2026-12-14
-**Status:** Design approved in chat by Scott on 2026-12-14 ("Yes, approve it"). This written spec awaits Scott's review. No code has been written.
+**Status:** Approved by Scott on 2026-12-14 ("Yes, approve it", for the design and then for this written spec).
 **Amends:** [Student identity spec](2026-12-04-student-identity-saml-dashboard-design.md) §4.6, §4.7, §7.2, the Phase 2 rows of §7.4, and decision D20.
 
 ## 1. Outcome
@@ -26,7 +26,7 @@ Success looks like this:
 | S5 | Retire creating coach accounts and game password resets through the API. | Approved design, point 4 |
 | S6 | Flash CTF keeps using the old API at `api.metactf.com`, with the old token in its own Vault entry. It is part of this build. | Scott, 2026-12-14: "We can create a CTF VAULT KEY and use the old API value." Replaces approved point 5, which held Flash CTF for a later step |
 
-### Calls I made, for Scott to check
+### Further calls, approved with the spec
 
 - **Vault name:** `GAME_PLATFORM_CTF_API_TOKEN`. It follows `GAME_PLATFORM_API_TOKEN` and `GAME_PLATFORM_SSO_KEY`.
 - **Fixed addresses:** each API address is written in the code, not read from a setting. `GAME_PLATFORM_API_BASE_URL` is removed. A leftover value there could otherwise send the SkillBit key to the old host.

@@ -108,7 +108,7 @@ Scott's approval of this plan covers these four. Task 10 writes them into the sp
 
 **Contract preservation:** pause behavior, the `CredentialUnavailableError` 60-second retry, Sentry reports for failed jobs.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `a711633`
 
 - [ ] **Step 1: Write the failing tests.** In `runner.test.ts` make the `getJobHandler` mock a `vi.fn` in `mocks` and add:
 

@@ -197,7 +197,7 @@ grep -rnE "syncTeamWithGamePlatform|deleteTeamFromGamePlatform|syncAllTeamsWithG
 
 **Contract preservation:** every other grant on the five activity tables; `historicalVaultManifest`; the SAML and Monday reader checks; the paused state of `game_platform_sync` and `game_platform_totals_sweep`.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `7ac458d`
 
 - [ ] **Step 1: Write the fixture and the assertions.** Assertions 1 and 2 need stored rows, so the replay runs fixture, migration and row assertions in one rolled-back transaction before the normal apply, as it does for `20261208230000`. This migration keeps its own `BEGIN;` and `COMMIT;`, so that block pipes it through `grep -vE '^(BEGIN|COMMIT);$'`. Assertions 3 to 9 run after the normal apply, in the `case` block, like `20261212010000`. Each row raises its message on failure:
 

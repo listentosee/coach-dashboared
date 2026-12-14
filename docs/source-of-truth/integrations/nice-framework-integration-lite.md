@@ -1,7 +1,7 @@
 # NIST NICE Framework Integration
 
 **Status:** Shipped (2026-05-03) — this is the canonical NICE integration spec.
-**Last Updated:** 2026-12-03
+**Last Updated:** 2026-12-14
 **Owner:** Platform Team
 
 > **Reconciliation note:** A more elaborate design (extra `nice_framework_tasks` and `nice_work_role_tasks` reference tables, a `nice_work_roles text[]` column on `game_platform_challenge_solves`, a `NiceFrameworkService` class with team-coverage analytics) was drafted but never built. That design is preserved at [`docs/game-platform/historical-nice-full-design.md`](../../game-platform/historical-nice-full-design.md) for future reference, not as source of truth.
@@ -17,7 +17,7 @@ Translate NICE work role codes (like "DD-WRL-003") into human-readable names (li
 ## Current State
 
 ✅ **What works:**
-- MetaCTF API returns `nist_nice_work_roles` array in challenge data
+- The Flash CTF API returns a `nist_nice_work_roles` array in challenge data. SkillBit Labs solves carry no work roles (2026-12-14), so report cards show none for them
 - Data stored in `game_platform_challenge_solves.raw_payload`
 - UI shows work role codes in report card badges
 
@@ -219,4 +219,4 @@ The existing `allow_read` and `allow_read_nice_work_roles` policies govern share
 
 **Earlier verification:** Confirmed only `nice_framework_work_roles` exists in `data/db_schema_20260208.sql` (no tasks or junction tables — the full design's extra tables were never built). Updated the seed-route example to match the as-built `createServerClient` + `getServiceRoleSupabaseClient` pattern (the original `createRouteHandlerClient({ cookies })` pattern is from `@supabase/auth-helpers`, which is being phased out). The admin page also exposes a `/api/admin/nice-framework/stats` route used to display counts. Designated this LITE doc as the canonical SOT and pointed to the historical full-design doc for analytics aspirations.
 
-**Last verified:** 2026-12-03 for B7b. Local tests verified the seed bounds, the response envelopes and the verified-session stats read. The configured NIST JSON was checked against the bounds.
+**Last verified:** 2026-12-14 for the missing work roles on SkillBit solves, against the SkillBit OpenAPI file and the sync code. 2026-12-03 for B7b. Local tests verified the seed bounds, the response envelopes and the verified-session stats read. The configured NIST JSON was checked against the bounds.

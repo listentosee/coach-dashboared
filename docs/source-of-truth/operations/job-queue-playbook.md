@@ -6,12 +6,8 @@ This playbook documents how to monitor, manage, and troubleshoot the background 
 
 | Task Type | Purpose | Typical Usage |
 |-----------|---------|---------------|
-| `game_platform_sync` | Sync competitors and teams with MetaCTF | Recurring or manual trigger |
-| `game_platform_totals_sweep` | Batch compute cumulative scores | Recurring |
-| `game_platform_flash_ctf_sync` | Sync Flash CTF event participation/results | Recurring (daily) |
-| `game_platform_profile_refresh` | Update competitor profiles from game platform | Recurring or manual trigger |
-| `game_platform_onboard_competitors` | Bulk add competitors to game platform | One-time (bulk import) |
-| `game_platform_onboard_coaches` | Bulk add coaches to game platform | One-time (manual/backfill) |
+| `game_platform_sync` | Link students to SkillBit and read their Labs and Flash CTF scores | Recurring or manual trigger |
+| `game_platform_totals_sweep` | Add up stored solves into each student's totals | Recurring |
 | `coach_alert_digest` | Batch unread email notifications to coaches | Recurring |
 | `admin_alert_dispatch` | Batch admin email notifications | Recurring |
 | `release_parent_email_verification` | Verify parent emails for release forms | Recurring |
@@ -21,6 +17,10 @@ This playbook documents how to monitor, manage, and troubleshoot the background 
 | `team_image_generate` | Generate one team image (Gemini Nano Banana Pro) | One-time / regen |
 
 The canonical task-type list lives in `JobTaskType` in `lib/jobs/types.ts`; handler registrations are in `lib/jobs/handlers/index.ts`.
+
+A job whose type has been removed from the code is marked failed. It can be deleted.
+
+History: four game platform job types, retired 2026-12-14 — docs/history/sot/game-platform-integration.md#9-background-jobs--sync
 
 ## Recurring vs One-Time Jobs
 
@@ -102,7 +102,7 @@ The queue pause control uses the singleton provisioned by migration `20261201200
 
 ---
 
-**Last verified:** 2026-12-01 for the strict runner pause tests, queue pause readiness on local replay and for admin queue reads and pause/resume on `phase1/p5-admin-jobs-session` using synthetic route, page, and database assertions. The 2026-05-03 task-type review was checked against `84d367e8`. On 2026-12-02, local replay and admin tests verified the Vercel worker and database queue controls after the dormant SQL cron endpoints were retired. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
-**Notes:** Added `game_platform_flash_ctf_sync`, `team_image_bulk_generate`, and `team_image_generate` to the task-type table (the codebase had grown past the doc); added a pointer to `lib/jobs/types.ts` and `lib/jobs/handlers/index.ts` as the canonical registries.
+**Last verified:** 2026-12-14 for the game platform rows of the job table, against `lib/jobs/types.ts` and handler tests. 2026-12-01 for the strict runner pause tests, queue pause readiness on local replay and for admin queue reads and pause/resume on `phase1/p5-admin-jobs-session` using synthetic route, page, and database assertions. The 2026-05-03 task-type review was checked against `84d367e8`. On 2026-12-02, local replay and admin tests verified the Vercel worker and database queue controls after the dormant SQL cron endpoints were retired. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
+**Notes:** Added `team_image_bulk_generate` and `team_image_generate` to the task-type table (the codebase had grown past the doc); added a pointer to `lib/jobs/types.ts` and `lib/jobs/handlers/index.ts` as the canonical registries.
 
 On 2026-12-03, local replays verified the coach digest job rename without changing its schedule.

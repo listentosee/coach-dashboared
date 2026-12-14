@@ -147,13 +147,12 @@ The registry lives at [`lib/jobs/handlers/index.ts`](../../../../lib/jobs/handle
 
 ## Recurring jobs (current cadences)
 
-Live as of 2026-05-03 (verified by inspecting `job_queue` rows where `is_recurring = true`):
+Intervals as of 2026-05-03 (read from `job_queue` rows where `is_recurring = true`). Both game platform jobs have been paused in production since 2026-12-14 and stay paused until Scott resumes them:
 
 | Task type | Interval | Purpose |
 |---|---|---|
-| `game_platform_sync` | 15 min | Incremental sync of competitors and teams with MetaCTF |
-| `game_platform_totals_sweep` | 15 min | Refresh cumulative scores for competitors flagged with `needs_totals_refresh` |
-| `game_platform_flash_ctf_sync` | 1440 min (daily) | Sync Flash CTF event participation/results |
+| `game_platform_sync` | 15 min | Link students to SkillBit, then read Labs and Flash CTF scores for the next batch |
+| `game_platform_totals_sweep` | 15 min | Add up stored solves for students flagged with `needs_totals_refresh` |
 | `admin_alert_dispatch` | 5 min | Batch admin email notifications through the app’s SendGrid sender |
 | `coach_alert_digest` | Configured per recurring job | Batch unread email notifications to coaches |
 | `release_parent_email_verification` | 60 min | Send plain SendGrid probes for parent email verification on release forms |
@@ -172,7 +171,7 @@ File: `app/api/admin/jobs/trigger-sync/route.ts`. Auth: admin role.
 { "dryRun": false, "coachId": "uuid" }
 ```
 
-Enqueues a `game_platform_sync` job for immediate processing. `coachId` scopes the sync to a single coach's competitors.
+Enqueues a `game_platform_sync` job for immediate processing. `coachId` limits score reads to one coach's students; linking always covers every student. A one-time sync queues its own next batch until no student remains.
 
 ### `POST /api/admin/jobs/trigger-totals-sweep`
 
@@ -237,7 +236,7 @@ A failed diagnostics query returns the fixed partial-data indicator alongside av
 1. Inspect `job_queue.last_error` for the failing rows
 2. Cross-check Sentry for stack traces (filter by tag `taskType:<your-type>`)
 3. Run the handler locally with the same payload (each handler has a vitest in `lib/jobs/handlers/*.test.ts` for at least the happy path)
-4. For Game Platform handlers, verify MetaCTF API credentials and check for upstream rate-limiting
+4. For Game Platform handlers, check the codes in the run record against the [failure table](../integrations/game-platform-integration.md#failures)
 
 ### Jobs stuck in `running`
 
@@ -253,14 +252,16 @@ If a worker dies mid-handler, the next enabled claim after the stale window can 
 
 - [`job-queue-playbook.md`](./job-queue-playbook.md) — admin-facing operational procedures, full task-type table, dashboard walkthrough
 - [`db-migration-runbook.md`](./db-migration-runbook.md) — for schema changes touching `job_queue` or related tables
-- [`../integrations/game-platform-integration.md`](../integrations/game-platform-integration.md) — the largest consumer of recurring jobs (sync, totals sweep, Flash CTF sync)
+- [`../integrations/game-platform-integration.md`](../integrations/game-platform-integration.md) — the largest consumer of recurring jobs (score sync and totals sweep)
 - [Historical: `../../../operations/historical-supabase-cron-spec.md`](../../../operations/historical-supabase-cron-spec.md) — Era 2's pg_cron + Edge Function design, never fully shipped
 
 ---
 
-### Competitor onboarding queue contract
+### Jobs of a removed type
 
-The `game_platform_onboard_competitors` job processes the approved coach scope and explicit competitor IDs. Pruning all IDs leaves an empty job rather than starting a scope-wide backfill. Successful onboarding records a disclosure with the initiating actor, when available, or the coach from the queued scope. The worker resynchronizes team memberships through the established onboarding service after the provider state is ready.
+The handler lookup runs inside the job's error handling. A leftover job whose type no longer exists is marked failed and the rest of the batch runs. Migration `20261215010000` deletes the rows of the four types retired on 2026-12-14: `game_platform_onboard_competitors`, `game_platform_onboard_coaches`, `game_platform_profile_refresh` and `game_platform_flash_ctf_sync`.
 
-**Last verified:** 2026-12-01 for the strict runner pause tests, queue pause readiness on local replay and for admin queue session access and the two settings columns on `phase1/p5-admin-jobs-session` using local migration replay, synthetic role assertions, and route/page tests. Scheduler authorization was verified on 2026-12-01. The broader job processor review was recorded on 2026-05-03 at `84d367e8`. The P9 scoped competitor job and disclosure were verified on 2026-12-01 by synthetic worker and route tests. The Vercel worker environment names were verified against the config source on 2026-12-01. On 2026-12-01 the role-only migration was replayed in disposable PostgreSQL 17 and verified to deny scoped queue access. On 2026-12-02, the retirement replay verified removal of the dormant SQL cron controls and pg_net while preserving the job queue, settings and worker-run relations. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md). On 2026-12-03 the app’s direct SendGrid request contract and unread route tracking were verified locally. Local replays verified that the coach digest rename keeps its job schedules and removes its retired transport flag. Vercel CLI 68.5.0 emitted the private scheduler trigger on 2026-12-03. Local SDK and admin health tests verified invocation and the five-minute schedule. Hosted schedule execution and email delivery remain release checks.
+History: the onboarding jobs and the daily Flash CTF job, retired 2026-12-14 — docs/history/sot/game-platform-integration.md#9-background-jobs--sync
+
+**Last verified:** 2026-12-14 for the two remaining game platform jobs and the removed-type handling, in handler, runner and queue tests; production check pending. 2026-12-01 for the strict runner pause tests, queue pause readiness on local replay and for admin queue session access and the two settings columns on `phase1/p5-admin-jobs-session` using local migration replay, synthetic role assertions, and route/page tests. Scheduler authorization was verified on 2026-12-01. The broader job processor review was recorded on 2026-05-03 at `84d367e8`. The P9 scoped competitor job and disclosure were verified on 2026-12-01 by synthetic worker and route tests. The Vercel worker environment names were verified against the config source on 2026-12-01. On 2026-12-01 the role-only migration was replayed in disposable PostgreSQL 17 and verified to deny scoped queue access. On 2026-12-02, the retirement replay verified removal of the dormant SQL cron controls and pg_net while preserving the job queue, settings and worker-run relations. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md). On 2026-12-03 the app’s direct SendGrid request contract and unread route tracking were verified locally. Local replays verified that the coach digest rename keeps its job schedules and removes its retired transport flag. Vercel CLI 68.5.0 emitted the private scheduler trigger on 2026-12-03. Local SDK and admin health tests verified invocation and the five-minute schedule. Hosted schedule execution and email delivery remain release checks.
 **Notes:** Comprehensive rewrite consolidating the previous `vercel-job-processing-setup.md` and `supabase-cron-spec.md`. Captures the 3-era evolution (Vercel Cron direct → Supabase pg_cron + Edge Function → Vercel-triggered Postgres queue). The pg_cron design is preserved at `docs/operations/historical-supabase-cron-spec.md` as historical record.

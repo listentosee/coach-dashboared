@@ -194,18 +194,25 @@ Each client takes only its own key, so one key cannot reach the other host. Redi
 |---|---|
 | SkillBit Vault key missing | Run marked failed. Nothing is written |
 | Flash CTF Vault key missing | Labs continues. The run reports `flash_ctf_credential` |
-| SkillBit `401` or `403` | Run marked failed, no retry, cursor not advanced |
+| SkillBit `401`, or `403` with any code but `OUT_OF_SCOPE` | Run marked failed, no retry, cursor not advanced |
 | `429` | Wait for `Retry-After` up to 10 seconds, then try again. If the wait is longer, stop the run; the next one resumes at the same cursor |
 | `5xx`, timeout | Three attempts with growing delay |
 | Zero or several organizations | Linking stops with `skillbit_org_scope`. Scores for linked students continue |
-| Member list fails part-way | No links this run. Scores continue |
+| Member list fails part-way | No links this run. The run reports `skillbit_member_list`. Scores continue |
 | Two members share one address | Neither is used. Counted and reported |
 | Linked student's address now has a different SkillBit number | Nothing changes. `skillbit_identity_mismatch` is recorded on the student and reported to Sentry without personal data. A later successful score read does not clear it |
-| Activity read fails for one student | That student is marked failed; the batch continues |
-| Activity returns `404` | Marked `skillbit_user_missing`. The link and earlier scores stay |
+| Activity read fails for one student | That student is marked failed with `skillbit_unavailable`; the batch continues |
+| Activity returns `404`, or `403 OUT_OF_SCOPE` | Marked `skillbit_user_missing`. The link and earlier scores stay. One student who left the organization does not stop the run |
+| A database write fails for one student | Marked `sync_write_failed`; the next run repeats that student |
 | Flash CTF read fails | Earlier Flash CTF rows stay. Marked `flash_ctf_failed` |
 | An unreadable row | Skipped and counted. The rest are written, and the timestamp does not advance, so the row is read again |
 | A leftover job of a removed type | Marked failed. Other jobs run |
+
+Coaches read a sentence, not a code. Codes a coach can do nothing about (`flash_ctf_failed`, `skillbit_unavailable`, `sync_write_failed`) show in the admin roster only.
+
+`dryRun: true` is honored by both jobs: no API call, no student write, and the cursor does not move.
+
+These rows for `403`, the three extra codes, the sentences and `dryRun` were added with the plan, which Scott approved on 2026-12-14.
 
 Error fields hold these fixed codes, never text from the API. Logs never contain addresses, handles or full request URLs. The Flash CTF address contains the student's handle email in its query string.
 

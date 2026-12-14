@@ -6,7 +6,6 @@ import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
-import { deleteTeamFromGamePlatform } from '@/lib/integrations/game-platform/service';
 
 export const DELETE = apiHandler(async (
   request: NextRequest,
@@ -78,23 +77,6 @@ export const DELETE = apiHandler(async (
       return apiError('INVALID_REQUEST', "Cannot delete team with members. Remove all members first.", 400);
     }
 
-    // Head coaches and admins delete the platform team before the local team.
-    let gamePlatformSync = null;
-    if (roster.actor !== 'assistant') {
-      try {
-        gamePlatformSync = await deleteTeamFromGamePlatform({
-          supabase,
-          teamId: id,
-        });
-      } catch {
-        logger.error('Game Platform team deletion failed');
-        gamePlatformSync = {
-          error: 'Could not complete the Game Platform team deletion',
-          status: 'api_error_continued',
-        };
-      }
-    }
-
     const deletion = supabase.from('teams').delete().eq('id', id);
     const result = roster.actor === 'assistant'
       ? await deletion.eq('coach_id', roster.ownerId).select('id').maybeSingle()
@@ -123,10 +105,7 @@ export const DELETE = apiHandler(async (
         }
       });
 
-    return NextResponse.json(success({
-      message: 'Team deleted successfully',
-      gamePlatformSync,
-    }));
+    return NextResponse.json(success({ message: 'Team deleted successfully' }));
 
   } catch (error) {
     if (error instanceof ApiException) throw error;

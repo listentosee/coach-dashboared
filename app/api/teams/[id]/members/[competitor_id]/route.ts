@@ -6,8 +6,6 @@ import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
-import { syncTeamWithGamePlatform } from '@/lib/integrations/game-platform/service';
-import { enqueueJob } from '@/lib/jobs/queue';
 
 export const DELETE = apiHandler(async (
   request: NextRequest,
@@ -32,7 +30,6 @@ export const DELETE = apiHandler(async (
       }
       return apiError('FORBIDDEN', 'Coach access required', 403)
     }
-    const competitorId = competitor_id
 
     // Verify the team exists and user has access
     const query = supabase
@@ -91,56 +88,9 @@ export const DELETE = apiHandler(async (
         });
     }
 
-    const canSyncTeam = roster.actor !== 'assistant';
-    if (canSyncTeam && teamMember) {
-      try {
-        const { data: remainingMemberships } = await supabase
-          .from('team_members')
-          .select('team_id')
-          .eq('competitor_id', competitorId)
-          .limit(1);
-
-        if (remainingMemberships?.length) {
-          // The team gate does not establish ownership of the competitor.
-          const { data: competitor } = await supabase
-            .from('competitors')
-            .select('id, game_platform_id')
-            .eq('id', competitorId)
-            .eq('coach_id', team.coach_id)
-            .maybeSingle();
-
-          if (competitor && !competitor.game_platform_id) {
-            await enqueueJob({
-              taskType: 'game_platform_onboard_competitors',
-              payload: {
-                competitorIds: [competitor.id],
-                coachId: team.coach_id,
-                initiatedByUserId: user.id,
-                onlyActive: false,
-                source: 'manual',
-              },
-            });
-          }
-        }
-      } catch {
-        logger.error('Could not queue competitor onboarding after team removal');
-      }
-    }
-
-    let gamePlatformSync: Awaited<ReturnType<typeof syncTeamWithGamePlatform>> | { error: string } | null = null;
-    if (canSyncTeam) {
-      try {
-        gamePlatformSync = await syncTeamWithGamePlatform({ supabase, teamId });
-      } catch {
-        logger.error('Game Platform team sync failed after member removal');
-        gamePlatformSync = { error: 'Game Platform team sync failed' };
-      }
-    }
-
     return NextResponse.json(success({
       message: 'Member removed successfully',
       memberFound: Boolean(teamMember),
-      gamePlatformSync,
     }));
 
   } catch (error) {

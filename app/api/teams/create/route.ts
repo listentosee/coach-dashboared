@@ -7,7 +7,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
 import { z } from 'zod';
-import { syncTeamWithGamePlatform } from '@/lib/integrations/game-platform/service';
 
 const CreateTeamSchema = z.object({
   name: z.string().min(2, 'Team name must be at least 2 characters'),
@@ -86,23 +85,9 @@ export const POST = apiHandler(async (request: NextRequest) => {
         }
       });
 
-    let gamePlatformSync: Awaited<ReturnType<typeof syncTeamWithGamePlatform>> | { error: string } | null = null;
-    if (roster.actor !== 'assistant') {
-      try {
-        gamePlatformSync = await syncTeamWithGamePlatform({
-          supabase,
-          teamId: team.id,
-        });
-      } catch {
-        logger.error('Game Platform team sync failed after create');
-        gamePlatformSync = { error: 'Could not sync the team with Game Platform' };
-      }
-    }
-
     return NextResponse.json(success({
       team,
       message: 'Team created successfully',
-      gamePlatformSync,
     }));
 
   } catch (error) {

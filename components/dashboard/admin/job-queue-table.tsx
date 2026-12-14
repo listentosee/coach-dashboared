@@ -327,12 +327,6 @@ function formatTaskLabel(taskType: string) {
       return 'Game Platform Sync';
     case 'game_platform_totals_sweep':
       return 'Totals Sweep';
-    case 'game_platform_profile_refresh':
-      return 'Profile Refresh';
-    case 'game_platform_onboard_competitors':
-      return 'Onboard Competitors';
-    case 'game_platform_onboard_coaches':
-      return 'Onboard Coaches';
     case 'coach_alert_digest':
       return 'Coach Alert Digest';
     case 'admin_alert_dispatch':
@@ -356,11 +350,8 @@ function summarizePayload(job: JobQueueRow) {
     return `Audience: ${(payload.roles as string[]).join(', ')}`;
   }
 
-  if (payload.forceFullSync || payload.forceFlashCtfSync) {
-    const parts: string[] = [];
-    if (payload.forceFullSync) parts.push('ODL');
-    if (payload.forceFlashCtfSync) parts.push('CTF');
-    return `Force sync: ${parts.join(' + ')}`;
+  if (payload.forceFullSync) {
+    return 'Re-read all solves';
   }
 
   if (payload.force) {

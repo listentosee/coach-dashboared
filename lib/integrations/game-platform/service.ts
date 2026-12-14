@@ -1,18 +1,13 @@
-import { COACH_DISABLED_SKIP } from '@/lib/coaches/disabled';
 import { readCredential } from '@/lib/secrets';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
-import { enqueueJob } from '@/lib/jobs/queue';
-import { GamePlatformClient, CreateUserPayload, CreateTeamPayload } from './client';
+import { GamePlatformClient } from './client';
 import {
   getGamePlatformProfile,
   upsertGamePlatformProfile,
   updateGamePlatformProfile,
-  getGamePlatformTeamByTeamId,
-  upsertGamePlatformTeam,
-  updateGamePlatformTeam,
 } from './repository';
-import type { GamePlatformProfileRecord, GamePlatformSyncStatus } from './repository';
+import type { GamePlatformSyncStatus } from './repository';
 import { dedupeSolveRowsByChallengeSolveId } from './dedupe';
 import { settleSyncRunOnFailure } from './sync-run';
 
@@ -25,85 +20,18 @@ export interface ServiceOptions {
   logger?: Pick<Console, 'error' | 'warn' | 'info' | 'debug'>;
 }
 
-export interface OnboardCompetitorParams extends ServiceOptions {
-  competitorId: string;
-  coachContextId?: string | null;
-}
-
-export interface OnboardCoachParams extends ServiceOptions {
-  coachId: string;
-}
-
-export interface SyncTeamParams extends ServiceOptions {
-  teamId: string;
-  allowCoachProvisioning?: boolean;
-}
-
-export interface OnboardResult {
-  status: 'synced' | 'skipped_requires_profile' | 'skipped_already_synced' | 'skipped_sso_jit' | 'dry_run';
-  competitor: any;
-  remote?: any;
-}
-
-export type OnboardCoachResult =
-  | { status: 'synced' | 'dry_run'; coachId: string; syncedUserId?: string | null; remote?: any }
-  | { status: 'skipped'; coachId: string; reason: typeof COACH_DISABLED_SKIP };
-
-export interface SyncTeamResult {
-  status:
-    | 'synced'
-    | 'created_team'
-    | 'dry_run'
-    | 'skipped_missing_team'
-    | 'skipped_missing_coach_mapping'
-    | 'skipped_coach_reassignment_pending';
-  team: any;
-  assignedMembers?: Array<{ competitorId: string; remote?: any }>;
-  skippedMembers?: Array<{ competitorId: string; reason: string }>;
-  unassignedMembers?: Array<{ syncedUserId: string; remote?: any }>;
-}
-
-export interface DeleteTeamParams extends ServiceOptions {
-  teamId: string;
-}
-
-export interface DeleteTeamResult {
-  status: 'deleted' | 'skipped_not_synced' | 'dry_run';
-  team: any;
-}
-
 export interface SyncCompetitorStatsParams extends ServiceOptions {
   competitorId: string;
   globalAfterTimeUnix?: number | null;
   skipFlashCtfSync?: boolean; // Skip Flash CTF API call if no new events detected
-  ctfOnly?: boolean; // Force Flash CTF sync without touching ODL state
-  forceFlashCtfSync?: boolean; // Force refresh of Flash CTF data (replaces existing rows)
 }
 
 export interface SyncAllCompetitorStatsParams extends ServiceOptions {
   coachId?: string | null;
   forceFullSync?: boolean;
-  forceFlashCtfSync?: boolean;
   batchSize?: number;
   cursor?: { createdAt: string; id: string } | null;
   wave?: boolean;
-}
-
-export interface RefreshGamePlatformProfilesParams extends ServiceOptions {
-  coachId?: string | null;
-}
-
-export interface RefreshGamePlatformProfilesSummary {
-  total: number;
-  refreshed: number;
-  skipped: number;
-  failed: number;
-  results: Array<{
-    competitorId: string;
-    syncedUserId?: string | null;
-    status: 'refreshed' | 'skipped_no_platform_id' | 'dry-run' | 'error';
-    message?: string;
-  }>;
 }
 
 export interface SyncCompetitorStatsResult {
@@ -125,8 +53,6 @@ export interface SyncAllCompetitorStatsSummary {
 const FEATURE_ENABLED = process.env.GAME_PLATFORM_INTEGRATION_ENABLED === 'true';
 const DB_SUPABASE_URL = process.env.NEXT_PUBLIC_DB_SUPABASE_URL;
 const DB_SUPABASE_PUBLISHABLE_KEY = process.env.NEXT_PUBLIC_DB_SUPABASE_PUBLISHABLE_KEY;
-const GAME_PLATFORM_BASE_URL =
-  process.env.META_CTF_BASE_URL ?? process.env.GAME_PLATFORM_API_BASE_URL ?? '';
 const ALLOWED_SYNC_STATUSES: GamePlatformSyncStatus[] = ['pending', 'user_created', 'approved', 'denied', 'error'];
 
 function normalizeSyncStatus(
@@ -180,532 +106,9 @@ function normalizeChallengeCategoryLabel(raw?: string | null): string | null {
   }
 }
 
-async function ensureCoachGamePlatformId(
-  supabase: AnySupabaseClient,
-  resolvedClient: GamePlatformClient,
-  coachProfile: { id: string; email?: string | null; first_name?: string | null; last_name?: string | null; full_name?: string | null; school_name?: string | null; division?: string | null },
-  logger?: Pick<Console, 'error' | 'warn' | 'info'>,
-  checkedMapping?: GamePlatformProfileRecord | null,
-): Promise<string> {
-  const existingMapping = checkedMapping === undefined
-    ? await getGamePlatformProfile(supabase, { coachId: coachProfile.id }).catch(() => null)
-    : checkedMapping;
-  if (existingMapping && existingMapping.synced_user_id && ['approved', 'user_created'].includes(existingMapping.status)) {
-    return existingMapping.synced_user_id;
-  }
-
-  const firstName = coachProfile.first_name || coachProfile.full_name?.split(' ')[0] || 'Coach';
-  const lastName = coachProfile.last_name || coachProfile.full_name?.split(' ').slice(1).join(' ') || 'User';
-  const email = coachProfile.email || `${coachProfile.id}@mock.metactf.local`;
-
-  const payload: CreateUserPayload = {
-    first_name: firstName,
-    last_name: lastName || 'User',
-    email,
-    preferred_username: `${firstName}.${lastName}`.toLowerCase().replace(/[^a-z0-9._-]/g, '') || coachProfile.id,
-    role: 'coach',
-    syned_user_id: coachProfile.id,
-    syned_school_id: coachProfile.school_name || 'Unknown School',
-    syned_region_id: coachProfile.division || 'high_school',
-  };
-
-  try {
-    let response: any;
-    let syncedUserId: string;
-    let userStatus: string | undefined;
-    let username: string | undefined;
-
-    try {
-      logger?.info?.(`🔍 Checking if coach ${coachProfile.id} exists on MetaCTF`);
-      response = await (resolvedClient as GamePlatformClient).getUser({ syned_user_id: coachProfile.id });
-      syncedUserId = response.syned_user_id;
-      userStatus = response.metactf_user_status;
-      username = response.metactf_username;
-      logger?.info?.(`✅ Coach ${coachProfile.id} found on MetaCTF with status: ${userStatus}`, response);
-    } catch (getUserError: any) {
-      if (getUserError?.status === 404) {
-        logger?.info?.(`📤 Coach ${coachProfile.id} not found on MetaCTF, creating new coach with payload:`, payload);
-        response = await (resolvedClient as GamePlatformClient).createUser(payload);
-        syncedUserId = response.syned_user_id;
-        userStatus = response.metactf_user_status;
-        username = response.metactf_username;
-        logger?.info?.(`✅ Created coach ${coachProfile.id} on MetaCTF:`, response);
-      } else {
-        throw getUserError;
-      }
-    }
-
-    const status = normalizeSyncStatus(userStatus);
-    const lastSyncedAt = new Date().toISOString();
-
-    await upsertGamePlatformProfile(supabase, {
-      coachId: coachProfile.id,
-      metactfRole: 'coach',
-      syncedUserId,
-      metactfUserId: response?.metactf_user_id ?? null,
-      metactfUsername: username ?? null,
-      status,
-      syncError: null,
-      lastSyncedAt,
-    });
-
-    if (!['approved', 'user_created'].includes(status)) {
-      const errorMsg = `Coach user on MetaCTF has status "${status}" and must be "approved" or "user_created" before adding competitors. Please contact MetaCTF support to approve this coach.`;
-      logger?.warn?.(errorMsg, { coachId: coachProfile.id, userStatus: status });
-      await updateGamePlatformProfile(
-        supabase,
-        { coachId: coachProfile.id },
-        {
-          status,
-          syncError: errorMsg,
-          lastSyncedAt,
-        },
-      );
-      throw new Error(errorMsg);
-    }
-
-    return syncedUserId;
-  } catch (error) {
-    logger?.error?.('Failed to ensure coach Game Platform user', { coachId: coachProfile.id, error });
-    throw error;
-  }
-}
-
 function isDryRunOverride(dryRun?: boolean): boolean {
   // Respect feature flag: when integration is disabled, always treat as dry run
   return !FEATURE_ENABLED;
-}
-
-export async function onboardCoachToGamePlatform({
-  supabase,
-  client,
-  coachId,
-  dryRun,
-  logger,
-}: OnboardCoachParams): Promise<OnboardCoachResult> {
-  const effectiveDryRun = isDryRunOverride(dryRun);
-
-  const { data: coachProfile, error: coachError } = await supabase
-    .from('profiles')
-    .select('id, role, is_approved, disabled_at, email, first_name, last_name, full_name, school_name, division')
-    .eq('id', coachId)
-    .maybeSingle();
-
-  if (coachError || !coachProfile) {
-    throw new Error(`Coach ${coachId} not found: ${coachError?.message ?? 'unknown error'}`);
-  }
-
-  if (coachProfile.role !== 'coach') {
-    throw new Error(`Profile ${coachId} is not a coach`);
-  }
-
-  if (coachProfile.disabled_at !== null) {
-    return { status: 'skipped', coachId: coachProfile.id, reason: COACH_DISABLED_SKIP };
-  }
-
-  const firstName = coachProfile.first_name || coachProfile.full_name?.split(' ')[0] || 'Coach';
-  const lastName = coachProfile.last_name || coachProfile.full_name?.split(' ').slice(1).join(' ') || 'User';
-  const email = coachProfile.email || `${coachProfile.id}@mock.metactf.local`;
-
-  const payload: CreateUserPayload = {
-    first_name: firstName,
-    last_name: lastName || 'User',
-    email,
-    preferred_username: `${firstName}.${lastName}`.toLowerCase().replace(/[^a-z0-9._-]/g, '') || coachProfile.id,
-    role: 'coach',
-    syned_user_id: coachProfile.id,
-    syned_school_id: coachProfile.school_name || 'Unknown School',
-    syned_region_id: coachProfile.division || 'high_school',
-  };
-
-  if (effectiveDryRun) {
-    return {
-      status: 'dry_run',
-      coachId: coachProfile.id,
-      remote: {
-        dryRun: true,
-        expectedPayload: payload,
-      },
-    };
-  }
-
-  const resolvedClient = await resolveClient(client, logger);
-  const syncedUserId = await ensureCoachGamePlatformId(supabase, resolvedClient, coachProfile, logger);
-
-  const { error: updateError } = await supabase
-    .from('profiles')
-    .update({
-      game_platform_user_id: syncedUserId,
-      game_platform_last_synced_at: new Date().toISOString(),
-    })
-    .eq('id', coachProfile.id);
-
-  if (updateError) {
-    logger?.warn?.('Failed to update coach profile with Game Platform user ID', {
-      coachId: coachProfile.id,
-      error: updateError.message,
-    });
-  }
-
-  return {
-    status: 'synced',
-    coachId: coachProfile.id,
-    syncedUserId,
-  };
-}
-
-export async function onboardCompetitorToGamePlatform({
-  supabase,
-  competitorId,
-  coachContextId,
-}: OnboardCompetitorParams): Promise<OnboardResult> {
-  const { data: competitor, error } = await supabase
-    .from('competitors')
-    .select('*')
-    .eq('id', competitorId)
-    .single();
-
-  if (error || !competitor) {
-    throw new Error(`Competitor ${competitorId} not found: ${error?.message ?? 'unknown error'}`);
-  }
-
-  if (coachContextId && competitor.coach_id !== coachContextId) {
-    throw new Error('Competitor is outside the onboarding coach scope');
-  }
-
-  return { status: 'skipped_sso_jit', competitor };
-}
-
-export async function syncTeamWithGamePlatform({
-  supabase,
-  client,
-  teamId,
-  dryRun,
-  logger,
-  allowCoachProvisioning = false,
-}: SyncTeamParams): Promise<SyncTeamResult> {
-  const effectiveDryRun = isDryRunOverride(dryRun);
-
-  const { data: team, error: teamError } = await supabase
-    .from('teams')
-    .select('*')
-    .eq('id', teamId)
-    .single();
-
-  if (teamError || !team) {
-    return {
-      status: 'skipped_missing_team',
-      team: null,
-    };
-  }
-
-  const { data: coachProfile, error: coachError } = await supabase
-    .from('profiles')
-    .select('id, role, is_approved, email, first_name, last_name, full_name, school_name, division')
-    .eq('id', team.coach_id)
-    .maybeSingle();
-
-  if (
-    coachError ||
-    !coachProfile ||
-    coachProfile.role !== 'coach' ||
-    coachProfile.is_approved === false
-  ) {
-    if (allowCoachProvisioning) {
-      await updateTeamSyncError(supabase, teamId, 'Coach not found or not approved connection');
-    }
-    throw new Error('Coach not found or not approved connection');
-  }
-
-  const coachNotReady = 'Coach Game Platform connection is not ready';
-  const canProvision = allowCoachProvisioning && !effectiveDryRun;
-  const coachMapping = await getGamePlatformProfile(supabase, { coachId: coachProfile.id }).catch(() => {
-    if (canProvision) return null;
-    throw new Error(coachNotReady);
-  });
-  let coachMetaId = coachMapping && ['approved', 'user_created'].includes(coachMapping.status)
-    ? coachMapping.synced_user_id
-    : null;
-
-  if (!coachMetaId && !allowCoachProvisioning) {
-    try {
-      await enqueueJob({
-        taskType: 'game_platform_onboard_coaches',
-        payload: { coachId: coachProfile.id, source: 'manual' },
-      });
-    } catch {
-      logger?.warn?.('Failed to enqueue Game Platform coach onboarding');
-    }
-    throw new Error(coachNotReady);
-  }
-
-  let resolvedClientInstance: GamePlatformClient | undefined;
-  if (!coachMetaId && canProvision) {
-    resolvedClientInstance = await resolveClient(client, logger);
-    coachMetaId = await ensureCoachGamePlatformId(supabase, resolvedClientInstance, coachProfile, logger, coachMapping);
-  }
-
-  if (!coachMetaId) {
-    await updateTeamSyncError(supabase, teamId, 'Missing Game Platform coach mapping');
-    return {
-      status: 'skipped_missing_coach_mapping',
-      team,
-    };
-  }
-
-  const teamMapping = await getGamePlatformTeamByTeamId(supabase, teamId).catch(() => null);
-  const existingSyncedTeamId = team.game_platform_id ?? teamMapping?.synced_team_id ?? null;
-  const syncedCoachId = team.syned_coach_user_id?.trim();
-  if (existingSyncedTeamId && syncedCoachId && syncedCoachId !== coachMetaId) {
-    // A roster transfer leaves the remote team with its previous coach until reassignment.
-    return { status: 'skipped_coach_reassignment_pending', team };
-  }
-
-  if (!effectiveDryRun && !resolvedClientInstance) {
-    resolvedClientInstance = await resolveClient(client, logger);
-  }
-
-  const affiliationFallback = (team.affiliation && team.affiliation.trim().length > 0)
-    ? team.affiliation
-    : coachProfile.school_name ?? 'Unknown';
-
-  const divisionSource = team.division ?? null;
-
-  const teamPayload: CreateTeamPayload = {
-    syned_coach_user_id: coachMetaId,
-    syned_team_id: existingSyncedTeamId ?? team.id,
-    team_name: team.name,
-    affiliation: affiliationFallback,
-    division: sanitizeDivision(divisionSource),
-  };
-
-  let remoteTeamId = existingSyncedTeamId;
-  let remoteTeamResponse: any = null;
-  let createdTeam = false;
-
-  if (!effectiveDryRun && !remoteTeamId) {
-    remoteTeamResponse = await (resolvedClientInstance as GamePlatformClient).createTeam(teamPayload);
-    remoteTeamId = (remoteTeamResponse as any)?.syned_team_id ?? null;
-    createdTeam = true;
-
-    if (!remoteTeamId) {
-      await updateTeamSyncError(supabase, teamId, 'Game Platform did not return a syned_team_id');
-      throw new Error('Game Platform did not return a syned_team_id');
-    }
-  }
-
-  let persistedTeam: any = null;
-  if (!effectiveDryRun && remoteTeamId) {
-    const metaStatus = remoteTeamResponse
-      ? normalizeSyncStatus((remoteTeamResponse as any)?.status, 'approved')
-      : teamMapping?.status
-      ? normalizeSyncStatus(teamMapping.status, 'approved')
-      : 'approved';
-
-    persistedTeam = await persistTeamSyncSuccess(
-      supabase,
-      teamId,
-      team,
-      remoteTeamId,
-      coachMetaId,
-      {
-        syncedTeamId: remoteTeamId,
-        metactfTeamId:
-          (remoteTeamResponse as any)?.metactf_team_id ?? teamMapping?.metactf_team_id ?? null,
-        metactfTeamName:
-          (remoteTeamResponse as any)?.team_name ?? teamMapping?.metactf_team_name ?? team.name,
-        status: metaStatus,
-      },
-    );
-  }
-
-  const { data: teamMembers, error: membersError } = await supabase
-    .from('team_members')
-    .select('competitor_id')
-    .eq('team_id', teamId);
-
-  if (membersError) {
-    throw new Error(`Failed to fetch team members: ${membersError.message}`);
-  }
-
-  const competitorIds = (teamMembers ?? []).map((m) => m.competitor_id);
-  const assignedMembers: Array<{ competitorId: string; remote?: any }> = [];
-  const skippedMembers: Array<{ competitorId: string; reason: string }> = [];
-  const unassignedMembers: Array<{ syncedUserId: string; remote?: any }> = [];
-
-  // Get current team assignments from MetaCTF to detect members that need to be removed
-  if (!effectiveDryRun && remoteTeamId) {
-    try {
-      const remoteAssignments = await (resolvedClientInstance as GamePlatformClient).getTeamAssignments({
-        syned_team_id: remoteTeamId,
-      });
-
-      // Get game_platform_ids of local team members
-      const { data: localCompetitors, error: localCompetitorsError } = await supabase
-        .from('competitors')
-        .select('id, game_platform_id')
-        .in('id', competitorIds.length ? competitorIds : ['00000000-0000-0000-0000-000000000000']); // Use dummy UUID if no members
-
-      if (localCompetitorsError) {
-        logger?.warn?.('Failed to fetch local competitors for unassignment check', { error: localCompetitorsError });
-      }
-
-      const localGamePlatformIds = new Set(
-        (localCompetitors ?? [])
-          .map(c => c.game_platform_id)
-          .filter(Boolean)
-      );
-
-      // Find members in MetaCTF that are not in local database
-      const membersToUnassign = (remoteAssignments.assignments || [])
-        .filter((assignment: any) => !localGamePlatformIds.has(assignment.syned_user_id))
-        .map((assignment: any) => assignment.syned_user_id);
-
-      // Unassign members who are no longer in the local team
-      for (const syncedUserId of membersToUnassign) {
-        try {
-          const unassignResult = await (resolvedClientInstance as GamePlatformClient).unassignMemberFromTeam({
-            syned_user_id: syncedUserId,
-          });
-          unassignedMembers.push({ syncedUserId, remote: unassignResult });
-          logger?.info?.(`Unassigned member ${syncedUserId} from team ${remoteTeamId}`);
-        } catch (unassignError: any) {
-          logger?.warn?.(`Failed to unassign member ${syncedUserId} from team ${remoteTeamId}`, { error: unassignError });
-        }
-      }
-    } catch (assignmentsError: any) {
-      logger?.warn?.('Failed to fetch remote team assignments for unassignment check', { error: assignmentsError });
-    }
-  }
-
-  if (competitorIds.length) {
-    const { data: competitors, error: competitorsError } = await supabase
-      .from('competitors')
-      .select('id, first_name, last_name, game_platform_id')
-      .in('id', competitorIds);
-
-    if (competitorsError) {
-      throw new Error(`Failed to fetch competitors for team sync: ${competitorsError.message}`);
-    }
-
-    for (const member of competitors ?? []) {
-      if (!member.game_platform_id) {
-        skippedMembers.push({
-          competitorId: member.id,
-          reason: 'Competitor missing game_platform_id',
-        });
-        continue;
-      }
-
-      if (effectiveDryRun) {
-        assignedMembers.push({ competitorId: member.id, remote: { dryRun: true } });
-        continue;
-      }
-
-      const payload = {
-        syned_team_id: remoteTeamId,
-        syned_user_id: member.game_platform_id,
-      };
-
-    const result = await (resolvedClientInstance as GamePlatformClient).assignMemberToTeam(payload);
-      assignedMembers.push({ competitorId: member.id, remote: result });
-    }
-  }
-
-  if (effectiveDryRun) {
-    return {
-      status: 'dry_run',
-      team,
-      assignedMembers,
-      skippedMembers,
-      unassignedMembers,
-    };
-  }
-
-  await updateTeamSyncError(supabase, teamId, null);
-
-  const finalTeam = persistedTeam ?? {
-    ...team,
-    game_platform_id: remoteTeamId ?? team.game_platform_id,
-  };
-
-  return {
-    status: createdTeam ? 'created_team' : 'synced',
-    team: finalTeam,
-    assignedMembers,
-    skippedMembers,
-    unassignedMembers,
-  };
-}
-
-export async function deleteTeamFromGamePlatform({
-  supabase,
-  client,
-  teamId,
-  dryRun,
-  logger,
-}: DeleteTeamParams): Promise<DeleteTeamResult> {
-  const effectiveDryRun = isDryRunOverride(dryRun);
-
-  const { data: team, error: teamError } = await supabase
-    .from('teams')
-    .select('*')
-    .eq('id', teamId)
-    .single();
-
-  if (teamError || !team) {
-    throw new Error(`Team ${teamId} not found: ${teamError?.message ?? 'unknown error'}`);
-  }
-
-  const teamMapping = await getGamePlatformTeamByTeamId(supabase, teamId).catch(() => null);
-  const remoteTeamId = team.game_platform_id ?? teamMapping?.synced_team_id ?? null;
-
-  if (!remoteTeamId) {
-    logger?.info?.(`Team ${teamId} has no game_platform_id, skipping remote deletion`);
-    return {
-      status: 'skipped_not_synced',
-      team,
-    };
-  }
-
-  if (effectiveDryRun) {
-    return {
-      status: 'dry_run',
-      team,
-    };
-  }
-
-  const resolvedClient = await resolveClient(client, logger);
-
-  try {
-    await resolvedClient.deleteTeam({ syned_team_id: remoteTeamId });
-    logger?.info?.(`Successfully deleted team ${teamId} from Game Platform`);
-  } catch (error: any) {
-    logger?.error?.('Failed to delete team from Game Platform', { teamId, error });
-    throw error;
-  }
-
-  await supabase
-    .from('teams')
-    .update({
-      game_platform_id: null,
-      game_platform_synced_at: new Date().toISOString(),
-      game_platform_sync_error: null,
-    })
-    .eq('id', teamId);
-
-  await updateGamePlatformTeam(supabase, teamId, {
-    syncedTeamId: null,
-    metactfTeamId: null,
-    status: 'pending',
-    syncError: null,
-    lastSyncedAt: new Date().toISOString(),
-  });
-
-  return {
-    status: 'deleted',
-    team,
-  };
 }
 
 async function updateCompetitorSyncError(supabase: AnySupabaseClient, competitorId: string, message: string | null) {
@@ -742,85 +145,6 @@ async function updateCompetitorSyncError(supabase: AnySupabaseClient, competitor
   }
 }
 
-async function persistTeamSyncSuccess(
-  supabase: AnySupabaseClient,
-  teamId: string,
-  team: any,
-  remoteTeamId: string,
-  coachMetaId?: string | null,
-  remoteMeta?: {
-    syncedTeamId?: string | null;
-    metactfTeamId?: number | null;
-    metactfTeamName?: string | null;
-    status?: GamePlatformSyncStatus;
-  },
-) {
-  const syncedAt = new Date().toISOString();
-
-  const { data, error } = await supabase
-    .from('teams')
-    .update({
-      game_platform_id: remoteTeamId,
-      game_platform_synced_at: syncedAt,
-      game_platform_sync_error: null,
-      ...(coachMetaId ? { syned_coach_user_id: coachMetaId } : {}),
-    })
-    .eq('id', teamId)
-    .select()
-    .single();
-
-  if (error) {
-    throw new Error(`Failed to persist team Game Platform state: ${error.message}`);
-  }
-
-  await upsertGamePlatformTeam(supabase, {
-    teamId,
-    syncedTeamId: remoteMeta?.syncedTeamId ?? remoteTeamId,
-    metactfTeamId: remoteMeta?.metactfTeamId ?? null,
-    metactfTeamName: remoteMeta?.metactfTeamName ?? team.name,
-    status: remoteMeta?.status ?? 'approved',
-    syncError: null,
-    lastSyncedAt: syncedAt,
-  });
-
-  return data ?? { ...team, game_platform_id: remoteTeamId };
-}
-
-async function updateTeamSyncError(supabase: AnySupabaseClient, teamId: string, message: string | null) {
-  const timestamp = message ? null : new Date().toISOString();
-
-  await supabase
-    .from('teams')
-    .update({
-      game_platform_sync_error: message,
-      ...(timestamp ? { game_platform_synced_at: timestamp } : {}),
-    })
-    .eq('id', teamId);
-
-  await updateGamePlatformTeam(supabase, teamId, {
-    status: message ? 'error' : 'approved',
-    syncError: message,
-    lastSyncedAt: timestamp,
-  });
-}
-
-function sanitizeDivision(raw: string | null | undefined): 'high_school' | 'middle_school' | 'college' {
-  switch (raw) {
-    case 'high_school':
-    case 'middle_school':
-    case 'college':
-      return raw;
-    case 'highschool':
-    case 'high-school':
-      return 'high_school';
-    case 'middleschool':
-    case 'middle-school':
-      return 'middle_school';
-    default:
-      return 'high_school';
-  }
-}
-
 async function getOrCreateStatsRow(
   supabase: AnySupabaseClient,
   competitorId: string,
@@ -846,8 +170,6 @@ export async function syncCompetitorGameStats({
   logger,
   globalAfterTimeUnix,
   skipFlashCtfSync,
-  ctfOnly,
-  forceFlashCtfSync,
 }: SyncCompetitorStatsParams): Promise<SyncCompetitorStatsResult> {
   const { data: competitor, error } = await supabase
     .from('competitors')
@@ -895,14 +217,6 @@ export async function syncCompetitorGameStats({
   if (globalAfterTimeUnix !== undefined) {
     // Global timestamp provided by batch sync
     afterTimeUnix = globalAfterTimeUnix;
-    if (ctfOnly) {
-      const { data: syncState } = await supabase
-        .from('game_platform_sync_state')
-        .select('last_odl_synced_at, last_remote_accessed_at, last_login_at')
-        .eq('synced_user_id', syncedUserId)
-        .maybeSingle();
-      existingSyncState = syncState ?? null;
-    }
   } else {
     // Fall back to per-user timestamp (for standalone competitor syncs)
     const { data: syncState } = await supabase
@@ -912,10 +226,8 @@ export async function syncCompetitorGameStats({
       .maybeSingle();
 
     existingSyncState = syncState ?? null;
-    if (!ctfOnly) {
-      const lastOdlSyncedAt = syncState?.last_odl_synced_at;
-      afterTimeUnix = lastOdlSyncedAt ? Math.floor(new Date(lastOdlSyncedAt).getTime() / 1000) : null;
-    }
+    const lastOdlSyncedAt = syncState?.last_odl_synced_at;
+    afterTimeUnix = lastOdlSyncedAt ? Math.floor(new Date(lastOdlSyncedAt).getTime() / 1000) : null;
   }
 
   const profileMapping = await getGamePlatformProfile(supabase, { competitorId }).catch(() => null);
@@ -947,126 +259,120 @@ export async function syncCompetitorGameStats({
     }
   }
 
-  if (!ctfOnly) {
-    logger?.info?.(
-      afterTimeUnix
-        ? `Incremental ODL sync for ${syncedUserId} after ${new Date(afterTimeUnix * 1000).toISOString()}`
-        : `Full ODL sync for ${syncedUserId} (first sync)`
-    );
-  } else {
-    logger?.info?.(`CTF-only sync for ${syncedUserId} (skipping ODL)`);
-  }
+  logger?.info?.(
+    afterTimeUnix
+      ? `Incremental ODL sync for ${syncedUserId} after ${new Date(afterTimeUnix * 1000).toISOString()}`
+      : `Full ODL sync for ${syncedUserId} (first sync)`
+  );
 
   let scores: any = null;
   let scoresError: unknown = null;
   let blockedStatus: 'missing_user' | 'not_approved' | null = null;
   let blockedMessage: string | null = null;
 
-  if (!ctfOnly) {
+  try {
+    scores = await resolvedClient.getScores({
+      syned_user_id: syncedUserId,
+      after_time_unix: afterTimeUnix,
+    });
+  } catch (err: any) {
+    if (err?.status === 404) {
+      blockedStatus = 'missing_user';
+      blockedMessage = typeof err?.message === 'string'
+        ? err.message
+        : `ODL scores unavailable for ${syncedUserId}`;
+      logger?.info?.(`ODL scores missing for ${syncedUserId}`);
+    } else if (err?.status === 403) {
+      blockedStatus = 'not_approved';
+      blockedMessage = typeof err?.message === 'string'
+        ? err.message
+        : `ODL scores forbidden for ${syncedUserId}`;
+      logger?.info?.(`ODL scores forbidden for ${syncedUserId}`);
+    } else {
+      scoresError = err;
+      logger?.warn?.(`Failed to fetch ODL scores for ${syncedUserId}`, { error: err });
+    }
+  }
+
+  if (blockedStatus) {
+    let message = blockedMessage ?? `ODL scores unavailable for ${syncedUserId}`;
+
+  if (blockedStatus === 'not_approved') {
     try {
-      scores = await resolvedClient.getScores({
-        syned_user_id: syncedUserId,
-        after_time_unix: afterTimeUnix,
-      });
-    } catch (err: any) {
-      if (err?.status === 404) {
-        blockedStatus = 'missing_user';
-        blockedMessage = typeof err?.message === 'string'
-          ? err.message
-          : `ODL scores unavailable for ${syncedUserId}`;
-        logger?.info?.(`ODL scores missing for ${syncedUserId}`);
-      } else if (err?.status === 403) {
-        blockedStatus = 'not_approved';
-        blockedMessage = typeof err?.message === 'string'
-          ? err.message
-          : `ODL scores forbidden for ${syncedUserId}`;
-        logger?.info?.(`ODL scores forbidden for ${syncedUserId}`);
-      } else {
-        scoresError = err;
-        logger?.warn?.(`Failed to fetch ODL scores for ${syncedUserId}`, { error: err });
-      }
-    }
-
-    if (blockedStatus) {
-      let message = blockedMessage ?? `ODL scores unavailable for ${syncedUserId}`;
-
-    if (blockedStatus === 'not_approved') {
-      try {
-        const user = userSnapshot ?? await resolvedClient.getUser({ syned_user_id: syncedUserId });
-        const rawStatus = (user as any)?.metactf_user_status;
-        if (typeof rawStatus === 'string' && rawStatus.length) {
-          message = `${message} (metactf_user_status: ${rawStatus})`;
-          await updateGamePlatformProfile(
-              supabase,
-              { competitorId },
-              {
-                status: normalizeSyncStatus(rawStatus),
-                syncError: message,
-                lastSyncedAt: new Date().toISOString(),
-                syncedUserId,
-              },
-            );
-          }
-        } catch (lookupError: any) {
-          logger?.warn?.(`Failed to fetch MetaCTF user status for ${syncedUserId}`, { error: lookupError });
+      const user = userSnapshot ?? await resolvedClient.getUser({ syned_user_id: syncedUserId });
+      const rawStatus = (user as any)?.metactf_user_status;
+      if (typeof rawStatus === 'string' && rawStatus.length) {
+        message = `${message} (metactf_user_status: ${rawStatus})`;
+        await updateGamePlatformProfile(
+            supabase,
+            { competitorId },
+            {
+              status: normalizeSyncStatus(rawStatus),
+              syncError: message,
+              lastSyncedAt: new Date().toISOString(),
+              syncedUserId,
+            },
+          );
         }
+      } catch (lookupError: any) {
+        logger?.warn?.(`Failed to fetch MetaCTF user status for ${syncedUserId}`, { error: lookupError });
       }
-
-      await updateCompetitorSyncError(supabase, competitorId, message);
-
-    const { error: syncStateMissingError } = await statsClient
-      .from('game_platform_sync_state')
-      .upsert({
-        synced_user_id: syncedUserId,
-        last_attempt_at: new Date().toISOString(),
-        last_result: 'failure',
-        error_message: message.slice(0, 500),
-        last_login_at: lastLoginAt ?? existingSyncState?.last_login_at ?? null,
-      });
-
-      if (syncStateMissingError) {
-        throw new Error(`Failed to persist sync failure state: ${syncStateMissingError.message}`);
-      }
-
-      return {
-        competitorId,
-        status: blockedStatus === 'missing_user' ? 'skipped_remote_missing' : 'error',
-        message,
-      };
     }
 
-    if (scoresError) {
-      const message = scoresError instanceof Error
-        ? scoresError.message
-        : 'Failed to fetch ODL scores';
+    await updateCompetitorSyncError(supabase, competitorId, message);
 
-    const syncStateFailurePayload = {
+  const { error: syncStateMissingError } = await statsClient
+    .from('game_platform_sync_state')
+    .upsert({
       synced_user_id: syncedUserId,
       last_attempt_at: new Date().toISOString(),
-      last_result: 'failure' as const,
+      last_result: 'failure',
       error_message: message.slice(0, 500),
       last_login_at: lastLoginAt ?? existingSyncState?.last_login_at ?? null,
-    };
+    });
 
-      const { error: syncStateFailureError } = await statsClient
-        .from('game_platform_sync_state')
-        .upsert(syncStateFailurePayload);
-
-      if (syncStateFailureError) {
-        throw new Error(`Failed to persist sync failure state: ${syncStateFailureError.message}`);
-      }
-
-      const status = (scoresError as any)?.status;
-      if (typeof status === 'number' && status < 500) {
-        await updateCompetitorSyncError(supabase, competitorId, message);
-      }
-
-      return {
-        competitorId,
-        status: 'error',
-        message,
-      };
+    if (syncStateMissingError) {
+      throw new Error(`Failed to persist sync failure state: ${syncStateMissingError.message}`);
     }
+
+    return {
+      competitorId,
+      status: blockedStatus === 'missing_user' ? 'skipped_remote_missing' : 'error',
+      message,
+    };
+  }
+
+  if (scoresError) {
+    const message = scoresError instanceof Error
+      ? scoresError.message
+      : 'Failed to fetch ODL scores';
+
+  const syncStateFailurePayload = {
+    synced_user_id: syncedUserId,
+    last_attempt_at: new Date().toISOString(),
+    last_result: 'failure' as const,
+    error_message: message.slice(0, 500),
+    last_login_at: lastLoginAt ?? existingSyncState?.last_login_at ?? null,
+  };
+
+    const { error: syncStateFailureError } = await statsClient
+      .from('game_platform_sync_state')
+      .upsert(syncStateFailurePayload);
+
+    if (syncStateFailureError) {
+      throw new Error(`Failed to persist sync failure state: ${syncStateFailureError.message}`);
+    }
+
+    const status = (scoresError as any)?.status;
+    if (typeof status === 'number' && status < 500) {
+      await updateCompetitorSyncError(supabase, competitorId, message);
+    }
+
+    return {
+      competitorId,
+      status: 'error',
+      message,
+    };
   }
 
   let flash: any = null;
@@ -1084,29 +390,12 @@ export async function syncCompetitorGameStats({
     }
   }
 
-  if (forceFlashCtfSync && flash && !ctfOnly) {
-    logger?.info?.(`Force refreshing Flash CTF data for ${syncedUserId}`);
-  }
-
-  if (forceFlashCtfSync && flash) {
-    await statsClient
-      .from('game_platform_challenge_solves')
-      .delete()
-      .eq('synced_user_id', syncedUserId)
-      .eq('source', 'flash_ctf');
-
-    await statsClient
-      .from('game_platform_flash_ctf_events')
-      .delete()
-      .eq('synced_user_id', syncedUserId);
-  }
-
   const normalizedScores = Array.isArray(scores) ? scores[0] : scores;
   const odlSolves = Array.isArray(normalizedScores?.challenge_solves)
     ? normalizedScores.challenge_solves
     : [];
 
-  const hasNewOdlSolves = !ctfOnly && odlSolves.length > 0;
+  const hasNewOdlSolves = odlSolves.length > 0;
 
   // Skip calculating totals here - handled by separate sweep job
   const lastActivityUnix = normalizedScores?.last_accessed_unix_timestamp ?? null;
@@ -1196,7 +485,7 @@ export async function syncCompetitorGameStats({
   const dedupedOdlSolveRows = dedupeSolveRowsByChallengeSolveId(odlSolveRows);
   const dedupedFlashSolveRows = dedupeSolveRowsByChallengeSolveId(flashSolveRows);
 
-  if (!ctfOnly && dedupedOdlSolveRows.length) {
+  if (dedupedOdlSolveRows.length) {
     const { error: upsertOdlError } = await statsClient
       .from('game_platform_challenge_solves')
       .upsert(dedupedOdlSolveRows, { onConflict: 'synced_user_id,challenge_solve_id' });
@@ -1250,13 +539,9 @@ export async function syncCompetitorGameStats({
 
   const syncStatePayload = {
     synced_user_id: syncedUserId,
-    last_odl_synced_at: ctfOnly
-      ? existingSyncState?.last_odl_synced_at ?? null
-      : new Date().toISOString(),
+    last_odl_synced_at: new Date().toISOString(),
     last_flash_ctf_synced_at: latestFlashStart,
-    last_remote_accessed_at: ctfOnly
-      ? existingSyncState?.last_remote_accessed_at ?? null
-      : lastActivity,
+    last_remote_accessed_at: lastActivity,
     last_attempt_at: new Date().toISOString(),
     last_result: 'success' as const,
     error_message: null as string | null,
@@ -1713,7 +998,6 @@ export async function syncAllCompetitorGameStats({
   logger,
   coachId,
   forceFullSync,
-  forceFlashCtfSync,
   batchSize,
   cursor,
   wave,
@@ -1819,7 +1103,7 @@ export async function syncAllCompetitorGameStats({
     const competitorsNeedingFlashSync = new Set<string>(); // competitor IDs that need Flash CTF sync
     const resolvedClient = await resolveClient(client, logger);
 
-    if (!forceFlashCtfSync && competitors && competitors.length > 0) {
+    if (competitors && competitors.length > 0) {
       const sentinelUser = competitors[0]; // Use first competitor as sentinel
 
       try {
@@ -1894,13 +1178,6 @@ export async function syncAllCompetitorGameStats({
       }
     }
 
-    const ctfOnly = Boolean(forceFlashCtfSync && !forceFullSync);
-
-    if (forceFlashCtfSync) {
-      hasNewFlashCtfEvent = true;
-      logger?.info?.('forceFlashCtfSync enabled - syncing Flash CTF for all competitors');
-    }
-
     const results: SyncCompetitorStatsResult[] = [];
 
     if (useWave && resolvedBatchSize) {
@@ -1923,8 +1200,6 @@ export async function syncAllCompetitorGameStats({
           dryRun,
           logger,
           globalAfterTimeUnix: globalAfterTime,
-          ctfOnly,
-          forceFlashCtfSync,
           skipFlashCtfSync: !shouldSyncFlash,
         });
         results.push(result);
@@ -1965,259 +1240,4 @@ export async function syncAllCompetitorGameStats({
       batchSize: useWave ? resolvedBatchSize : undefined,
     };
   }, logger);
-}
-
-type SyncAllTeamsParams = {
-  supabase: AnySupabaseClient;
-  client?: GamePlatformClient;
-  dryRun?: boolean | null;
-  logger?: { info?: (...args: any[]) => void; warn?: (...args: any[]) => void; error?: (...args: any[]) => void } | Console;
-  coachId?: string | null;
-  allowCoachProvisioning?: boolean;
-};
-
-type SyncTeamSummaryEntry = {
-  teamId: string;
-  status: SyncTeamResult['status'];
-  message?: string | null;
-};
-
-export async function syncAllTeamsWithGamePlatform({
-  supabase,
-  client,
-  dryRun,
-  logger,
-  coachId,
-  allowCoachProvisioning,
-}: SyncAllTeamsParams) {
-  const effectiveDryRun = isDryRunOverride(dryRun);
-
-  let teamQuery = supabase
-    .from('teams')
-    .select('id, coach_id, game_platform_id')
-    .not('game_platform_id', 'is', null);
-
-  if (coachId) {
-    teamQuery = teamQuery.eq('coach_id', coachId);
-  }
-
-  const { data: teams, error } = await teamQuery;
-
-  if (error) {
-    throw new Error(`Failed to list teams for roster sync: ${error.message}`);
-  }
-
-  const results: SyncTeamSummaryEntry[] = [];
-
-  for (const team of teams || []) {
-    try {
-      const result = await syncTeamWithGamePlatform({
-        supabase,
-        client,
-        teamId: team.id,
-        dryRun: effectiveDryRun,
-        logger,
-        allowCoachProvisioning,
-      });
-
-      results.push({
-        teamId: team.id,
-        status: result.status,
-        message: result.status === 'synced' ? null : (result as any)?.message ?? null,
-      });
-    } catch (err: any) {
-      logger?.warn?.('Failed to sync team during roster reconciliation', { teamId: team.id, error: err });
-      results.push({
-        teamId: team.id,
-        status: 'error',
-        message: err?.message ?? 'Unknown sync error',
-      });
-    }
-  }
-
-  return {
-    total: teams?.length ?? 0,
-    synced: results.filter((r) => r.status === 'synced').length,
-    skipped: results.filter((r) => r.status !== 'synced').length,
-    results,
-  };
-}
-
-export async function refreshGamePlatformProfiles({
-  supabase,
-  client,
-  dryRun,
-  logger,
-  coachId,
-}: RefreshGamePlatformProfilesParams): Promise<RefreshGamePlatformProfilesSummary> {
-  const effectiveDryRun = isDryRunOverride(dryRun);
-  const resolvedClient = await resolveClient(client, logger);
-  const statsClient: AnySupabaseClient = (DB_SUPABASE_URL && DB_SUPABASE_PUBLISHABLE_KEY)
-    ? getServiceRoleSupabaseClient()
-    : supabase;
-
-  let competitorQuery = supabase
-    .from('competitors')
-    .select('id, coach_id, game_platform_id')
-    .order('id', { ascending: true });
-
-  if (coachId) {
-    competitorQuery = competitorQuery.eq('coach_id', coachId);
-  }
-
-  const { data: competitors, error } = await competitorQuery;
-  if (error) {
-    throw new Error(`Failed to list competitors for profile refresh: ${error.message}`);
-  }
-
-  const competitorIds = (competitors || []).map((c: any) => c.id);
-  let profileMappings: Array<{
-    competitor_id: string | null;
-    synced_user_id: string | null;
-    metactf_user_id: number | null;
-    metactf_username: string | null;
-    status: GamePlatformSyncStatus;
-  }> = [];
-
-  if (competitorIds.length) {
-    const { data: mappingData, error: mappingError } = await supabase
-      .from('game_platform_profiles')
-      .select('competitor_id, synced_user_id, metactf_user_id, metactf_username, status')
-      .in('competitor_id', competitorIds);
-    if (mappingError) {
-      throw new Error(`Failed to load game platform profiles: ${mappingError.message}`);
-    }
-    profileMappings = mappingData || [];
-  }
-
-  const mappingByCompetitorId = new Map<string, typeof profileMappings[number]>();
-  for (const mapping of profileMappings) {
-    if (mapping.competitor_id) {
-      mappingByCompetitorId.set(mapping.competitor_id, mapping);
-    }
-  }
-
-  const syncedUserIds = (competitors || [])
-    .map((competitor: any) => {
-      const mapping = mappingByCompetitorId.get(competitor.id);
-      return competitor.game_platform_id || mapping?.synced_user_id || null;
-    })
-    .filter((value): value is string => Boolean(value));
-
-  const uniqueSyncedUserIds = Array.from(new Set(syncedUserIds));
-  const syncStateByUserId = new Map<string, { last_login_at: string | null }>();
-  if (uniqueSyncedUserIds.length) {
-    const { data: syncStateData, error: syncStateError } = await statsClient
-      .from('game_platform_sync_state')
-      .select('synced_user_id, last_login_at')
-      .in('synced_user_id', uniqueSyncedUserIds);
-    if (syncStateError) {
-      throw new Error(`Failed to load sync state for profile refresh: ${syncStateError.message}`);
-    }
-    for (const state of syncStateData || []) {
-      if (state?.synced_user_id) {
-        syncStateByUserId.set(state.synced_user_id, { last_login_at: state.last_login_at ?? null });
-      }
-    }
-  }
-
-  const results: RefreshGamePlatformProfilesSummary['results'] = [];
-  let refreshed = 0;
-  let skipped = 0;
-  let failed = 0;
-
-  for (const competitor of competitors || []) {
-    const mapping = mappingByCompetitorId.get(competitor.id);
-    const syncedUserId = competitor.game_platform_id || mapping?.synced_user_id || null;
-
-    if (!syncedUserId) {
-      skipped += 1;
-      results.push({
-        competitorId: competitor.id,
-        syncedUserId: null,
-        status: 'skipped_no_platform_id',
-      });
-      continue;
-    }
-
-    if (effectiveDryRun) {
-      results.push({
-        competitorId: competitor.id,
-        syncedUserId,
-        status: 'dry-run',
-      });
-      continue;
-    }
-
-    const existingSyncState = syncStateByUserId.get(syncedUserId) ?? null;
-    let lastLoginAt: string | null = existingSyncState?.last_login_at ?? null;
-
-    try {
-      const user = await resolvedClient.getUser({ syned_user_id: syncedUserId });
-      const lastLoginUnix = (user as any)?.last_login_unix_timestamp;
-      if (typeof lastLoginUnix === 'number') {
-        lastLoginAt = new Date(lastLoginUnix * 1000).toISOString();
-      }
-
-      const status = normalizeSyncStatus((user as any)?.metactf_user_status);
-      const shouldPromote = Boolean(lastLoginAt && (mapping?.status ?? status) === 'user_created');
-      const nextStatus: GamePlatformSyncStatus = shouldPromote ? 'approved' : status;
-
-      await upsertGamePlatformProfile(supabase, {
-        competitorId: competitor.id,
-        metactfRole: 'user',
-        syncedUserId,
-        metactfUserId: (user as any)?.metactf_user_id ?? mapping?.metactf_user_id ?? null,
-        metactfUsername: (user as any)?.metactf_username ?? mapping?.metactf_username ?? null,
-        status: nextStatus,
-        syncError: null,
-      });
-
-      await statsClient
-        .from('game_platform_sync_state')
-        .upsert({
-          synced_user_id: syncedUserId,
-          last_login_at: lastLoginAt ?? existingSyncState?.last_login_at ?? null,
-          last_attempt_at: new Date().toISOString(),
-          last_result: 'success',
-          error_message: null,
-        });
-
-      refreshed += 1;
-      results.push({
-        competitorId: competitor.id,
-        syncedUserId,
-        status: 'refreshed',
-      });
-    } catch (err: any) {
-      failed += 1;
-      const message = err?.message ?? 'Failed to refresh profile';
-      logger?.warn?.('Failed to refresh game platform profile', { competitorId: competitor.id, error: err });
-
-      await statsClient
-        .from('game_platform_sync_state')
-        .upsert({
-          synced_user_id: syncedUserId,
-          last_login_at: lastLoginAt ?? existingSyncState?.last_login_at ?? null,
-          last_attempt_at: new Date().toISOString(),
-          last_result: 'failure',
-          error_message: message.slice(0, 500),
-        });
-
-      results.push({
-        competitorId: competitor.id,
-        syncedUserId,
-        status: 'error',
-        message,
-      });
-    }
-  }
-
-  return {
-    total: competitors?.length ?? 0,
-    refreshed,
-    skipped,
-    failed,
-    results,
-  };
 }

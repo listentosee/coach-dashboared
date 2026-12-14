@@ -21,6 +21,7 @@ function makeJob(overrides?: Partial<JobRecord<'competitor_announcement_dispatch
     createdAt: new Date(),
     updatedAt: new Date(),
     completedAt: null,
+    isRecurring: false,
     ...overrides,
   };
 }

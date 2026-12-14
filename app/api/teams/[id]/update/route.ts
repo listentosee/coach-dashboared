@@ -7,7 +7,6 @@ import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
-import { syncTeamWithGamePlatform } from '@/lib/integrations/game-platform/service';
 
 const updateTeamSchema = z.object({
   name: z.string().min(1).optional(),
@@ -74,20 +73,7 @@ export const PUT = apiHandler(async (
       return apiError('INTERNAL_ERROR', "Failed to update team", 500);
     }
 
-    let gamePlatformSync: Awaited<ReturnType<typeof syncTeamWithGamePlatform>> | { error: string } | null = null;
-    if (roster.actor !== 'assistant') {
-      try {
-        gamePlatformSync = await syncTeamWithGamePlatform({
-          supabase,
-          teamId,
-        });
-      } catch {
-        logger.error('Game Platform team sync failed after update');
-        gamePlatformSync = { error: 'Could not sync the team with Game Platform' };
-      }
-    }
-
-    return NextResponse.json(success({ team, gamePlatformSync }));
+    return NextResponse.json(success({ team }));
   } catch (error) {
     if (error instanceof ApiException || error instanceof z.ZodError) throw error;
     logger.error('Error in team update:');

@@ -11,7 +11,6 @@ import { deriveDivisionFromGrade } from '@/lib/utils/competitor-division'
 import { AuditLogger } from '@/lib/audit/audit-logger';
 import { logger } from '@/lib/logging/safe-logger';
 import { assertEmailsUnique, EmailConflictError } from '@/lib/validation/email-uniqueness';
-import { enqueueJob } from '@/lib/jobs/queue';
 
 const importSchema = z.object({
   rows: z.array(z.unknown()).default([]),
@@ -82,7 +81,6 @@ export const POST = apiHandler(async (req: NextRequest) => {
 
     let inserted = 0, updated = 0, skipped = 0, errors = 0, duplicates = 0
     const errorDetails: Array<{ row: number; error: string }> = []
-    const autoOnboardIds: string[] = []
     const fieldCoverage: Record<string, number> = {}
     const statusCounts: Record<string, number> = {}
 
@@ -226,14 +224,11 @@ export const POST = apiHandler(async (req: NextRequest) => {
             })
             .eq('id', existingId)
             .eq('coach_id', coachId)
-            .select('id, status, game_platform_id')
+            .select('id, status')
             .single()
           if (updErr) throw updErr
           const status = updatedRow.status ?? 'pending'
           statusCounts[status] = (statusCounts[status] ?? 0) + 1
-          if (status === 'profile' && !updatedRow.game_platform_id) {
-            autoOnboardIds.push(updatedRow.id)
-          }
           updated++
           continue
         }
@@ -261,14 +256,11 @@ export const POST = apiHandler(async (req: NextRequest) => {
             ...candidate,
             is_active: true,
           })
-          .select('id, status, game_platform_id')
+          .select('id, status')
           .single()
         if (insErr) throw insErr
         const status = insertedRow.status ?? 'pending'
         statusCounts[status] = (statusCounts[status] ?? 0) + 1
-        if (insertedRow?.status === 'profile' && !insertedRow.game_platform_id) {
-          autoOnboardIds.push(insertedRow.id)
-        }
         inserted++
       } catch (e) {
         errors++
@@ -288,23 +280,6 @@ export const POST = apiHandler(async (req: NextRequest) => {
       fieldCoverage,
       statusBreakdown: statusCounts,
     });
-
-    if (autoOnboardIds.length > 0) {
-      try {
-        await enqueueJob({
-          taskType: 'game_platform_onboard_competitors',
-          payload: {
-            competitorIds: autoOnboardIds,
-            coachId,
-            ...(user.id !== coachId && { initiatedByUserId: user.id }),
-            onlyActive: true,
-            source: 'bulk_import',
-          },
-        });
-      } catch (enqueueError) {
-        logger.error('Failed to enqueue bulk import onboarding job');
-      }
-    }
 
     return NextResponse.json(success({
       inserted,

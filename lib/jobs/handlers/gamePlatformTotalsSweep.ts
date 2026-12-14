@@ -12,7 +12,6 @@ export const handleGamePlatformTotalsSweep: JobHandler<'game_platform_totals_swe
     batchSize: payload.batchSize ?? 100,
     forceAll: payload.forceAll ?? false,
     cursor: payload.cursor ?? null,
-    logger: logger ?? console,
   });
 
   if (payload.forceAll && result?.nextCursor) {

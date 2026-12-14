@@ -19,12 +19,6 @@ const MAX_BATCH_SIZE = 200;
 const RUN_LIMIT_MS = 120_000;
 const MAX_FLASH_FAILURES_IN_A_ROW = 3;
 
-interface ServiceOptions {
-  supabase: AnySupabaseClient;
-  dryRun?: boolean;
-  logger?: Pick<Console, 'error' | 'warn' | 'info' | 'debug'>;
-}
-
 export interface SyncCursor {
   createdAt: string;
   id: string;
@@ -248,297 +242,102 @@ export async function syncStudentScores({ supabase, skillbit, flash, student, fo
   return { ...result, status: wroteRows ? 'synced' : 'skipped_no_new_data', code: flashCode };
 }
 
-async function getOrCreateStatsRow(
-  supabase: AnySupabaseClient,
-  competitorId: string,
-) {
-  const { data, error } = await supabase
-    .from('game_platform_stats')
-    .select('id')
-    .eq('competitor_id', competitorId)
-    .maybeSingle();
-
-  if (error) {
-    throw new Error(`Failed to load existing stats row: ${error.message}`);
-  }
-
-  return data;
+interface StudentTotals {
+  synced_user_id: string;
+  challenges_completed: number;
+  total_score: number;
+  monthly_ctf_challenges: number;
+  last_activity: string | null;
 }
 
-export interface RefreshCompetitorTotalsParams extends ServiceOptions {
-  competitorId: string;
-  syncedUserId: string;
-}
-
-export async function refreshCompetitorTotals({
-  supabase,
-  competitorId,
-  syncedUserId,
-  dryRun,
-  logger,
-}: RefreshCompetitorTotalsParams): Promise<void> {
-  const effectiveDryRun = isDryRun(dryRun);
-
-  if (effectiveDryRun) {
-    logger?.info?.(`[DRY RUN] Would refresh totals for ${syncedUserId}`);
-    return;
+/** Rebuilds the stored totals from the stored solves. The database adds them up, so no row cap applies. */
+export async function refreshStudentTotals({ supabase, students }: {
+  supabase: AnySupabaseClient;
+  students: Array<{ competitorId: string; syncedUserId: string }>;
+}): Promise<Array<{ syncedUserId: string; status: 'success' | 'failed' }>> {
+  if (!students.length) return [];
+  const [totals, stats] = await Promise.all([
+    supabase.rpc('get_game_platform_totals', { p_synced_user_ids: students.map((student) => student.syncedUserId) }),
+    supabase.from('game_platform_stats').select('id, competitor_id').in('competitor_id', students.map((student) => student.competitorId)),
+  ]);
+  if (totals.error || stats.error) {
+    safeLogger.error('Game platform totals could not be read', { students: students.length });
+    return students.map(({ syncedUserId }) => ({ syncedUserId, status: 'failed' }));
   }
+  const totalsByUser = new Map(((totals.data ?? []) as StudentTotals[]).map((row) => [row.synced_user_id, row]));
+  const statsByStudent = new Map((stats.data ?? []).map((row) => [row.competitor_id, row.id]));
 
-  const statsClient = supabase;
-
-  const { data: solveRows, error: solveError } = await statsClient
-    .from('game_platform_challenge_solves')
-    .select('challenge_points, solved_at')
-    .eq('synced_user_id', syncedUserId);
-
-  if (solveError) {
-    throw new Error(`Failed to load challenge solves for totals refresh: ${solveError.message}`);
-  }
-
-  const totalChallenges = solveRows?.length ?? 0;
-  const totalPoints = (solveRows || []).reduce((sum, row) => sum + (row.challenge_points ?? 0), 0);
-  const lastSolveAt = (solveRows || []).reduce<string | null>((latest, row) => {
-    if (!row.solved_at) return latest;
-    if (!latest || row.solved_at > latest) return row.solved_at;
-    return latest;
-  }, null);
-
-  const { data: flashRows, error: flashError } = await statsClient
-    .from('game_platform_flash_ctf_events')
-    .select('challenges_solved, started_at')
-    .eq('synced_user_id', syncedUserId);
-
-  if (flashError) {
-    throw new Error(`Failed to load Flash CTF events for totals refresh: ${flashError.message}`);
-  }
-
-  const monthlyCtfChallenges = (flashRows || []).reduce(
-    (sum, row) => sum + (row.challenges_solved ?? 0),
-    0,
-  );
-  const lastFlashAt = (flashRows || []).reduce<string | null>((latest, row) => {
-    if (!row.started_at) return latest;
-    if (!latest || row.started_at > latest) return row.started_at;
-    return latest;
-  }, null);
-
-  // Update totals in game_platform_stats
-  const existing = await getOrCreateStatsRow(statsClient, competitorId);
-
-  const lastActivity = lastSolveAt && lastFlashAt
-    ? (lastSolveAt > lastFlashAt ? lastSolveAt : lastFlashAt)
-    : (lastSolveAt ?? lastFlashAt ?? null);
-
-  const totalsPayload: any = {
-    challenges_completed: totalChallenges,
-    monthly_ctf_challenges: monthlyCtfChallenges,
-    total_score: totalPoints,
-    last_activity: lastActivity,
-    updated_at: new Date().toISOString(),
-  };
-
-  if (existing?.id) {
-    const { error: updateError } = await statsClient
-      .from('game_platform_stats')
-      .update(totalsPayload)
-      .eq('id', existing.id);
-    if (updateError) {
-      throw new Error(`Failed to update totals: ${updateError.message}`);
+  const results: Array<{ syncedUserId: string; status: 'success' | 'failed' }> = [];
+  for (const { competitorId, syncedUserId } of students) {
+    const row = totalsByUser.get(syncedUserId);
+    const values = row && {
+      challenges_completed: row.challenges_completed,
+      monthly_ctf_challenges: row.monthly_ctf_challenges,
+      total_score: row.total_score,
+      last_activity: row.last_activity,
+      updated_at: new Date().toISOString(),
+    };
+    const statsId = statsByStudent.get(competitorId);
+    const table = supabase.from('game_platform_stats');
+    const written = values && await (statsId
+      ? table.update(values).eq('id', statsId)
+      : table.insert({ competitor_id: competitorId, ...values }));
+    if (!written || written.error) {
+      safeLogger.error('Game platform totals could not be saved', { competitorId });
+      results.push({ syncedUserId, status: 'failed' });
+      continue;
     }
-  } else {
-    const { error: insertError } = await statsClient
-      .from('game_platform_stats')
-      .insert({
-        competitor_id: competitorId,
-        ...totalsPayload,
-      });
-    if (insertError) {
-      throw new Error(`Failed to insert totals: ${insertError.message}`);
-    }
+    // A flag that stays set only repeats this work.
+    const { error } = await supabase.from('game_platform_sync_state')
+      .update({ needs_totals_refresh: false }).eq('synced_user_id', syncedUserId);
+    if (error) safeLogger.warn('Game platform totals flag could not be cleared', { competitorId });
+    results.push({ syncedUserId, status: 'success' });
   }
-
-  // Clear the refresh flag on success
-  const { error: clearFlagError } = await statsClient
-    .from('game_platform_sync_state')
-    .update({ needs_totals_refresh: false })
-    .eq('synced_user_id', syncedUserId);
-
-  if (clearFlagError) {
-    logger?.warn?.(`Failed to clear totals refresh flag for ${syncedUserId}`, { error: clearFlagError });
-  }
-
-  logger?.info?.(`Refreshed totals for ${syncedUserId} from local solves: ${totalChallenges} challenges, ${totalPoints} points`);
+  return results;
 }
 
-export interface SweepPendingTotalsRefreshParams extends ServiceOptions {
+/** Refreshes flagged students, or with forceAll every linked student in ID order. */
+export async function sweepPendingTotalsRefresh({
+  supabase, dryRun, coachId, batchSize = 100, forceAll = false, cursor = null,
+}: {
+  supabase: AnySupabaseClient;
+  dryRun?: boolean;
   coachId?: string | null;
   batchSize?: number;
   forceAll?: boolean;
   cursor?: { id: string } | null;
-}
-
-export async function sweepPendingTotalsRefresh({
-  supabase,
-  dryRun,
-  logger,
-  coachId,
-  batchSize = 100,
-  forceAll = false,
-  cursor = null,
-}: SweepPendingTotalsRefreshParams) {
-  const effectiveDryRun = isDryRun(dryRun);
-  const statsClient = supabase;
+}) {
+  let query = supabase.from('competitors').select('id, game_platform_id');
+  let total: number | null = null;
 
   if (forceAll) {
-    let competitorQuery = supabase
-      .from('competitors')
-      .select('id, game_platform_id')
-      .not('game_platform_id', 'is', null)
-      .order('id', { ascending: true })
-      .limit(batchSize);
-
-    if (coachId) {
-      competitorQuery = competitorQuery.eq('coach_id', coachId);
-    }
-
-    if (cursor?.id) {
-      competitorQuery = competitorQuery.gt('id', cursor.id);
-    }
-
-    const { data: competitors, error: competitorError } = await competitorQuery;
-    if (competitorError) {
-      throw new Error(`Failed to load competitors for force totals sweep: ${competitorError.message}`);
-    }
-
-    if (!competitors || competitors.length === 0) {
-      logger?.info?.('No competitors found for force totals sweep');
-      return {
-        total: 0,
-        refreshed: 0,
-        failed: 0,
-        results: [],
-        nextCursor: null as { id: string } | null,
-      };
-    }
-
-    const results: Array<{ syncedUserId: string; status: 'success' | 'failed'; error?: string }> = [];
-    let refreshed = 0;
-    let failed = 0;
-
-    for (const competitor of competitors) {
-      if (!competitor.game_platform_id) continue;
-      try {
-        await refreshCompetitorTotals({
-          supabase,
-                  competitorId: competitor.id,
-          syncedUserId: competitor.game_platform_id,
-          dryRun: effectiveDryRun,
-          logger,
-        });
-        results.push({ syncedUserId: competitor.game_platform_id, status: 'success' });
-        refreshed++;
-      } catch (err: any) {
-        logger?.error?.(`Failed to refresh totals for ${competitor.game_platform_id}`, { error: err });
-        results.push({
-          syncedUserId: competitor.game_platform_id,
-          status: 'failed',
-          error: err?.message ?? 'Unknown error',
-        });
-        failed++;
-      }
-    }
-
-    const last = competitors[competitors.length - 1];
-    const nextCursor = competitors.length >= batchSize && last?.id ? { id: last.id as string } : null;
-
-    return {
-      total: competitors.length,
-      refreshed,
-      failed,
-      results,
-      nextCursor,
-    };
+    query = query.not('game_platform_id', 'is', null).order('id', { ascending: true }).limit(batchSize);
+    if (cursor?.id) query = query.gt('id', cursor.id);
+  } else {
+    const { data, error } = await supabase.from('game_platform_sync_state')
+      .select('synced_user_id').eq('needs_totals_refresh', true).limit(batchSize);
+    if (error) throw new Error('Could not load the pending totals');
+    const pending = (data ?? []).map((state) => state.synced_user_id);
+    if (!pending.length) return { total: 0, refreshed: 0, failed: 0, results: [], nextCursor: null };
+    total = pending.length;
+    query = query.in('game_platform_id', pending);
   }
+  if (coachId) query = query.eq('coach_id', coachId);
 
-  // Find all competitors needing totals refresh
-  let pendingQuery = statsClient
-    .from('game_platform_sync_state')
-    .select('synced_user_id')
-    .eq('needs_totals_refresh', true)
-    .limit(batchSize);
+  const { data, error } = await query;
+  if (error) throw new Error('Could not load students for the totals refresh');
+  const competitors = (data ?? []) as Array<{ id: string; game_platform_id: string }>;
 
-  const { data: pendingStates, error: queryError } = await pendingQuery;
-
-  if (queryError) {
-    throw new Error(`Failed to query pending totals refresh: ${queryError.message}`);
-  }
-
-  const pendingUserIds = (pendingStates || []).map(s => s.synced_user_id);
-
-  if (pendingUserIds.length === 0) {
-    logger?.info?.('No competitors need totals refresh');
-    return {
-      total: 0,
-      refreshed: 0,
-      failed: 0,
-      results: [],
-      nextCursor: null as { id: string } | null,
-    };
-  }
-
-  logger?.info?.(`Found ${pendingUserIds.length} competitors needing totals refresh`);
-
-  // Map synced_user_id back to competitor_id
-  let competitorQuery = supabase
-    .from('competitors')
-    .select('id, game_platform_id')
-    .in('game_platform_id', pendingUserIds);
-
-  if (coachId) {
-    competitorQuery = competitorQuery.eq('coach_id', coachId);
-  }
-
-  const { data: competitors, error: competitorError } = await competitorQuery;
-
-  if (competitorError) {
-    throw new Error(`Failed to load competitors for refresh: ${competitorError.message}`);
-  }
-
-  const results: Array<{ syncedUserId: string; status: 'success' | 'failed'; error?: string }> = [];
-  let refreshed = 0;
-  let failed = 0;
-
-  for (const competitor of competitors || []) {
-    if (!competitor.game_platform_id) continue;
-
-    try {
-      await refreshCompetitorTotals({
-        supabase,
-              competitorId: competitor.id,
-        syncedUserId: competitor.game_platform_id,
-        dryRun: effectiveDryRun,
-        logger,
-      });
-      results.push({ syncedUserId: competitor.game_platform_id, status: 'success' });
-      refreshed++;
-    } catch (err: any) {
-      logger?.error?.(`Failed to refresh totals for ${competitor.game_platform_id}`, { error: err });
-      results.push({
-        syncedUserId: competitor.game_platform_id,
-        status: 'failed',
-        error: err?.message ?? 'Unknown error',
-      });
-      failed++;
-      // Continue processing other competitors even if one fails
-    }
-  }
-
+  const results = isDryRun(dryRun) ? [] : await refreshStudentTotals({
+    supabase, students: competitors.map((student) => ({ competitorId: student.id, syncedUserId: student.game_platform_id })),
+  });
+  const last = competitors[competitors.length - 1];
   return {
-    total: pendingUserIds.length,
-    refreshed,
-    failed,
+    total: total ?? competitors.length,
+    refreshed: results.filter(({ status }) => status === 'success').length,
+    failed: results.filter(({ status }) => status === 'failed').length,
     results,
-    nextCursor: null as { id: string } | null,
+    nextCursor: forceAll && last && competitors.length >= batchSize ? { id: last.id } : null,
   };
 }
 

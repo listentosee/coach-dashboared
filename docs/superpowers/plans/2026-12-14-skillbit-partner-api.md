@@ -463,7 +463,7 @@ export function dedupeSolveRows<T extends { source: string; event_key: string; c
 
 **Contract preservation:** the meaning of each total; the `forceAll` cursor; only this code clears `needs_totals_refresh`.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `352bd91`
 
 - [ ] **Step 1: Write the failing tests.** `'asks once for the whole batch'` — one `rpc('get_game_platform_totals', { p_synced_user_ids: [a, b] })`, no select on the solves or events tables. `'updates an existing stats row and inserts a missing one'`. `'clears the flag only after the stats write succeeds'` — the failed student keeps it and the other is cleared. `'marks every student failed and clears no flag when the function fails'`.
 - [ ] **Step 2:** Run. Expected: FAIL.

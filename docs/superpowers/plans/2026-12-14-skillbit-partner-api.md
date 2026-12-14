@@ -161,7 +161,7 @@ grep -rnE "syncTeamWithGamePlatform|deleteTeamFromGamePlatform|syncAllTeamsWithG
 
 **Contract preservation:** the database writes, audit rows, status codes and messages of every team and roster route; the assistant's 403 on deleting a linked team (`app/api/teams/[id]/route.ts` 49–66); the `game_platform_onboarding_email` column, which certificates and announcements use.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `5eaf0b0`
 
 - [ ] **Step 1: Change the tests first.**
   - Each team route test: for a head coach and an admin, assert the local write and the audit row, and that the body has no `gamePlatformSync` or `competitorOnboarding` key. Remove the service mocks.

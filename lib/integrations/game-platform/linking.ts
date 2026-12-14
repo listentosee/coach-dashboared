@@ -13,9 +13,6 @@ import type { SkillbitClient, SkillbitMember } from './skillbit-client';
 import type { SyncCode } from './sync-codes';
 
 const PAGE_SIZE = 1_000;
-const STUDENT_COLUMNS = 'id, game_handle, game_platform_id, game_platform_sync_error, status, is_18_or_over, email_school, grade, '
-  + 'gender, race, ethnicity, level_of_technology, years_competing, parent_name, parent_email, media_release_date, participation_agreement_date';
-
 type StudentMapping = Pick<GamePlatformProfileRecord,
   'competitor_id' | 'synced_user_id' | 'metactf_role' | 'metactf_user_id' | 'sync_error'>;
 interface Student {
@@ -122,7 +119,8 @@ export async function linkStudents({ supabase, client }: { supabase: AnySupabase
 
   // Everything is read before the first write.
   const students = await readAll<Student>((from, to) => supabase.from('competitors')
-    .select(STUDENT_COLUMNS).not('game_handle', 'is', null).order('id').range(from, to));
+    .select('id, game_handle, game_platform_id, game_platform_sync_error, status, is_18_or_over, email_school, grade, gender, race, ethnicity, level_of_technology, years_competing, parent_name, parent_email, media_release_date, participation_agreement_date')
+    .not('game_handle', 'is', null).order('id').range(from, to));
   const mappings = await readAll<StudentMapping>((from, to) => supabase.from('game_platform_profiles')
     .select('competitor_id, synced_user_id, metactf_role, metactf_user_id, sync_error')
     .not('competitor_id', 'is', null).order('id').range(from, to));

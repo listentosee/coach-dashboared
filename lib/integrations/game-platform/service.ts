@@ -136,13 +136,19 @@ function flashRows(student: SyncStudent, progress: FlashCtfProgress | null) {
   return { events: [...new Map(events.map((event) => [event.event_id, event])).values()], solves: dedupeSolveRows(solves) };
 }
 
-async function upsertRows(supabase: AnySupabaseClient, table: string, rows: object[], onConflict: string): Promise<boolean> {
+const SOLVE_KEY = 'synced_user_id,source,event_key,challenge_solve_id';
+
+async function saveSolves(supabase: AnySupabaseClient, rows: object[]): Promise<boolean> {
   if (!rows.length) return true;
-  const { error } = await supabase.from(table).upsert(rows, { onConflict });
+  const { error } = await supabase.from('game_platform_challenge_solves').upsert(rows, { onConflict: SOLVE_KEY });
   return !error;
 }
 
-const SOLVE_KEY = 'synced_user_id,source,event_key,challenge_solve_id';
+async function saveFlashEvents(supabase: AnySupabaseClient, rows: object[]): Promise<boolean> {
+  if (!rows.length) return true;
+  const { error } = await supabase.from('game_platform_flash_ctf_events').upsert(rows, { onConflict: 'synced_user_id,event_id' });
+  return !error;
+}
 
 /** A refused key or a long rate limit fails every later call too, so it stops the whole run. */
 function stopsTheRun(error: unknown): boolean {
@@ -197,9 +203,9 @@ export async function syncStudentScores({ supabase, skillbit, flash, student, fo
   const labsRows = activity ? labsSolveRows(student, activity, writeAfter) : [];
   const flashCtf = flashRows(student, progress);
 
-  const labsWritten = await upsertRows(supabase, 'game_platform_challenge_solves', labsRows, SOLVE_KEY);
-  const flashWritten = await upsertRows(supabase, 'game_platform_challenge_solves', flashCtf.solves, SOLVE_KEY)
-    && await upsertRows(supabase, 'game_platform_flash_ctf_events', flashCtf.events, 'synced_user_id,event_id');
+  const labsWritten = await saveSolves(supabase, labsRows);
+  const flashWritten = await saveSolves(supabase, flashCtf.solves)
+    && await saveFlashEvents(supabase, flashCtf.events);
 
   // A mismatch stays until linking sees the numbers agree again.
   const hasMismatch = student.syncError === ('skillbit_identity_mismatch' satisfies SyncCode);

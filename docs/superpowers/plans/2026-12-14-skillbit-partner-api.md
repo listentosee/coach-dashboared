@@ -411,7 +411,7 @@ export function dedupeSolveRows<T extends { source: string; event_key: string; c
 
 **Contract preservation:** `sync-run.ts`; the cursor order `(created_at, id)`; one student's failure never stops the batch; the category labels of `normalizeChallengeCategoryLabel`; Flash CTF event IDs `<name>:<start seconds>`, so stored events keep their identity.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `c555544`
 
 - [ ] **Step 1: Write the failing per-student tests** (`student-sync.test.ts`, fixed clock).
   - `'writes Labs solves with the spec's values'` — the stored row equals the §5.1 table: `source: 'odl'`, `event_key: ''`, "Web Exploitation" kept, an empty category stored as `Other`, an empty name stored as null.

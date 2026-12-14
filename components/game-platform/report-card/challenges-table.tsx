@@ -25,7 +25,7 @@ import { supabase } from '@/lib/supabase/client';
 interface Challenge {
   id: string;
   solvedAt: string;
-  title: string;
+  title: string | null;
   category: string;
   source: string;
   points: number;
@@ -259,7 +259,7 @@ export default function ChallengesTable({ challenges }: Props) {
                   {formatDistanceToNow(new Date(challenge.solvedAt), { addSuffix: true })}
                 </TableCell>
                 <TableCell className="font-medium max-w-xs truncate">
-                  {challenge.title}
+                  {challenge.title?.trim() || 'Unknown Challenge'}
                 </TableCell>
                 <TableCell>
                   <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium bg-blue-100 text-blue-800 capitalize">

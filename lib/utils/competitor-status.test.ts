@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateCompetitorStatus } from './competitor-status';
+import { calculateCompetitorStatus, COMPETITOR_ACTION_HINTS, COMPETITOR_STATUS_HINTS } from './competitor-status';
 
 const readyProfile = {
   grade: '12',
@@ -39,4 +39,13 @@ describe('calculateCompetitorStatus', () => {
   ])('derives the existing result for %s', (_label, competitor, expected) => {
     expect(calculateCompetitorStatus(competitor)).toBe(expected);
   });
+});
+
+it('describes game registration as the student entering the game', () => {
+  const profile = 'Profile complete. They join the game platform when they first enter the game.';
+  expect(COMPETITOR_STATUS_HINTS.profile).toBe(profile);
+  expect(COMPETITOR_STATUS_HINTS.compliance).toBe(profile);
+  expect(COMPETITOR_ACTION_HINTS.gameRegistered).toBe('On the game platform. They have entered the game.');
+  expect(COMPETITOR_ACTION_HINTS.gameWaiting)
+    .toBe('Not on the game platform yet. They join when they first enter the game from their student dashboard.');
 });

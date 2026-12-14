@@ -186,7 +186,7 @@ describe('game-platform report-card projection', () => {
       expect(body.competitor).toMatchObject({
         gamePlatformSynced: false,
         syncStatus: unverifiedMapping?.status ?? null,
-        syncError: unverifiedMapping?.sync_error ?? null,
+        syncError: unverifiedMapping ? 'The last score update failed. It will try again.' : null,
         lastSynced: competitor.game_platform_synced_at,
       });
       expect(body.summary).toEqual({
@@ -220,5 +220,24 @@ describe('game-platform report-card projection', () => {
 
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Failed to load report activity" } });
+  });
+
+  it('turns a stored error code into its sentence', async () => {
+    mocks.getGamePlatformProfile.mockResolvedValue({ ...mapping, sync_error: 'skillbit_user_missing' });
+
+    const { data: body } = await (await route()).json();
+
+    expect(body.competitor.syncError).toBe("SkillBit can't find this student's account. Contact the program team.");
+  });
+
+  it("counts SkillBit's category names as explored", async () => {
+    const solves = ['Web Exploitation', 'Reconnaissance'].map((challenge_category, n) => ({ ...solve, id: n, challenge_category }));
+    mocks.rpc.mockResolvedValue({ data: { solves, events: [] }, error: null });
+
+    const { data: body } = await (await route()).json();
+
+    const message = body.insights.map((insight: { message: string }) => insight.message).find((text: string) => text.includes('not yet explored'));
+    expect(message).toContain('7 domains not yet explored');
+    expect(message).not.toMatch(/Web|Osint/);
   });
 });

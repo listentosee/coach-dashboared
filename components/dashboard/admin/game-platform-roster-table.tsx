@@ -21,7 +21,6 @@ export interface GamePlatformRosterRow {
   last_result: string | null;
   last_attempt_at: string | null;
   last_accessed_at: string | null;
-  last_login_at: string | null;
   error_message: string | null;
 }
 
@@ -63,7 +62,6 @@ const CSV_COLUMNS: Array<{ header: string; key: keyof GamePlatformRosterRow }> =
   { header: 'Last Result', key: 'last_result' },
   { header: 'Last Attempt', key: 'last_attempt_at' },
   { header: 'Last Activity', key: 'last_accessed_at' },
-  { header: 'Last Login', key: 'last_login_at' },
   { header: 'Error Message', key: 'error_message' },
 ];
 
@@ -157,20 +155,6 @@ export function GamePlatformRosterTable({ rows, coachLabel }: { rows: GamePlatfo
         return lastAccessed ? (
           <div className="text-sm text-meta-light">
             {formatDate(lastAccessed)}
-          </div>
-        ) : (
-          <Badge className="bg-slate-600/40 text-slate-200">Never</Badge>
-        );
-      },
-    },
-    {
-      accessorKey: "last_login_at",
-      header: sortHeader("Last Login"),
-      cell: ({ row }) => {
-        const lastLogin = row.original.last_login_at;
-        return lastLogin ? (
-          <div className="text-sm text-meta-light">
-            {formatDate(lastLogin)}
           </div>
         ) : (
           <Badge className="bg-slate-600/40 text-slate-200">Never</Badge>

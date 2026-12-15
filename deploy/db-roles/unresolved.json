@@ -369,15 +369,6 @@
     "proof": "The literal owner branches are competitors and profiles. The Phase 1 profile caller supplies competitor; verify both model branches against the coach_app game_handle grants and owner-binding trigger."
   },
   {
-    "path": "lib/integrations/game-platform/service.ts",
-    "line": 852,
-    "column": 45,
-    "issue": "embedded-relation",
-    "owner": "Game Platform integration maintainer",
-    "disposition": "pending",
-    "proof": "Resolve aliases and foreign-key hints against pg_constraint and the deployed PostgREST schema, then verify only the selected fields and RLS are granted."
-  },
-  {
     "path": "lib/integrations/monday/board-mapper.ts",
     "line": 76,
     "column": 37,
@@ -397,7 +388,7 @@
   },
   {
     "path": "lib/jobs/queue.ts",
-    "line": 67,
+    "line": 69,
     "column": 33,
     "issue": "origin",
     "owner": "Job processing maintainer",
@@ -406,7 +397,7 @@
   },
   {
     "path": "lib/jobs/queue.ts",
-    "line": 103,
+    "line": 105,
     "column": 33,
     "issue": "origin",
     "owner": "Job processing maintainer",
@@ -415,7 +406,7 @@
   },
   {
     "path": "lib/jobs/queue.ts",
-    "line": 119,
+    "line": 121,
     "column": 33,
     "issue": "origin",
     "owner": "Job processing maintainer",
@@ -424,7 +415,7 @@
   },
   {
     "path": "lib/jobs/queue.ts",
-    "line": 119,
+    "line": 121,
     "column": 33,
     "issue": "routine-overload",
     "owner": "Job processing maintainer",
@@ -475,6 +466,15 @@
     "owner": "Supabase access maintainer",
     "disposition": "pending",
     "proof": "Verify blocked student surfaces write one activity_logs row through their verified workload with only action, entity type, competitor ID and surface. Confirm a failed audit insert still denies access."
+  },
+  {
+    "path": "lib/students/scores.ts",
+    "line": 16,
+    "column": 35,
+    "issue": "origin",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "Confirm the passed client originates in the verified student dashboard workload and reads only the competitor resolved from that session, after the coach-approval check. Validate the four-column game_platform_stats projection under coach_student in the release environment."
   },
   {
     "path": "lib/team-images/generate.ts",

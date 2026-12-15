@@ -54,8 +54,8 @@ export async function updateAllCompetitorStatuses(supabase: any) {
 // Tooltip text for each competitor status. Generic definitions only: never student data.
 export const COMPETITOR_STATUS_HINTS: Record<string, string> = {
   pending: 'Required profile fields are missing; waiting for the profile update.',
-  profile: 'Profile complete; the system is adding them to the game platform.',
-  compliance: 'Profile complete; the system is adding them to the game platform.',
+  profile: 'Profile complete. They join the game platform when they first enter the game.',
+  compliance: 'Profile complete. They join the game platform when they first enter the game.',
   in_the_game_not_compliant: 'On the game platform; release or agreement not yet signed.',
   complete: 'On the game platform with a signed release or agreement.',
 };
@@ -72,9 +72,9 @@ export const COMPETITOR_ACTION_HINTS = {
   disable: 'Mark inactive (records are kept). Click again to re-enable',
   enable: 'Re-enable this competitor',
   inactive: 'competitor is disabled',
-  // Game platform onboarding is automatic; these describe state, not an action.
-  gameRegistered: 'On the game platform. The system added them automatically.',
-  gameWaiting: 'Not on the game platform yet. The system adds them once the profile is complete.',
+  // Entering the game creates the account; these describe state, not an action.
+  gameRegistered: 'On the game platform. They have entered the game.',
+  gameWaiting: 'Not on the game platform yet. They join when they first enter the game from their student dashboard.',
   // Profile complete but no student account yet (student_sign_in = 'pending'), so the student cannot enter the game.
   signInPending: "Sign-in pending: the student account isn't set up yet, so the student can't enter the game",
 } as const;

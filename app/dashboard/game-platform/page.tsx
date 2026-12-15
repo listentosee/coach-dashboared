@@ -639,10 +639,10 @@ function GamePlatformDashboardContent({ ctxLoading }: { ctxLoading: boolean }) {
       },
       {
         key: 'awaiting',
-        label: 'Awaiting Add',
+        label: 'Not in the game yet',
         columns: awaitingColumns,
         data: selectedTeam.membersOffPlatform,
-        emptyMessage: 'No members awaiting add.',
+        emptyMessage: 'Every member has entered the game.',
       },
       {
         key: 'full-roster',
@@ -659,24 +659,15 @@ function GamePlatformDashboardContent({ ctxLoading }: { ctxLoading: boolean }) {
       return {
         unsyncedCompetitors: [] as Array<{ competitorId: string; name: string; coachName?: string | null }>,
         syncErrors: [] as Array<{ competitorId: string; name: string; coachName?: string | null; error: string }>,
-        actionRequired: [] as Array<{ competitorId: string; name: string; syncedUserId: string; message: string }>,
         staleCompetitors: [] as LeaderboardEntry[],
       };
     }
     if (dashboard.controller?.isAdmin && coachScope === 'all') {
-      const rawAlerts = dashboard.alerts as any;
-      return {
-        ...rawAlerts,
-        actionRequired: Array.isArray(rawAlerts?.actionRequired) ? rawAlerts.actionRequired : [],
-      };
+      return dashboard.alerts;
     }
     const currentCoachId = dashboard.controller?.coachId || null;
     if (!currentCoachId || !dashboard.competitors) {
-      const rawAlerts = dashboard.alerts as any;
-      return {
-        ...rawAlerts,
-        actionRequired: Array.isArray(rawAlerts?.actionRequired) ? rawAlerts.actionRequired : [],
-      };
+      return dashboard.alerts;
     }
     const allowedCompetitors = new Set(
       (dashboard.competitors as any[]).filter((c) => c.coach_id === currentCoachId).map((c) => c.id)
@@ -684,7 +675,6 @@ function GamePlatformDashboardContent({ ctxLoading }: { ctxLoading: boolean }) {
     return {
       unsyncedCompetitors: dashboard.alerts.unsyncedCompetitors.filter((item) => allowedCompetitors.has(item.competitorId)),
       syncErrors: dashboard.alerts.syncErrors.filter((item) => allowedCompetitors.has(item.competitorId)),
-      actionRequired: (dashboard.alerts.actionRequired ?? []).filter((item) => allowedCompetitors.has(item.competitorId)),
       staleCompetitors: dashboard.alerts.staleCompetitors.filter((item) => allowedCompetitors.has(item.competitorId)),
     };
   }, [dashboard, coachScope]);
@@ -1149,7 +1139,7 @@ function GamePlatformDashboardContent({ ctxLoading }: { ctxLoading: boolean }) {
                         setTeamDrilldownOpen(true);
                       }}
                     >
-                      {formatNumber(team.pendingMembers)} awaiting add
+                      {formatNumber(team.pendingMembers)} not in the game yet
                     </button>
                   ) : null}
                   <div className="text-xs text-meta-muted">
@@ -1176,55 +1166,6 @@ function GamePlatformDashboardContent({ ctxLoading }: { ctxLoading: boolean }) {
               </Card>
             ))}
           </div>
-        </section>
-
-        <section>
-          <Card className="border-meta-border bg-meta-card/90">
-            <CardHeader>
-              <CardTitle>Action Required</CardTitle>
-              <CardDescription>
-                Competitors needing MetaCTF approval or activation.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3 text-sm">
-              {alerts.actionRequired.length ? (
-                <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-                  {alerts.actionRequired.map((item) => (
-                    <div
-                      key={item.competitorId}
-                      className="rounded border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-amber-100"
-                    >
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <div className="font-medium text-meta-light">
-                          {item.name}
-                          {item.type === 'activation' ? (
-                            <span className="ml-2 inline-flex rounded-full bg-amber-500/30 px-2 py-0.5 text-[10px] uppercase tracking-wide text-amber-100">
-                              Activation needed
-                            </span>
-                          ) : (
-                            <span className="ml-2 inline-flex rounded-full bg-amber-500/30 px-2 py-0.5 text-[10px] uppercase tracking-wide text-amber-100">
-                              Approval required
-                            </span>
-                          )}
-                        </div>
-                        {dashboard?.controller?.isAdmin && item.coachName ? (
-                          <div className="text-xs text-meta-muted">Coach: {item.coachName}</div>
-                        ) : null}
-                      </div>
-                      <div className="text-xs text-meta-muted">{item.message}</div>
-                      {item.lastAttemptAt ? (
-                        <div className="text-xs text-meta-muted">Last checked: {new Date(item.lastAttemptAt).toLocaleString()}</div>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="rounded border border-meta-border/60 bg-meta-dark/40 px-3 py-2 text-meta-muted">
-                  No action required at this time.
-                </div>
-              )}
-            </CardContent>
-          </Card>
         </section>
 
         {dashboard?.controller?.isAdmin && (

@@ -6,6 +6,7 @@ import { logger } from '@/lib/logging/safe-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { getGamePlatformProfile, verifiedSyncedUserId } from '@/lib/integrations/game-platform/repository';
+import { describeSyncError } from '@/lib/integrations/game-platform/sync-codes';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -246,7 +247,7 @@ export const GET = apiHandler(async (
         teamDivision: competitor.team_members?.[0]?.teams?.division || null,
         gamePlatformSynced: Boolean(syncedUserId),
         syncStatus: profileMapping?.status ?? null,
-        syncError: profileMapping?.sync_error ?? null,
+        syncError: describeSyncError(profileMapping?.sync_error ?? null),
         lastSynced: competitor.game_platform_synced_at,
       },
       summary: {
@@ -345,8 +346,10 @@ function generateInsights({
       case 'binary exploitation':
         return 'binary_exploitation';
       case 'osint':
+      case 'reconnaissance':
         return 'osint';
       case 'web':
+      case 'web exploitation':
         return 'web';
       case 'operating systems':
       case 'operating system':

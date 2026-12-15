@@ -10,8 +10,13 @@ vi.mock('@/lib/supabase/server', () => ({
 }));
 vi.mock('@/lib/utils/admin-check', () => ({ isUserAdmin: mocks.isUserAdmin }));
 
+const linked = 'b0000000-0000-4000-8000-000000000001';
+const mappings = [{ competitor_id: linked, synced_user_id: linked, metactf_role: 'user', metactf_user_id: 501, sync_error: null }];
 const competitors = [
-  { id: 'ready', coach_id: 'fixture-coach', status: 'profile', game_handle: 'cg-ab2cd3', auth_user_id: 'fixture-auth' },
+  {
+    id: linked, coach_id: 'fixture-coach', status: 'profile', game_handle: 'cg-ab2cd3', auth_user_id: 'fixture-auth',
+    game_platform_id: linked,
+  },
   { id: 'awaiting-account', coach_id: 'fixture-coach', status: 'profile', game_handle: null, auth_user_id: null },
   { id: 'awaiting-profile', coach_id: 'fixture-coach', status: 'pending', game_handle: null, auth_user_id: null },
 ];
@@ -20,7 +25,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.getUser.mockResolvedValue({ data: { user: { id: 'fixture-coach' } } });
   mocks.from.mockImplementation((table) => {
-    const data = table === 'competitors' ? competitors : [];
+    const data = table === 'competitors' ? competitors : table === 'game_platform_profiles' ? mappings : [];
     const query = {
       select: () => query,
       order: () => query,
@@ -47,10 +52,14 @@ describe.each([
     const { data } = await response.json();
     const rows = data[key];
     expect(rows).toMatchObject([
-      { id: 'ready', game_handle: 'cg-ab2cd3', student_sign_in: 'ready' },
+      { id: linked, game_platform_id: linked, game_handle: 'cg-ab2cd3', student_sign_in: 'ready' },
       { id: 'awaiting-account', game_handle: null, student_sign_in: 'pending' },
       { id: 'awaiting-profile', game_handle: null, student_sign_in: null },
     ]);
-    for (const row of rows) expect(row).not.toHaveProperty('auth_user_id');
+    for (const row of rows) {
+      expect(row).not.toHaveProperty('auth_user_id');
+      expect(row).not.toHaveProperty('game_platform_last_login_at');
+    }
+    expect(mocks.from).not.toHaveBeenCalledWith('game_platform_sync_state');
   });
 });

@@ -7,8 +7,8 @@ This folder is the canonical description of the **current state of the app**. Ea
 | Bucket | Scope |
 |---|---|
 | [architecture/](./architecture/) | System shape — how the app is structured (Coach Dashboard architecture, auth standards, messaging architecture) |
-| [security-and-compliance/](./security-and-compliance/) | FERPA audit, data encryption, DPA tracking, MetaCTF compliance |
-| [integrations/](./integrations/) | External systems — game platform (MetaCTF, NICE), Zoho Sign, SSO partners |
+| [security-and-compliance/](./security-and-compliance/) | FERPA audit, data encryption, DPA tracking |
+| [integrations/](./integrations/) | External systems — game platform (SkillBit, MetaCTF Flash CTF, NICE), Zoho Sign, SSO partners |
 | [features/](./features/) | Live-feature specs — analytics, notifications, etc. |
 | [operations/](./operations/) | Runbooks for running the system — DB migrations, GitHub workflow, job queue, cron |
 

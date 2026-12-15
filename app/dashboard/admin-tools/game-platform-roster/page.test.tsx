@@ -80,7 +80,6 @@ const syncA = {
   last_result: 'failure',
   last_attempt_at: '2026-02-01T01:00:00Z',
   last_remote_accessed_at: '2026-02-01T02:00:00Z',
-  last_login_at: '2026-02-01T03:00:00Z',
   error_message: 'Fixture stored sync diagnostic',
 };
 const syncB = { ...syncA, synced_user_id: studentB, last_result: 'success', error_message: null };
@@ -177,7 +176,7 @@ describe('verified admin game platform roster', () => {
       'competitor_id', [studentA, studentA, mappingOnly, foreignAlias],
     );
     expect(mocks.syncSelect).toHaveBeenCalledExactlyOnceWith(
-      'synced_user_id, last_result, last_attempt_at, last_remote_accessed_at, last_login_at, error_message',
+      'synced_user_id, last_result, last_attempt_at, last_remote_accessed_at, error_message',
     );
     expect(mocks.listSync).toHaveBeenCalledExactlyOnceWith('synced_user_id', [studentA]);
     expect(mocks.legacyFactory).not.toHaveBeenCalled();
@@ -192,13 +191,13 @@ describe('verified admin game platform roster', () => {
       metactf_role: 'user', metactf_user_id: 101,
       metactf_username: 'fixture-username-a', metactf_status: 'approved',
       last_result: syncA.last_result, last_attempt_at: syncA.last_attempt_at,
-      last_accessed_at: syncA.last_remote_accessed_at, last_login_at: syncA.last_login_at,
+      last_accessed_at: syncA.last_remote_accessed_at,
       error_message: syncA.error_message,
     });
     for (const row of props.rows.slice(2)) {
       expect(row).toEqual(expect.objectContaining({
         game_platform_id: null, last_result: null, last_attempt_at: null,
-        last_accessed_at: null, last_login_at: null, error_message: null,
+        last_accessed_at: null, error_message: null,
       }));
     }
     expect(props.rows[2].metactf_status).toBe('pending');

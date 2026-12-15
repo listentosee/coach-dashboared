@@ -28,9 +28,10 @@ interface RunJobsResult {
 
 async function processJob(job: JobRecord) {
   const supabase = getServiceRoleSupabaseClient();
-  const handler = getJobHandler(job.taskType);
 
   try {
+    // Inside the try: one job of a removed type must not stop the rest of the batch.
+    const handler = getJobHandler(job.taskType);
     const result = (await handler(job, { supabase, logger: console })) as JobResult | void;
     if (result && result.status === 'failed') {
       console.warn('[job-runner] handler reported failure', {

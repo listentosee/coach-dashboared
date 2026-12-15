@@ -4,7 +4,7 @@ import React from "react"
 import { ColumnDef } from "@tanstack/react-table"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Edit, UserCheck, Gamepad2, Ban, KeyRound, Link as LinkIcon, ChevronDown, ChevronUp, ChevronsUpDown, Send, FileText, Trophy, Zap, Clock } from "lucide-react"
+import { Edit, UserCheck, Gamepad2, Ban, KeyRound, Link as LinkIcon, ChevronDown, ChevronUp, ChevronsUpDown, Send, FileText, Trophy, Clock } from "lucide-react"
 import { emailTemplates } from "@/components/ui/email-composer"
 import { getStatusDisplayLabel, getStatusDescription, getComplianceHint, COMPETITOR_ACTION_HINTS as HINTS } from "@/lib/utils/competitor-status"
 import { ALL_COACHES_REASON, withDisabledReason } from "@/lib/utils/disabled-reason"
@@ -35,7 +35,6 @@ export interface Competitor {
   game_platform_synced_at?: string;
   game_platform_sync_error?: string | null;
   game_platform_status?: string | null;
-  game_platform_last_login_at?: string | null;
   team_id?: string;
   team_name?: string;
   team_position?: number;
@@ -152,7 +151,6 @@ export const createCompetitorColumns = (
       const status = row.getValue("status") as string;
       const displayLabel = getStatusDisplayLabel(status);
       const competitor = row.original;
-      const hasActivated = Boolean(competitor.game_platform_last_login_at);
       const signInPending = competitor.student_sign_in === 'pending';
       return (
         <div className="text-center">
@@ -172,16 +170,6 @@ export const createCompetitorColumns = (
                 {displayLabel}
               </Badge>
             </HintTooltip>
-            {hasActivated && (
-              <HintTooltip content="Has signed in to MetaCTF" className="absolute -top-1 -right-1">
-                <span
-                  className="flex h-4 w-4 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-sm"
-                  aria-label="Has signed in to MetaCTF"
-                >
-                  <Zap className="h-2.5 w-2.5" />
-                </span>
-              </HintTooltip>
-            )}
           </div>
         </div>
       );

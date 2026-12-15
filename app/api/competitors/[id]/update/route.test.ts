@@ -69,22 +69,12 @@ function setStatuses(before: string, after: string) {
     });
 }
 
-it('uses the prior persisted status and the new database-derived status to enqueue a profile transition', async () => {
-  setStatuses('pending', 'profile');
+it.each([['pending', 'profile'], ['profile', 'profile']])('saves an edit (%s to %s) and queues no job', async (before, after) => {
+  setStatuses(before, after);
   const response = await put();
 
   expect(response.status).toBe(200);
   expect(mocks.update).toHaveBeenCalledTimes(1);
   expect(mocks.update.mock.calls[0][0]).not.toHaveProperty('status');
-  expect(mocks.enqueueJob).toHaveBeenCalledExactlyOnceWith({
-    taskType: 'game_platform_onboard_competitors',
-    payload: { competitorIds: [competitorId], coachId, initiatedByUserId: coachId, onlyActive: false, source: 'manual' },
-  });
-});
-
-it('does not enqueue a profile edit that stays in the same state', async () => {
-  setStatuses('profile', 'profile');
-
-  expect((await put()).status).toBe(200);
   expect(mocks.enqueueJob).not.toHaveBeenCalled();
 });

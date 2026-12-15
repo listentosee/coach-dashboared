@@ -1,7 +1,7 @@
 'use client';
 
 import { excludeDisabledCoaches } from '@/lib/coaches/disabled';
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Plus } from 'lucide-react';
 import {
@@ -16,30 +16,21 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { Textarea } from '@/components/ui/textarea';
 import { supabase } from '@/lib/supabase/client';
 
 const TASK_TYPES = [
-  { value: 'game_platform_sync', label: 'Incremental Sync (game_platform_sync)' },
+  { value: 'game_platform_sync', label: 'Game Platform Sync (game_platform_sync)' },
   { value: 'game_platform_totals_sweep', label: 'Totals Sweep (game_platform_totals_sweep)' },
-  { value: 'game_platform_profile_refresh', label: 'Profile Refresh (game_platform_profile_refresh)' },
-  { value: 'game_platform_onboard_competitors', label: 'Onboard Competitors (game_platform_onboard_competitors)' },
-  { value: 'game_platform_onboard_coaches', label: 'Onboard Coaches (game_platform_onboard_coaches)' },
   { value: 'coach_alert_digest', label: 'Coach Alert Digest (coach_alert_digest)' },
   { value: 'admin_alert_dispatch', label: 'Admin Instant Alerts (admin_alert_dispatch)' },
   { value: 'release_parent_email_verification', label: 'Release Parent Email Verification (release_parent_email_verification)' },
   { value: 'message_read_receipts_backfill', label: 'Message Read Receipt Backfill (message_read_receipts_backfill)' },
-  { value: 'game_platform_flash_ctf_sync', label: 'Flash CTF Sync (game_platform_flash_ctf_sync)' },
 ];
 
 const TASKS_WITH_COACH_FILTER = new Set([
   'game_platform_sync',
   'game_platform_totals_sweep',
-  'game_platform_profile_refresh',
-  'game_platform_onboard_competitors',
-  'game_platform_onboard_coaches',
   'coach_alert_digest',
-  'game_platform_flash_ctf_sync',
 ]);
 
 const COMMON_INTERVALS = [
@@ -74,13 +65,9 @@ export function CreateJobDialog() {
     duration: 'forever',
     run_at: '',
     coachId: '',
-    forceSyncScope: 'none',
-    syncMode: 'standard',
-    syncTeamsMode: 'wrap',
+    forceFullSync: false,
     batchSize: 50,
     forceNotifications: false,
-    competitorIds: '',
-    forceReonboard: false,
     forceTotalsSweepAll: false,
   });
 
@@ -104,43 +91,14 @@ export function CreateJobDialog() {
     setIsSubmitting(true);
 
     try {
-      const parsedCompetitorIds = formData.competitorIds
-        .split(/[\s,]+/)
-        .map((id) => id.trim())
-        .filter(Boolean);
-
-      if (formData.task_type === 'game_platform_onboard_competitors' && parsedCompetitorIds.length > 0 && !formData.coachId) {
-        throw new Error('Select a coach when targeting specific competitor IDs.');
-      }
-
-      if (formData.task_type === 'game_platform_onboard_competitors' && formData.forceReonboard && parsedCompetitorIds.length === 0) {
-        throw new Error('Force re-onboard requires at least one competitor ID.');
-      }
-
       const payload = (() => {
         switch (formData.task_type) {
-          case 'game_platform_sync': {
-            const forceSyncScope = formData.forceSyncScope;
-            const forceFullSync = forceSyncScope === 'odl' || forceSyncScope === 'both';
-            const forceFlashCtfSync = forceSyncScope === 'ctf' || forceSyncScope === 'both';
-            const payload: any = {
-              dryRun: false,
-              coachId: formData.coachId || null,
-              forceFullSync,
-              forceFlashCtfSync,
-            };
-            if (formData.syncMode === 'wave') {
-              payload.mode = 'wave';
-              payload.batchSize = Math.max(1, Math.min(200, Math.floor(Number(formData.batchSize) || 50)));
-              if (formData.syncTeamsMode === 'always') payload.syncTeams = true;
-              if (formData.syncTeamsMode === 'never') payload.syncTeams = false;
-            }
-            return payload;
-          }
-          case 'game_platform_profile_refresh':
+          case 'game_platform_sync':
             return {
               dryRun: false,
               coachId: formData.coachId || null,
+              forceFullSync: formData.forceFullSync,
+              batchSize: Math.max(1, Math.min(200, Math.floor(Number(formData.batchSize) || 50))),
             };
           case 'game_platform_totals_sweep':
             return {
@@ -148,21 +106,6 @@ export function CreateJobDialog() {
               coachId: formData.coachId || null,
               batchSize: Math.max(1, Math.min(200, Math.floor(Number(formData.batchSize) || 100))),
               forceAll: formData.forceTotalsSweepAll,
-            };
-          case 'game_platform_onboard_competitors':
-            return {
-              batchSize: 50,
-              coachId: formData.coachId || null,
-              onlyActive: true,
-              source: parsedCompetitorIds.length > 0 ? 'manual' : 'backfill',
-              competitorIds: parsedCompetitorIds.length > 0 ? parsedCompetitorIds : undefined,
-              forceReonboard: formData.forceReonboard && parsedCompetitorIds.length > 0,
-            };
-          case 'game_platform_onboard_coaches':
-            return {
-              coachId: formData.coachId || null,
-              dryRun: false,
-              source: formData.coachId ? 'manual' : 'backfill',
             };
           case 'release_parent_email_verification':
             return {
@@ -189,11 +132,6 @@ export function CreateJobDialog() {
             return {
               dryRun: false,
               batchSize: 500,
-            };
-          case 'game_platform_flash_ctf_sync':
-            return {
-              dryRun: false,
-              coachId: formData.coachId || null,
             };
           default:
             return { batchSize: 50, coachId: formData.coachId || null };
@@ -234,13 +172,9 @@ export function CreateJobDialog() {
         duration: 'forever',
         run_at: '',
         coachId: '',
-        forceSyncScope: 'none',
-        syncMode: 'standard',
-        syncTeamsMode: 'wrap',
+        forceFullSync: false,
         batchSize: 50,
         forceNotifications: false,
-        competitorIds: '',
-        forceReonboard: false,
         forceTotalsSweepAll: false,
       });
       router.refresh();
@@ -305,36 +239,6 @@ export function CreateJobDialog() {
             </div>
           )}
 
-          {formData.task_type === 'game_platform_onboard_competitors' && (
-            <>
-              <div>
-                <Label htmlFor="competitor_ids" className="text-gray-900">Competitor IDs (optional)</Label>
-                <Textarea
-                  id="competitor_ids"
-                  value={formData.competitorIds}
-                  onChange={(e) => setFormData({ ...formData, competitorIds: e.target.value })}
-                  placeholder="Paste competitor UUIDs (comma or newline separated)"
-                  className="bg-white text-gray-900 border-gray-300"
-                />
-                <p className="text-xs text-gray-500 mt-1">
-                  Leave empty to scan all eligible competitors for the selected coach.
-                </p>
-              </div>
-              <div className="flex items-center gap-3 p-3 border rounded bg-gray-50">
-                <Switch
-                  checked={formData.forceReonboard}
-                  onCheckedChange={(checked) => setFormData({ ...formData, forceReonboard: checked })}
-                />
-                <div>
-                  <Label className="text-gray-900">Force Re-onboard</Label>
-                  <p className="text-xs text-gray-600">
-                    Clears local game platform mapping before onboarding (use only with specific competitor IDs).
-                  </p>
-                </div>
-              </div>
-            </>
-          )}
-
           {formData.task_type === 'game_platform_totals_sweep' && (
             <div className="flex items-center gap-3 p-3 border rounded bg-gray-50">
               <Switch
@@ -357,80 +261,38 @@ export function CreateJobDialog() {
             </div>
           )}
 
-          {formData.task_type === 'game_platform_flash_ctf_sync' && (
-            <div className="p-3 border rounded bg-gray-50 text-sm text-gray-700">
-              Forces a full Flash CTF resync for all competitors without touching ODL data.
-              Flash CTFs happen once per month — schedule weekly to stay current.
-            </div>
-          )}
-
           {formData.task_type === 'game_platform_sync' && (
-            <div className="p-3 border rounded bg-gray-50">
+            <div className="space-y-3 p-3 border rounded bg-gray-50">
               <div>
-                <Label htmlFor="sync_mode" className="text-gray-900">Sync Mode</Label>
-                <select
-                  id="sync_mode"
-                  value={formData.syncMode}
-                  onChange={(e) => setFormData({ ...formData, syncMode: e.target.value })}
-                  className="mt-2 w-full border border-gray-300 rounded px-3 py-2 bg-white text-gray-900"
-                >
-                  <option value="standard">Standard (all users)</option>
-                  <option value="wave">Wave (batch per run)</option>
-                </select>
+                <Label htmlFor="batch_size" className="text-gray-900">Batch Size</Label>
+                <Input
+                  id="batch_size"
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={formData.batchSize}
+                  onChange={(e) => {
+                    const nextValue = Number(e.target.value);
+                    setFormData({ ...formData, batchSize: Number.isFinite(nextValue) ? nextValue : 50 });
+                  }}
+                  className="mt-2 bg-white text-gray-900 border-gray-300"
+                />
                 <p className="text-xs text-gray-600 mt-2">
-                  Wave mode processes a small batch each run and wraps to the start when complete.
+                  Students read in each run. A one-time sync queues the next batch until every student is read.
                 </p>
               </div>
-
-              {formData.syncMode === 'wave' && (
-                <div className="mt-3 grid grid-cols-2 gap-3">
-                  <div>
-                    <Label htmlFor="batch_size" className="text-gray-900">Batch Size</Label>
-                    <Input
-                      id="batch_size"
-                      type="number"
-                      min={1}
-                      max={200}
-                      value={formData.batchSize}
-                      onChange={(e) => {
-                        const nextValue = Number(e.target.value);
-                        setFormData({ ...formData, batchSize: Number.isFinite(nextValue) ? nextValue : 50 });
-                      }}
-                      className="mt-2 bg-white text-gray-900 border-gray-300"
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="sync_teams_mode" className="text-gray-900">Team Sync</Label>
-                    <select
-                      id="sync_teams_mode"
-                      value={formData.syncTeamsMode}
-                      onChange={(e) => setFormData({ ...formData, syncTeamsMode: e.target.value })}
-                      className="mt-2 w-full border border-gray-300 rounded px-3 py-2 bg-white text-gray-900"
-                    >
-                      <option value="wrap">On wave wrap (recommended)</option>
-                      <option value="always">Every batch</option>
-                      <option value="never">Never</option>
-                    </select>
-                  </div>
+              <div className="flex items-center gap-3">
+                <Switch
+                  id="force_full_sync"
+                  checked={formData.forceFullSync}
+                  onCheckedChange={(checked) => setFormData({ ...formData, forceFullSync: checked })}
+                />
+                <div>
+                  <Label htmlFor="force_full_sync" className="text-gray-900">Re-read all solves</Label>
+                  <p className="text-xs text-gray-600">
+                    Writes every solve again, not only the new ones. Use it to fill in missing challenge names.
+                  </p>
                 </div>
-              )}
-
-              <div className="mt-3">
-                <Label htmlFor="force_sync_scope" className="text-gray-900">Force Sync Scope</Label>
-                <select
-                  id="force_sync_scope"
-                  value={formData.forceSyncScope}
-                  onChange={(e) => setFormData({ ...formData, forceSyncScope: e.target.value })}
-                  className="mt-2 w-full border border-gray-300 rounded px-3 py-2 bg-white text-gray-900"
-                >
-                  <option value="none">None (incremental)</option>
-                  <option value="odl">ODL only</option>
-                  <option value="ctf">CTF only</option>
-                  <option value="both">ODL + CTF</option>
-                </select>
-                <p className="text-xs text-gray-600 mt-2">
-                  Choose which data to fully resync. ODL resets the incremental timestamp; CTF forces Flash CTF refresh.
-                </p>
               </div>
             </div>
           )}

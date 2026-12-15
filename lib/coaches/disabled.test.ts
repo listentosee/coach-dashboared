@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { AnySupabaseClient } from '@/lib/integrations/game-platform/repository';
-import { COACH_DISABLED_SKIP, excludeDisabledCoaches, isCoachDisabled } from './disabled';
+import { excludeDisabledCoaches, isCoachDisabled } from './disabled';
 
 const coachId = '10101010-1010-4010-8010-101010101010';
 
@@ -20,7 +20,6 @@ it('returns the result of applying the disabled filter once', () => {
 
   expect(excludeDisabledCoaches({ is })).toBe(result);
   expect(is).toHaveBeenCalledExactlyOnceWith('disabled_at', null);
-  expect(COACH_DISABLED_SKIP).toBe('coach_disabled');
 });
 
 it('reads only the disabled flag for the given profile and accepts a null flag', async () => {

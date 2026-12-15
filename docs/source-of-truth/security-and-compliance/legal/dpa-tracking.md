@@ -145,15 +145,16 @@ This document tracks all Data Processing Agreements (DPAs) with third-party vend
 ## ⏳ MetaCTF DPA
 
 ### Vendor Information
-- **Vendor:** MetaCTF (the active game platform vendor as of 2026-05-03; integration in `lib/integrations/game-platform/`)
+- **Vendor:** MetaCTF, which runs SkillBit (integration in `lib/integrations/game-platform/`)
 - **Service:** Cybersecurity competition platform
 - **Website:** https://metactf.com
 
 ### Data Covered
-- Student names
-- Student emails
-- Performance/competition data
-- Team assignments
+- **Sent at sign-in (SAML):** student first name, game handle, handle email (`cg-…@cyber-guild.org`) and internal student ID. Each launch records a disclosure row
+- **Sent by the score sync (2026-12-14):** the SkillBit user number to SkillBit, and the handle email to the MetaCTF Flash CTF API
+- **Received:** account numbers, usernames, handle emails, scores and activity
+- **Not sent by the sync:** last names, real email addresses, school names, coach details and team assignments
+- Records sent before the rewrite (student names, emails and team assignments) may still exist at MetaCTF. Ask about them when the agreement is executed
 
 ### Action Required
 1. Contact your game platform account manager
@@ -353,5 +354,5 @@ When you file signed DPAs, create `signed-dpas/README.md`:
 
 ---
 
-**Last verified:** 2026-12-08 for the Sentry entry (SDK configuration, a stored test event, and the source-map upload in the production build log). All other entries: 2026-05-03 against commit `c075303a`.
+**Last verified:** 2026-12-14 for the game platform data list, against the sync clients and the SAML launch disclosure row. 2026-12-08 for the Sentry entry (SDK configuration, a stored test event, and the source-map upload in the production build log). All other entries: 2026-05-03 against commit `c075303a`.
 **Notes:** Confirmed Supabase, Zoho Sign, MetaCTF, and Monday.com all active. Tightened the "Your game platform" placeholder to MetaCTF and the "Monday.com if applicable" hedge to confirm active CRM integration. Added a verification note flagging two missing sub-processors that handle PII at runtime: **SendGrid** (mailer/announcement dispatch) and **Sentry** (error monitoring). OpenAI is excluded — it appears in package.json but is only used in offline non-PII backfill scripts. Vendor list, DPA execution status, and signed-copy filing remain SME / legal-review items.

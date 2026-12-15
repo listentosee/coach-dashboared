@@ -8,7 +8,6 @@ import { cookies } from 'next/headers';
 import { z } from 'zod';
 import { logger } from '@/lib/logging/safe-logger';
 import { assertEmailsUnique, EmailConflictError, emailConflictIndexes } from '@/lib/validation/email-uniqueness';
-import { enqueueJob } from '@/lib/jobs/queue';
 import { deriveDivisionFromGrade } from '@/lib/utils/competitor-division';
 export const dynamic = 'force-dynamic';
 
@@ -159,23 +158,6 @@ export const PUT = apiHandler(async (
     if (fetchErr || !competitor) {
       logger.error('Competitor fetch after update failed');
       return apiError('INVALID_REQUEST', "Updated competitor not found", 400);
-    }
-
-    if (existingCompetitor.status !== 'profile' && competitor.status === 'profile' && !competitor.game_platform_id) {
-      try {
-        await enqueueJob({
-          taskType: 'game_platform_onboard_competitors',
-          payload: {
-            competitorIds: [competitor.id],
-            coachId: competitor.coach_id,
-            initiatedByUserId: user.id,
-            onlyActive: false,
-            source: 'manual',
-          },
-        });
-      } catch {
-        logger.error('Could not queue competitor onboarding after profile update');
-      }
     }
 
     // Log activity

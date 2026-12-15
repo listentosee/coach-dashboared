@@ -86,6 +86,8 @@ A comprehensive performance dashboard for coaches to view detailed competitor ac
 - Categories with few/no attempts
 - Recommended focus areas
 
+SkillBit says "Web Exploitation" and "Reconnaissance". The report card counts them as Web and OSINT. A solve without a category is stored as **Other**.
+
 **Metrics per domain:**
 - Number of challenges completed
 - Total points earned
@@ -108,12 +110,12 @@ A comprehensive performance dashboard for coaches to view detailed competitor ac
 
 **Columns:**
 - Date solved
-- Challenge name
+- Challenge name (**Unknown Challenge** when the game platform sends none)
 - Category/domain
 - Source (ODL / Flash CTF event name)
 - Points
 - Difficulty indicator
-- NIST work role tags
+- NIST work role tags (Flash CTF solves only; SkillBit sends none)
 
 **Features:**
 - Sort by any column
@@ -527,4 +529,4 @@ async function canViewReportCard(userId: string, competitorId: string) {
 **Earlier verification:** 2026-05-03 against commit `5b49f3ef`. Game activity scoping and report projection checked on local replay on 2026-12-01.
 **Notes:** Verified API route, page, and component structure against the live tree. The route reads from `game_platform_challenge_solves`, `game_platform_flash_ctf_events`, and `nice_framework_work_roles` and computes domains/insights server-side. Updated component list to match the as-built tree. Open concern: the "Caching Strategy" section still talks about Redis/in-memory cache, but the live route uses `dynamic = 'force-dynamic'; revalidate = 0` — there's no caching layer in front of it today.
 
-**Last verified:** 2026-12-03 for B7c. Local report projection and PDF route tests verified the delivery contracts.
+**Last verified:** 2026-12-14 for empty challenge names and SkillBit category names, in route and table tests. 2026-12-03 for B7c. Local report projection and PDF route tests verified the delivery contracts.

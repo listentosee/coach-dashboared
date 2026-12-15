@@ -112,7 +112,7 @@ BEGIN
   SELECT fixture_id, 101, 'Fixture challenge', 'Cryptography', 50, '2026-02-17T15:00:00Z'::timestamptz,
     '{"nist_nice_work_roles":["SP-SYS-001"],"private_provider_field":"synthetic"}'::jsonb
   FROM unnest(fixture_ids) AS fixture(fixture_id)
-  ON CONFLICT (synced_user_id, challenge_solve_id) DO UPDATE SET challenge_points = EXCLUDED.challenge_points;
+  ON CONFLICT (synced_user_id, source, event_key, challenge_solve_id) DO UPDATE SET challenge_points = EXCLUDED.challenge_points;
 
   INSERT INTO public.game_platform_flash_ctf_events
     (synced_user_id, event_id, flash_ctf_name, challenges_solved, points_earned, started_at, raw_payload)

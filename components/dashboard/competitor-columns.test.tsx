@@ -58,3 +58,18 @@ it('creates a password reset link for the selected student when approved', () =>
   fireEvent.click(screen.getByRole('button', { name: 'Student personal Game Dashboard password reset link' }));
   expect(onAccountLink).toHaveBeenCalledExactlyOnceWith(competitor.id);
 });
+
+it('shows no signed-in badge on the status pill', () => {
+  const columns = createCompetitorColumns(
+    vi.fn(), vi.fn(), { isApproved: true, onAccountLink: vi.fn() }, vi.fn(), null, vi.fn(), vi.fn(), [], null, vi.fn(), vi.fn(),
+  );
+  const Status = columns.find((column) => 'accessorKey' in column && column.accessorKey === 'status')!
+    .cell as React.ComponentType<CellContext<Competitor, unknown>>;
+  const original = { ...competitor, status: 'complete', student_sign_in: 'ready', game_platform_last_login_at: '2026-12-06T00:00:00Z' };
+  const { container } = render(
+    <Status {...{ row: { original, getValue: () => original.status } } as unknown as CellContext<Competitor, unknown>} />,
+  );
+  expect(screen.getByText('In The Game')).toBeTruthy();
+  expect(container.querySelector('svg')).toBeNull();
+  expect(container.innerHTML).not.toContain('MetaCTF');
+});

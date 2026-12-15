@@ -628,7 +628,9 @@ export { MondayBoardMapper } from './board-mapper';
 **Zoho Sign (E-Signatures)** - Reviewed in Section 4
 **Data Shared:** Student name, school, grade, email (parent email for minors)
 
-**Game Platform (MetaCTF/Gymnasium)** ([lib/integrations/game-platform/client.ts](lib/integrations/game-platform/client.ts) & [service.ts](lib/integrations/game-platform/service.ts)):
+**Game Platform (MetaCTF/Gymnasium)**:
+
+> **Retired 2026-12-14.** The code below no longer exists. The dashboard creates no game accounts through an API and sends no student name, real email or school name to one. Current data flows: [Personal data](../integrations/game-platform-integration.md#personal-data).
 
 ```typescript
 // Create user on game platform
@@ -654,7 +656,7 @@ interface CreateUserPayload {
 ✅ **Minimal PII shared** - Only name, email, username
 ⚠️ **No visible DPA** in codebase
 
-**Sync Implementation** ([lib/integrations/game-platform/service.ts](lib/integrations/game-platform/service.ts)):
+**Sync Implementation** (retired 2026-12-14, see the note above):
 
 ```typescript
 export async function onboardCompetitorToGamePlatform({
@@ -1318,7 +1320,7 @@ This snapshot reflects the codebase verified on 2026-05-03 (commit `c075303a`).
 - ❌ **No DB-level CHECK constraint on `competitors.status`** — see codebase-db-review.md finding #3.
 - ❌ **No hard delete capability** for competitors — Section 10 finding stands.
 - ⚠️ **Activity-log coverage gaps** — Section 8 was not re-audited; assume status unchanged unless verified.
-- ⚠️ **Third-party DPAs** — see `legal/dpa-tracking.md`; Supabase + Zoho + MetaCTF + Monday.com all still in use; Monday.com confirmed (`lib/integrations/monday/`).
+- ⚠️ **Third-party DPAs** — see `legal/dpa-tracking.md`; Supabase + Zoho + SkillBit/MetaCTF + Monday.com all still in use; Monday.com confirmed (`lib/integrations/monday/`).
 
 ### Items requiring SME / legal review (carried forward)
 - Quarterly FERPA audit cadence
@@ -1328,5 +1330,5 @@ This snapshot reflects the codebase verified on 2026-05-03 (commit `c075303a`).
 
 ---
 
-**Last verified:** 2026-12-11 for the SkillBit launch and profile-link agreement disclosure rows, in the route tests (production column grants for `coach_app` and `coach_student` checked). 2026-12-08 for reserved audit action names and the survey and disclosure row clean-up, in the CI PostgreSQL replay and against production row shapes (key names and counts only). 2026-12-07 for assistant roster access, transfer and audit protections in disposable PostgreSQL. The historical audit was last verified on 2026-05-03 against commit `c075303a`. The current competitor write-boundary note was verified on 2026-12-01 with the P9 local migration replay and synthetic tests. Older compliance observations retain their existing dates. The Vercel application environment moved to the `DB_` names on 2026-12-01. See [current authentication configuration](../architecture/authentication-standards.md#environment-keys) for the active names. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
+**Last verified:** 2026-12-14 for the retired create-user payload note, against the SkillBit rewrite. 2026-12-11 for the SkillBit launch and profile-link agreement disclosure rows, in the route tests (production column grants for `coach_app` and `coach_student` checked). 2026-12-08 for reserved audit action names and the survey and disclosure row clean-up, in the CI PostgreSQL replay and against production row shapes (key names and counts only). 2026-12-07 for assistant roster access, transfer and audit protections in disposable PostgreSQL. The historical audit was last verified on 2026-05-03 against commit `c075303a`. The current competitor write-boundary note was verified on 2026-12-01 with the P9 local migration replay and synthetic tests. Older compliance observations retain their existing dates. The Vercel application environment moved to the `DB_` names on 2026-12-01. See [current authentication configuration](../architecture/authentication-standards.md#environment-keys) for the active names. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
 **Notes:** Stale auth-helpers code snippets replaced with current `@supabase/ssr` wrapper pattern; 30-day token expiry corrected to 7 days; status updates section appended documenting PR #96 auth migration, key rotation, and remaining gaps. Body of October 2025 audit retained as historical record.

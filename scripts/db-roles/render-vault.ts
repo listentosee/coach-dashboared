@@ -76,6 +76,15 @@ const mondayReaders = {
     secretName: 'MONDAY_WEBHOOK_SECRET', environmentVariable: 'MONDAY_WEBHOOK_SECRET', roles: ['coach_ingress'],
   },
 }
+const flashCtfMigrationVersion = '20261215010100'
+const flashCtfMigrationPath = 'supabase/migrations/' + flashCtfMigrationVersion + '_flash_ctf_vault_reader.sql'
+const flashCtfReaders = {
+  gamePlatformCtfApi: {
+    secretName: 'GAME_PLATFORM_CTF_API_TOKEN', environmentVariable: 'GAME_PLATFORM_CTF_API_TOKEN', roles: ['coach_app'],
+  },
+}
+// Each later single-name grant ships as its own generated migration.
+const addedReaderMigrations = [[mondayMigrationPath, mondayReaders], [flashCtfMigrationPath, flashCtfReaders]] as const
 const studentRoleMigrationVersion = '20261205120350'
 const studentRoleMigration = 'supabase/migrations/' + studentRoleMigrationVersion + '_coach_student_role.sql'
 const issuerIdentity = z.object({ id: z.string().uuid(), subject: z.string().uuid() }).strict()
@@ -124,7 +133,7 @@ const manifestSchema = historicalManifestFields.superRefine((manifest, context) 
 })
 
 const liveManifestSchema = historicalManifestFields.extend({
-  migrationVersion: z.literal(mondayMigrationVersion),
+  migrationVersion: z.literal(flashCtfMigrationVersion),
   readers: z.record(z.string().regex(/^[a-z][a-zA-Z0-9]*$/), readerSchema.extend({
     roles: z.array(roleSchema).min(1).refine((allowed) => new Set(allowed).size === allowed.length),
   })),
@@ -169,9 +178,9 @@ export function historicalVaultReaderSource(input: unknown) {
 export function vaultReaderSource(input: unknown) {
   const manifest = liveManifestSchema.parse(input)
   const { coach_student, ...historicalIssuers } = manifest.issuers
-  const expectedReaders = Object.entries({ ...historicalVaultManifest.readers, ...samlReaders, ...mondayReaders }).sort()
+  const expectedReaders = Object.entries({ ...historicalVaultManifest.readers, ...samlReaders, ...mondayReaders, ...flashCtfReaders }).sort()
   if (JSON.stringify(Object.entries(manifest.readers).sort()) !== JSON.stringify(expectedReaders)) {
-    throw new Error('Live Vault allowlist differs from the shipped readers plus the approved SAML and Monday readers')
+    throw new Error('Live Vault allowlist differs from the shipped readers plus the approved SAML, Monday and Flash CTF readers')
   }
   const historical = historicalSql().get(singleReaderMigration)!
   readShippedReader(manifestSchema.parse({ ...historicalVaultManifest, issuers: historicalIssuers }), historical)
@@ -261,8 +270,8 @@ COMMIT;
   return { sql, sha256 }
 }
 
-function renderMondayVaultSql() {
-  const [[role, name]] = vaultAllowlistPairs({ readers: mondayReaders })
+function renderAddedReaderSql(readers: Parameters<typeof vaultAllowlistPairs>[0]['readers']) {
+  const [[role, name]] = vaultAllowlistPairs({ readers })
   return `-- Generated from ${manifestPath} by scripts/db-roles/render-vault.ts.
 BEGIN;
 
@@ -309,17 +318,19 @@ function main(args: string[]) {
   const { sql, sha256 } = renderVaultSql(historicalVaultManifest)
   const generated = resolve(repository, generatedPath)
   const migration = resolve(repository, migrationPath)
-  const mondayMigration = resolve(repository, mondayMigrationPath)
-  const mondaySql = renderMondayVaultSql()
   if (args[0] === '--check') {
     const problems = checkVaultArtifacts(historicalVaultManifest, readFileSync(generated, 'utf8'), readFileSync(migration, 'utf8'))
-    if (readFileSync(mondayMigration, 'utf8') !== mondaySql) {
-      problems.push(mondayMigrationPath + ' differs from the Vault reader manifest')
+    for (const [path, readers] of addedReaderMigrations) {
+      if (readFileSync(resolve(repository, path), 'utf8') !== renderAddedReaderSql(readers)) {
+        problems.push(path + ' differs from the Vault reader manifest')
+      }
     }
     if (problems.length > 0) throw new Error(problems.join('\n'))
   } else {
     writeVaultArtifacts(sql, generated, migration)
-    writeMigration(mondaySql, mondayMigration)
+    for (const [path, readers] of addedReaderMigrations) {
+      writeMigration(renderAddedReaderSql(readers), resolve(repository, path))
+    }
   }
   process.stdout.write('Vault reader migration SQL SHA-256 ' + sha256 + '\n')
 }

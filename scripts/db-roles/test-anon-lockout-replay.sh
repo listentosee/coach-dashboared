@@ -175,6 +175,17 @@ SQL
       printf '%s\n' 'ROLLBACK;'
     } | run_sql postgres
   fi
+  if [[ "${migration##*/}" == 20261215010000_skillbit_partner_api.sql ]]; then
+    # The migration changes stored rows: prove it on synthetic rows, then roll back.
+    # Its own transaction statements are left out so that the rollback covers everything.
+    {
+      printf '%s\n' 'BEGIN;'
+      cat supabase/migrations/__tests__/fixtures/20261215010000_rows_before.sql
+      grep -vE '^(BEGIN|COMMIT);$' "$migration"
+      cat supabase/migrations/__tests__/20261215010000_skillbit_partner_api_rows.assert.sql
+      printf '%s\n' 'ROLLBACK;'
+    } | run_sql postgres
+  fi
   run_sql postgres < "$migration"
 
   case "${migration##*/}" in
@@ -192,6 +203,9 @@ SQL
       ;;
     20261212010000_dashboard_announcement_views.sql)
       run_sql supabase_admin < supabase/migrations/__tests__/20261212010000_dashboard_announcement_views.assert.sql
+      ;;
+    20261215010000_skillbit_partner_api.sql)
+      run_sql supabase_admin < supabase/migrations/__tests__/20261215010000_skillbit_partner_api.assert.sql
       ;;
     20261201201400_*)
       run_sql postgres <<'SQL'

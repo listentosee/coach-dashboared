@@ -1,5 +1,7 @@
 # MetaCTF API Compliance Certification
 
+Archived 2026-12-14. It certifies endpoints that the SkillBit API rewrite removed. Current behavior: [Game platform integration](../../source-of-truth/integrations/game-platform-integration.md).
+
 ## Executive Summary
 
 **Status**: ✅ **COMPLIANT** - All required MetaCTF API endpoints are implemented with proper authentication, request/response handling, and error management.

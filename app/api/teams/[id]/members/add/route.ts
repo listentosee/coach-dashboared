@@ -7,8 +7,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
 import { z } from 'zod';
-import { syncTeamWithGamePlatform } from '@/lib/integrations/game-platform/service';
-import { enqueueJob } from '@/lib/jobs/queue';
 
 const AddMemberSchema = z.object({
   competitor_id: z.string().uuid('Invalid competitor ID'),
@@ -59,7 +57,7 @@ export const POST = apiHandler(async (
     // Verify the competitor exists and user has access
     const competitorQuery = supabase
       .from('competitors')
-      .select('id, first_name, last_name, coach_id, division, game_platform_id')
+      .select('id, first_name, last_name, coach_id, division')
       .eq('id', validatedData.competitor_id)
       .eq('coach_id', roster.ownerId);
 
@@ -140,26 +138,6 @@ export const POST = apiHandler(async (
       return apiError('INVALID_REQUEST', "Failed to add member", 400);
     }
 
-    const canSyncTeam = roster.actor !== 'assistant';
-    const needsOnboarding = canSyncTeam && !competitor.game_platform_id;
-    if (needsOnboarding) {
-      try {
-        await enqueueJob({
-          taskType: 'game_platform_onboard_competitors',
-          payload: {
-            competitorIds: [competitor.id],
-            coachId: team.coach_id,
-            initiatedByUserId: user.id,
-            onlyActive: false,
-            source: 'manual',
-          },
-        });
-      } catch {
-        logger.error('Could not queue competitor onboarding after team assignment');
-        return apiError('CREDENTIAL_UNAVAILABLE', "Failed to queue Game Platform registration", 503);
-      }
-    }
-
     // Log the activity
     await supabase
       .from('activity_logs')
@@ -179,22 +157,9 @@ export const POST = apiHandler(async (
         }
       });
 
-    // Onboarding synchronizes current team memberships after the platform link is ready.
-    let gamePlatformSync: Awaited<ReturnType<typeof syncTeamWithGamePlatform>> | { error: string } | null = null;
-    if (canSyncTeam && !needsOnboarding) {
-      try {
-        gamePlatformSync = await syncTeamWithGamePlatform({ supabase, teamId: id });
-      } catch {
-        logger.error('Game Platform team sync failed after member add');
-        gamePlatformSync = { error: 'Game Platform team sync failed' };
-      }
-    }
-
     return NextResponse.json(success({
       teamMember,
-      competitorOnboarding: needsOnboarding ? { status: 'queued' } : null,
       message: 'Member added successfully',
-      gamePlatformSync,
     }));
 
   } catch (error) {

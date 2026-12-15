@@ -61,32 +61,19 @@ function importRow(row: Record<string, unknown>) {
   }), {});
 }
 
-it('queues an inserted owner profile using the database-derived status', async () => {
+it.each([
+  { actor: 'owner', link: null, owner: 'fixture-coach' },
+  { actor: 'assistant', link: { head_coach_id: 'fixture-head' }, owner: 'fixture-head' },
+])('imports a row into the roster owner’s list and queues no job ($actor)', async ({ link, owner }) => {
+  mocks.assistantLink.mockResolvedValue({ data: link, error: null });
+
   const response = await importRow(ordinaryFields);
 
   expect(response.status).toBe(200);
-  expect(mocks.insert.mock.calls[0][0]).toMatchObject({ coach_id: 'fixture-coach' });
+  expect((await response.json()).data.inserted).toBe(1);
+  expect(mocks.insert.mock.calls[0][0]).toMatchObject({ coach_id: owner });
   expect(mocks.insert.mock.calls[0][0]).not.toHaveProperty('status');
-  expect(mocks.enqueueJob).toHaveBeenCalledExactlyOnceWith({
-    taskType: 'game_platform_onboard_competitors',
-    payload: { competitorIds: ['fixture-student'], coachId: 'fixture-coach', onlyActive: true, source: 'bulk_import' },
-  });
-});
-
-it('queues assistant onboarding under the roster owner with the verified assistant as initiator', async () => {
-  mocks.assistantLink.mockResolvedValue({ data: { head_coach_id: 'fixture-head' }, error: null });
-
-  const response = await importRow(ordinaryFields);
-
-  expect(response.status).toBe(200);
-  expect(mocks.insert.mock.calls[0][0]).toMatchObject({ coach_id: 'fixture-head' });
-  expect(mocks.enqueueJob).toHaveBeenCalledExactlyOnceWith({
-    taskType: 'game_platform_onboard_competitors',
-    payload: {
-      competitorIds: ['fixture-student'], coachId: 'fixture-head', initiatedByUserId: 'fixture-coach',
-      onlyActive: true, source: 'bulk_import',
-    },
-  });
+  expect(mocks.enqueueJob).not.toHaveBeenCalled();
 });
 
 it('changes the ordinary guardian address without writing protected validation fields', async () => {

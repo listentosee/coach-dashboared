@@ -13,11 +13,9 @@ import { POST as checkDuplicates } from './competitors/check-duplicates/route';
 import { POST as createCompetitor } from './competitors/create/route';
 import { POST as maintainStatus } from './competitors/maintenance/update-statuses/route';
 import { GET as listCompetitors } from './competitors/route';
-import { POST as onboardCompetitor } from './game-platform/competitors/[id]/route';
 import { GET as readGameDashboard } from './game-platform/dashboard/route';
 import { GET as downloadReportCard } from './game-platform/report-card/[competitorId]/pdf/route';
 import { GET as readReportCard } from './game-platform/report-card/[competitorId]/route';
-import { POST as syncGameTeam } from './game-platform/teams/[id]/sync/route';
 import { GET as listPagedReleases } from './releases/paged/route';
 import { DELETE as removeTeamMember } from './teams/[id]/members/[competitor_id]/route';
 import { POST as addTeamMember } from './teams/[id]/members/add/route';
@@ -60,10 +58,6 @@ vi.mock('@/lib/students/account', () => ({
   provisionStudentAccount: async () => ({ handle: 'fixture-handle' }),
   issueActivationToken: async () => ({ token: 'fixture-token', expiresAt: '2026-12-08T00:00:00Z' }),
   StudentActivationDeniedError: class extends Error {},
-}));
-vi.mock('@/lib/integrations/game-platform/service', () => ({
-  syncTeamWithGamePlatform: async () => ({ status: 'dry_run' }),
-  deleteTeamFromGamePlatform: async () => ({ status: 'dry_run' }),
 }));
 vi.mock('./zoho/_lib/token', () => ({ getZohoAccessToken: mocks.zohoToken }));
 vi.mock('@/lib/coaches/roster-owner-display', () => ({ readRosterOwnerDisplay: mocks.readOwnerDisplay }));
@@ -341,11 +335,6 @@ const routeCases: RosterCase[] = [
     },
   },
   {
-    route: 'POST /game-platform/competitors/[id]',
-    invoke: () => onboardCompetitor(request('POST', '?dryRun=true'), params({ id: student })),
-    active: 200, ended: 404,
-  },
-  {
     route: 'GET /game-platform/dashboard', invoke: () => readGameDashboard(request('GET'), {}), active: 200, ended: 200,
     verify: async (response, fixtures) => {
       const { data } = await response.json();
@@ -374,11 +363,6 @@ const routeCases: RosterCase[] = [
     route: 'GET /game-platform/report-card/[competitorId]',
     invoke: () => readReportCard(request('GET'), params({ competitorId: student })),
     active: 200, ended: 403,
-  },
-  {
-    route: 'POST /game-platform/teams/[id]/sync',
-    invoke: () => syncGameTeam(request('POST', '?dryRun=true'), params({ id: team })),
-    active: 403, ended: 404,
   },
   {
     route: 'GET /releases/paged', invoke: () => listPagedReleases(request('GET'), {}), active: 200, ended: 200,

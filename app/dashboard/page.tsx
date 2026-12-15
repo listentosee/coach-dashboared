@@ -41,7 +41,6 @@ interface Competitor {
   game_platform_synced_at?: string;
   game_platform_sync_error?: string | null;
   game_platform_status?: string | null;
-  game_platform_last_login_at?: string | null;
   team_id?: string;
   team_name?: string;
   team_position?: number;
@@ -672,7 +671,7 @@ function CompetitorsDashboard({ roster }: { roster: ActingRosterState }) {
     const competitor = competitors.find((c) => c.id === competitorId);
     if (!competitor) return;
 
-    alert('Manual registration is disabled. Auto-onboarding runs when the profile is complete.');
+    alert('Students join the game platform when they first enter the game from their student dashboard.');
   };
 
   const handleDisable = async (competitorId: string) => {

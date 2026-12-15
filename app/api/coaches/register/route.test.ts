@@ -18,8 +18,6 @@ const mocks = vi.hoisted(() => ({
   sendEmailAlert: vi.fn(),
   assertEmailsUnique: vi.fn(),
   upsertCoach: vi.fn(),
-  getGameUser: vi.fn(),
-  createGameUser: vi.fn(),
   upsertGamePlatformProfile: vi.fn(),
   logAction: vi.fn(),
   updateUserById: vi.fn(),
@@ -50,12 +48,6 @@ vi.mock('@/lib/validation/email-uniqueness', async importOriginal => ({
 vi.mock('@/lib/integrations/monday', () => ({
   MondayClient: class {
     upsertCoach = mocks.upsertCoach;
-  },
-}));
-vi.mock('@/lib/integrations/game-platform/client', () => ({
-  GamePlatformClient: class {
-    getUser = mocks.getGameUser;
-    createUser = mocks.createGameUser;
   },
 }));
 vi.mock('@/lib/integrations/game-platform/repository', () => ({
@@ -196,7 +188,6 @@ describe('POST /api/coaches/register', () => {
     expect(await (await finalizeRegistration()).json()).toEqual({ data: { success: true }, error: null });
     expect(mocks.getServiceRoleSupabaseClient).not.toHaveBeenCalled();
     expect(mocks.upsertCoach).not.toHaveBeenCalled();
-    expect(mocks.getGameUser).not.toHaveBeenCalled();
   });
 
   it('updates the trigger-created profile, matches Monday by verified email and saves the returned ID', async () => {
@@ -247,7 +238,6 @@ describe('POST /api/coaches/register', () => {
     expect(await response.json()).toEqual({ data: null, error: { code: expect.any(String), message: "Service temporarily unavailable" } });
     expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.upsertCoach).not.toHaveBeenCalled();
-    expect(mocks.getGameUser).not.toHaveBeenCalled();
   });
 
   it('rejects invalid stored metadata with a fixed code before provider calls', async () => {
@@ -538,8 +528,6 @@ describe('POST /api/coaches/register', () => {
 
     expect((await finalizeRegistration()).status).toBe(200);
     expect(mocks.readCredential).toHaveBeenCalledExactlyOnceWith('mondayApi', 'coach_app');
-    expect(mocks.getGameUser).not.toHaveBeenCalled();
-    expect(mocks.createGameUser).not.toHaveBeenCalled();
     expect(mocks.upsertGamePlatformProfile).not.toHaveBeenCalled();
     expect(mocks.logAction).not.toHaveBeenCalled();
     expect(mocks.update).not.toHaveBeenCalledWith(expect.objectContaining({ game_platform_user_id: expect.anything() }));

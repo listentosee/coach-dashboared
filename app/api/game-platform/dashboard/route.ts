@@ -8,6 +8,7 @@ import { cookies } from 'next/headers';
 import { createServerClient, getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { summarizeStatsBreakdown } from '@/lib/integrations/game-platform/challenge-breakdown';
 import { verifiedSyncedUserId, type GamePlatformProfileRecord } from '@/lib/integrations/game-platform/repository';
+import { describeSyncError } from '@/lib/integrations/game-platform/sync-codes';
 
 function toIsoOrNull(value?: string | null) {
   if (!value) return null;
@@ -81,7 +82,7 @@ export const GET = apiHandler(async (request: NextRequest) => {
         game_platform_id,
         game_platform_synced_at,
         game_platform_sync_error,
-        team_members(team_id, teams(id, name, division, affiliation, game_platform_synced_at, game_platform_id)),
+        team_members(team_id, teams(id, name, division, affiliation, game_platform_id)),
         coach:profiles!competitors_coach_id_fkey(full_name, email, school_name)
       `);
 
@@ -123,7 +124,6 @@ export const GET = apiHandler(async (request: NextRequest) => {
 
     let challengeSolves: any[] = [];
     let flashCtfEvents: any[] = [];
-    let syncStates: any[] = [];
     let stats: any[] = [];
     let categoryTotals: Array<{
       synced_user_id: string;
@@ -148,18 +148,6 @@ export const GET = apiHandler(async (request: NextRequest) => {
 
       // Query challenge solves from the normalized table (used for recent activity only)
       if (gamePlatformIds.length > 0) {
-        const { data: syncStateData, error: syncStateError } = await statsClient
-          .from('game_platform_sync_state')
-          .select('synced_user_id, last_attempt_at, last_result, last_login_at, error_message')
-          .in('synced_user_id', gamePlatformIds);
-
-        if (syncStateError) {
-          logger.error('Dashboard sync state query failed');
-          syncStates = [];
-        } else {
-          syncStates = syncStateData || [];
-        }
-
         const { data: solvesData, error: solvesError } = await statsClient
           .from('game_platform_challenge_solves')
           .select('synced_user_id, challenge_title, challenge_category, challenge_points, source, solved_at')
@@ -236,13 +224,6 @@ export const GET = apiHandler(async (request: NextRequest) => {
       categoryTotalsByUserId.set(row.synced_user_id, list);
     }
 
-    const syncStateByUserId = new Map<string, any>();
-    for (const state of syncStates) {
-      if (state?.synced_user_id) {
-        syncStateByUserId.set(state.synced_user_id, state);
-      }
-    }
-
     const competitorMap = new Map<string, any>();
     const competitorList: any[] = [];
     const teamRoster = new Map<string, any>();
@@ -252,7 +233,7 @@ export const GET = apiHandler(async (request: NextRequest) => {
     {
       let teamsQuery = supabase
         .from('teams')
-        .select('id, name, division, affiliation, game_platform_synced_at, game_platform_id, coach_id, profiles!teams_coach_id_fkey(school_name)');
+        .select('id, name, division, affiliation, game_platform_id, coach_id, profiles!teams_coach_id_fkey(school_name)');
       if (coachContextId) teamsQuery = teamsQuery.eq('coach_id', coachContextId);
       const { data: allTeams } = await teamsQuery;
       for (const t of allTeams ?? []) {
@@ -279,7 +260,7 @@ export const GET = apiHandler(async (request: NextRequest) => {
             categoryCounts: Record<string, number>;
           }>,
           membersOffPlatform: [] as Array<{ competitorId: string; name: string; status: string | null }>,
-          lastSync: toIsoOrNull(t.game_platform_synced_at),
+          lastSync: null as string | null,
           totalChallenges: 0,
           totalPoints: 0,
           totalFlashCtfEvents: 0,
@@ -382,7 +363,7 @@ export const GET = apiHandler(async (request: NextRequest) => {
             categoryCounts: Record<string, number>;
           }>,
           membersOffPlatform: [] as Array<{ competitorId: string; name: string; status: string | null }>,
-          lastSync: toIsoOrNull(team.game_platform_synced_at),
+          lastSync: null as string | null,
           totalChallenges: 0,
           totalPoints: 0,
           totalFlashCtfEvents: 0,
@@ -442,9 +423,9 @@ export const GET = apiHandler(async (request: NextRequest) => {
           });
         }
 
-        const teamSynced = toIsoOrNull(team.game_platform_synced_at);
-        if (teamSynced && (!roster.lastSync || teamSynced > roster.lastSync)) {
-          roster.lastSync = teamSynced;
+        const memberSynced = toIsoOrNull(competitor.game_platform_synced_at);
+        if (memberSynced && (!roster.lastSync || memberSynced > roster.lastSync)) {
+          roster.lastSync = memberSynced;
         }
 
         teamRoster.set(team.id, roster);
@@ -572,7 +553,7 @@ export const GET = apiHandler(async (request: NextRequest) => {
         syncedMembers: 0,
         membersOnPlatform: [] as Array<{ competitorId: string; name: string; status: string | null }>,
         membersOffPlatform: [] as Array<{ competitorId: string; name: string; status: string | null }>,
-        lastSync: toIsoOrNull(competitor.team.game_platform_synced_at),
+        lastSync: toIsoOrNull(competitor.game_platform_synced_at),
         totalChallenges: 0,
         totalPoints: 0,
         totalFlashCtfEvents: 0,
@@ -582,10 +563,6 @@ export const GET = apiHandler(async (request: NextRequest) => {
 
       roster.totalChallenges += entry.challenges;
       roster.totalPoints += entry.totalPoints;
-      const teamSynced = toIsoOrNull(competitor.team.game_platform_synced_at);
-      if (teamSynced && (!roster.lastSync || teamSynced > roster.lastSync)) {
-        roster.lastSync = teamSynced;
-      }
 
       teamRoster.set(competitor.team.id, roster);
     }
@@ -625,70 +602,10 @@ export const GET = apiHandler(async (request: NextRequest) => {
           competitorId: c.id,
           name: `${c.first_name} ${c.last_name}`.trim(),
           coachName: c.coach?.full_name ?? null,
-          error: c.game_platform_sync_error ?? mapping?.sync_error ?? null,
-          coachName: c.coach?.full_name ?? null,
+          error: describeSyncError(c.game_platform_sync_error ?? mapping?.sync_error ?? null),
         };
       })
       .filter((entry) => !!entry.error);
-
-    const approvalConflicts = (competitors || [])
-      .map((c) => {
-        const mapping = mappingByCompetitorId.get(c.id);
-        const syncedUserId = verifiedSyncedUserId(c, mapping);
-        if (!syncedUserId) return null;
-        const syncState = syncStateByUserId.get(syncedUserId) ?? null;
-        if (!syncState || syncState.last_result !== 'failure') return null;
-
-        const message = typeof syncState.error_message === 'string' ? syncState.error_message : '';
-        const normalized = message.toLowerCase();
-        const needsApproval = normalized.includes('not approved') || normalized.includes('pending_approval') || normalized.includes('pending approval');
-        if (!needsApproval) return null;
-
-        return {
-          competitorId: c.id,
-          name: `${c.first_name} ${c.last_name}`.trim(),
-          coachName: c.coach?.full_name ?? null,
-          syncedUserId,
-          type: 'approval',
-          message,
-          lastAttemptAt: toIsoOrNull(syncState.last_attempt_at),
-        };
-      })
-      .filter(Boolean);
-
-    const activationNeeded = (competitors || [])
-      .map((c) => {
-        const mapping = mappingByCompetitorId.get(c.id);
-        if (!mapping || mapping.status !== 'user_created') return null;
-        const syncedUserId = verifiedSyncedUserId(c, mapping);
-        if (!syncedUserId) return null;
-        const syncState = syncStateByUserId.get(syncedUserId) ?? null;
-        if (syncState?.last_login_at) return null;
-
-        return {
-          competitorId: c.id,
-          name: `${c.first_name} ${c.last_name}`.trim(),
-          coachName: c.coach?.full_name ?? null,
-          syncedUserId,
-          type: 'activation',
-          message: 'Activation needed: confirm the competitor received their MetaCTF welcome email and activated their account.',
-          lastAttemptAt: null,
-        };
-      })
-      .filter(Boolean);
-
-    const actionRequired = (() => {
-      const merged = new Map<string, any>();
-      for (const item of approvalConflicts) {
-        if (item?.competitorId) merged.set(item.competitorId, item);
-      }
-      for (const item of activationNeeded) {
-        if (item?.competitorId && !merged.has(item.competitorId)) {
-          merged.set(item.competitorId, item);
-        }
-      }
-      return Array.from(merged.values());
-    })();
 
     const staleStats = leaderboard.filter((entry) => {
       if (!entry.lastActivity) return true;
@@ -918,7 +835,6 @@ export const GET = apiHandler(async (request: NextRequest) => {
       alerts: {
         unsyncedCompetitors,
         syncErrors,
-        actionRequired,
         staleCompetitors: staleStats,
       },
       recentActivity,

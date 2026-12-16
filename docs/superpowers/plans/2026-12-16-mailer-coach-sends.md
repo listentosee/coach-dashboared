@@ -165,7 +165,7 @@
 
 **Contract preservation:** the competitor send route is unchanged.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `63c6d465`
 
 - [ ] **Step 1: Write failing tests**, mocking as the competitor route test does, with an added `rpc` mock on the cookie client:
   - `401 without a user` and `403 for a non-admin` (no helper, insert or RPC calls).

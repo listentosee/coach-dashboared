@@ -53,7 +53,7 @@ export function MailerDashboardClient({ coaches, coachOptions, drafts, campaigns
         <CardHeader>
           <CardTitle className="text-meta-light">Campaign History</CardTitle>
           <CardDescription className="text-meta-muted">
-            Email campaigns, student dashboard posts and coach inbox posts. Total through Unconfirmed count email only, updated via SendGrid webhooks. Dashboard counts students who had the post on screen.
+            Email campaigns, student dashboard posts and coach inbox posts. Total through Unconfirmed count email only, updated via SendGrid webhooks. Clicks are no longer tracked, so Clicked stays 0 for new campaigns. Dashboard counts students who had the post on screen.
           </CardDescription>
         </CardHeader>
         <CardContent>

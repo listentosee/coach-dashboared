@@ -93,6 +93,19 @@ describe('certificate SendGrid access', () => {
   });
 });
 
+describe('email links', () => {
+  it.each(['competitor', 'coach'])('sends %s links as written, without click tracking', async (audience) => {
+    mocks.readCredential.mockResolvedValue('mock-key');
+    mocks.fetch.mockResolvedValue({ status: 202 });
+
+    expect((await send({ audience })).status).toBe(200);
+
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(mocks.fetch.mock.calls[0][1].body).tracking_settings)
+      .toEqual({ click_tracking: { enable: false, enable_text: false } });
+  });
+});
+
 describe('coach certificate and survey recipients', () => {
   it('filters disabled coaches from a bulk preview', async () => {
     const response = await send({ audience: 'coach', dryRun: true });

@@ -80,9 +80,8 @@ export const POST = apiHandler(async (req: NextRequest) => {
     }
     const campaignId: string = campaign.id;
 
-    const campaigns = () => workload.from('competitor_announcement_campaigns');
     const markFailed = async () => {
-      const { error } = await campaigns().update({ status: 'failed' }).eq('id', campaignId);
+      const { error } = await workload.from('competitor_announcement_campaigns').update({ status: 'failed' }).eq('id', campaignId);
       if (error) logger.error('[coach-announcement] Failed to mark campaign failed');
     };
     const finish = async (postedToInbox: boolean, emailQueued: boolean) => {
@@ -118,7 +117,7 @@ export const POST = apiHandler(async (req: NextRequest) => {
         if (rpcError?.message === 'No eligible recipients') return reselectRecipients();
         return apiError('INTERNAL_ERROR', 'Failed to post to the coach inbox', 500);
       }
-      const { error: linkError } = await campaigns().update({ inbox_conversation_id: conversationId }).eq('id', campaignId);
+      const { error: linkError } = await workload.from('competitor_announcement_campaigns').update({ inbox_conversation_id: conversationId }).eq('id', campaignId);
       if (linkError) logger.error('[coach-announcement] Failed to link inbox conversation');
     }
 

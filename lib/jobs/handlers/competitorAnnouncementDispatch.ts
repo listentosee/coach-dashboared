@@ -62,12 +62,17 @@ export const handleCompetitorAnnouncementDispatch: JobHandler<'competitor_announ
     }
 
     // ---- 2. Load queued recipients from the audience's table ----
-    const source = ANNOUNCEMENT_RECIPIENTS[campaign.audience ?? 'competitors'];
+    // Table names stay literal so scripts/db-roles/scan.ts can inventory each operation.
+    const toCoaches = campaign.audience === 'coaches';
+    const source = ANNOUNCEMENT_RECIPIENTS[toCoaches ? 'coaches' : 'competitors'];
+    const updateRecipients = (patch: Record<string, unknown>) => toCoaches
+      ? supabase.from('coach_announcement_recipients').update(patch)
+      : supabase.from('competitor_announcement_recipients').update(patch);
     let recipients: RecipientRow[];
     try {
-      recipients = await fetchAllRows<RecipientRow>(() => supabase
-        .from(source.table)
-        .select(`id, ${source.idColumn}, email, status`, { count: 'exact' })
+      recipients = await fetchAllRows<RecipientRow>(() => (toCoaches
+        ? supabase.from('coach_announcement_recipients').select('id, coach_id, email, status', { count: 'exact' })
+        : supabase.from('competitor_announcement_recipients').select('id, competitor_id, email, status', { count: 'exact' }))
         .eq('campaign_id', campaignId)
         .eq('status', 'queued')
         .order('id'));
@@ -178,9 +183,7 @@ export const handleCompetitorAnnouncementDispatch: JobHandler<'competitor_announ
             .flat()
             .map((r) => r.id);
 
-          await supabase
-            .from(source.table)
-            .update({
+          await updateRecipients({
               status: 'failed' as string,
               error: `SendGrid API error: ${response.status}`,
               updated_at: new Date().toISOString(),
@@ -207,9 +210,7 @@ export const handleCompetitorAnnouncementDispatch: JobHandler<'competitor_announ
           .flat()
           .map((r) => r.id);
 
-        await supabase
-          .from(source.table)
-          .update({
+        await updateRecipients({
             status: 'failed' as string,
             error: 'SendGrid network request failed',
             updated_at: new Date().toISOString(),
@@ -237,9 +238,7 @@ export const handleCompetitorAnnouncementDispatch: JobHandler<'competitor_announ
     // Transition remaining 'queued' recipients to 'unconfirmed' (dispatched to
     // SendGrid but no delivery webhook received yet). This avoids campaigns
     // getting stuck in 'sending' when providers like Yahoo/AOL never fire events.
-    const { error: unconfirmedErr } = await supabase
-      .from(source.table)
-      .update({ status: 'unconfirmed', updated_at: new Date().toISOString() })
+    const { error: unconfirmedErr } = await updateRecipients({ status: 'unconfirmed', updated_at: new Date().toISOString() })
       .eq('campaign_id', campaignId)
       .eq('status', 'queued');
 

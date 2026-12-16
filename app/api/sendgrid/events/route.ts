@@ -136,6 +136,11 @@ export async function POST(req: NextRequest) {
     if (announcement) {
       const campaignId = getEventArg(event, 'campaign_id');
       const recipientId = getEventArg(event, announcement.idColumn);
+      // Table names stay literal so scripts/db-roles/scan.ts can inventory each operation.
+      const toCoaches = announcement === ANNOUNCEMENT_RECIPIENTS.coaches;
+      const updateRecipient = (patch: Record<string, unknown>) => toCoaches
+        ? supabase.from('coach_announcement_recipients').update(patch)
+        : supabase.from('competitor_announcement_recipients').update(patch);
 
       if (!campaignId || !recipientId || !eventType) {
         ignored += 1;
@@ -158,9 +163,7 @@ export async function POST(req: NextRequest) {
       // Handle open/click engagement events (set timestamp, first occurrence only)
       if (eventType === 'open' || eventType === 'click') {
         const tsColumn = eventType === 'open' ? 'opened_at' : 'clicked_at';
-        const { error: engagementErr } = await supabase
-          .from(announcement.table)
-          .update({ [tsColumn]: new Date().toISOString(), updated_at: new Date().toISOString() })
+        const { error: engagementErr } = await updateRecipient({ [tsColumn]: new Date().toISOString(), updated_at: new Date().toISOString() })
           .match({ campaign_id: campaignId, [announcement.idColumn]: recipientId })
           .is(tsColumn, null);
 
@@ -185,9 +188,7 @@ export async function POST(req: NextRequest) {
         updatePayload.error = `Email delivery ${recipientStatus}`;
       }
 
-      const { data: matched, error: recipientUpdateErr } = await supabase
-        .from(announcement.table)
-        .update(updatePayload)
+      const { data: matched, error: recipientUpdateErr } = await updateRecipient(updatePayload)
         .match({ campaign_id: campaignId, [announcement.idColumn]: recipientId })
         .select('id');
 
@@ -205,9 +206,9 @@ export async function POST(req: NextRequest) {
 
       // Check if all recipients for this campaign have reached a terminal status.
       // If so, mark the campaign as 'sent' with completed_at.
-      const { count: nonTerminalCount, error: countErr } = await supabase
-        .from(announcement.table)
-        .select('id', { count: 'exact', head: true })
+      const { count: nonTerminalCount, error: countErr } = await (toCoaches
+        ? supabase.from('coach_announcement_recipients').select('id', { count: 'exact', head: true })
+        : supabase.from('competitor_announcement_recipients').select('id', { count: 'exact', head: true }))
         .eq('campaign_id', campaignId)
         .not('status', 'in', `(${Array.from(announcementTerminalStatuses).join(',')})`);
 

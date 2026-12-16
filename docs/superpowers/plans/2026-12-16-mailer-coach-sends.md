@@ -206,7 +206,7 @@
 
 **Contract preservation:** existing competitor drafts save and load unchanged.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `f1bd7f6e`
 - [ ] **Step 1: Write failing tests**: `saves a coach draft with its selection`; `returns competitors defaults for a legacy draft` (`audience:'competitors', post_to_inbox:false, coach_recipient_ids:null`); `422 for coachIds on a competitors draft`.
 - [ ] **Step 2: Run** them. **Expected:** FAIL.
 - [ ] **Step 3: Implement**: extend the Zod schemas, the insert/update column maps and the select lists.

@@ -259,7 +259,7 @@
 
 **Contract preservation:** proof checks before Vault and the business client; competitor and certificate branches unchanged; the response shape unchanged.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `ffa170d0`
 - [ ] **Step 1: Write failing tests**: `records a delivered coach event on the matching recipient`; `sets opened_at and clicked_at for coach open and click`; `marks a coach campaign sent when every coach recipient is terminal`; `ignores a coach event that matches no recipient`; `ignores a coach event missing coach_id`.
 - [ ] **Step 2: Run.** **Expected:** FAIL.
 - [ ] **Step 3: Implement**: extract the competitor branch body into a local function taking `{ table, idColumn, idArg }`, and call it for `competitor_announcement` and `coach_announcement`. Behavior for competitors is identical.

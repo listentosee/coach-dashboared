@@ -1,6 +1,7 @@
 import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import type { JobHandler, JobPayloadMap } from '../types';
 import { readEnv } from '../env';
+import { ANNOUNCEMENT_RECIPIENTS, type AnnouncementAudience } from '@/lib/messaging/announcement-recipients';
 
 const SENDGRID_BATCH_SIZE = 1000;
 
@@ -9,11 +10,13 @@ interface CampaignRow {
   subject: string;
   body_html: string;
   status: string;
+  audience?: AnnouncementAudience;
 }
 
 interface RecipientRow {
   id: string;
-  competitor_id: string;
+  competitor_id?: string;
+  coach_id?: string;
   email: string;
   status: string;
 }
@@ -34,7 +37,7 @@ export const handleCompetitorAnnouncementDispatch: JobHandler<'competitor_announ
     // ---- 1. Load campaign ----
     const { data: campaign, error: campaignError } = await supabase
       .from('competitor_announcement_campaigns')
-      .select('id, subject, body_html, status')
+      .select('id, subject, body_html, status, audience')
       .eq('id', campaignId)
       .single<CampaignRow>();
 
@@ -57,10 +60,11 @@ export const handleCompetitorAnnouncementDispatch: JobHandler<'competitor_announ
       };
     }
 
-    // ---- 2. Load queued recipients ----
+    // ---- 2. Load queued recipients from the audience's table ----
+    const source = ANNOUNCEMENT_RECIPIENTS[campaign.audience ?? 'competitors'];
     const { data: recipients, error: recipientsError } = await supabase
-      .from('competitor_announcement_recipients')
-      .select('id, competitor_id, email, status')
+      .from(source.table)
+      .select(`id, ${source.idColumn}, email, status`)
       .eq('campaign_id', campaignId)
       .eq('status', 'queued')
       .returns<RecipientRow[]>();
@@ -121,9 +125,9 @@ export const handleCompetitorAnnouncementDispatch: JobHandler<'competitor_announ
       const personalizations = batch.map((r) => ({
         to: [{ email: r.email }],
         custom_args: {
-          email_type: 'competitor_announcement',
+          email_type: source.emailType,
           campaign_id: campaignId,
-          competitor_id: r.competitor_id,
+          [source.idColumn]: r[source.idColumn],
         },
       }));
 
@@ -176,7 +180,7 @@ export const handleCompetitorAnnouncementDispatch: JobHandler<'competitor_announ
             .map((r) => r.id);
 
           await supabase
-            .from('competitor_announcement_recipients')
+            .from(source.table)
             .update({
               status: 'failed' as string,
               error: `SendGrid API error: ${response.status}`,
@@ -205,7 +209,7 @@ export const handleCompetitorAnnouncementDispatch: JobHandler<'competitor_announ
           .map((r) => r.id);
 
         await supabase
-          .from('competitor_announcement_recipients')
+          .from(source.table)
           .update({
             status: 'failed' as string,
             error: 'SendGrid network request failed',
@@ -235,7 +239,7 @@ export const handleCompetitorAnnouncementDispatch: JobHandler<'competitor_announ
     // SendGrid but no delivery webhook received yet). This avoids campaigns
     // getting stuck in 'sending' when providers like Yahoo/AOL never fire events.
     const { error: unconfirmedErr } = await supabase
-      .from('competitor_announcement_recipients')
+      .from(source.table)
       .update({ status: 'unconfirmed', updated_at: new Date().toISOString() })
       .eq('campaign_id', campaignId)
       .eq('status', 'queued');

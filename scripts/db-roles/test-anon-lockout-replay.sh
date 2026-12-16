@@ -207,6 +207,9 @@ SQL
     20261215010000_skillbit_partner_api.sql)
       run_sql supabase_admin < supabase/migrations/__tests__/20261215010000_skillbit_partner_api.assert.sql
       ;;
+    20261216120000_mailer_coach_sends.sql)
+      run_sql supabase_admin < supabase/migrations/__tests__/20261216120000_mailer_coach_sends.assert.sql
+      ;;
     20261201201400_*)
       run_sql postgres <<'SQL'
 ALTER TABLE storage.objects ADD COLUMN IF NOT EXISTS owner uuid, ADD COLUMN IF NOT EXISTS owner_id text;

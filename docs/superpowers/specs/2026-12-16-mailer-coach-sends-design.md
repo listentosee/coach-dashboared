@@ -119,21 +119,17 @@ Campaign status runs `pending → sending → sent | failed`, as today. An inbox
 
 ## Prior Art and Sanctioned Primitives
 
-### Capabilities audited
+Capabilities audited: Bulk email with per-recipient delivery tracking; asynchronous dispatch; in-app broadcast to a chosen set of coaches; exclusion of disabled coaches; assistant labeling; admin-scoped data access; drafts and templates; Markdown to HTML; form validation and UI.
 
-Bulk email with per-recipient delivery tracking; asynchronous dispatch; in-app broadcast to a chosen set of coaches; exclusion of disabled coaches; assistant labeling; admin-scoped data access; drafts and templates; Markdown to HTML; form validation and UI.
+Leveraged components: SendGrid v3 Mail Send and Event Webhook; PostgREST RPC via supabase-js; PostgreSQL function overloading; the repository's job queue, central workload client, campaign tables and messaging RPC; `marked`; Zod; shadcn/ui; Sonner.
 
-### Leveraged components
-
-SendGrid v3 Mail Send and Event Webhook; PostgREST RPC via supabase-js; PostgreSQL function overloading; the repository's job queue, central workload client, campaign tables and messaging RPC; `marked`; Zod; shadcn/ui; Sonner.
-
-### Current official docs and sanctioned primitives
+Current official docs and sanctioned primitives:
 
 - **SendGrid Mail Send**, `personalizations[].custom_args`: per-personalization values travel with the message and come back in Event Webhook payloads. Personalization keys override message-level keys, and the total must stay under 10,000 bytes. Sources: [Mail Send](https://www.twilio.com/docs/sendgrid/api-reference/mail-send/mail-send), [Personalizations](https://www.twilio.com/docs/sendgrid/for-developers/sending-email/personalizations), [Unique Arguments](https://www.twilio.com/docs/sendgrid/for-developers/sending-email/unique-arguments).
 - **SendGrid Event Webhook**: delivered, bounce, dropped, open and click events carrying those `custom_args`. Source: [Event Webhook Reference](https://www.twilio.com/docs/sendgrid/for-developers/tracking-events/event).
 - **PostgREST functions as RPC**: overloads that differ by argument count are supported. Overloads sharing argument names with different types return PGRST203. The new three-argument overload, which has no default, therefore cannot shadow the two-argument call. Source: [Functions as RPC](https://docs.postgrest.org/en/latest/references/api/functions.html).
 
-### Repository precedent
+Repository precedent:
 
 - `lib/jobs/handlers/competitorAnnouncementDispatch.ts`: batching by 1000, `custom_args`, status transitions and the unsubscribe group.
 - `app/api/sendgrid/events/route.ts`: the competitor branch's recipient match and campaign completion.
@@ -142,9 +138,7 @@ SendGrid v3 Mail Send and Event Webhook; PostgREST RPC via supabase-js; PostgreS
 - `lib/coaches/disabled.ts` (`excludeDisabledCoaches`) and `coach_assistants` (`20261208100000_coach_assistants_and_roster_owner.sql`).
 - The central workload client (`authentication-standards.md`, Central workload client), and the competitor recipients table's grants in `20261202213000_central_workload_access.sql`.
 
-### Custom mechanisms approved
-
-None. The only new database routine is an overload of the existing broadcast function. It is a definer because the conversation, its members and the message must commit together under the sender-binding trigger (§3.2), which grants and policies cannot express, as the 2026-12-02 central-data-access ruling allows.
+Custom mechanisms approved: None. The only new database routine is an overload of the existing broadcast function. It is a definer because the conversation, its members and the message must commit together under the sender-binding trigger (§3.2), which grants and policies cannot express, as the 2026-12-02 central-data-access ruling allows.
 
 ## Source-of-Truth Impact
 

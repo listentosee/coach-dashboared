@@ -207,3 +207,21 @@ it('never widens a template’s pick to all coaches when every picked coach is g
   expect(disabled('Post to coach inbox')).toBe(true);
 });
 
+it('discards a preview that returns after a draft changed the recipients', async () => {
+  let finish!: (response: Response) => void;
+  mocks.request.mockReturnValueOnce(new Promise<Response>((resolve) => { finish = resolve; }));
+  composeForCoaches({ drafts: [{
+    id: 'all-draft', subject: 'S', body_markdown: 'B', created_at: '2026-12-01T00:00:00Z',
+    audience: 'coaches', post_to_inbox: false, send_email: true, coach_recipient_ids: null,
+  }] });
+  fireEvent.click(screen.getByRole('radio', { name: 'Pick coaches' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Coach Fixture.*coach@/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Preview Recipients' }));
+  fireEvent.change(screen.getByRole('combobox', { name: /Load draft/ }), { target: { value: 'all-draft' } });
+  await act(async () => {
+    finish(Response.json({ data: { emailRecipientCount: 1, inboxRecipientCount: 0, skippedCount: 0 } }));
+  });
+  expect(checked('radio', 'All enabled coaches')).toBe(true);
+  expect(screen.queryByText('Email recipients:')).toBeNull();
+  expect(disabled('Send Email')).toBe(true);
+});

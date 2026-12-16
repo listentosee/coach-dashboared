@@ -100,9 +100,13 @@ function createMockSupabase(opts: {
         select: vi.fn().mockReturnValue({
           eq: vi.fn().mockReturnValue({
             eq: vi.fn().mockReturnValue({
-              returns: vi.fn().mockResolvedValue({
-                data: opts.recipients ?? [],
-                error: opts.recipientsError ?? null,
+              order: vi.fn().mockReturnValue({
+                // Like the Data API: at most 1,000 rows per request, with no error when it cuts a result short.
+                range: vi.fn().mockImplementation(async (from: number, to: number) => ({
+                  data: (opts.recipients ?? []).slice(from, Math.min(to + 1, from + 1000)),
+                  count: opts.recipients?.length ?? 0,
+                  error: opts.recipientsError ?? null,
+                })),
               }),
             }),
           }),
@@ -251,6 +255,18 @@ describe('handleCompetitorAnnouncementDispatch', () => {
     expect(body.from.email).toBe('test@example.com');
     expect(body.subject).toBe('Test Announcement');
     expect(body.asm.group_id).toBe(12345);
+  });
+
+  it('sends to every queued recipient past the 1,000-row cap', async () => {
+    mockFetch.mockResolvedValue({ status: 202, text: vi.fn().mockResolvedValue('') });
+    const supabase = createMockSupabase({ campaign: makeCampaign(), recipients: makeRecipients(1200) });
+
+    const result = await handleCompetitorAnnouncementDispatch(makeJob(), { supabase });
+
+    expect(result).toMatchObject({ status: 'succeeded', output: expect.objectContaining({ sent: 1200 }) });
+    const emails = mockFetch.mock.calls.flatMap(([, init]) =>
+      JSON.parse(init.body).personalizations.map((p: any) => p.to[0].email));
+    expect(new Set(emails).size).toBe(1200);
   });
 
   describe('coach campaign', () => {

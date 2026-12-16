@@ -134,6 +134,15 @@ it('marks the campaign failed and returns 500 when the inbox post fails; nothing
   expect(mocks.enqueueJob).not.toHaveBeenCalled();
 });
 
+it('asks the admin to reselect when every coach was disabled just before the inbox post', async () => {
+  mocks.rpc.mockResolvedValue({ data: null, error: { code: 'P0001', message: 'No eligible recipients' } });
+  const response = await send({ postToInbox: true });
+  expect(response.status).toBe(400);
+  expect((await response.json()).error.message).toMatch(/Reselect recipients/);
+  expect(mocks.updateCampaign).toHaveBeenCalledWith({ status: 'failed' });
+  expect(mocks.enqueueJob).not.toHaveBeenCalled();
+});
+
 it('rejects a pick whose coaches are all disabled', async () => {
   mocks.resolveCoachRecipients.mockResolvedValue({
     recipients: [], enabledCoachIds: [], skipped: [{ coachId: coachOne, reason: 'disabled' }],

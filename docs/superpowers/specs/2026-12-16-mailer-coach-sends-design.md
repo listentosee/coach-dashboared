@@ -51,7 +51,7 @@ A further check rejects `post_to_dashboard` on a coach campaign. The existing `c
 
 **`coach_announcement_recipients`** (new), mirroring `competitor_announcement_recipients`:
 
-`id`, `campaign_id → competitor_announcement_campaigns(id)`, `coach_id → profiles(id)`, `email`, `status` (the competitor table's current status set, `unconfirmed` included), `skip_reason`, `error`, `opened_at`, `clicked_at`, `created_at`, `updated_at`. It has the same two indexes, RLS enabled, the admin read policy, and the same grant set as the competitor table: `coach_admin` INSERT, SELECT and UPDATE; `coach_app` SELECT and UPDATE. Nothing is granted to `anon` or `PUBLIC`. This table holds coach data only, so the student season archive does not touch it.
+`id`, `campaign_id → competitor_announcement_campaigns(id)`, `coach_id → profiles(id)`, `email`, `status` (the competitor table's current status set, `unconfirmed` included), `skip_reason`, `error`, `opened_at`, `clicked_at`, `created_at`, `updated_at`. It has the same two indexes, RLS enabled, and the same grant set as the competitor table: `coach_admin` INSERT, SELECT and UPDATE; `coach_app` SELECT and UPDATE. Nothing is granted to `anon`, `authenticated` or `PUBLIC`; admin pages read it through the workload client. This table holds coach data only, so the student season archive does not touch it.
 
 **`get_campaign_stats(p_campaign_id)`**: same signature and return shape. It counts `coach_announcement_recipients` when the campaign's audience is `coaches`, and otherwise the competitor table.
 

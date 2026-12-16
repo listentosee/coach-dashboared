@@ -11,11 +11,12 @@ function fakeClient(pages: Record<string, Row[][]>) {
     from(table: string) {
       const log: Call[] = (calls[table] ??= []);
       let pageIndex = 0;
+      let ids: unknown[] | null = null;
       const builder = {
         select: (...args: unknown[]) => (log.push(['select', ...args]), builder),
         eq: (...args: unknown[]) => (log.push(['eq', ...args]), builder),
         is: (...args: unknown[]) => (log.push(['is', ...args]), builder),
-        in: (...args: unknown[]) => (log.push(['in', ...args]), builder),
+        in: (column: string, values: unknown[]) => (log.push(['in', column, values]), (ids = values), builder),
         order: (...args: unknown[]) => (log.push(['order', ...args]), builder),
         range: (from: number, to: number) => {
           log.push(['range', from, to]);
@@ -23,7 +24,7 @@ function fakeClient(pages: Record<string, Row[][]>) {
           return builder;
         },
         then: (resolve: (value: { data: Row[]; error: null }) => unknown) =>
-          resolve({ data: pages[table]?.[pageIndex] ?? [], error: null }),
+          resolve({ data: (pages[table]?.[pageIndex] ?? []).filter((row) => !ids || ids.includes(row.id)), error: null }),
       };
       return builder;
     },
@@ -82,6 +83,16 @@ it('pages past 1000 coaches', async () => {
   expect(result.recipients).toHaveLength(1001);
   expect(calls.profiles).toContainEqual(['range', 0, 999]);
   expect(calls.profiles).toContainEqual(['range', 1000, 1999]);
+});
+
+it('splits a large pick across requests and emails a repeated ID once', async () => {
+  const ids = Array.from({ length: 120 }, (_, i) => `p${i}`);
+  const { client, calls } = fakeClient({ profiles: [ids.map((id) => coach(id))] });
+  const result = await resolveCoachRecipients(client, { coachIds: [...ids, 'p0'] });
+  const sizes = calls.profiles.filter(([method]) => method === 'in').map((call) => (call[2] as unknown[]).length);
+  expect(Math.max(...sizes)).toBeLessThanOrEqual(50);
+  expect(result.recipients.map((recipient) => recipient.coachId)).toEqual(ids);
+  expect(result.skipped).toEqual([]);
 });
 
 it('labels assistants with their head coach and sorts by name', async () => {

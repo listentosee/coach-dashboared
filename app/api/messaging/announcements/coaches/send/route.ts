@@ -23,6 +23,9 @@ const requestBodySchema = z.object({
   postToInbox: z.boolean(),
 }).refine((value) => value.sendEmail || value.postToInbox, { message: 'Choose email or the coach inbox' });
 
+const reselectRecipients = () =>
+  apiError('INVALID_REQUEST', 'No selected coach can receive this. Reselect recipients.', 400);
+
 const emailMarkdown = new Marked({ gfm: true, breaks: true });
 
 export const POST = apiHandler(async (req: NextRequest) => {
@@ -51,7 +54,7 @@ export const POST = apiHandler(async (req: NextRequest) => {
     if (dryRun) return NextResponse.json(success(counts));
 
     if (resolution.enabledCoachIds.length === 0) {
-      return apiError('INVALID_REQUEST', 'No selected coach can receive this. Reselect recipients.', 400);
+      return reselectRecipients();
     }
 
     const now = new Date().toISOString();
@@ -111,6 +114,8 @@ export const POST = apiHandler(async (req: NextRequest) => {
       if (rpcError || !conversationId) {
         logger.error('[coach-announcement] Inbox announcement failed');
         await markFailed();
+        // Raised by the broadcast function when every listed coach has since been disabled.
+        if (rpcError?.message === 'No eligible recipients') return reselectRecipients();
         return apiError('INTERNAL_ERROR', 'Failed to post to the coach inbox', 500);
       }
       const { error: linkError } = await campaigns().update({ inbox_conversation_id: conversationId }).eq('id', campaignId);

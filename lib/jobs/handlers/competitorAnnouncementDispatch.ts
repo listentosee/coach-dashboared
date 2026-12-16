@@ -1,6 +1,7 @@
 import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import type { JobHandler, JobPayloadMap } from '../types';
 import { readEnv } from '../env';
+import { fetchAllRows } from '@/lib/supabase/fetch-all-rows';
 import { ANNOUNCEMENT_RECIPIENTS, type AnnouncementAudience } from '@/lib/messaging/announcement-recipients';
 
 const SENDGRID_BATCH_SIZE = 1000;
@@ -62,22 +63,20 @@ export const handleCompetitorAnnouncementDispatch: JobHandler<'competitor_announ
 
     // ---- 2. Load queued recipients from the audience's table ----
     const source = ANNOUNCEMENT_RECIPIENTS[campaign.audience ?? 'competitors'];
-    const { data: recipients, error: recipientsError } = await supabase
-      .from(source.table)
-      .select(`id, ${source.idColumn}, email, status`)
-      .eq('campaign_id', campaignId)
-      .eq('status', 'queued')
-      .returns<RecipientRow[]>();
-
-    if (recipientsError) {
-      log.error('[competitor-announcement-dispatch] Failed to load recipients', {
-        campaignId,
-        error: recipientsError.message,
-      });
-      return { status: 'failed', error: `Failed to load recipients: ${recipientsError.message}` };
+    let recipients: RecipientRow[];
+    try {
+      recipients = await fetchAllRows<RecipientRow>(() => supabase
+        .from(source.table)
+        .select(`id, ${source.idColumn}, email, status`, { count: 'exact' })
+        .eq('campaign_id', campaignId)
+        .eq('status', 'queued')
+        .order('id'));
+    } catch {
+      log.error('[competitor-announcement-dispatch] Failed to load recipients', { campaignId });
+      return { status: 'failed', error: 'Failed to load recipients' };
     }
 
-    if (!recipients || recipients.length === 0) {
+    if (recipients.length === 0) {
       log.info('[competitor-announcement-dispatch] No queued recipients, marking campaign as sent', {
         campaignId,
       });

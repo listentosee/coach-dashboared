@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { excludeDisabledCoaches } from '@/lib/coaches/disabled';
+import { fetchAllRows, fetchAllRowsByIds } from '@/lib/supabase/fetch-all-rows';
 
 export type CoachSkipReason = 'no_email' | 'invalid_email_format' | 'disabled';
 
@@ -29,23 +30,20 @@ interface CoachRow {
   email_alert_address: string | null;
 }
 
-const PAGE_SIZE = 1000;
 const emailSchema = z.string().email();
 
-// PostgREST caps a select at 1000 rows, so read enabled coaches page by page.
 async function loadEnabledCoaches(client: SupabaseClient, coachIds: string[] | null): Promise<CoachRow[]> {
-  const rows: CoachRow[] = [];
-  for (let from = 0; ; from += PAGE_SIZE) {
-    let query = excludeDisabledCoaches(
-      client.from('profiles')
-        .select('id, full_name, first_name, last_name, email, email_alert_address')
-        .eq('role', 'coach'),
-    );
-    if (coachIds) query = query.in('id', coachIds);
-    const { data, error } = await query.order('id').range(from, from + PAGE_SIZE - 1);
-    if (error) throw new Error('Failed to load coaches');
-    rows.push(...((data ?? []) as CoachRow[]));
-    if (!data || data.length < PAGE_SIZE) return rows;
+  const enabledCoaches = () => excludeDisabledCoaches(
+    client.from('profiles')
+      .select('id, full_name, first_name, last_name, email, email_alert_address', { count: 'exact' })
+      .eq('role', 'coach'),
+  );
+  try {
+    return coachIds
+      ? await fetchAllRowsByIds<CoachRow>(coachIds, (chunk) => enabledCoaches().in('id', chunk).order('id'))
+      : await fetchAllRows<CoachRow>(() => enabledCoaches().order('id'));
+  } catch {
+    throw new Error('Failed to load coaches');
   }
 }
 
@@ -62,7 +60,8 @@ export async function resolveCoachRecipients(
   client: SupabaseClient,
   options: { coachIds: string[] | null },
 ): Promise<CoachRecipientResolution> {
-  const rows = await loadEnabledCoaches(client, options.coachIds);
+  const pickedIds = options.coachIds && [...new Set(options.coachIds)];
+  const rows = await loadEnabledCoaches(client, pickedIds);
   const result: CoachRecipientResolution = { recipients: [], enabledCoachIds: [], skipped: [] };
 
   for (const row of rows) {
@@ -73,9 +72,9 @@ export async function resolveCoachRecipients(
     else result.recipients.push({ coachId: row.id, email });
   }
 
-  if (options.coachIds) {
+  if (pickedIds) {
     const found = new Set(result.enabledCoachIds);
-    for (const coachId of options.coachIds) {
+    for (const coachId of pickedIds) {
       if (!found.has(coachId)) result.skipped.push({ coachId, reason: 'disabled' });
     }
   }

@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -137,6 +137,11 @@ export function MailerComposer({ coaches = [], coachOptions = null, drafts = [],
     : { subject, body, dryRun, coachId: coachId || undefined, audience, sendEmail, postToDashboard },
   ), [toCoaches, subject, body, coachIds, sendEmail, postToInbox, coachId, audience, postToDashboard])
 
+  // A preview counts only for the recipients it was requested for. A draft or template can change them meanwhile.
+  const recipientKey = JSON.stringify([sendTo, coachIds, coachId, audience, sendEmail, postToInbox, postToDashboard])
+  const currentRecipientKey = useRef(recipientKey)
+  useEffect(() => { currentRecipientKey.current = recipientKey }, [recipientKey])
+
   const handleDryRun = useCallback(async () => {
     setDryRunLoading(true)
     setDryRunResult(null)
@@ -151,6 +156,7 @@ export function MailerComposer({ coaches = [], coachOptions = null, drafts = [],
         throw new Error(errBody?.error?.message || 'Failed to preview recipients')
       }
       const { data } = await res.json()
+      if (currentRecipientKey.current !== recipientKey) return
       setDryRunResult({
         recipientCount: toCoaches ? data.emailRecipientCount : data.recipientCount,
         inboxRecipientCount: toCoaches ? data.inboxRecipientCount : undefined,
@@ -162,7 +168,7 @@ export function MailerComposer({ coaches = [], coachOptions = null, drafts = [],
     } finally {
       setDryRunLoading(false)
     }
-  }, [sendUrl, deliveryBody, toCoaches])
+  }, [sendUrl, deliveryBody, toCoaches, recipientKey])
 
   const handleSend = useCallback(async () => {
     setSendLoading(true)

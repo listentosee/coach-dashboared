@@ -16,6 +16,7 @@ const fixtureDraft = {
   id: '00000000-0000-4000-8000-000000000001',
   subject: 'Fixture draft',
   body_markdown: 'Fixture text',
+  audience: 'competitors', post_to_inbox: false, coach_recipient_ids: null,
 };
 const otherDraftId = '00000000-0000-4000-8000-000000000002';
 
@@ -61,7 +62,7 @@ describe('announcement draft detail', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ data: { draft: fixtureDraft }, error: null });
     expect(mocks.from.mock.calls).toEqual([['profiles'], ['competitor_announcement_campaigns']]);
-    expect(mocks.select).toHaveBeenCalledExactlyOnceWith('id, subject, body_markdown');
+    expect(mocks.select).toHaveBeenCalledExactlyOnceWith('id, subject, body_markdown, audience, post_to_inbox, coach_recipient_ids');
     expect(mocks.eq.mock.calls).toEqual([['id', fixtureDraft.id], ['status', 'draft']]);
     expect(mocks.serviceClient).not.toHaveBeenCalled();
   });

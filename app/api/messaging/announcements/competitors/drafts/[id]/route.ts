@@ -38,7 +38,7 @@ export const GET = apiHandler(async (
 
     const { data: draft, error } = await supabase
       .from('competitor_announcement_campaigns')
-      .select('id, subject, body_markdown')
+      .select('id, subject, body_markdown, audience, post_to_inbox, coach_recipient_ids')
       .eq('id', id)
       .eq('status', 'draft')
       .maybeSingle();

@@ -58,6 +58,13 @@ BEGIN
     RAISE EXCEPTION 'Unexpected EXECUTE grant on the targeted broadcast';
   END IF;
 
+  -- The draft list and detail routes read campaigns with the admin's session.
+  IF NOT has_column_privilege('authenticated', 'public.competitor_announcement_campaigns', 'audience', 'SELECT')
+    OR NOT has_column_privilege('authenticated', 'public.competitor_announcement_campaigns', 'post_to_inbox', 'SELECT')
+    OR NOT has_column_privilege('authenticated', 'public.competitor_announcement_campaigns', 'coach_recipient_ids', 'SELECT') THEN
+    RAISE EXCEPTION 'The admin session cannot read the new draft columns';
+  END IF;
+
   IF NOT has_function_privilege('coach_admin', 'public.get_campaign_stats(uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION 'coach_admin lost EXECUTE on get_campaign_stats';
   END IF;

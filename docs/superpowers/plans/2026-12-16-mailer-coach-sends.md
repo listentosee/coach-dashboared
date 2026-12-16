@@ -287,7 +287,7 @@
 
 **Contract preservation:** Competitors mode behaves and posts exactly as today; existing composer tests pass unchanged.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `087bbb26`
 - [ ] **Step 1: Write failing tests**:
   - picker: `All is selected by default`; `Pick lists coaches with "Assistant to <name>"`; `search filters by name`; `Pick with nothing ticked reports an empty array`.
   - composer: `Coaches mode hides dashboard, audience and coach-filter controls`; `Send is disabled with an empty pick or no channel`; `coach dry run posts to the coaches route and shows email and inbox counts`; `loads a legacy draft in Competitors mode`; `template from a coach campaign restores mode, channels and selection, dropping unknown IDs`.

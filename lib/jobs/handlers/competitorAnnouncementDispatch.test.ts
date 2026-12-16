@@ -255,6 +255,7 @@ describe('handleCompetitorAnnouncementDispatch', () => {
     expect(body.from.email).toBe('test@example.com');
     expect(body.subject).toBe('Test Announcement');
     expect(body.asm.group_id).toBe(12345);
+    expect(body.tracking_settings).toEqual({ click_tracking: { enable: false, enable_text: false } });
   });
 
   it('sends to every queued recipient past the 1,000-row cap', async () => {
@@ -293,6 +294,7 @@ describe('handleCompetitorAnnouncementDispatch', () => {
         { email_type: 'coach_announcement', campaign_id: 'campaign-1', coach_id: 'coach-a' },
         { email_type: 'coach_announcement', campaign_id: 'campaign-1', coach_id: 'coach-b' },
       ]);
+      expect(body.tracking_settings).toEqual({ click_tracking: { enable: false, enable_text: false } });
       expect(body.asm.group_id).toBe(12345);
     });
 

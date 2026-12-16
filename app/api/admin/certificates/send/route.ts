@@ -1,3 +1,4 @@
+import { UNTRACKED_LINKS } from '@/lib/integrations/sendgrid/tracking-settings';
 import { apiHandler } from '@/lib/api/handler';
 import { error as apiError, success } from '@/lib/api/response';
 import { excludeDisabledCoaches } from '@/lib/coaches/disabled';
@@ -340,6 +341,7 @@ export const POST = apiHandler(async (req: NextRequest) => {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
+          tracking_settings: UNTRACKED_LINKS,
           personalizations: recipients.map((recipient) => ({
             to: [{ email: recipient.email }],
             custom_args: {
@@ -479,6 +481,7 @@ export const POST = apiHandler(async (req: NextRequest) => {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
+        tracking_settings: UNTRACKED_LINKS,
         personalizations: prepared.map((recipient) => ({
           to: [{ email: recipient.email }],
           custom_args: {

@@ -1,3 +1,4 @@
+import { UNTRACKED_LINKS } from '@/lib/integrations/sendgrid/tracking-settings';
 import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import type { JobHandler, JobPayloadMap } from '../types';
 import { readEnv } from '../env';
@@ -143,6 +144,7 @@ export const handleCompetitorAnnouncementDispatch: JobHandler<'competitor_announ
         },
         subject: campaign.subject,
         content: [{ type: 'text/html', value: campaign.body_html }],
+        tracking_settings: UNTRACKED_LINKS,
       };
 
       // Include unsubscribe group if configured

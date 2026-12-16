@@ -1,7 +1,7 @@
 [
   {
     "path": "app/api/admin/certificates/send/route.ts",
-    "line": 386,
+    "line": 388,
     "column": 28,
     "issue": "embedded-relation",
     "owner": "Certificates and surveys maintainer",

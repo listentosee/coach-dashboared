@@ -19,7 +19,7 @@
     },
     {
       "path": "app/api/admin/certificates/send/route.ts",
-      "line": 91,
+      "line": 92,
       "column": 10,
       "origin": "scoped",
       "factory": "getServiceRoleSupabaseClient",
@@ -710,7 +710,7 @@
     },
     {
       "path": "app/api/admin/certificates/send/route.ts",
-      "line": 217,
+      "line": 218,
       "column": 9,
       "kind": "table",
       "object": "public.profiles",
@@ -726,7 +726,7 @@
       "origins": [
         {
           "path": "app/api/admin/certificates/send/route.ts",
-          "line": 91,
+          "line": 92,
           "column": 10,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -737,19 +737,19 @@
       "ingresses": [
         {
           "path": "app/api/admin/certificates/send/route.ts",
-          "line": 185,
+          "line": 186,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/admin/certificates/send/route.ts",
-              "line": 188,
+              "line": 189,
               "column": 38,
               "check": "session-getUser"
             },
             {
               "path": "app/api/admin/certificates/send/route.ts",
-              "line": 194,
+              "line": 195,
               "column": 27,
               "check": "admin-check"
             }
@@ -759,7 +759,7 @@
     },
     {
       "path": "app/api/admin/certificates/send/route.ts",
-      "line": 233,
+      "line": 234,
       "column": 70,
       "kind": "table",
       "object": "public.survey_results",
@@ -775,7 +775,7 @@
       "origins": [
         {
           "path": "app/api/admin/certificates/send/route.ts",
-          "line": 91,
+          "line": 92,
           "column": 10,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -786,19 +786,19 @@
       "ingresses": [
         {
           "path": "app/api/admin/certificates/send/route.ts",
-          "line": 185,
+          "line": 186,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/admin/certificates/send/route.ts",
-              "line": 188,
+              "line": 189,
               "column": 38,
               "check": "session-getUser"
             },
             {
               "path": "app/api/admin/certificates/send/route.ts",
-              "line": 194,
+              "line": 195,
               "column": 27,
               "check": "admin-check"
             }
@@ -808,7 +808,7 @@
     },
     {
       "path": "app/api/admin/certificates/send/route.ts",
-      "line": 386,
+      "line": 388,
       "column": 28,
       "kind": "table",
       "object": "public.competitor_certificates",
@@ -832,7 +832,7 @@
       "origins": [
         {
           "path": "app/api/admin/certificates/send/route.ts",
-          "line": 91,
+          "line": 92,
           "column": 10,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -843,19 +843,19 @@
       "ingresses": [
         {
           "path": "app/api/admin/certificates/send/route.ts",
-          "line": 185,
+          "line": 186,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/admin/certificates/send/route.ts",
-              "line": 188,
+              "line": 189,
               "column": 38,
               "check": "session-getUser"
             },
             {
               "path": "app/api/admin/certificates/send/route.ts",
-              "line": 194,
+              "line": 195,
               "column": 27,
               "check": "admin-check"
             }
@@ -865,7 +865,7 @@
     },
     {
       "path": "app/api/admin/certificates/send/route.ts",
-      "line": 445,
+      "line": 447,
       "column": 15,
       "kind": "table",
       "object": "public.competitor_certificates",
@@ -887,7 +887,7 @@
       "origins": [
         {
           "path": "app/api/admin/certificates/send/route.ts",
-          "line": 91,
+          "line": 92,
           "column": 10,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -898,19 +898,19 @@
       "ingresses": [
         {
           "path": "app/api/admin/certificates/send/route.ts",
-          "line": 185,
+          "line": 186,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/admin/certificates/send/route.ts",
-              "line": 188,
+              "line": 189,
               "column": 38,
               "check": "session-getUser"
             },
             {
               "path": "app/api/admin/certificates/send/route.ts",
-              "line": 194,
+              "line": 195,
               "column": 27,
               "check": "admin-check"
             }
@@ -920,7 +920,7 @@
     },
     {
       "path": "app/api/admin/certificates/send/route.ts",
-      "line": 506,
+      "line": 509,
       "column": 11,
       "kind": "table",
       "object": "public.competitor_certificates",
@@ -942,7 +942,7 @@
       "origins": [
         {
           "path": "app/api/admin/certificates/send/route.ts",
-          "line": 91,
+          "line": 92,
           "column": 10,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -953,19 +953,19 @@
       "ingresses": [
         {
           "path": "app/api/admin/certificates/send/route.ts",
-          "line": 185,
+          "line": 186,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/admin/certificates/send/route.ts",
-              "line": 188,
+              "line": 189,
               "column": 38,
               "check": "session-getUser"
             },
             {
               "path": "app/api/admin/certificates/send/route.ts",
-              "line": 194,
+              "line": 195,
               "column": 27,
               "check": "admin-check"
             }
@@ -8792,7 +8792,7 @@
         },
         {
           "path": "app/api/admin/certificates/send/route.ts",
-          "line": 91,
+          "line": 92,
           "column": 10,
           "origin": "scoped",
           "factory": "getServiceRoleSupabaseClient",
@@ -8886,19 +8886,19 @@
         },
         {
           "path": "app/api/admin/certificates/send/route.ts",
-          "line": 185,
+          "line": 186,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/admin/certificates/send/route.ts",
-              "line": 188,
+              "line": 189,
               "column": 38,
               "check": "session-getUser"
             },
             {
               "path": "app/api/admin/certificates/send/route.ts",
-              "line": 194,
+              "line": 195,
               "column": 27,
               "check": "admin-check"
             }
@@ -11776,7 +11776,7 @@
     },
     {
       "path": "lib/jobs/handlers/competitorAnnouncementDispatch.ts",
-      "line": 39,
+      "line": 40,
       "column": 60,
       "kind": "table",
       "object": "public.competitor_announcement_campaigns",
@@ -11826,7 +11826,7 @@
     },
     {
       "path": "lib/jobs/handlers/competitorAnnouncementDispatch.ts",
-      "line": 69,
+      "line": 70,
       "column": 9,
       "kind": "table",
       "object": "public.coach_announcement_recipients",
@@ -11879,7 +11879,7 @@
     },
     {
       "path": "lib/jobs/handlers/competitorAnnouncementDispatch.ts",
-      "line": 70,
+      "line": 71,
       "column": 9,
       "kind": "table",
       "object": "public.competitor_announcement_recipients",
@@ -11932,7 +11932,7 @@
     },
     {
       "path": "lib/jobs/handlers/competitorAnnouncementDispatch.ts",
-      "line": 74,
+      "line": 75,
       "column": 11,
       "kind": "table",
       "object": "public.coach_announcement_recipients",
@@ -11982,7 +11982,7 @@
     },
     {
       "path": "lib/jobs/handlers/competitorAnnouncementDispatch.ts",
-      "line": 75,
+      "line": 76,
       "column": 11,
       "kind": "table",
       "object": "public.competitor_announcement_recipients",
@@ -12032,7 +12032,7 @@
     },
     {
       "path": "lib/jobs/handlers/competitorAnnouncementDispatch.ts",
-      "line": 89,
+      "line": 90,
       "column": 13,
       "kind": "table",
       "object": "public.competitor_announcement_campaigns",
@@ -12088,7 +12088,7 @@
     },
     {
       "path": "lib/jobs/handlers/competitorAnnouncementDispatch.ts",
-      "line": 193,
+      "line": 195,
       "column": 17,
       "kind": "table",
       "object": "public.competitor_announcement_campaigns",
@@ -12143,7 +12143,7 @@
     },
     {
       "path": "lib/jobs/handlers/competitorAnnouncementDispatch.ts",
-      "line": 220,
+      "line": 222,
       "column": 15,
       "kind": "table",
       "object": "public.competitor_announcement_campaigns",
@@ -12198,7 +12198,7 @@
     },
     {
       "path": "lib/jobs/handlers/competitorAnnouncementDispatch.ts",
-      "line": 251,
+      "line": 253,
       "column": 13,
       "kind": "table",
       "object": "public.competitor_announcement_campaigns",
@@ -12253,7 +12253,7 @@
     },
     {
       "path": "lib/jobs/handlers/competitorAnnouncementDispatch.ts",
-      "line": 257,
+      "line": 259,
       "column": 13,
       "kind": "table",
       "object": "public.competitor_announcement_campaigns",
@@ -13461,19 +13461,19 @@
         },
         {
           "path": "app/api/admin/certificates/send/route.ts",
-          "line": 185,
+          "line": 186,
           "column": 32,
           "entry": "POST",
           "evidence": [
             {
               "path": "app/api/admin/certificates/send/route.ts",
-              "line": 188,
+              "line": 189,
               "column": 38,
               "check": "session-getUser"
             },
             {
               "path": "app/api/admin/certificates/send/route.ts",
-              "line": 194,
+              "line": 195,
               "column": 27,
               "check": "admin-check"
             }
@@ -17167,7 +17167,7 @@
     "app/api/admin/analytics/share/route.ts": "a38193dd7c32c6026835bd9015499e68f1b9f0da001094184e04f42d8fb8ae6d",
     "app/api/admin/archive/run-season/route.ts": "264a6675b1241f1a6a2207277d282bd6dd717a7a46b335bf8c291a991c62b2e2",
     "app/api/admin/certificates/generate/route.ts": "a9ddd94169f33648325e94933a6dc0213d3fc0ec84ffa4a5acda3a78ca6fd7f5",
-    "app/api/admin/certificates/send/route.ts": "41cec38bad21264a995a45a855c3b5436faf2715228e23332f3b874b28e5de89",
+    "app/api/admin/certificates/send/route.ts": "27dd0970853d1fd08f82934211d159e547121608d09da728013d475c52eee2b3",
     "app/api/admin/coach-access/route.ts": "5d6ba2203602d53802ae9b1b208eb91f65249aad6bbb684a9773da973a5e970a",
     "app/api/admin/context/route.ts": "61a66fc3471319afb733d6742b4bf94b45e41f3b82412806ddda4b9ec31dc121",
     "app/api/admin/create-admin/route.ts": "5a6f6ca4dc04480723dc6e1d31d40f730b21579c251cf48a13a57344991e495e",
@@ -17235,7 +17235,7 @@
     "app/coach-survey/[id]/page.tsx": "1f61792b6d5111660db1e51d08586fe8129cad1d5297c466ceed79dda9060eba",
     "app/coach-survey/[id]/survey-frame.tsx": "e920f4fecd11b4e4988fc9e8c10190ddc432d1f2f84648c7440e20b499ae46d6",
     "app/dashboard/admin-tools/analytics/page.tsx": "ff3589a0b0912825adc5e8f395cb49164bf362f4a7ddbe10a5ed12e34a222c39",
-    "app/dashboard/admin-tools/mailer/mailer-dashboard-client.tsx": "dc324c7d4158523f6b1a9411d4d2abc352492f123418bfcffc5befc0c8654ac6",
+    "app/dashboard/admin-tools/mailer/mailer-dashboard-client.tsx": "aeeb9cc002c1de69accd18610fe02f1d3e1c7882ea21eaaea65da9b5acedb1f0",
     "app/dashboard/admin-tools/mailer/page.tsx": "88ecc412de3fae3a275a8af45a3294f48f3799c6f53bfb988bf3876b7794f376",
     "app/shared/analytics/[token]/page.tsx": "5a0741ec621dad9df27018e1062236e918a41e10ff7f62b0641b912013a753c6",
     "app/student/page.tsx": "c6229d507f94d42e010bb7c3346098328e37f641c7af8ad30bef2b2a85f9cb08",
@@ -17313,12 +17313,13 @@
     "lib/integrations/monday/board-mapper.ts": "88738e17415178afc297ce22d986ec44aa096450ca8bcd0566a876a405f67760",
     "lib/integrations/monday/coach-columns.ts": "cc528f02e918a6288583c740e651d77979c9e6a59b24323cbcc36b421832de96",
     "lib/integrations/monday/errors.ts": "b7be0d270ed21f4b43f0859291e22fe90716e3bdaa7e182bcf0ca17ccf65335e",
-    "lib/integrations/sendgrid/send-email-alert.ts": "79a8dfb196c39fee5dc5dd6838b71b45f78aaffa090e6671c0ed1a62d5ea033c",
+    "lib/integrations/sendgrid/send-email-alert.ts": "505467d970e31a7bf53757ec09445158cb49518ab52ea56bcc411c50e5449756",
+    "lib/integrations/sendgrid/tracking-settings.ts": "cb7c5516783b02d3e9ab1fbae6ec0a10aa101a5919dec982396b0e509806a424",
     "lib/integrations/zoho/oauth.ts": "55f3f432d199a87d2a8280952082276d059a507883135fdfb6d6bd23f02b3ecf",
     "lib/jobs/env.ts": "3743d00fb1cbc5b3bf2b9fb30d8be5ac6c88ab81b772c556fa37488ac8e3eb75",
     "lib/jobs/handlers/adminAlertDispatch.ts": "be6b8d197b08cca86889e073bf48419126b5d2345f015e023a7bf7549c76021e",
     "lib/jobs/handlers/coachAlertDigest.ts": "07362aafb0cfb094bc2d477d036bbf47527d72e58cab3f89c8c407b2a147fd53",
-    "lib/jobs/handlers/competitorAnnouncementDispatch.ts": "ef8a144470b1261e7e0299f3bbbdc50f856ca3e148fee50768cc2591d592acac",
+    "lib/jobs/handlers/competitorAnnouncementDispatch.ts": "74290ad273e667df95526d502a11dcaf17300862daf05bccd15a5345b765fd80",
     "lib/jobs/handlers/gamePlatformSync.ts": "d13a31168069fe0ef7affb1fea20f1d667895b35f3e24cc5ddfe853e9833e1b4",
     "lib/jobs/handlers/gamePlatformTotalsSweep.ts": "ea96d7c032cdc6ca6f05aa2746a3ebd76c8b0aad5bb10a9c36653654fefa98f3",
     "lib/jobs/handlers/index.ts": "c78fe548de43490657f03ba5c4f3c1058fcf12a9854129339ac1b5e947af10af",

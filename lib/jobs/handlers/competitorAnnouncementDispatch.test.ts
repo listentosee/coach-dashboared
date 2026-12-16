@@ -57,7 +57,7 @@ function createMockSupabase(opts: {
   recipients?: MockRow[];
   recipientsError?: { message: string } | null;
 }) {
-  const updateState = { calls: [] as { table: string; payload: unknown }[] };
+  const updateState = { calls: [] as { table: string; payload: unknown }[], recipientReads: [] as string[] };
 
   const selectSingleChain = {
     select: vi.fn().mockReturnThis(),
@@ -94,14 +94,19 @@ function createMockSupabase(opts: {
         }),
       };
     }
-    if (table === 'competitor_announcement_recipients') {
+    if (table === 'competitor_announcement_recipients' || table === 'coach_announcement_recipients') {
+      updateState.recipientReads.push(table);
       return {
         select: vi.fn().mockReturnValue({
           eq: vi.fn().mockReturnValue({
             eq: vi.fn().mockReturnValue({
-              returns: vi.fn().mockResolvedValue({
-                data: opts.recipients ?? [],
-                error: opts.recipientsError ?? null,
+              order: vi.fn().mockReturnValue({
+                // Like the Data API: at most 1,000 rows per request, with no error when it cuts a result short.
+                range: vi.fn().mockImplementation(async (from: number, to: number) => ({
+                  data: (opts.recipients ?? []).slice(from, Math.min(to + 1, from + 1000)),
+                  count: opts.recipients?.length ?? 0,
+                  error: opts.recipientsError ?? null,
+                })),
               }),
             }),
           }),
@@ -250,6 +255,53 @@ describe('handleCompetitorAnnouncementDispatch', () => {
     expect(body.from.email).toBe('test@example.com');
     expect(body.subject).toBe('Test Announcement');
     expect(body.asm.group_id).toBe(12345);
+  });
+
+  it('sends to every queued recipient past the 1,000-row cap', async () => {
+    mockFetch.mockResolvedValue({ status: 202, text: vi.fn().mockResolvedValue('') });
+    const supabase = createMockSupabase({ campaign: makeCampaign(), recipients: makeRecipients(1200) });
+
+    const result = await handleCompetitorAnnouncementDispatch(makeJob(), { supabase });
+
+    expect(result).toMatchObject({ status: 'succeeded', output: expect.objectContaining({ sent: 1200 }) });
+    const emails = mockFetch.mock.calls.flatMap(([, init]) =>
+      JSON.parse(init.body).personalizations.map((p: any) => p.to[0].email));
+    expect(new Set(emails).size).toBe(1200);
+  });
+
+  describe('coach campaign', () => {
+    const coachRecipients = [
+      { id: 'recip-a', coach_id: 'coach-a', email: 'a@example.com', status: 'queued' },
+      { id: 'recip-b', coach_id: 'coach-b', email: 'b@example.com', status: 'queued' },
+    ];
+    const run = async () => {
+      mockFetch.mockResolvedValueOnce({ status: 202, text: vi.fn().mockResolvedValue('') });
+      const supabase = createMockSupabase({ campaign: makeCampaign({ audience: 'coaches' }), recipients: coachRecipients });
+      const result = await handleCompetitorAnnouncementDispatch(makeJob(), { supabase });
+      return { result, supabase, body: JSON.parse(mockFetch.mock.calls[0][1].body) };
+    };
+
+    it('loads queued rows from coach_announcement_recipients', async () => {
+      const { result, supabase } = await run();
+      expect(result).toMatchObject({ status: 'succeeded', output: expect.objectContaining({ sent: 2 }) });
+      expect(new Set(supabase._updateState.recipientReads)).toEqual(new Set(['coach_announcement_recipients']));
+    });
+
+    it('sends coach custom_args and the unsubscribe group', async () => {
+      const { body } = await run();
+      expect(body.personalizations.map((p: any) => p.custom_args)).toEqual([
+        { email_type: 'coach_announcement', campaign_id: 'campaign-1', coach_id: 'coach-a' },
+        { email_type: 'coach_announcement', campaign_id: 'campaign-1', coach_id: 'coach-b' },
+      ]);
+      expect(body.asm.group_id).toBe(12345);
+    });
+
+    it('marks coach recipients unconfirmed after a 202', async () => {
+      const { supabase } = await run();
+      expect(supabase._updateState.calls).toContainEqual({
+        table: 'coach_announcement_recipients', payload: expect.objectContaining({ status: 'unconfirmed' }),
+      });
+    });
   });
 
   it('fails campaign when SendGrid returns non-202', async () => {

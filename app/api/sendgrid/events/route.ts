@@ -4,6 +4,7 @@ import { CredentialUnavailableError, readCredential } from '@/lib/secrets';
 import { isBoundedProof, matchesProof, rejectInvalidJsonRequest } from '@/lib/auth/inbound-proof';
 import { getServiceRoleSupabaseClient } from '@/lib/supabase/server';
 import { logger } from '@/lib/logging/safe-logger';
+import { ANNOUNCEMENT_RECIPIENTS } from '@/lib/messaging/announcement-recipients';
 
 const sendGridEventSchema = z.object({
   event: z.string().nullish(),
@@ -130,12 +131,18 @@ export async function POST(req: NextRequest) {
       continue;
     }
 
-    // ---- Competitor announcement email events ----
-    if (emailType === 'competitor_announcement') {
+    // ---- Announcement email events (competitor and coach campaigns) ----
+    const announcement = Object.values(ANNOUNCEMENT_RECIPIENTS).find((source) => source.emailType === emailType);
+    if (announcement) {
       const campaignId = getEventArg(event, 'campaign_id');
-      const competitorId = getEventArg(event, 'competitor_id');
+      const recipientId = getEventArg(event, announcement.idColumn);
+      // Table names stay literal so scripts/db-roles/scan.ts can inventory each operation.
+      const toCoaches = announcement === ANNOUNCEMENT_RECIPIENTS.coaches;
+      const updateRecipient = (patch: Record<string, unknown>) => toCoaches
+        ? supabase.from('coach_announcement_recipients').update(patch)
+        : supabase.from('competitor_announcement_recipients').update(patch);
 
-      if (!campaignId || !competitorId || !eventType) {
+      if (!campaignId || !recipientId || !eventType) {
         ignored += 1;
         continue;
       }
@@ -156,10 +163,8 @@ export async function POST(req: NextRequest) {
       // Handle open/click engagement events (set timestamp, first occurrence only)
       if (eventType === 'open' || eventType === 'click') {
         const tsColumn = eventType === 'open' ? 'opened_at' : 'clicked_at';
-        const { error: engagementErr } = await supabase
-          .from('competitor_announcement_recipients')
-          .update({ [tsColumn]: new Date().toISOString(), updated_at: new Date().toISOString() })
-          .match({ campaign_id: campaignId, competitor_id: competitorId })
+        const { error: engagementErr } = await updateRecipient({ [tsColumn]: new Date().toISOString(), updated_at: new Date().toISOString() })
+          .match({ campaign_id: campaignId, [announcement.idColumn]: recipientId })
           .is(tsColumn, null);
 
         if (!engagementErr) {
@@ -183,13 +188,17 @@ export async function POST(req: NextRequest) {
         updatePayload.error = `Email delivery ${recipientStatus}`;
       }
 
-      const { error: recipientUpdateErr } = await supabase
-        .from('competitor_announcement_recipients')
-        .update(updatePayload)
-        .match({ campaign_id: campaignId, competitor_id: competitorId });
+      const { data: matched, error: recipientUpdateErr } = await updateRecipient(updatePayload)
+        .match({ campaign_id: campaignId, [announcement.idColumn]: recipientId })
+        .select('id');
 
       if (recipientUpdateErr) {
         logger.warn('[sendgrid-webhook] Failed to update announcement recipient');
+        continue;
+      }
+      // No such recipient in this campaign: the event cannot complete it.
+      if (!matched?.length) {
+        ignored += 1;
         continue;
       }
 
@@ -197,9 +206,9 @@ export async function POST(req: NextRequest) {
 
       // Check if all recipients for this campaign have reached a terminal status.
       // If so, mark the campaign as 'sent' with completed_at.
-      const { count: nonTerminalCount, error: countErr } = await supabase
-        .from('competitor_announcement_recipients')
-        .select('id', { count: 'exact', head: true })
+      const { count: nonTerminalCount, error: countErr } = await (toCoaches
+        ? supabase.from('coach_announcement_recipients').select('id', { count: 'exact', head: true })
+        : supabase.from('competitor_announcement_recipients').select('id', { count: 'exact', head: true }))
         .eq('campaign_id', campaignId)
         .not('status', 'in', `(${Array.from(announcementTerminalStatuses).join(',')})`);
 

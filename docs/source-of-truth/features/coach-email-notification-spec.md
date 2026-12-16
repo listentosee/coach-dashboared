@@ -37,6 +37,8 @@
 - Muted conversations do not count toward the digest. A coach whose only unread messages are in muted conversations gets no digest.
 - Assistant coaches remain eligible for coach messaging, announcements and unread digests under the existing role and preference rules. [Coach directory](../../../app/api/users/coaches/route.ts) · [Announcement route](../../../app/api/messaging/announcements/send/route.ts) · [Digest selector](../../../supabase/migrations/20261206004500_mute_skips_alerts_allows_replies.sql)
 
+- Announcements an administrator emails from the Mailer are separate from these alerts. They use the same address override, ignore `email_alerts_enabled`, and honor the SendGrid unsubscribe group. An announcement also posted to the coach inbox counts as unread, so the digest may email the coach about it too. [Coach announcements](../architecture/messaging-architecture.md#coach-announcements-from-the-mailer)
+
 ## Flow Diagram (Messaging + Job Queue)
 ```
 Coach settings (email_alert_address, email_alerts_enabled)
@@ -100,3 +102,5 @@ History: delivery design before the 2026-12-03 retirement — [archived specific
 **B8 A6 verification** on 2026-12-03 confirmed hosted delivery through the shared application sender with an admin alert. The weekly coach digest remains a separate hosted check.
 
 **Mute change** on 2026-12-06 (`20261206004500`): the candidate count skips muted conversations and runs as its owner. Before it, the 2026-12-05 production catalog showed `coach_app` without EXECUTE on `count_unread_by_receipts` and `count_unread_messages`, which the function called; the digest's last run was 2026-11-30, before that grant state. Checked by the local replay assertion only; the hosted weekly digest is still unverified.
+
+**Mailer announcements** on 2026-12-16: the address override, the ignored alerts toggle and the unsubscribe group were checked in the recipient helper, send route and dispatch handler tests. Hosted delivery to coaches is still to be checked.

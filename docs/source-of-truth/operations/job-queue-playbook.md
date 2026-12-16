@@ -12,7 +12,7 @@ This playbook documents how to monitor, manage, and troubleshoot the background 
 | `admin_alert_dispatch` | Batch admin email notifications | Recurring |
 | `release_parent_email_verification` | Verify parent emails for release forms | Recurring |
 | `message_read_receipts_backfill` | Populate missing read receipts | One-time |
-| `competitor_announcement_dispatch` | Send bulk email campaign via SendGrid | One-time (from Mailer Dashboard) |
+| `competitor_announcement_dispatch` | Send a bulk email campaign to competitors or coaches via SendGrid; the campaign's `audience` selects the recipients | One-time (from Mailer Dashboard) |
 | `team_image_bulk_generate` | Enqueue per-team image-generation jobs | One-time (admin batch) |
 | `team_image_generate` | Generate one team image (Gemini Nano Banana Pro) | One-time / regen |
 
@@ -102,7 +102,7 @@ The queue pause control uses the singleton provisioned by migration `20261201200
 
 ---
 
-**Last verified:** 2026-12-14 for the game platform rows of the job table, against `lib/jobs/types.ts` and handler tests. 2026-12-01 for the strict runner pause tests, queue pause readiness on local replay and for admin queue reads and pause/resume on `phase1/p5-admin-jobs-session` using synthetic route, page, and database assertions. The 2026-05-03 task-type review was checked against `84d367e8`. On 2026-12-02, local replay and admin tests verified the Vercel worker and database queue controls after the dormant SQL cron endpoints were retired. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
+**Last verified:** 2026-12-16 for the `competitor_announcement_dispatch` row, in handler tests. 2026-12-14 for the game platform rows of the job table, against `lib/jobs/types.ts` and handler tests. 2026-12-01 for the strict runner pause tests, queue pause readiness on local replay and for admin queue reads and pause/resume on `phase1/p5-admin-jobs-session` using synthetic route, page, and database assertions. The 2026-05-03 task-type review was checked against `84d367e8`. On 2026-12-02, local replay and admin tests verified the Vercel worker and database queue controls after the dormant SQL cron endpoints were retired. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
 **Notes:** Added `team_image_bulk_generate` and `team_image_generate` to the task-type table (the codebase had grown past the doc); added a pointer to `lib/jobs/types.ts` and `lib/jobs/handlers/index.ts` as the canonical registries.
 
 On 2026-12-03, local replays verified the coach digest job rename without changing its schedule.

@@ -14,6 +14,13 @@ const saveBodySchema = z.object({
   id: z.string().uuid().optional(),
   subject: z.string().min(1, 'Subject is required'),
   body: z.string().min(1, 'Body is required'),
+  audience: z.enum(['competitors', 'coaches']).default('competitors'),
+  postToInbox: z.boolean().default(false),
+  sendEmail: z.boolean().optional(),
+  // Null means all enabled coaches; an unfinished pick may be empty. The send route requires at least one.
+  coachIds: z.array(z.string().uuid()).nullish(),
+}).refine((value) => value.audience === 'coaches' || (!value.postToInbox && !value.coachIds && value.sendEmail === undefined), {
+  message: 'Coach fields need the coaches audience',
 });
 
 export const GET = apiHandler(async () => {
@@ -32,7 +39,7 @@ export const GET = apiHandler(async () => {
 
     const { data: drafts, error } = await supabase
       .from('competitor_announcement_campaigns')
-      .select('id, subject, body_markdown, created_at')
+      .select('id, subject, body_markdown, created_at, audience, post_to_inbox, send_email, coach_recipient_ids')
       .eq('status', 'draft')
       .order('created_at', { ascending: false });
 
@@ -65,15 +72,20 @@ export const POST = apiHandler(async (req: NextRequest) => {
     }
 
     const rawBody = await req.json();
-    const { id, subject, body: markdownBody } = saveBodySchema.parse(rawBody);
+    const { id, subject, body: markdownBody, audience, postToInbox, sendEmail, coachIds } = saveBodySchema.parse(rawBody);
     const bodyHtml = await marked.parse(markdownBody);
+    const content = {
+      subject, body_markdown: markdownBody, body_html: bodyHtml,
+      audience, post_to_inbox: postToInbox, coach_recipient_ids: coachIds ?? null,
+      send_email: audience === 'coaches' ? sendEmail ?? true : null,
+    };
 
     const serviceClient = getServiceRoleSupabaseClient();
 
     if (id) {
       const { data: draft, error } = await serviceClient
         .from('competitor_announcement_campaigns')
-        .update({ subject, body_markdown: markdownBody, body_html: bodyHtml })
+        .update(content)
         .eq('id', id)
         .eq('status', 'draft')
         .select('id, subject')
@@ -90,9 +102,7 @@ export const POST = apiHandler(async (req: NextRequest) => {
     const { data: draft, error } = await serviceClient
       .from('competitor_announcement_campaigns')
       .insert({
-        subject,
-        body_markdown: markdownBody,
-        body_html: bodyHtml,
+        ...content,
         created_by: user.id,
         status: 'draft',
       })

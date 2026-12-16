@@ -4,7 +4,10 @@ import React, { useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { marked } from "marked";
 import { DataTable } from "@/components/ui/data-table";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import type { TemplateDelivery } from "@/components/dashboard/admin/mailer-composer";
+import type { AnnouncementAudience } from "@/lib/messaging/announcement-recipients";
 import { Copy } from "lucide-react";
 import {
   Dialog,
@@ -30,6 +33,11 @@ export interface CampaignRow {
   status: string;
   created_at: string;
   completed_at: string | null;
+  audience: AnnouncementAudience;
+  /** Coach campaigns only: channels and picked coaches (null means all enabled coaches). */
+  post_to_inbox: boolean;
+  send_email: boolean | null;
+  coach_recipient_ids: string[] | null;
   /** Student dashboard totals; null when the campaign was not posted there. */
   dashboard: { students: number; seen: number } | "unavailable" | null;
   total_recipients: number;
@@ -45,7 +53,7 @@ export interface CampaignRow {
 
 interface CampaignStatusTableProps {
   campaigns: CampaignRow[];
-  onUseAsTemplate?: (subject: string, bodyMarkdown: string) => void;
+  onUseAsTemplate?: (subject: string, bodyMarkdown: string, delivery: TemplateDelivery) => void;
 }
 
 marked.use({ gfm: true, breaks: true });
@@ -71,6 +79,20 @@ export function CampaignStatusTable({ campaigns, onUseAsTemplate }: CampaignStat
         >
           {row.original.subject}
         </button>
+      ),
+    },
+    {
+      accessorKey: "audience",
+      header: "Audience",
+      cell: ({ row }) => (
+        <span className="flex items-center gap-1">
+          <Badge variant="outline" className="text-slate-200">
+            {row.original.audience === "coaches" ? "Coaches" : "Competitors"}
+          </Badge>
+          {row.original.post_to_inbox && (
+            <Badge variant="outline" className="text-cyan-300" title="Posted to the coach inbox">Inbox</Badge>
+          )}
+        </span>
       ),
     },
     {
@@ -182,7 +204,7 @@ export function CampaignStatusTable({ campaigns, onUseAsTemplate }: CampaignStat
   if (campaigns.length === 0) {
     return (
       <p className="text-sm text-muted-foreground py-4">
-        No competitor announcement campaigns yet.
+        No announcement campaigns yet.
       </p>
     );
   }
@@ -234,7 +256,12 @@ export function CampaignStatusTable({ campaigns, onUseAsTemplate }: CampaignStat
               <Button
                 variant="secondary"
                 onClick={() => {
-                  onUseAsTemplate(selectedCampaign.subject, selectedCampaign.body_markdown);
+                  onUseAsTemplate(selectedCampaign.subject, selectedCampaign.body_markdown, {
+                    audience: selectedCampaign.audience,
+                    postToInbox: selectedCampaign.post_to_inbox,
+                    sendEmail: selectedCampaign.send_email ?? true,
+                    coachIds: selectedCampaign.coach_recipient_ids,
+                  });
                   setSelectedCampaign(null);
                 }}
               >

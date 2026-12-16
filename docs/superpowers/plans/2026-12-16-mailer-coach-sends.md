@@ -233,7 +233,7 @@
 
 **Contract preservation:** competitor `custom_args`, batch size 1000, credential retry behavior and status transitions are unchanged.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `4b8881f0`
 - [ ] **Step 1: Write failing tests**: `loads queued rows from coach_announcement_recipients for a coach campaign`; `sends coach custom_args { email_type: 'coach_announcement', campaign_id, coach_id }`; `applies the unsubscribe group to coach sends` (with `SENDGRID_UNSUBSCRIBE_GROUP_ID` set, the payload has `asm.group_id`); `marks coach recipients unconfirmed after a 202`.
 - [ ] **Step 2: Run.** **Expected:** FAIL.
 - [ ] **Step 3: Implement**: select `audience` with the campaign, then choose the table name, the ID column (`competitor_id` or `coach_id`) and the `email_type` from one small map keyed by audience. Every recipient read and update uses that map.

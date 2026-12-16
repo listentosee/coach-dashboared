@@ -128,7 +128,7 @@
 
 **Contract preservation:** never logs names or emails; never returns a disabled coach.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `1681214e`
 
 - [ ] **Step 1: Write failing tests** with a mocked Supabase query builder:
   - `returns all enabled coaches with the override address first`: given rows `{id:'c1', email:'a@x.invalid', email_alert_address:'o@x.invalid'}` and `{id:'c2', email:'b@x.invalid', email_alert_address:null}`, expect recipients `[{coachId:'c1', email:'o@x.invalid'}, {coachId:'c2', email:'b@x.invalid'}]`; the query filters `role = 'coach'` and `disabled_at is null`.

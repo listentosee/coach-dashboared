@@ -82,7 +82,7 @@
 
 **Contract preservation:** existing competitor campaigns default to `audience = 'competitors'`; the two-argument and one-argument broadcast functions are not touched; the `coach_app` campaign column grant is unchanged; anon has nothing.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `65cc0d4b`
 
 - [ ] **Step 1: Write the assert (it fails because the objects do not exist yet).** Use the `20261212010000` assert's style (`\set ON_ERROR_STOP on`, `BEGIN … ROLLBACK`, fixture profiles in `auth.users`/`profiles`). Assert:
   - `coach_admin` holds INSERT, SELECT and UPDATE on `coach_announcement_recipients`; `coach_app` holds SELECT and UPDATE only; `anon`, `authenticated`, `service_role` and `coach_student` hold nothing.

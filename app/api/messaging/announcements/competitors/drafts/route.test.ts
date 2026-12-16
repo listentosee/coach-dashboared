@@ -96,6 +96,11 @@ describe('announcement draft save', () => {
     }));
   });
 
+  it('keeps an empty pick empty, so it does not reload as all coaches', async () => {
+    expect((await save({ audience: 'coaches', postToInbox: true, coachIds: [] })).status).toBe(200);
+    expect(insert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ coach_recipient_ids: [] }));
+  });
+
   it('saves a competitors draft with competitors defaults when the fields are omitted', async () => {
     expect((await save({})).status).toBe(200);
     expect(insert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({

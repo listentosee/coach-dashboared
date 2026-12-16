@@ -6,6 +6,9 @@ import { getServiceRoleSupabaseClient } from '@/lib/jobs/supabase';
 import { type CampaignRow } from '@/components/dashboard/admin/campaign-status-table';
 import { MailerDashboardClient } from './mailer-dashboard-client';
 import { loadDashboardCounts } from '@/lib/messaging/dashboard-announcement-stats';
+import { loadCoachPickerOptions } from '@/lib/messaging/coach-announcement';
+import type { DraftOption } from '@/components/dashboard/admin/mailer-composer';
+import { logger } from '@/lib/logging/safe-logger';
 import { PageToolbar } from '@/components/dashboard/page-toolbar';
 
 export const dynamic = 'force-dynamic';
@@ -40,19 +43,25 @@ export default async function MailerDashboardPage() {
 
   const serviceSupabase = getServiceRoleSupabaseClient();
 
+  // Coaches and assistants for Coaches mode. A failure must not take down the rest of the Mailer.
+  const coachOptions = await loadCoachPickerOptions(serviceSupabase).catch(() => {
+    logger.error('[mailer] Failed to load the coach picker list');
+    return null;
+  });
+
   // Fetch drafts for the composer
   const { data: rawDrafts } = await serviceSupabase
     .from('competitor_announcement_campaigns')
-    .select('id, subject, body_markdown, created_at')
+    .select('id, subject, body_markdown, created_at, audience, post_to_inbox, send_email, coach_recipient_ids')
     .eq('status', 'draft')
     .order('created_at', { ascending: false });
 
-  const draftRows = (rawDrafts as { id: string; subject: string; body_markdown: string; created_at: string }[] | null) ?? [];
+  const draftRows = (rawDrafts as DraftOption[] | null) ?? [];
 
   // Fetch campaign history with stats (exclude drafts)
   const { data: rawCampaigns } = await serviceSupabase
     .from('competitor_announcement_campaigns')
-    .select('id, subject, body_markdown, status, created_at, completed_at, post_to_dashboard')
+    .select('id, subject, body_markdown, status, created_at, completed_at, post_to_dashboard, audience, post_to_inbox, send_email, coach_recipient_ids')
     .neq('status', 'draft')
     .order('created_at', { ascending: false })
     .limit(50);
@@ -73,6 +82,10 @@ export default async function MailerDashboardPage() {
       status: c.status,
       created_at: c.created_at,
       completed_at: c.completed_at,
+      audience: c.audience,
+      post_to_inbox: c.post_to_inbox,
+      send_email: c.send_email,
+      coach_recipient_ids: c.coach_recipient_ids,
       dashboard: c.post_to_dashboard ? dashboardById.get(c.id) ?? 'unavailable' : null,
       total_recipients: Number(s?.total_recipients ?? 0),
       total_unconfirmed: Number(s?.total_unconfirmed ?? 0),
@@ -90,7 +103,7 @@ export default async function MailerDashboardPage() {
     <div className="container mx-auto py-6 px-4 space-y-6">
       <PageToolbar title="Mailer Dashboard" />
 
-      <MailerDashboardClient coaches={coachRows} drafts={draftRows} campaigns={campaigns} />
+      <MailerDashboardClient coaches={coachRows} coachOptions={coachOptions} drafts={draftRows} campaigns={campaigns} />
     </div>
   );
 }

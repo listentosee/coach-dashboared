@@ -3,23 +3,26 @@
 import { useState, useCallback } from 'react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { CampaignStatusTable, type CampaignRow } from '@/components/dashboard/admin/campaign-status-table'
-import { MailerComposer } from '@/components/dashboard/admin/mailer-composer'
+import {
+  MailerComposer, type DraftOption, type MailerTemplate, type TemplateDelivery,
+} from '@/components/dashboard/admin/mailer-composer'
+import type { CoachPickerOption } from '@/lib/messaging/coach-announcement'
 import { toast } from 'sonner'
 
 type CoachOption = { id: string; full_name: string | null; email: string | null }
-type DraftOption = { id: string; subject: string; body_markdown: string; created_at: string }
 
 interface MailerDashboardClientProps {
   coaches: CoachOption[]
+  coachOptions: CoachPickerOption[] | null
   drafts: DraftOption[]
   campaigns: CampaignRow[]
 }
 
-export function MailerDashboardClient({ coaches, drafts, campaigns }: MailerDashboardClientProps) {
-  const [templateToLoad, setTemplateToLoad] = useState<{ subject: string; bodyMarkdown: string } | null>(null)
+export function MailerDashboardClient({ coaches, coachOptions, drafts, campaigns }: MailerDashboardClientProps) {
+  const [templateToLoad, setTemplateToLoad] = useState<MailerTemplate | null>(null)
 
-  const handleUseAsTemplate = useCallback((subject: string, bodyMarkdown: string) => {
-    setTemplateToLoad({ subject, bodyMarkdown })
+  const handleUseAsTemplate = useCallback((subject: string, bodyMarkdown: string, delivery: TemplateDelivery) => {
+    setTemplateToLoad({ subject, bodyMarkdown, ...delivery })
     toast.success('Campaign loaded into editor')
     // Scroll to top so user sees the composer
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -33,14 +36,12 @@ export function MailerDashboardClient({ coaches, drafts, campaigns }: MailerDash
     <>
       <Card className="bg-meta-card border-meta-border">
         <CardHeader>
-          <CardTitle className="text-meta-light">Compose Competitor Announcement</CardTitle>
-          <CardDescription className="text-meta-muted">
-            Create and send an email to all competitors on the game platform.
-          </CardDescription>
+          <CardTitle className="text-meta-light">Compose Announcement</CardTitle>
         </CardHeader>
         <CardContent>
           <MailerComposer
             coaches={coaches}
+            coachOptions={coachOptions}
             drafts={drafts}
             templateToLoad={templateToLoad}
             onTemplateLoaded={handleTemplateLoaded}
@@ -52,7 +53,7 @@ export function MailerDashboardClient({ coaches, drafts, campaigns }: MailerDash
         <CardHeader>
           <CardTitle className="text-meta-light">Campaign History</CardTitle>
           <CardDescription className="text-meta-muted">
-            Email campaigns and student dashboard posts. Total through Unconfirmed count email only, updated via SendGrid webhooks. Dashboard counts students who had the post on screen.
+            Email campaigns, student dashboard posts and coach inbox posts. Total through Unconfirmed count email only, updated via SendGrid webhooks. Dashboard counts students who had the post on screen.
           </CardDescription>
         </CardHeader>
         <CardContent>

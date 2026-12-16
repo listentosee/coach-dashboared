@@ -17,7 +17,8 @@ const saveBodySchema = z.object({
   audience: z.enum(['competitors', 'coaches']).default('competitors'),
   postToInbox: z.boolean().default(false),
   sendEmail: z.boolean().optional(),
-  coachIds: z.array(z.string().uuid()).min(1).nullish(),
+  // Null means all enabled coaches; an unfinished pick may be empty. The send route requires at least one.
+  coachIds: z.array(z.string().uuid()).nullish(),
 }).refine((value) => value.audience === 'coaches' || (!value.postToInbox && !value.coachIds && value.sendEmail === undefined), {
   message: 'Coach fields need the coaches audience',
 });

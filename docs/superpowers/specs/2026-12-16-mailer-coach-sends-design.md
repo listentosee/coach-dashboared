@@ -1,6 +1,6 @@
 # Mailer: email and message coaches
 
-**Date:** 2026-12-16 · **Status:** Design approved in chat by Scott 2026-12-16 (three sections, "Looks right"); written spec awaiting review · **Path:** architectural · **Branch:** `feat/mailer-coach-sends`
+**Date:** 2026-12-16 · **Status:** Design approved in chat by Scott 2026-12-16 (three sections, "Looks right"); written spec approved 2026-12-16 ("Yes, respect it."), with D7 · **Path:** architectural · **Branch:** `feat/mailer-coach-sends`
 
 ## 1. Intent
 
@@ -18,6 +18,7 @@ Today the Mailer at `/dashboard/admin-tools/mailer` reaches competitors only (em
 | D4 | Email goes to the coach's alert address when one is set, otherwise to the account email. The alerts on/off toggle is ignored, because these are admin notices. | "Override, else account (Recommended)" |
 | D5 | Full parity with competitor campaigns: Campaign History, per-recipient delivery stats, drafts, "Use as template". | "Full parity (Recommended)" |
 | D6 | Approach 1: reuse the campaigns table and add a coach recipients table. | "Yes, Approach 1" |
+| D7 | Coach emails respect the configured SendGrid unsubscribe group. An unsubscribed coach is recorded as `dropped`, and still receives inbox announcements. | "Yes, respect it. They will still get the app messaging system messages." |
 
 ## 3. Design
 
@@ -82,7 +83,7 @@ The draft routes (`.../competitors/drafts` and `.../drafts/[id]`) accept and ret
 
 ### 3.6 Email delivery
 
-`competitorAnnouncementDispatch` reads the campaign's `audience` and loads queued rows from the matching recipients table. Coach personalizations carry `custom_args { email_type: 'coach_announcement', campaign_id, coach_id }`. Sender, batching, status transitions and the unsubscribe group are unchanged. Hypothesis to confirm while planning: the configured unsubscribe group (`SENDGRID_UNSUBSCRIBE_GROUP_ID`) applies to coach sends too, so a coach who unsubscribed shows as `dropped`.
+`competitorAnnouncementDispatch` reads the campaign's `audience` and loads queued rows from the matching recipients table. Coach personalizations carry `custom_args { email_type: 'coach_announcement', campaign_id, coach_id }`. Sender, batching and status transitions are unchanged. The configured unsubscribe group (`SENDGRID_UNSUBSCRIBE_GROUP_ID`) applies to coach sends too (D7), so a coach who unsubscribed shows as `dropped`; the inbox announcement still reaches them.
 
 `app/api/sendgrid/events/route.ts` gains a `coach_announcement` branch that mirrors the competitor branch: it updates the recipient row matched on `(campaign_id, coach_id)` and marks the campaign `sent` once every recipient reaches a terminal status. (The 2026-12-02 recorder RPC was retired; the route writes directly.)
 

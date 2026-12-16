@@ -312,7 +312,7 @@
 
 **Contract preservation:** SOT statements about competitor sends stay accurate.
 
-- [ ] **Task complete:** commit _pending_
+- [x] **Task complete:** commit `b3c9a540` (squash merge of PR #249); production check 2026-12-16
 - [ ] **Step 1:** Update each document and footer, bump `Last verified` to the verification date with what was verified and how, and update the three bucket README status rows.
 - [ ] **Step 2:** Run the local verification commands. **Expected:** all pass.
 - [ ] **Step 3:** Push the branch and open the PR, stating that merging applies `20261216120000` to production. If CI's `db:roles:check` reports changed reachability fingerprints, refresh `reachability.json` from a clean detached worktree (memory rule: never from the main checkout, never touch `unresolved.json`) and push.

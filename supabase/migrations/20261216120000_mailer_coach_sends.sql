@@ -1,10 +1,12 @@
 -- Mailer coach sends: an admin emails and/or posts an inbox announcement to
 -- enabled coaches from the Mailer. Spec: docs/superpowers/specs/2026-12-16-mailer-coach-sends-design.md
 
--- 1. Campaigns record their audience, the inbox post and the coach selection.
+-- 1. Campaigns record their audience, channels and coach selection. send_email is
+--    recorded for coach campaigns only; null means a competitor campaign.
 ALTER TABLE public.competitor_announcement_campaigns
   ADD COLUMN IF NOT EXISTS audience text NOT NULL DEFAULT 'competitors',
   ADD COLUMN IF NOT EXISTS post_to_inbox boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS send_email boolean,
   ADD COLUMN IF NOT EXISTS coach_recipient_ids uuid[],
   ADD COLUMN IF NOT EXISTS inbox_conversation_id uuid REFERENCES public.conversations(id) ON DELETE SET NULL;
 
@@ -17,6 +19,10 @@ BEGIN
   IF NOT EXISTS (SELECT FROM pg_constraint WHERE conname = 'campaigns_inbox_coaches_only') THEN
     ALTER TABLE public.competitor_announcement_campaigns ADD CONSTRAINT campaigns_inbox_coaches_only
       CHECK (NOT post_to_inbox OR audience = 'coaches');
+  END IF;
+  IF NOT EXISTS (SELECT FROM pg_constraint WHERE conname = 'campaigns_send_email_coaches_only') THEN
+    ALTER TABLE public.competitor_announcement_campaigns ADD CONSTRAINT campaigns_send_email_coaches_only
+      CHECK (send_email IS NULL OR audience = 'coaches');
   END IF;
   IF NOT EXISTS (SELECT FROM pg_constraint WHERE conname = 'campaigns_coach_ids_coaches_only') THEN
     ALTER TABLE public.competitor_announcement_campaigns ADD CONSTRAINT campaigns_coach_ids_coaches_only

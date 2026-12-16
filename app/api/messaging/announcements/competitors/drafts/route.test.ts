@@ -17,7 +17,7 @@ const fixtureDraft = {
   subject: 'Fixture draft',
   body_markdown: 'Fixture text',
   created_at: '2026-12-01T00:00:00Z',
-  audience: 'competitors', post_to_inbox: false, coach_recipient_ids: null,
+  audience: 'competitors', post_to_inbox: false, send_email: null, coach_recipient_ids: null,
 };
 
 describe('announcement draft list', () => {
@@ -56,7 +56,7 @@ describe('announcement draft list', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ data: { drafts: [fixtureDraft] }, error: null });
     expect(mocks.from.mock.calls).toEqual([['profiles'], ['competitor_announcement_campaigns']]);
-    expect(mocks.select).toHaveBeenCalledExactlyOnceWith('id, subject, body_markdown, created_at, audience, post_to_inbox, coach_recipient_ids');
+    expect(mocks.select).toHaveBeenCalledExactlyOnceWith('id, subject, body_markdown, created_at, audience, post_to_inbox, send_email, coach_recipient_ids');
     expect(mocks.eq).toHaveBeenCalledExactlyOnceWith('status', 'draft');
     expect(mocks.order).toHaveBeenCalledExactlyOnceWith('created_at', { ascending: false });
     expect(mocks.serviceClient).not.toHaveBeenCalled();
@@ -90,20 +90,20 @@ describe('announcement draft save', () => {
   });
 
   it('saves a coach draft with its selection', async () => {
-    expect((await save({ audience: 'coaches', postToInbox: true, coachIds: [coachId] })).status).toBe(200);
+    expect((await save({ audience: 'coaches', postToInbox: true, sendEmail: false, coachIds: [coachId] })).status).toBe(200);
     expect(insert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      status: 'draft', audience: 'coaches', post_to_inbox: true, coach_recipient_ids: [coachId],
+      status: 'draft', audience: 'coaches', post_to_inbox: true, send_email: false, coach_recipient_ids: [coachId],
     }));
   });
 
   it('saves a competitors draft with competitors defaults when the fields are omitted', async () => {
     expect((await save({})).status).toBe(200);
     expect(insert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      audience: 'competitors', post_to_inbox: false, coach_recipient_ids: null,
+      audience: 'competitors', post_to_inbox: false, send_email: null, coach_recipient_ids: null,
     }));
   });
 
-  it.each([{ coachIds: [coachId] }, { postToInbox: true }])('rejects coach fields on a competitors draft (%o)', async (fields) => {
+  it.each([{ coachIds: [coachId] }, { postToInbox: true }, { sendEmail: true }])('rejects coach fields on a competitors draft (%o)', async (fields) => {
     expect((await save(fields)).status).toBe(422);
     expect(insert).not.toHaveBeenCalled();
   });

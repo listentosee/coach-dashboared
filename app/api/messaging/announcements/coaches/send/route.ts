@@ -64,6 +64,7 @@ export const POST = apiHandler(async (req: NextRequest) => {
         created_by: user.id,
         audience: 'coaches',
         post_to_inbox: postToInbox,
+        send_email: sendEmail,
         coach_recipient_ids: coachIds ?? null,
         status: sendEmail ? 'pending' : 'sent',
         completed_at: sendEmail ? null : now,

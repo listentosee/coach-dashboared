@@ -96,7 +96,7 @@ it('email-only inserts a pending coach campaign, recipient rows and one job', as
   } });
   expect(mocks.insertCampaign).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     subject: 'Fixture subject', body_markdown: '**Fixture**', body_html: '<p><strong>Fixture</strong></p>\n',
-    created_by: 'fixture-admin', audience: 'coaches', post_to_inbox: false, coach_recipient_ids: null, status: 'pending',
+    created_by: 'fixture-admin', audience: 'coaches', post_to_inbox: false, send_email: true, coach_recipient_ids: null, status: 'pending',
   }));
   expect(mocks.insertRecipients).toHaveBeenCalledExactlyOnceWith([
     { campaign_id: campaignId, coach_id: coachOne, email: 'one@example.invalid', status: 'queued' },
@@ -110,7 +110,7 @@ it('inbox-only inserts a sent campaign, posts to the enabled coaches and queues 
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ data: { campaignId, inboxRecipientCount: 2, postedToInbox: true, emailQueued: false } });
   expect(mocks.insertCampaign).toHaveBeenCalledWith(expect.objectContaining({
-    audience: 'coaches', post_to_inbox: true, coach_recipient_ids: [coachOne, coachTwo], status: 'sent', completed_at: expect.any(String),
+    audience: 'coaches', post_to_inbox: true, send_email: false, coach_recipient_ids: [coachOne, coachTwo], status: 'sent', completed_at: expect.any(String),
   }));
   expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('create_announcement_and_broadcast', {
     p_title: 'Fixture subject', p_body: '**Fixture**', p_recipient_ids: [coachOne, coachTwo],

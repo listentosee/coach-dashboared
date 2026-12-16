@@ -61,8 +61,19 @@ BEGIN
   -- The draft list and detail routes read campaigns with the admin's session.
   IF NOT has_column_privilege('authenticated', 'public.competitor_announcement_campaigns', 'audience', 'SELECT')
     OR NOT has_column_privilege('authenticated', 'public.competitor_announcement_campaigns', 'post_to_inbox', 'SELECT')
-    OR NOT has_column_privilege('authenticated', 'public.competitor_announcement_campaigns', 'coach_recipient_ids', 'SELECT') THEN
+    OR NOT has_column_privilege('authenticated', 'public.competitor_announcement_campaigns', 'coach_recipient_ids', 'SELECT')
+    OR NOT has_column_privilege('authenticated', 'public.competitor_announcement_campaigns', 'send_email', 'SELECT') THEN
     RAISE EXCEPTION 'The admin session cannot read the new draft columns';
+  END IF;
+
+  -- The send and draft routes write campaigns as coach_admin; coach_app keeps its narrow update.
+  IF EXISTS (
+    SELECT FROM unnest(ARRAY['audience', 'post_to_inbox', 'send_email', 'coach_recipient_ids', 'inbox_conversation_id']) AS c(name)
+    WHERE NOT has_column_privilege('coach_admin', 'public.competitor_announcement_campaigns', c.name, 'INSERT')
+      OR NOT has_column_privilege('coach_admin', 'public.competitor_announcement_campaigns', c.name, 'UPDATE')
+      OR has_column_privilege('coach_app', 'public.competitor_announcement_campaigns', c.name, 'UPDATE')
+  ) THEN
+    RAISE EXCEPTION 'Campaign column write privileges are wrong';
   END IF;
 
   IF NOT has_function_privilege('coach_admin', 'public.get_campaign_stats(uuid)', 'EXECUTE') THEN
@@ -102,16 +113,17 @@ BEGIN
 
   FOR bad IN
     SELECT * FROM (VALUES
-      ('competitors', true,  NULL::uuid[], false),
-      ('competitors', false, ARRAY[admin_user], false),
-      ('coaches',     false, NULL::uuid[], true),
-      ('staff',       false, NULL::uuid[], false)
-    ) AS v(audience, post_to_inbox, coach_recipient_ids, post_to_dashboard)
+      ('competitors', true,  NULL::uuid[], false, NULL::boolean),
+      ('competitors', false, ARRAY[admin_user], false, NULL::boolean),
+      ('competitors', false, NULL::uuid[], false, true),
+      ('coaches',     false, NULL::uuid[], true, true),
+      ('staff',       false, NULL::uuid[], false, NULL::boolean)
+    ) AS v(audience, post_to_inbox, coach_recipient_ids, post_to_dashboard, send_email)
   LOOP
     BEGIN
       INSERT INTO public.competitor_announcement_campaigns
-        (subject, body_markdown, body_html, created_by, audience, post_to_inbox, coach_recipient_ids, post_to_dashboard)
-      VALUES ('Fixture', 'b', '<p>b</p>', admin_user, bad.audience, bad.post_to_inbox, bad.coach_recipient_ids, bad.post_to_dashboard);
+        (subject, body_markdown, body_html, created_by, audience, post_to_inbox, coach_recipient_ids, post_to_dashboard, send_email)
+      VALUES ('Fixture', 'b', '<p>b</p>', admin_user, bad.audience, bad.post_to_inbox, bad.coach_recipient_ids, bad.post_to_dashboard, bad.send_email);
       RAISE EXCEPTION 'Campaign check accepted %', row_to_json(bad);
     EXCEPTION WHEN check_violation THEN NULL;
     END;

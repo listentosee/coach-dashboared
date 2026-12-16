@@ -43,6 +43,7 @@ The coach list for the picker comes from the existing page query (`excludeDisabl
 |---|---|---|
 | `audience` | `text not null default 'competitors'`, check in (`competitors`, `coaches`) | Which recipient table this campaign uses. |
 | `post_to_inbox` | `boolean not null default false` | Coach inbox announcement requested. Check: only when `audience = 'coaches'`. |
+| `send_email` | `boolean`, null for competitor campaigns | Email channel requested, so an inbox-only draft or template reloads without email. Check: null unless `audience = 'coaches'`. |
 | `coach_recipient_ids` | `uuid[]` | Picked coaches; null means all enabled coaches. Check: null unless `audience = 'coaches'`. |
 | `inbox_conversation_id` | `uuid references conversations(id) on delete set null` | The announcement conversation the send created. |
 
@@ -79,7 +80,7 @@ Order:
 
 ### 3.5 Drafts
 
-The draft routes (`.../competitors/drafts` and `.../drafts/[id]`) accept and return `audience`, `postToInbox` and `coachIds`, defaulting to competitors for older drafts. Path names stay as they are; renaming routes is out of scope.
+The draft routes (`.../competitors/drafts` and `.../drafts/[id]`) accept and return `audience`, `postToInbox`, `sendEmail` and `coachIds`, defaulting to competitors for older drafts. Path names stay as they are; renaming routes is out of scope.
 
 ### 3.6 Email delivery
 

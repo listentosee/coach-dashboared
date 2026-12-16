@@ -91,6 +91,34 @@ SQL
     test "$(run_sql postgres -c "SELECT to_regprocedure('public.job_queue_health()') IS NOT NULL
       AND EXISTS (SELECT FROM pg_extension WHERE extname = 'pg_net')")" = t
   fi
+  if [[ "${migration##*/}" == 20261216210000_student_accounts_without_coach_profile.sql ]]; then
+    # Rehearse the cleanup: a tagged student loses the stray profile, a coach keeps theirs.
+    {
+      cat <<'SQL'
+BEGIN;
+INSERT INTO auth.users (id, email, raw_app_meta_data, raw_user_meta_data)
+VALUES ('a2000000-0000-4000-8000-000000000001', 'cg-ab2cd5@cyber-guild.org', '{"provider":"email"}', '{}'),
+       ('a2000000-0000-4000-8000-000000000002', 'fixture-kept@example.invalid', '{"provider":"email"}', '{}');
+UPDATE auth.users SET raw_app_meta_data = raw_app_meta_data || '{"account_type":"student"}'
+WHERE id = 'a2000000-0000-4000-8000-000000000001';
+DO $test$ BEGIN
+  IF (SELECT count(*) FROM public.profiles WHERE id::text LIKE 'a2000000-%') <> 2 THEN
+    RAISE EXCEPTION 'Cleanup fixture did not reproduce the stray profile';
+  END IF;
+END $test$;
+SQL
+      sed -E '/^(BEGIN|COMMIT);$/d' "$migration"
+      cat <<'SQL'
+DO $test$ BEGIN
+  IF EXISTS (SELECT FROM public.profiles WHERE id = 'a2000000-0000-4000-8000-000000000001')
+    OR NOT EXISTS (SELECT FROM public.profiles WHERE id = 'a2000000-0000-4000-8000-000000000002') THEN
+    RAISE EXCEPTION 'Cleanup removed the wrong profiles';
+  END IF;
+END $test$;
+ROLLBACK;
+SQL
+    } | run_sql postgres
+  fi
   if [[ "${migration##*/}" == 20261202211000_scope_zoho_webhook_completion.sql ]]; then
     # The migration must provision signatures on a fresh database, as hosted
     # environments do not inherit manually created production buckets.
@@ -209,6 +237,9 @@ SQL
       ;;
     20261216120000_mailer_coach_sends.sql)
       run_sql supabase_admin < supabase/migrations/__tests__/20261216120000_mailer_coach_sends.assert.sql
+      ;;
+    20261216210000_student_accounts_without_coach_profile.sql)
+      run_sql supabase_admin < supabase/migrations/__tests__/20261216210000_student_accounts_without_coach_profile.assert.sql
       ;;
     20261201201400_*)
       run_sql postgres <<'SQL'

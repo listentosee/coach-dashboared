@@ -34,6 +34,9 @@ function setup(count: number, over: { unlinked?: number[]; members?: SkillbitMem
   const skillbit = {
     listOrgs: vi.fn(async () => { order.push('orgs'); return [{ id: 5 }]; }),
     listActiveMembers: vi.fn(async () => over.members ?? []),
+    listInvites: vi.fn(async () => []),
+    addMembers: vi.fn(async (_orgId: number, addresses: string[]) =>
+      addresses.map((address) => ({ address, ok: false, kind: null, userId: null, error: 'INVALID_IDENTIFIER' }))),
     listActivity: vi.fn(async (userId: number) => { order.push(`labs ${userId - 500}`); return { solves: [], latestActivityAt: null, unreadable: 0 }; }),
   };
   const flash = { getProgressByEmail: vi.fn(async (_email: string) => null) };
@@ -170,12 +173,23 @@ describe('syncAllCompetitorGameStats', () => {
     expect((await run({ batchSize: 1_000 })).total).toBe(200);
   });
 
+  it('reports the add counts, and a fixed code when SkillBit rejects a student', async () => {
+    const { run, db, runRow } = setup(1, { unlinked: [1] });
+    Object.assign(db.tables.competitors[0], { auth_user_id: 'auth-1', game_platform_id: null, status: 'profile', is_active: true });
+    db.tables.profiles = [{ id: 'coach-odd', is_approved: true }];
+    db.tables.activity_logs = [{ id: 'l1', action: 'game_platform_saml_launch', entity_type: 'competitor', entity_id: id(1) }];
+    const result = await run();
+    expect(result.adds).toMatchObject({ sent: 1, failed: 1 });
+    expect(result.codes).toContain('skillbit_member_add');
+    expect(runRow().error_message).toContain('skillbit_member_add');
+  });
+
   it('makes no API call and no student write when the integration is off or dryRun is true', async () => {
     for (const off of [true, false]) {
       vi.stubEnv('GAME_PLATFORM_INTEGRATION_ENABLED', off ? 'false' : 'true');
       const { run, skillbit, flash, db } = setup(2);
       const result = await run({ dryRun: !off, batchSize: 2 });
-      expect(result).toMatchObject({ total: 2, skipped: 2, links: null, remaining: false });
+      expect(result).toMatchObject({ total: 2, skipped: 2, links: null, adds: null, remaining: false });
       expect(result.results.map(({ status }) => status)).toEqual(['dry-run', 'dry-run']);
       expect(skillbit.listOrgs).not.toHaveBeenCalled();
       expect(skillbit.listActivity).not.toHaveBeenCalled();

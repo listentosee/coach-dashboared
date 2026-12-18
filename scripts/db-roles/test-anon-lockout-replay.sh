@@ -241,6 +241,9 @@ SQL
     20261216210000_student_accounts_without_coach_profile.sql)
       run_sql supabase_admin < supabase/migrations/__tests__/20261216210000_student_accounts_without_coach_profile.assert.sql
       ;;
+    20261218233000_sync_reads_student_game_launches.sql)
+      run_sql supabase_admin < supabase/migrations/__tests__/20261218233000_sync_reads_student_game_launches.assert.sql
+      ;;
     20261201201400_*)
       run_sql postgres <<'SQL'
 ALTER TABLE storage.objects ADD COLUMN IF NOT EXISTS owner uuid, ADD COLUMN IF NOT EXISTS owner_id text;

@@ -15,13 +15,28 @@ Each address is a constant beside its header, and each client receives only its 
 
 `GAME_PLATFORM_INTEGRATION_ENABLED` is the off switch. Unless it is `true`, jobs call neither API and write no student data.
 
-**State on 2026-12-14:** built and tested locally. The `game_platform_sync` and `game_platform_totals_sweep` jobs are paused in production. No `cg-` student account appeared in the SkillBit organization that the key covers, so a sync would link nobody. The Flash CTF lookup by email has not been called. [Open questions](../../superpowers/specs/2026-12-14-skillbit-partner-api-design.md#13-open-with-skillbit)
+**State on 2026-12-18:** the add step ships with this revision. The `game_platform_sync` and `game_platform_totals_sweep` jobs stay paused in production; one-time syncs run from the admin trigger. Scores still read `view=activity`, which SkillBit says covers only public challenges and depends on student privacy settings; `view=progress` is the recommended read and is not built yet. The Flash CTF lookup by email has not been called. [Open questions](../../superpowers/specs/2026-12-14-skillbit-partner-api-design.md#13-open-with-skillbit)
 
 ## Student sign-in and handles
 
-Students and coaches enter the game through SAML, and SkillBit creates the account at the first sign-in. The dashboard never creates a SkillBit account. [SkillBit SAML](sso-partner-integration.md#skillbit-saml-launch) · [Student dashboard](../features/student-dashboard.md)
+Students and coaches enter the game through SAML, and SkillBit creates the account at the first sign-in. SkillBit said on 2026-12-18 that a SAML sign-in now lands the student directly in SkillBit Labs; before that, a Labs account existed only after the student clicked Access. The dashboard never creates a SkillBit account. The sync adds signed-in students to the organization, as below. [SkillBit SAML](sso-partner-integration.md#skillbit-saml-launch) · [Student dashboard](../features/student-dashboard.md)
 
 Game handles use `cg-` and six characters from the game-handle alphabet. A shared registry makes a handle unique across coaches and competitors. A handle becomes immutable once set. Student profile completion assigns it, and coach registration attempts assignment after updating the coach profile. The launch route can assign a missing handle under the verified session's workload role, `coach_app` for a coach or `coach_admin` for an administrator. [Handle format](../../../lib/identity/game-handle-format.ts) · [Registry and guards](../../../supabase/migrations/20261205120200_game_handles.sql) · [Coach finalizer](../../../app/api/coaches/register/route.ts) · [SAML launch](../../../app/api/game-platform/saml/launch/route.ts) · [Administrator registry migration](../../../supabase/migrations/20261205120700_admin_game_handles.sql)
+
+## Adding students to the organization
+
+Every `game_platform_sync` run sends students who are not members yet to the SkillBit organization, between reading the member list and linking. No coach action is needed. [linking.ts](../../../lib/integrations/game-platform/linking.ts) · [Design](../../superpowers/specs/2026-12-18-skillbit-add-members-design.md)
+
+A student is sent only when every check passes:
+
+1. No active member has the student's handle email, and the student has no verified link.
+2. The launch route's own checks pass: the handle matches the handle pattern, the student has a login, the status is not `pending`, `is_active` is not false, and the coach is approved.
+3. A `game_platform_saml_launch` row exists for the student. No address goes to SkillBit before the student has entered the game once. The job reads these rows as `coach_app` through a policy limited to student launch rows (migration `20261218233000`).
+4. SkillBit holds no pending invite for the address (`GET /orgs/{org_id}/invites`). SkillBit drops an invite from that list when it expires after 90 days, so a lapsed student is sent again.
+
+The call is `POST /members` with up to 100 rows: the handle email, `role: member`, `invite_if_missing: true`. It is made once, never retried. A student with a Labs account becomes a member at once. A student without one gets a ghost invite, which sends no email; SkillBit turns it into membership when the student reaches Labs. SkillBit answers a bulk reply with HTTP 400 when every row fails, and the client reads it. `ALREADY_INVITED` counts as invited, not failed. When any student joined at once, the run reads the member list again before linking. Membership is judged only by the member list.
+
+The job output adds `adds`: `sent`, `invited`, `joined`, `failed`, `pending` (skipped for a pending invite), `pendingOverDay` and `pendingOverWeek`. Counts only; no names or addresses.
 
 ## Linking
 
@@ -92,7 +107,8 @@ Error fields hold the fixed codes below, never text from an API. Logs contain no
 | Flash CTF Vault entry missing | Labs continues. The run reports `flash_ctf_credential` |
 | SkillBit `429` with a wait above 10 seconds | The run fails. The next one starts at the same position |
 | No organization, or more than one | `skillbit_org_scope`. No links; scores continue |
-| The member list fails | `skillbit_member_list`. No links; scores continue |
+| The member list fails | `skillbit_member_list`. No adds and no links; scores continue |
+| The invite list or the add fails, or SkillBit rejects a student | `skillbit_member_add` on the run, with the count in `adds.failed`. Linking and scores continue. `401`, `403` and a long `429` stop the run |
 | Two members share one address | Neither is linked. The run counts them |
 | A linked student's number changed, or another student holds it | `skillbit_identity_mismatch` on the student, and one Sentry message with a count |
 | Activity answers `404`, or `403 OUT_OF_SCOPE` | `skillbit_user_missing` on that student. The link and earlier scores stay |
@@ -105,7 +121,7 @@ Coaches read a sentence, not a code. A changed or missing account says to contac
 
 ## Personal data
 
-- **Sent to SkillBit:** the SkillBit user number. **Sent to the Flash CTF API:** the handle email, which is in the request address.
+- **Sent to SkillBit:** the SkillBit user number, and the handle email of a signed-in student being added to the organization (covered by the launch disclosure). **Sent to the Flash CTF API:** the handle email, which is in the request address.
 - **Received:** account numbers, usernames, scores and activity. Member names are dropped when the response is parsed.
 - **Not sent by either API call:** student names, real email addresses, school names, coach details or team rosters. The SAML sign-in sends first name and handle and records that disclosure.
 
@@ -148,4 +164,4 @@ The report under Coach Tools (`/dashboard/work-based-learning-hours`) estimates 
 
 ---
 
-**Last verified:** 2026-12-14 for the two clients, linking, scores, totals, jobs and failure codes, in unit tests with synthetic data, and for the two migrations with their assertions in a local replay. Both API shapes were checked as follows: SkillBit against its OpenAPI file and live read-only calls; Flash CTF against the earlier client only. **Production check pending:** migrations, one sync, one Flash CTF read, totals, and permissions against the production catalog. The Work Based Learning section was not re-verified on this date. Earlier verification notes are in the history file.
+**Last verified:** 2026-12-18 for the add step (client, linking, launch alert and the launch-row policy) in unit tests with synthetic data and a local migration replay; production check in progress. 2026-12-14 for the two clients, linking, scores, totals, jobs and failure codes, in unit tests with synthetic data, and for the two migrations with their assertions in a local replay. Both API shapes were checked as follows: SkillBit against its OpenAPI file and live read-only calls; Flash CTF against the earlier client only. **Production check pending:** migrations, one sync, one Flash CTF read, totals, and permissions against the production catalog. The Work Based Learning section was not re-verified on this date. Earlier verification notes are in the history file.

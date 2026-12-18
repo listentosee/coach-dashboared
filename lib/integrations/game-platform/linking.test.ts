@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GamePlatformError, type GamePlatformErrorKind } from './http';
 import { linkStudents, setStudentSyncError } from './linking';
-import type { SkillbitClient, SkillbitMember } from './skillbit-client';
+import type { SkillbitAddResult, SkillbitClient, SkillbitInvite, SkillbitMember } from './skillbit-client';
 import { describeSyncError } from './sync-codes';
 import { createFakeDatabase } from './test-support';
 
@@ -27,6 +27,9 @@ const member = (userId: number, email: string | null = address): SkillbitMember 
 const clientWith = (members: SkillbitMember[] | Error, orgs: Array<{ id: number }> | Error = [{ id: 5 }]) => ({
   listOrgs: vi.fn(async () => { if (orgs instanceof Error) throw orgs; return orgs; }),
   listActiveMembers: vi.fn(async () => { if (members instanceof Error) throw members; return members; }),
+  listInvites: vi.fn(async (): Promise<SkillbitInvite[]> => []),
+  addMembers: vi.fn(async (_orgId: number, addresses: string[]): Promise<SkillbitAddResult[]> =>
+    addresses.map((one) => ({ address: one, ok: true, kind: 'ghost_invite', userId: null, error: null }))),
   listActivity: vi.fn(),
 }) satisfies SkillbitClient;
 
@@ -39,7 +42,11 @@ describe('linkStudents', () => {
   it('links an exact address match', async () => {
     const db = createFakeDatabase({ competitors: [student()] });
     const result = await linkStudents({ supabase: db.supabase, client: clientWith([member(501)]) });
-    expect(result).toEqual({ summary: { linked: 1, mismatched: 0, duplicateAddresses: 0, failed: 0 }, code: null });
+    expect(result).toEqual({
+      summary: { linked: 1, mismatched: 0, duplicateAddresses: 0, failed: 0 },
+      adds: { sent: 0, invited: 0, joined: 0, failed: 0, pending: 0, pendingOverDay: 0, pendingOverWeek: 0 },
+      code: null,
+    });
     expect(db.writtenTables()).toEqual(['game_platform_profiles', 'game_platform_stats', 'competitors']);
     expect(db.tables.game_platform_profiles).toEqual([expect.objectContaining({
       competitor_id: ada, coach_id: null, synced_user_id: ada, metactf_role: 'user', metactf_user_id: 501,
@@ -174,7 +181,7 @@ describe('linkStudents', () => {
   it('writes nothing when a later member page fails', async () => {
     const db = createFakeDatabase({ competitors: [student()] });
     const result = await linkStudents({ supabase: db.supabase, client: clientWith(new GamePlatformError('unavailable', 503)) });
-    expect(result).toEqual({ summary: { linked: 0, mismatched: 0, duplicateAddresses: 0, failed: 0 }, code: 'skillbit_member_list' });
+    expect(result).toEqual({ summary: { linked: 0, mismatched: 0, duplicateAddresses: 0, failed: 0 }, adds: null, code: 'skillbit_member_list' });
     expect(db.writes).toEqual([]);
   });
 
@@ -204,6 +211,140 @@ describe('linkStudents', () => {
     const db = createFakeDatabase({ competitors: [student()] }, { fail: ({ table, operation }) => table === 'game_platform_profiles' && operation === 'select' });
     await expect(linkStudents({ supabase: db.supabase, client: clientWith([member(501)]) })).rejects.toThrow('Could not load');
     expect(db.writes).toEqual([]);
+  });
+});
+
+describe('linkStudents: adding students to the organization', () => {
+  const coach = 'c0000000-0000-4000-8000-000000000001';
+  const NOW = Date.parse('2026-12-20T12:00:00Z');
+  const ready = (over: Record<string, unknown> = {}) => student({ auth_user_id: 'auth-1', coach_id: coach, is_active: true, ...over });
+  const launch = (competitorId = ada) => ({ action: 'game_platform_saml_launch', entity_type: 'competitor', entity_id: competitorId });
+  const world = (students: Record<string, unknown>[], over: { approved?: boolean; launches?: Record<string, unknown>[] } = {}) =>
+    createFakeDatabase({
+      competitors: students,
+      profiles: [{ id: coach, is_approved: over.approved ?? true }],
+      activity_logs: over.launches ?? [launch()],
+    });
+  const run = (db: ReturnType<typeof createFakeDatabase>, client: ReturnType<typeof clientWith>) =>
+    linkStudents({ supabase: db.supabase, client, now: () => NOW });
+
+  it('sends a signed-in student who is not a member, as a plain member with a ghost invite', async () => {
+    const db = world([ready()]);
+    const client = clientWith([]);
+    const result = await run(db, client);
+    expect(client.addMembers).toHaveBeenCalledWith(5, [address]);
+    expect(result.adds).toEqual({ sent: 1, invited: 1, joined: 0, failed: 0, pending: 0, pendingOverDay: 0, pendingOverWeek: 0 });
+    expect(result.summary.linked).toBe(0);
+    expect(db.writes).toEqual([]);
+  });
+
+  it.each([
+    ['has never opened the game', { launches: [] }, {}],
+    ['has no login', {}, { auth_user_id: null }],
+    ['has not finished the profile', {}, { status: 'pending' }],
+    ['is turned off', {}, { is_active: false }],
+    ['has an unapproved coach', { approved: false }, {}],
+    ['has no coach', {}, { coach_id: null }],
+    ['has a malformed handle', {}, { game_handle: 'cg-AB2CD3' }],
+    ['launched as another student', { launches: [launch(id(9))] }, {}],
+  ])('does not send a student who %s', async (_label, setting, over) => {
+    const db = world([ready(over)], setting);
+    const client = clientWith([]);
+    const result = await run(db, client);
+    expect(client.addMembers).not.toHaveBeenCalled();
+    expect(client.listInvites).not.toHaveBeenCalled();
+    expect(result.adds).toMatchObject({ sent: 0 });
+  });
+
+  it('does not send a member or a verified link', async () => {
+    const asMember = clientWith([member(501)]);
+    await run(world([ready()]), asMember);
+    expect(asMember.addMembers).not.toHaveBeenCalled();
+
+    const db = createFakeDatabase({
+      competitors: [ready({ game_platform_id: ada, status: 'complete' })], profiles: [{ id: coach, is_approved: true }],
+      activity_logs: [launch()], game_platform_profiles: [mapping()],
+    });
+    const linked = clientWith([]);
+    await run(db, linked);
+    expect(linked.addMembers).not.toHaveBeenCalled();
+  });
+
+  it('skips a pending invite and reports its age in counts only', async () => {
+    const client = clientWith([]);
+    client.listInvites.mockResolvedValue([
+      { email: 'CG-AB2CD3@cyber-guild.org', createdAt: '2026-12-12T12:00:00.000Z' },
+      { email: 'someone-else@example.invalid', createdAt: '2026-11-01T00:00:00.000Z' },
+    ]);
+    const result = await run(world([ready()]), client);
+    expect(client.addMembers).not.toHaveBeenCalled();
+    expect(result.adds).toEqual({ sent: 0, invited: 0, joined: 0, failed: 0, pending: 1, pendingOverDay: 1, pendingOverWeek: 1 });
+  });
+
+  it('counts an already-invited reply as invited, not failed', async () => {
+    const client = clientWith([]);
+    client.addMembers.mockResolvedValue([{ address, ok: false, kind: null, userId: null, error: 'ALREADY_INVITED' }]);
+    expect((await run(world([ready()]), client)).adds).toMatchObject({ sent: 1, invited: 1, failed: 0 });
+  });
+
+  it('links a student whom the add made a member, from a second read of the member list', async () => {
+    const db = world([ready()]);
+    const client = clientWith([]);
+    client.listActiveMembers.mockResolvedValueOnce([]).mockResolvedValueOnce([member(501)]);
+    client.addMembers.mockResolvedValue([{ address, ok: true, kind: 'added', userId: 501, error: null }]);
+    const result = await run(db, client);
+    expect(result.adds).toMatchObject({ sent: 1, joined: 1, invited: 0 });
+    expect(client.listActiveMembers).toHaveBeenCalledTimes(2);
+    expect(result.summary.linked).toBe(1);
+    expect(db.tables.competitors[0].game_platform_id).toBe(ada);
+  });
+
+  it('counts other row errors as failed and keeps linking', async () => {
+    const other = ready({ id: id(2), game_handle: 'cg-ab2cd4' });
+    const db = world([ready(), other], { launches: [launch(), launch(id(2))] });
+    const client = clientWith([member(502, 'cg-ab2cd4@cyber-guild.org')]);
+    client.addMembers.mockResolvedValue([{ address, ok: false, kind: null, userId: null, error: 'INVALID_IDENTIFIER' }]);
+    const result = await run(db, client);
+    expect(result.adds).toMatchObject({ sent: 1, failed: 1, invited: 0 });
+    expect(result.summary.linked).toBe(1);
+  });
+
+  it.each<GamePlatformErrorKind>(['unavailable', 'invalid_response', 'rejected'])(
+    'counts every student as failed when SkillBit cannot take the add (%s), and keeps linking', async (kind) => {
+      for (const step of ['listInvites', 'addMembers'] as const) {
+        const client = clientWith([]);
+        client[step].mockRejectedValue(new GamePlatformError(kind));
+        const result = await run(world([ready()]), client);
+        expect(result.adds).toMatchObject({ failed: 1, sent: step === 'addMembers' ? 1 : 0 });
+        expect(result.code).toBeNull();
+      }
+    });
+
+  it.each<GamePlatformErrorKind>(['unauthorized', 'forbidden', 'rate_limited'])(
+    'lets a refused key or a long rate limit stop the run during the add: %s', async (kind) => {
+      const client = clientWith([]);
+      client.addMembers.mockRejectedValue(new GamePlatformError(kind));
+      await expect(run(world([ready()]), client)).rejects.toMatchObject({ kind });
+    });
+
+  it.each(['activity_logs', 'profiles'])('counts students as failed and keeps linking when %s cannot be read', async (table) => {
+    const other = ready({ id: id(2), game_handle: 'cg-ab2cd4' });
+    const db = createFakeDatabase({
+      competitors: [ready(), other], profiles: [{ id: coach, is_approved: true }], activity_logs: [launch(), launch(id(2))],
+    }, { fail: (call) => call.table === table && call.operation === 'select' });
+    const client = clientWith([member(502, 'cg-ab2cd4@cyber-guild.org')]);
+    const result = await run(db, client);
+    expect(client.addMembers).not.toHaveBeenCalled();
+    expect(result.adds).toMatchObject({ sent: 0, failed: 1 });
+    expect(result.summary.linked).toBe(1);
+    expect(logged()).not.toMatch(/cg-ab2cd|cyber-guild/);
+  });
+
+  it('logs and reports no address', async () => {
+    const client = clientWith([]);
+    client.addMembers.mockRejectedValue(new GamePlatformError('unavailable'));
+    const result = await run(world([ready()]), client);
+    expect(JSON.stringify(result) + logged()).not.toMatch(/cg-ab2cd|cyber-guild/);
   });
 });
 

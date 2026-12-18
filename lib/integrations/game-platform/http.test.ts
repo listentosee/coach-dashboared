@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
-import { GamePlatformError, getJson } from './http';
+import { GamePlatformError, getJson, postJson } from './http';
 
 const schema = z.object({ ok: z.boolean() });
 const url = new URL('https://api.example.invalid/scores?email=cg-ab2cd3%40cyber-guild.org');
@@ -109,5 +109,48 @@ describe('getJson', () => {
       const text = JSON.stringify(error) + error.message + String(error.cause) + error.stack?.split('\n')[0];
       expect(text).not.toMatch(/cg-ab2cd3|\?|fetch failed|example\.invalid/);
     }
+  });
+});
+
+describe('postJson', () => {
+  const body = { items: [{ identifier: 'cg-ab2cd3@cyber-guild.org' }] };
+  function post(...answers: Array<Response | Error>) {
+    const queue = [...answers];
+    const fetchImpl = vi.fn(async (_url: URL | RequestInfo, _init?: RequestInit) => {
+      const answer = queue.shift()!;
+      if (answer instanceof Error) throw answer;
+      return answer;
+    });
+    const run = () => postJson({ url, headers: { 'X-API-Key': 'fixture-key' }, body, schema, accept: [200, 400] }, { fetchImpl });
+    return { fetchImpl, run };
+  }
+
+  it('sends one JSON POST with no redirects, caching or retries', async () => {
+    const { fetchImpl, run } = post(json(200, { ok: true }));
+    await expect(run()).resolves.toEqual({ ok: true });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const init = fetchImpl.mock.calls[0][1]!;
+    expect(init).toMatchObject({ method: 'POST', redirect: 'error', cache: 'no-store', body: JSON.stringify(body) });
+    expect(new Headers(init.headers).get('Content-Type')).toBe('application/json');
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('reads a valid body on an accepted error status', async () => {
+    await expect(post(json(400, { ok: false })).run()).resolves.toEqual({ ok: false });
+  });
+
+  it.each([
+    ['a 500', json(500), 'unavailable'],
+    ['a 429', json(429), 'rate_limited'],
+    ['a 401', json(401), 'unauthorized'],
+    ['a network error', new Error('connect failed cg-ab2cd3@cyber-guild.org'), 'unavailable'],
+    ['an unreadable accepted body', json(400, { other: 1 }), 'invalid_response'],
+  ])('fails once, without retrying, on %s', async (_label, answer, kind) => {
+    const { fetchImpl, run } = post(answer);
+    const error = await run().then(() => null, (reason: unknown) => reason);
+    expect(error).toBeInstanceOf(GamePlatformError);
+    expect((error as GamePlatformError).kind).toBe(kind);
+    expect(String((error as Error).message)).not.toContain('cg-ab2cd3');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });

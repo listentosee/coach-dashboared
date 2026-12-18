@@ -78,22 +78,28 @@ async function launch(
   const { xml } = buildSamlResponse({ ...subject, firstName: subject.firstName.trim() || subject.handle }, new Date());
   const samlResponse = Buffer.from(signSamlResponse(xml, { privateKeyPem, certificatePem }), 'utf8').toString('base64');
 
+  // The score sync sends a student to the SkillBit organization only after this record exists.
+  let recorded = false;
   try {
     const { error } = await supabase.from('activity_logs').insert({
       action: 'game_platform_saml_launch',
       ...audit,
       metadata: { role },
     });
-    if (error) logger.error('SkillBit launch activity write failed');
+    recorded = !error;
   } catch {
+    recorded = false;
+  }
+  if (!recorded) {
     logger.error('SkillBit launch activity write failed');
+    Sentry.captureMessage('SkillBit launch record not written', { level: 'error', tags: { role } });
   }
   if (audit.entity_type === 'competitor') {
     // FERPA 34 CFR 99.32: the signed assertion carries student data to SkillBit.
     await AuditLogger.logDisclosure(supabase, {
       competitorId: audit.entity_id,
       disclosedTo: 'SkillBit game platform (MetaCTF)',
-      purpose: 'Single sign-on to the SkillBit game platform',
+      purpose: "Single sign-on to the SkillBit game platform, and membership in the program's SkillBit organization",
       dataFields: ['first_name', 'game_handle', 'game_handle_email', 'competitor_id'],
     });
   }

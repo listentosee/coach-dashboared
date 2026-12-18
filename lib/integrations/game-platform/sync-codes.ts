@@ -2,6 +2,7 @@
 export type SyncCode =
   | 'skillbit_org_scope'
   | 'skillbit_member_list'
+  | 'skillbit_member_add'
   | 'skillbit_identity_mismatch'
   | 'skillbit_user_missing'
   | 'skillbit_unavailable'

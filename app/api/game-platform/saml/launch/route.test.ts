@@ -200,7 +200,7 @@ it('signs the verified student subject and confines the form to SkillBit', async
       entity_id: competitorId,
       metadata: expect.objectContaining({
         disclosed_to: 'SkillBit game platform (MetaCTF)',
-        purpose: 'Single sign-on to the SkillBit game platform',
+        purpose: "Single sign-on to the SkillBit game platform, and membership in the program's SkillBit organization",
         data_fields: ['first_name', 'game_handle', 'game_handle_email', 'competitor_id'],
       }),
     })],
@@ -287,4 +287,16 @@ it('returns 401 and audits before reading signing keys for a student of an unapp
   expect(captureMessage).toHaveBeenCalledExactlyOnceWith('Student access blocked', {
     level: 'warning', tags: { surface: 'saml_launch' },
   });
+});
+
+it.each([
+  ['an error', () => mocks.insert.mockResolvedValueOnce({ error: { message: 'fixture failure' } })],
+  ['a throw', () => mocks.insert.mockRejectedValueOnce(new Error('fixture failure'))],
+])('still opens the game but alerts when the launch record returns %s', async (_label, fail) => {
+  fail();
+  expect((await GET(request, {})).status).toBe(200);
+  expect(captureMessage).toHaveBeenCalledExactlyOnceWith('SkillBit launch record not written', {
+    level: 'error', tags: { role: 'coach_student' },
+  });
+  expect(JSON.stringify(vi.mocked(captureMessage).mock.calls)).not.toContain(handle);
 });

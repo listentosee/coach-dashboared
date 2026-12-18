@@ -93,3 +93,41 @@ export async function getJson<T>(
     await sleep(requested ?? Math.min(BASE_DELAY_MS * 2 ** (attempt - 1), MAX_DELAY_MS));
   }
 }
+
+/**
+ * One POST with a time limit and no retry: a repeated write could act twice. A bulk API can answer
+ * with a valid body on an error status (SkillBit sends 400 when every row fails), so the caller names
+ * the statuses whose body it reads. Errors hold no request or response text.
+ */
+export async function postJson<T>(
+  request: { url: URL; headers: Record<string, string>; body: unknown; schema: ZodType<T, ZodTypeDef, unknown>; accept: number[] },
+  { fetchImpl = fetch }: Pick<HttpDeps, 'fetchImpl'> = {},
+): Promise<T> {
+  let response: Response | null = null;
+  let text = '';
+  try {
+    response = await fetchImpl(request.url, {
+      method: 'POST',
+      headers: { ...request.headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify(request.body),
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    text = await response.text();
+  } catch {
+    // The fetch error can quote the address, so it is dropped here.
+    throw new GamePlatformError('unavailable', response?.status ?? null);
+  }
+
+  if (request.accept.includes(response.status)) {
+    const parsed = request.schema.safeParse(parseJson(text));
+    if (!parsed.success) throw new GamePlatformError('invalid_response', response.status);
+    return parsed.data;
+  }
+  throw new GamePlatformError(
+    errorKind(response.status),
+    response.status,
+    errorBodySchema.safeParse(parseJson(text)).data?.detail.error ?? null,
+  );
+}

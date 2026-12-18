@@ -86,3 +86,68 @@ describe('SkillBit client', () => {
     expect((await client.listActivity(42)).solves[0].timestamp).toBe(expected);
   });
 });
+
+describe('SkillBit invites and adds', () => {
+  const address = (n: number) => `cg-ab2cd${n % 10}@cyber-guild.org`;
+  function posting(...answers: Array<{ status: number; body: unknown }>) {
+    const fetchImpl = vi.fn(async (_url: URL | RequestInfo, _init?: RequestInit) => {
+      const answer = answers.shift()!;
+      return new Response(JSON.stringify(answer.body), { status: answer.status });
+    });
+    return { fetchImpl, client: createSkillbitClient('fixture-key', { fetchImpl, sleep: async () => {} }) };
+  }
+  const bulk = (results: unknown[]) => ({ total: results.length, succeeded: 0, failed: 0, results });
+
+  it('keeps only the address and creation time of an invite', async () => {
+    const { client, fetchImpl } = setup(page([
+      { invite_id: 3, invite_type: 'org', email: 'CG-AB2CD3@cyber-guild.org', status: 'not_registered', created_at: '2026-12-18T05:00:00Z', username: null },
+      { invite_id: 4, email: null, created_at: 'soon' },
+    ]));
+    await expect(client.listInvites(5)).resolves.toEqual([
+      { email: 'CG-AB2CD3@cyber-guild.org', createdAt: '2026-12-18T05:00:00.000Z' }, { email: null, createdAt: null },
+    ]);
+    expect(String(fetchImpl.mock.calls[0][0])).toBe('https://app.skillbit.com/api/external/v1/orgs/5/invites?page=1&limit=1000');
+  });
+
+  it('adds members in calls of 100, as plain members invited when they have no account', async () => {
+    const addresses = Array.from({ length: 150 }, (_, n) => address(n));
+    const { client, fetchImpl } = posting(
+      { status: 200, body: bulk(addresses.slice(0, 100).map(() => ({ ok: true, data: { kind: 'ghost_invite', created: true } }))) },
+      { status: 200, body: bulk(addresses.slice(100).map(() => ({ ok: true, data: { kind: 'already_member', user_id: 77 } }))) },
+    );
+    const results = await client.addMembers(5, addresses);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(String(fetchImpl.mock.calls[0][0])).toBe('https://app.skillbit.com/api/external/v1/members');
+    const sent = JSON.parse(String(fetchImpl.mock.calls[0][1]!.body));
+    expect(sent.items).toHaveLength(100);
+    expect(sent.items[0]).toEqual({ org_id: 5, identifier: address(0), role: 'member', invite_if_missing: true });
+    expect(new Headers(fetchImpl.mock.calls[0][1]!.headers).get('X-API-Key')).toBe('fixture-key');
+    expect(results).toHaveLength(150);
+    expect(results[0]).toEqual({ address: address(0), ok: true, kind: 'ghost_invite', userId: null, error: null });
+    expect(results[149]).toEqual({ address: address(149), ok: true, kind: 'already_member', userId: 77, error: null });
+  });
+
+  it('reads a bulk reply sent with HTTP 400, and keeps only fixed codes', async () => {
+    const { client } = posting({ status: 400, body: bulk([
+      { ok: false, error: 'ALREADY_INVITED', message: `Already invited ${address(3)}`, detail: { identifier: address(3) } },
+      { ok: false, error: `bad ${address(4)}`, message: 'x' },
+    ]) });
+    const results = await client.addMembers(5, [address(3), address(4)]);
+    expect(results).toEqual([
+      { address: address(3), ok: false, kind: null, userId: null, error: 'ALREADY_INVITED' },
+      { address: address(4), ok: false, kind: null, userId: null, error: 'other' },
+    ]);
+    expect(JSON.stringify(results.map(({ address: _a, ...rest }) => rest))).not.toContain('cg-');
+  });
+
+  it('treats a reply with the wrong number of rows as unreadable', async () => {
+    const { client } = posting({ status: 200, body: bulk([{ ok: true, data: {} }]) });
+    await expect(client.addMembers(5, [address(1), address(2)])).rejects.toMatchObject({ kind: 'invalid_response' });
+  });
+
+  it('sends nothing for an empty list', async () => {
+    const { client, fetchImpl } = posting();
+    await expect(client.addMembers(5, [])).resolves.toEqual([]);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});

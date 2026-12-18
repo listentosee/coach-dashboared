@@ -7,7 +7,7 @@ import { CredentialUnavailableError } from '@/lib/secrets/errors';
 import { dedupeSolveRows } from './dedupe';
 import { createFlashCtfClient, type FlashCtfClient, type FlashCtfProgress } from './flash-ctf-client';
 import { GamePlatformError } from './http';
-import { linkStudents, setStudentSyncError, type LinkSummary } from './linking';
+import { linkStudents, setStudentSyncError, type AddSummary, type LinkSummary } from './linking';
 import { verifiedSyncedUserId, type AnySupabaseClient, type GamePlatformProfileRecord } from './repository';
 import { createSkillbitClient, type SkillbitActivity, type SkillbitClient } from './skillbit-client';
 import type { SyncCode } from './sync-codes';
@@ -428,6 +428,7 @@ export async function syncAllCompetitorGameStats({
   failed: number;
   unreadable: number;
   links: LinkSummary | null;
+  adds: AddSummary | null;
   codes: SyncCode[];
   results: StudentSyncResult[];
   nextCursor: SyncCursor | null;
@@ -447,6 +448,7 @@ export async function syncAllCompetitorGameStats({
   return settleSyncRunOnFailure(supabase, run.id, async () => {
     const codes = new Set<SyncCode>();
     let links: LinkSummary | null = null;
+    let adds: AddSummary | null = null;
     let active: SyncClients | null = null;
 
     if (!dry) {
@@ -454,7 +456,9 @@ export async function syncAllCompetitorGameStats({
       if (!active.flash) codes.add('flash_ctf_credential');
       const linking = await linkStudents({ supabase, client: active.skillbit });
       links = linking.summary;
+      adds = linking.adds;
       if (linking.code) codes.add(linking.code);
+      if (adds?.failed) codes.add('skillbit_member_add');
       if (links.mismatched) codes.add('skillbit_identity_mismatch');
       if (links.failed) codes.add('sync_write_failed');
     }
@@ -525,6 +529,7 @@ export async function syncAllCompetitorGameStats({
       failed,
       unreadable: results.reduce((sum, result) => sum + result.unreadable, 0),
       links,
+      adds,
       codes: [...codes],
       results,
       nextCursor: dry || !last ? start : { createdAt: last.created_at, id: last.id },

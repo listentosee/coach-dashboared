@@ -327,6 +327,19 @@ describe('linkStudents: adding students to the organization', () => {
       await expect(run(world([ready()]), client)).rejects.toMatchObject({ kind });
     });
 
+  it.each(['activity_logs', 'profiles'])('counts students as failed and keeps linking when %s cannot be read', async (table) => {
+    const other = ready({ id: id(2), game_handle: 'cg-ab2cd4' });
+    const db = createFakeDatabase({
+      competitors: [ready(), other], profiles: [{ id: coach, is_approved: true }], activity_logs: [launch(), launch(id(2))],
+    }, { fail: (call) => call.table === table && call.operation === 'select' });
+    const client = clientWith([member(502, 'cg-ab2cd4@cyber-guild.org')]);
+    const result = await run(db, client);
+    expect(client.addMembers).not.toHaveBeenCalled();
+    expect(result.adds).toMatchObject({ sent: 0, failed: 1 });
+    expect(result.summary.linked).toBe(1);
+    expect(logged()).not.toMatch(/cg-ab2cd|cyber-guild/);
+  });
+
   it('logs and reports no address', async () => {
     const client = clientWith([]);
     client.addMembers.mockRejectedValue(new GamePlatformError('unavailable'));

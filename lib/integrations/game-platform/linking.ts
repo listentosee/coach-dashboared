@@ -109,23 +109,31 @@ async function readByIds<T>(
 async function studentsToAdd(
   supabase: AnySupabaseClient, students: Student[], byAddress: Map<string, SkillbitMember | null>,
   mappingByStudent: Map<string | null, StudentMapping>,
-): Promise<Student[]> {
+): Promise<{ students: Student[]; unreadable: number }> {
   const open = students.filter((student) => GAME_HANDLE_PATTERN.test(student.game_handle)
     && byAddress.get(gameHandleEmail(student.game_handle).toLowerCase()) === undefined
     && verifiedSyncedUserId(student, mappingByStudent.get(student.id)) === null
     && student.auth_user_id !== null && student.coach_id !== null
     && student.status !== 'pending' && student.is_active !== false);
-  if (!open.length) return [];
+  if (!open.length) return { students: [], unreadable: 0 };
 
-  const launches = await readByIds<{ entity_id: string }>(open.map((student) => student.id), (chunk, from, to) => supabase
-    .from('activity_logs').select('id, entity_id').eq('action', 'game_platform_saml_launch').eq('entity_type', 'competitor')
-    .in('entity_id', chunk).order('id').range(from, to));
+  let launches: Array<{ entity_id: string }>;
+  let coaches: Array<{ id: string; is_approved: boolean | null }>;
+  try {
+    launches = await readByIds<{ entity_id: string }>(open.map((student) => student.id), (chunk, from, to) => supabase
+      .from('activity_logs').select('id, entity_id').eq('action', 'game_platform_saml_launch').eq('entity_type', 'competitor')
+      .in('entity_id', chunk).order('id').range(from, to));
+    const coachIds = [...new Set(open.map((student) => student.coach_id!))];
+    coaches = await readByIds<{ id: string; is_approved: boolean | null }>(coachIds, (chunk, from, to) => supabase
+      .from('profiles').select('id, is_approved').in('id', chunk).order('id').range(from, to));
+  } catch {
+    // The add step never stops linking or scores; nobody is sent this run.
+    logger.error('Could not read launch records or coach approval for the SkillBit add');
+    return { students: [], unreadable: open.length };
+  }
   const launched = new Set(launches.map((row) => row.entity_id));
-  const coachIds = [...new Set(open.map((student) => student.coach_id!))];
-  const coaches = await readByIds<{ id: string; is_approved: boolean | null }>(coachIds, (chunk, from, to) => supabase
-    .from('profiles').select('id, is_approved').in('id', chunk).order('id').range(from, to));
   const approved = new Set(coaches.filter((coach) => coach.is_approved === true).map((coach) => coach.id));
-  return open.filter((student) => launched.has(student.id) && approved.has(student.coach_id!));
+  return { students: open.filter((student) => launched.has(student.id) && approved.has(student.coach_id!)), unreadable: 0 };
 }
 
 /** Sends students who are not members yet. SkillBit's reply is counted; membership is judged by the member list. */
@@ -251,7 +259,9 @@ export async function linkStudents({ supabase, client, now = Date.now }: {
   let byAddress = membersByAddress(members);
   const mappingByStudent = new Map(mappings.map((mapping) => [mapping.competitor_id, mapping]));
 
-  const adds = await addStudents(client, orgId, await studentsToAdd(supabase, students, byAddress, mappingByStudent), now());
+  const candidates = await studentsToAdd(supabase, students, byAddress, mappingByStudent);
+  const adds = await addStudents(client, orgId, candidates.students, now());
+  adds.failed += candidates.unreadable;
   if (adds.joined) {
     try {
       byAddress = membersByAddress(await client.listActiveMembers(orgId));

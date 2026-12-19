@@ -37,12 +37,10 @@ function makeDatabase() {
   return { fetchRequest, supabase };
 }
 
+// postgrest-js 2.x sends maybeSingle() as a list request for every method and
+// checks the row count itself, so PostgREST answers with an array.
 function noRows(): Response {
-  return Response.json({
-    code: "PGRST116",
-    details: "The result contains 0 rows",
-    message: "JSON object requested",
-  }, { status: 406 });
+  return Response.json([]);
 }
 
 beforeEach(() => {
@@ -55,7 +53,7 @@ describe("provisionStudentAccount", () => {
     const { fetchRequest, supabase } = makeDatabase();
     fetchRequest
       .mockResolvedValueOnce(Response.json([{ auth_user_id: null }]))
-      .mockResolvedValueOnce(Response.json({ auth_user_id: authUserId }))
+      .mockResolvedValueOnce(Response.json([{ auth_user_id: authUserId }]))
       .mockResolvedValueOnce(Response.json([{ auth_user_id: authUserId }]));
     createUser.mockResolvedValue({ data: { user: { id: authUserId } }, error: null });
 
@@ -82,7 +80,7 @@ describe("provisionStudentAccount", () => {
     const { fetchRequest, supabase } = makeDatabase();
     fetchRequest
       .mockResolvedValueOnce(Response.json([{ auth_user_id: null }]))
-      .mockResolvedValueOnce(Response.json({ auth_user_id: authUserId }));
+      .mockResolvedValueOnce(Response.json([{ auth_user_id: authUserId }]));
     createUser.mockResolvedValue({ data: { user: null }, error: { code: "email_exists" } });
     listUsers.mockResolvedValueOnce({
       data: { users: [{ email: "different@example.invalid" }], nextPage: 2 },
@@ -188,7 +186,7 @@ describe("issueActivationToken", () => {
 describe("redeemActivationToken", () => {
   it("only redeems a matching, unused and unexpired hash in one update", async () => {
     const { fetchRequest, supabase } = makeDatabase();
-    fetchRequest.mockResolvedValueOnce(Response.json({ competitor_id: competitorId, competitors: { auth_user_id: authUserId } }));
+    fetchRequest.mockResolvedValueOnce(Response.json([{ competitor_id: competitorId, competitors: { auth_user_id: authUserId } }]));
 
     await expect(redeemActivationToken(supabase, rawToken)).resolves.toEqual({ competitorId, authUserId });
     expect(fetchRequest).toHaveBeenCalledTimes(1);
@@ -219,7 +217,7 @@ describe("redeemActivationToken", () => {
       await Promise.resolve();
       if (!unused) return noRows();
       unused = false;
-      return Response.json({ competitor_id: competitorId, competitors: { auth_user_id: authUserId } });
+      return Response.json([{ competitor_id: competitorId, competitors: { auth_user_id: authUserId } }]);
     });
 
     const results = await Promise.all([

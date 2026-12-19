@@ -502,5 +502,59 @@
     "owner": "Supabase access maintainer",
     "disposition": "pending",
     "proof": "The selection interpolates selector.column from the local competitorSelectors loop. Confirm the closed list for every caller and the exact owner-bound email check columns in the deployed schema."
+  },
+  {
+    "path": "lib/coaches/disabled.ts",
+    "line": 9,
+    "column": 35,
+    "issue": "ingress",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "No runtime ingress: `isCoachDisabled` is imported only by `lib/coaches/disabled.test.ts`. A read error or exception returns true, so the coach is treated as disabled. Identify the verified caller and its authorization before admitting a runtime path."
+  },
+  {
+    "path": "lib/coaches/disabled.ts",
+    "line": 9,
+    "column": 35,
+    "issue": "origin",
+    "owner": "Supabase access maintainer",
+    "disposition": "pending",
+    "proof": "The receiver is the caller-supplied `AnySupabaseClient`, and no runtime caller supplies one. Visible to the scan since supabase-js 2.120.1 types. Trace the concrete factory when a caller is added, before any grant change on `public.profiles.disabled_at`."
+  },
+  {
+    "path": "lib/integrations/game-platform/challenge-breakdown.ts",
+    "line": 36,
+    "column": 33,
+    "issue": "ingress",
+    "owner": "Game Platform integration maintainer",
+    "disposition": "pending",
+    "proof": "No runtime ingress: `getStatsBreakdownForCompetitors` has no importer. Identify the verified caller, its authorization and the roster scoping of `competitorIds` before admitting a runtime path."
+  },
+  {
+    "path": "lib/integrations/game-platform/challenge-breakdown.ts",
+    "line": 36,
+    "column": 33,
+    "issue": "origin",
+    "owner": "Game Platform integration maintainer",
+    "disposition": "pending",
+    "proof": "The receiver is the caller-supplied `SupabaseClient`, and no runtime caller supplies one. Visible to the scan since supabase-js 2.120.1 types. Trace the concrete factory when a caller is added, before relying on `public.game_platform_stats` grants and RLS."
+  },
+  {
+    "path": "lib/integrations/game-platform/work-based-learning-hours.ts",
+    "line": 140,
+    "column": 33,
+    "issue": "ingress",
+    "owner": "Game Platform integration maintainer",
+    "disposition": "pending",
+    "proof": "Only `loadWblReport` calls `fetchWblRows`, from `app/api/coach-reports/work-based-learning-hours/route.ts` and its `export/route.ts`. Both require `auth.getUser()` and `resolveActingRoster` (a non-coach gets 403) first. The RPC receives only the `synced_user_id` values from the caller's RLS-scoped roster and its verified `game_platform_profiles` bindings, never request input. Verify the hosted 401 and 403 outcomes and that an assistant resolves to the head coach's roster."
+  },
+  {
+    "path": "lib/integrations/game-platform/work-based-learning-hours.ts",
+    "line": 140,
+    "column": 33,
+    "issue": "origin",
+    "owner": "Game Platform integration maintainer",
+    "disposition": "pending",
+    "proof": "Both routes pass `getServiceRoleSupabaseClient() ?? supabase` as `statsClient`. That factory is the central workload client and never returns null, so the RPC runs as the per-request workload role; `20261202213000_central_workload_access.sql` grants EXECUTE to `coach_app` and `coach_admin`. Visible to the scan since supabase-js 2.120.1 types. Verify role resolution for each admitted caller before changing the grant."
   }
 ]

@@ -36,6 +36,8 @@ describe('Auth Admin boundary', () => {
   it('uses the named Vault operation for each Auth SDK request', async () => {
     fetchRequest.mockResolvedValueOnce(Response.json({ users: [user], aud: 'authenticated' }))
     for (let call = 0; call < 4; call++) fetchRequest.mockResolvedValueOnce(Response.json(user))
+    // auth-js reads the user before the DELETE, which the Auth server answers with an empty object.
+    fetchRequest.mockResolvedValueOnce(Response.json({}))
 
     const attributes = { app_metadata: { coach_registration_pending: false } }
     await expect(authAdmin.listUsers({ page: 2, perPage: 4 })).resolves.toMatchObject({
@@ -52,6 +54,7 @@ describe('Auth Admin boundary', () => {
       [usersPath, 'POST', JSON.stringify(attributes)],
       [`${usersPath}/${user.id}`, 'GET', undefined],
       [`${usersPath}/${user.id}`, 'PUT', JSON.stringify(attributes)],
+      [`${usersPath}/${user.id}`, 'GET', undefined],
       [`${usersPath}/${user.id}`, 'DELETE', JSON.stringify({ should_soft_delete: true })],
     ])
     for (const [, init] of fetchRequest.mock.calls) {
@@ -65,9 +68,8 @@ describe('Auth Admin boundary', () => {
   it('does not send a request for a user target outside the named Auth endpoint', async () => {
     const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
-      await expect(authAdmin.getUserById('fixture/unexpected')).resolves.toMatchObject({
-        data: { user: null }, error: expect.any(Error),
-      })
+      // auth-js rejects an id that is not a UUID before any request; the fetch boundary stays as the second check.
+      await expect(authAdmin.getUserById('fixture/unexpected')).rejects.toThrow()
       expect(fetchRequest).not.toHaveBeenCalled()
     } finally {
       errorLog.mockRestore()

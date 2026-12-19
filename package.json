@@ -45,7 +45,7 @@
     "@sentry/nextjs": "^11.24.0",
     "@sparticuz/chromium": "^141.0.0",
     "@supabase/ssr": "^0.10.2",
-    "@supabase/supabase-js": "^2.39.0",
+    "@supabase/supabase-js": "^2.120.1",
     "@tanstack/react-query": "^5.17.0",
     "@tanstack/react-table": "^8.11.0",
     "@uiw/react-markdown-preview": "^5.1.5",

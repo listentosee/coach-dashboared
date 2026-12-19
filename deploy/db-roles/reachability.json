@@ -9314,6 +9314,25 @@
       ]
     },
     {
+      "path": "lib/coaches/disabled.ts",
+      "line": 9,
+      "column": 35,
+      "kind": "table",
+      "object": "public.profiles",
+      "verbs": [
+        "select"
+      ],
+      "projections": [
+        "disabled_at"
+      ],
+      "embeds": [],
+      "argumentKeys": null,
+      "writeColumns": [],
+      "origins": [],
+      "unresolvedOrigin": true,
+      "ingresses": []
+    },
+    {
       "path": "lib/coaches/retire-assistant.ts",
       "line": 77,
       "column": 35,
@@ -10239,6 +10258,25 @@
           ]
         }
       ]
+    },
+    {
+      "path": "lib/integrations/game-platform/challenge-breakdown.ts",
+      "line": 36,
+      "column": 33,
+      "kind": "table",
+      "object": "public.game_platform_stats",
+      "verbs": [
+        "select"
+      ],
+      "projections": [
+        "challenges_completed, monthly_ctf_challenges"
+      ],
+      "embeds": [],
+      "argumentKeys": null,
+      "writeColumns": [],
+      "origins": [],
+      "unresolvedOrigin": true,
+      "ingresses": []
     },
     {
       "path": "lib/integrations/game-platform/linking.ts",
@@ -11673,6 +11711,33 @@
           "evidence": []
         }
       ]
+    },
+    {
+      "path": "lib/integrations/game-platform/work-based-learning-hours.ts",
+      "line": 140,
+      "column": 33,
+      "kind": "rpc",
+      "object": "public.get_work_based_learning_hours",
+      "verbs": [
+        "rpc"
+      ],
+      "projections": [],
+      "embeds": [],
+      "argumentKeys": [
+        "p_ctf_mayors_minutes",
+        "p_ctf_regular_minutes",
+        "p_end",
+        "p_gap_minutes",
+        "p_mayors_name",
+        "p_orphan_minutes",
+        "p_start",
+        "p_synced_user_ids",
+        "p_tail_minutes"
+      ],
+      "writeColumns": [],
+      "origins": [],
+      "unresolvedOrigin": true,
+      "ingresses": []
     },
     {
       "path": "lib/integrations/monday/board-mapper.ts",
@@ -17408,6 +17473,7 @@
     "lib/integrations/game-platform/skillbit-client.ts": "7190f697c8b7f6b9791491cca490cd96d1b950ebafb2997f12c0ee2d7c13eaed",
     "lib/integrations/game-platform/sync-codes.ts": "f071be57bbfe5eb841e3fe4ee4ceb4c1762e593b3eb4e5f015c4415fadff4c2c",
     "lib/integrations/game-platform/sync-run.ts": "38b579d68d70e5d0284bf5d475d1877138c1cc0a7d0570e27f46ce7a163e14d5",
+    "lib/integrations/game-platform/work-based-learning-hours.ts": "47aefee6012d8ef3c156d8afb4257aeca8e58c6955022427299d00bbd66ce27b",
     "lib/integrations/gemini/image.ts": "57ca29cb83ebcff6050663f13dc9182b22941f75d7469c6f5d9c1985c6b8fab5",
     "lib/integrations/monday.ts": "93b20f9015f329f7836ac771cb3db7e87ab7840f6f149588113cf1c2ddb93e3e",
     "lib/integrations/monday/board-mapper.ts": "88738e17415178afc297ce22d986ec44aa096450ca8bcd0566a876a405f67760",

@@ -59,12 +59,14 @@ function installQueries({
   profile = { role: 'admin' },
   workerRuns = [fixtureRun],
   recentJobs = [fixtureJob],
+  pendingJobs = [],
   syncRun = fixtureSync,
   deniedTable,
 }: {
   profile?: { role: string } | null;
   workerRuns?: unknown[];
   recentJobs?: unknown[];
+  pendingJobs?: unknown[];
   syncRun?: unknown;
   deniedTable?: string;
 } = {}) {
@@ -79,7 +81,7 @@ function installQueries({
         case 'profiles': return { data: profile, error: null };
         case 'job_queue':
           if (head) return { count: state === 'running' ? 1 : 0, error: null };
-          return { data: state === 'pending' ? [] : recentJobs, error: null };
+          return { data: state === 'pending' ? pendingJobs : recentJobs, error: null };
         case 'job_queue_settings':
           return { data: { processing_enabled: false, paused_reason: 'Fixture pause' }, error: null };
         case 'job_worker_runs': return { data: workerRuns, error: null };
@@ -178,6 +180,18 @@ describe('admin queue health session', () => {
     expect(body.worker.stuck.running).toEqual([expect.objectContaining(failedJob)]);
     expect(body.workerRuns).toEqual([failedRun]);
     expect(body.gamePlatformSyncRun).toEqual(failedSync);
+  });
+
+  it('takes the next run of a recurring job from run_at', async () => {
+    const minutesFromNow = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+    const recurring = { ...fixtureJob, status: 'pending', is_recurring: true, recurrence_interval_minutes: 60 };
+    const late = { ...recurring, id: 'late', run_at: minutesFromNow(-30), last_run_at: minutesFromNow(-10) };
+    const waiting = { ...recurring, id: 'waiting', run_at: minutesFromNow(30), last_run_at: minutesFromNow(-180) };
+    installQueries({ pendingJobs: [late, waiting] });
+
+    const { data: body } = await (await GET(request(), {})).json();
+
+    expect(body.worker.stuck.overdue).toEqual([{ ...late, nextRunAt: late.run_at, overdueMinutes: 30 }]);
   });
 
   it('preserves the separate verified admin entrance to the worker', async () => {

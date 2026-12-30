@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { DataTable } from "@/components/ui/data-table";
 
@@ -57,9 +57,7 @@ function getEffectiveStatus(job: JobQueueRow, now: Date): EffectiveStatus {
   if (job.last_error) return "failed";
 
   if (job.last_run_at) {
-    const nextRun = computeNextRun(job);
-    if (nextRun && nextRun.getTime() <= now.getTime()) return "pending";
-    return "succeeded";
+    return new Date(job.run_at) <= now ? "pending" : "succeeded";
   }
 
   return "pending";
@@ -189,15 +187,15 @@ export function JobQueueTable({ jobs, initialStatus = "all" }: JobQueueTableProp
       id: "next_run",
       header: "Next Scheduled",
       cell: ({ row }) => {
-        const nextRun = computeNextRun(row.original);
-        const pastDue = getEffectiveStatus(row.original, now) === "pending" && nextRun && nextRun < now;
+        const nextRun = new Date(row.original.run_at);
+        const pastDue = getEffectiveStatus(row.original, now) === "pending" && nextRun < now;
         return (
           <div
             className={`${pastDue ? "text-red-400 font-semibold" : "text-sm text-slate-200"} ${
               getMutedClass(row.original)
             }`}
           >
-            {nextRun ? formatDate(nextRun.toISOString()) : "—"}
+            {formatDate(row.original.run_at)}
             {pastDue && (
               <div className="text-xs text-red-400/80">
                 Overdue by {formatDuration(Date.now() - nextRun.getTime())}
@@ -262,8 +260,7 @@ export function JobQueueTable({ jobs, initialStatus = "all" }: JobQueueTableProp
 
   const getRowClassName = (job: JobQueueRow) => {
     const status = getEffectiveStatus(job, now);
-    const nextRun = computeNextRun(job);
-    if (status === "pending" && nextRun && nextRun < now) {
+    if (status === "pending" && new Date(job.run_at) < now) {
       return "bg-red-500/15";
     }
     if (status === "cancelled") {
@@ -359,17 +356,4 @@ function summarizePayload(job: JobQueueRow) {
   }
 
   return 'All recipients';
-}
-
-function computeNextRun(job: JobQueueRow): Date | null {
-  if (job.is_recurring && job.recurrence_interval_minutes) {
-    if (!job.last_run_at) {
-      return job.run_at ? new Date(job.run_at) : null;
-    }
-
-    const base = new Date(job.last_run_at);
-    return new Date(base.getTime() + job.recurrence_interval_minutes * 60 * 1000);
-  }
-
-  return job.run_at ? new Date(job.run_at) : null;
 }

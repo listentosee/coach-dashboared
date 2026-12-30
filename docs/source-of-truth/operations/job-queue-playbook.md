@@ -24,7 +24,7 @@ History: four game platform job types, retired 2026-12-14 — docs/history/sot/g
 
 ## Recurring vs One-Time Jobs
 
-- **Recurring jobs** have the `↻` badge with an interval (e.g. `↻ 60m`, `↻ 15m`). After success, they automatically return to `pending` and re-run on schedule. They stay in the queue permanently.
+- **Recurring jobs** have the `↻` badge with an interval (e.g. `↻ 60m`, `↻ 15m`). After each run, whether it succeeds or fails, they return to `pending` and run again on a fixed schedule. Runs missed while the queue was paused are skipped: an overdue job runs once, then returns to its schedule. They stay in the queue permanently. See [How the next run is set](./job-processor.md#how-the-next-run-is-set).
 - **One-time jobs** run once. After success, they are **automatically deleted** from the queue to keep the dashboard clean. Failed one-time jobs remain visible for debugging.
 
 When creating a job via the **Create Job** dialog, toggle **Recurring Job** on to set a repeat interval and duration.
@@ -49,7 +49,7 @@ The queue page, Cron Health and Automatic Processing toggle use the signed-in ad
    - Recurring jobs show `pending` or `running` status and are cycling on schedule.
    - No unexpected `failed` jobs are accumulating.
    - The **Automatic Processing** toggle is on.
-2. Click **Cron Health** to verify recent HTTP 200 responses from Vercel Cron.
+2. Click **Cron Health** to check that the worker ran in the last 15 minutes and that recent runs show no failed jobs. Runs from before 2026-12-30 always show zero failures.
 3. Review any failed jobs — inspect the error message, then **Retry** or **Cancel** as needed.
 
 ## Pause & Resume Processing
@@ -66,7 +66,7 @@ The queue pause control uses the singleton provisioned by migration `20261201200
 
 | Action | What it does |
 |--------|-------------|
-| **Retry** | Resets a failed/succeeded job back to `pending` for immediate re-execution |
+| **Retry** | Resets a job to `pending` and runs it on the next worker tick. For a recurring job, later runs count from this time, so retrying a weekly job on a Wednesday moves it to Wednesdays |
 | **Cancel** | Sets job status to `cancelled` (will not run again) |
 | **Delete** | Permanently removes the job row from the queue |
 | **Run Worker** | Triggers an immediate processing cycle outside the cron schedule |
@@ -102,7 +102,7 @@ The queue pause control uses the singleton provisioned by migration `20261201200
 
 ---
 
-**Last verified:** 2026-12-16 for the `competitor_announcement_dispatch` row, in handler tests. 2026-12-14 for the game platform rows of the job table, against `lib/jobs/types.ts` and handler tests. 2026-12-01 for the strict runner pause tests, queue pause readiness on local replay and for admin queue reads and pause/resume on `phase1/p5-admin-jobs-session` using synthetic route, page, and database assertions. The 2026-05-03 task-type review was checked against `84d367e8`. On 2026-12-02, local replay and admin tests verified the Vercel worker and database queue controls after the dormant SQL cron endpoints were retired. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
+**Last verified:** 2026-12-30 for recurring schedules, **Retry** and the failure counts in Cron Health, in migration replay assertions and unit tests; production check pending. 2026-12-16 for the `competitor_announcement_dispatch` row, in handler tests. 2026-12-14 for the game platform rows of the job table, against `lib/jobs/types.ts` and handler tests. 2026-12-01 for the strict runner pause tests, queue pause readiness on local replay and for admin queue reads and pause/resume on `phase1/p5-admin-jobs-session` using synthetic route, page, and database assertions. The 2026-05-03 task-type review was checked against `84d367e8`. On 2026-12-02, local replay and admin tests verified the Vercel worker and database queue controls after the dormant SQL cron endpoints were retired. 2026-12-02: the per-route conversion was rolled back (see docs/superpowers/specs/2026-12-02-central-data-access-and-rollback-design.md).
 **Notes:** Added `team_image_bulk_generate` and `team_image_generate` to the task-type table (the codebase had grown past the doc); added a pointer to `lib/jobs/types.ts` and `lib/jobs/handlers/index.ts` as the canonical registries.
 
 On 2026-12-03, local replays verified the coach digest job rename without changing its schedule.

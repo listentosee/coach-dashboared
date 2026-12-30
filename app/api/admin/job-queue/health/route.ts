@@ -30,20 +30,6 @@ export const GET = apiHandler(async () => {
   const runningStuckAfterMinutes = 20;
   const overduePendingAfterMinutes = 15;
 
-  function computeNextRun(job: {
-    is_recurring: boolean;
-    recurrence_interval_minutes: number | null;
-    run_at: string;
-    last_run_at: string | null;
-  }): Date | null {
-    if (job.is_recurring && job.recurrence_interval_minutes) {
-      if (!job.last_run_at) return job.run_at ? new Date(job.run_at) : null;
-      const base = new Date(job.last_run_at);
-      return new Date(base.getTime() + job.recurrence_interval_minutes * 60 * 1000);
-    }
-    return job.run_at ? new Date(job.run_at) : null;
-  }
-
   // Get job queue counts (best-effort; keep it simple + fast)
   const statuses = ['pending', 'running', 'succeeded', 'failed', 'cancelled'] as const;
   const queueCounts: Array<{ status: string; count: number }> = [];
@@ -96,11 +82,11 @@ export const GET = apiHandler(async () => {
 
   const overduePending = (pendingJobs ?? [])
     .map((job) => {
-      const nextRun = computeNextRun(job);
-      const overdueMinutes = nextRun ? Math.floor((now.getTime() - nextRun.getTime()) / 60000) : null;
-      return { ...job, nextRunAt: nextRun ? nextRun.toISOString() : null, overdueMinutes };
+      const nextRun = new Date(job.run_at);
+      const overdueMinutes = Math.floor((now.getTime() - nextRun.getTime()) / 60000);
+      return { ...job, nextRunAt: nextRun.toISOString(), overdueMinutes };
     })
-    .filter((job) => job.overdueMinutes !== null && job.overdueMinutes >= overduePendingAfterMinutes)
+    .filter((job) => job.overdueMinutes >= overduePendingAfterMinutes)
     .slice(0, 25);
 
   // Check processing settings

@@ -154,7 +154,7 @@ export async function runJobs(options: RunJobsOptions = {}): Promise<RunJobsResu
       id: updatedJob.id,
       status: updatedJob.status,
       attempts: updatedJob.attempts,
-      lastError: updatedJob.last_error ?? null,
+      lastError: updatedJob.lastError,
     });
   }
 

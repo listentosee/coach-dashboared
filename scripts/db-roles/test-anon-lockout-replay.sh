@@ -214,6 +214,16 @@ SQL
       printf '%s\n' 'ROLLBACK;'
     } | run_sql postgres
   fi
+  if [[ "${migration##*/}" == 20261230230000_recurring_jobs_keep_their_schedule.sql ]]; then
+    # The migration sets the next run of stored jobs: prove it on synthetic rows, then roll back.
+    {
+      printf '%s\n' 'BEGIN;'
+      cat supabase/migrations/__tests__/fixtures/20261230230000_recurring_jobs_before.sql
+      grep -vE '^(BEGIN|COMMIT);$' "$migration"
+      cat supabase/migrations/__tests__/20261230230000_recurring_jobs_keep_their_schedule_rows.assert.sql
+      printf '%s\n' 'ROLLBACK;'
+    } | run_sql postgres
+  fi
   run_sql postgres < "$migration"
 
   case "${migration##*/}" in
@@ -243,6 +253,9 @@ SQL
       ;;
     20261218233000_sync_reads_student_game_launches.sql)
       run_sql supabase_admin < supabase/migrations/__tests__/20261218233000_sync_reads_student_game_launches.assert.sql
+      ;;
+    20261230230000_recurring_jobs_keep_their_schedule.sql)
+      run_sql supabase_admin < supabase/migrations/__tests__/20261230230000_recurring_jobs_keep_their_schedule.assert.sql
       ;;
     20261201201400_*)
       run_sql postgres <<'SQL'

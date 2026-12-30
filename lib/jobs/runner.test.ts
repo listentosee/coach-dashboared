@@ -142,7 +142,16 @@ describe('queue pause state', () => {
 
     const result = await runJobs();
 
-    expect(result.processed).toBe(2);
+    expect(result).toEqual({
+      status: 'ok',
+      processed: 2,
+      succeeded: 1,
+      failed: 1,
+      results: [
+        { id: 'old', status: 'failed', attempts: 1, lastError: 'fixture' },
+        { id: 'next', status: 'pending', attempts: 1, lastError: null },
+      ],
+    });
     expect(mocks.markJobFailed).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ jobId: 'old', retryInMs: undefined }),
     );

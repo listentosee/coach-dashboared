@@ -17494,7 +17494,7 @@
     "lib/jobs/handlers/teamImageBulkGenerate.ts": "baf15db1eb5243a0238362a6166e7e6a37290202a8483c272c2eec09436660a7",
     "lib/jobs/handlers/teamImageGenerate.ts": "e4a744523b5eb421e56266c193356ffe1aae04d13b29df7c4b66f8658253a945",
     "lib/jobs/queue.ts": "f00e753942997204a86b9982d6c2227bf5d512441ce4343d44ca0fb35e51a9f2",
-    "lib/jobs/runner.ts": "158a002d93940e1b819294676dcc261ad90e1b1ec496f41ef4e3053a98593e50",
+    "lib/jobs/runner.ts": "7b4a75df16c59d71e1bb65490d1ec5786385e745ee7cbc87cee9e1a315681135",
     "lib/jobs/supabase.ts": "0f2c476814d2bf3204a13627e2bdd6935dfaf458c98c69626c03d4dee7f639e3",
     "lib/jobs/types.ts": "3a83386fa1c05a5555d008eff2a06d62d3f271656d452cafa90bb1652e6e3194",
     "lib/logging/safe-logger.ts": "75b842da68c2d536d5a784db80f16f93b65c089f07882b27ff445222bfc8893f",
